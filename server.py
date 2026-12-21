@@ -1,0 +1,539 @@
+"""Small local HTTP server for the Meridian project game.
+
+The server intentionally has no third-party dependencies.  It keeps the
+inventory in memory, stores the successful GitHub responses in ``data``, and
+keeps optional GitHub activity checks separate from game saves.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _datetime
+import json
+import mimetypes
+import os
+import tempfile
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable, Mapping
+from urllib.parse import unquote, urlsplit
+
+
+if __package__:
+    from . import activity, github_issues, inventory
+else:
+    import activity
+    import github_issues
+    import inventory
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 7842
+DEFAULT_ROOT = Path.home() / "Projects"
+DEFAULT_DATA = Path(__file__).resolve().parent / ".private"
+MAX_JSON_BYTES = 4 * 1024 * 1024
+SAVE_NAME = "save.json"
+SAVE_BACKUP_NAME = "save.json.bak"
+GITHUB_CACHE_NAME = "github.json"
+
+
+def _now() -> str:
+    return (
+        _datetime.datetime.now(_datetime.timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+class MeridianState:
+    """Application state shared by all request-handler threads."""
+
+    def __init__(
+        self,
+        *,
+        root: str | os.PathLike[str] = DEFAULT_ROOT,
+        data: str | os.PathLike[str] = DEFAULT_DATA,
+        scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
+        fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]]
+        | Any
+        | None = None,
+    ) -> None:
+        self.root = Path(root).expanduser()
+        self.data = Path(data).expanduser()
+        self.data.mkdir(parents=True, exist_ok=True)
+        self._scanner = scanner or inventory.scan
+        self._fetcher = fetcher or github_issues.fetch
+        self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
+        self._inventory: dict[str, Any] | None = None
+        self._github: dict[str, dict[str, Any]] = {}
+        self._errors: dict[str, str] = {}
+        try:
+            stored = json.loads(
+                (self.data / GITHUB_CACHE_NAME).read_text(encoding="utf-8")
+            )
+            if isinstance(stored.get("projects"), dict):
+                self._github = stored["projects"]
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def _write_json_atomic(self, path: Path, payload: Mapping[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
+    def _merged(self) -> dict[str, Any]:
+        if self._inventory is None:
+            self._inventory = self._scanner(self.root)
+        projects = self._inventory["projects"]
+        tasks = list(self._inventory["tasks"])
+        synced, truncated = {}, []
+        for project in projects:
+            key, repo = project["id"], project["repo"]
+            cached = self._github.get(key)
+            if not repo or not isinstance(cached, dict):
+                continue
+            if cached.get("repo", repo) != repo:
+                continue
+            tasks.extend(cached["tasks"])
+            synced[key] = cached["synced"]
+            if cached.get("truncated"):
+                truncated.append(key)
+        return {
+            "projects": projects,
+            "tasks": tasks,
+            "synced": synced,
+            "errors": dict(self._errors),
+            "truncated": truncated,
+        }
+
+    def inventory_response(self) -> dict[str, Any]:
+        with self._lock:
+            return self._merged()
+
+    def refresh(self, ids: list[str]) -> dict[str, Any]:
+        # Serialize imports separately from saves so GitHub can't delay a save.
+        with self._lock:
+            self._inventory = self._scanner(self.root)
+            selected = [
+                p for p in self._inventory["projects"] if p["id"] in ids and p["repo"]
+            ]
+            if not selected:
+                return self._merged()
+            result = self._fetcher(selected)
+            self._errors.update(result["errors"])
+            for project in selected:
+                key = project["id"]
+                if key not in result["fetched"]:
+                    continue
+                self._errors.pop(key, None)
+                self._github[key] = {
+                    "repo": project["repo"],
+                    "synced": _now(),
+                    "truncated": key in result["truncated"],
+                    "tasks": [t for t in result["tasks"] if t["project"] == key],
+                }
+            if result["fetched"]:
+                self._write_json_atomic(
+                    self.data / GITHUB_CACHE_NAME,
+                    {"version": 1, "projects": self._github},
+                )
+            return self._merged()
+
+    def load_save(self) -> dict[str, Any]:
+        path = self.data / SAVE_NAME
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"version": 0, "game": None}
+        except (OSError, UnicodeError, ValueError, TypeError) as exc:
+            raise RuntimeError(f"could not read save: {exc}") from exc
+        if (
+            not isinstance(payload, Mapping)
+            or isinstance(payload.get("version"), bool)
+            or not isinstance(payload.get("version"), int)
+            or payload["version"] < 0
+        ):
+            raise RuntimeError("save file is invalid")
+        return {
+            "version": payload["version"],
+            "game": payload.get("game"),
+        }
+
+    def save(self, version: Any, game: Any) -> tuple[bool, dict[str, Any]]:
+        if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+            raise ValueError("version must be a non-negative integer")
+        if not isinstance(game, Mapping):
+            raise ValueError("game must be an object")
+        with self._save_lock:
+            current = self.load_save()
+            if version != current["version"]:
+                return False, current
+            next_version = version + 1
+            payload = {"version": next_version, "game": dict(game)}
+            path = self.data / SAVE_NAME
+            if path.exists():
+                self._write_json_atomic(self.data / SAVE_BACKUP_NAME, current)
+            self._write_json_atomic(path, payload)
+            return True, {"version": next_version}
+
+
+class MeridianServer(ThreadingHTTPServer):
+    """HTTP server carrying a :class:`MeridianState` instance."""
+
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_class: type[BaseHTTPRequestHandler],
+        *,
+        root: str | os.PathLike[str] = DEFAULT_ROOT,
+        data: str | os.PathLike[str] = DEFAULT_DATA,
+        static_root: str | os.PathLike[str] | None = None,
+        scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
+        fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]]
+        | Any
+        | None = None,
+    ) -> None:
+        self.state = MeridianState(
+            root=root, data=data, scanner=scanner, fetcher=fetcher
+        )
+        self.watch = activity.Watch(self.state)
+        configured_static = static_root or Path(__file__).resolve().parent / "public"
+        self.static_root = Path(configured_static).resolve()
+        super().__init__(server_address, handler_class)
+
+
+class MeridianRequestHandler(BaseHTTPRequestHandler):
+    """Request handler with a deliberately small API surface."""
+
+    protocol_version = "HTTP/1.1"
+    server_version = "Meridian/1"
+
+    def log_message(self, format: str, *args: Any) -> None:  # pragma: no cover
+        return
+
+    @property
+    def app(self) -> MeridianServer:
+        return self.server  # type: ignore[return-value]
+
+    def _send_bytes(
+        self,
+        status: int | HTTPStatus,
+        body: bytes,
+        content_type: str = "application/octet-stream",
+        *,
+        head_only: bool = False,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        )
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _json(
+        self, status: int | HTTPStatus, value: Any, *, head_only: bool = False
+    ) -> None:
+        body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        self._send_bytes(
+            status, body, "application/json; charset=utf-8", head_only=head_only
+        )
+
+    def _error(
+        self, status: int | HTTPStatus, message: str, *, head_only: bool = False
+    ) -> None:
+        self._json(status, {"error": message}, head_only=head_only)
+
+    def _host_parts(self, value: str | None) -> tuple[str, int | None] | None:
+        if not value or any(char.isspace() for char in value):
+            return None
+        try:
+            parsed = urlsplit(f"//{value}")
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return None
+        if (
+            not hostname
+            or parsed.username
+            or parsed.password
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+        return hostname.lower(), port
+
+    def _host_allowed(self) -> bool:
+        actual = self._host_parts(self.headers.get("Host"))
+        if actual is None:
+            return False
+        hostname, port = actual
+        configured = str(self.app.server_address[0]).lower()
+        allowed_names = {"127.0.0.1", "localhost", "::1", configured}
+        if hostname not in allowed_names:
+            return False
+        return port is None or port == self.app.server_address[1]
+
+    def _same_origin(self) -> bool:
+        if not self._host_allowed():
+            return False
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True  # Non-browser clients have no Origin; Host is still checked.
+        try:
+            parsed = urlsplit(origin)
+            origin_host = parsed.hostname
+            origin_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except ValueError:
+            return False
+        host_parts = self._host_parts(self.headers.get("Host"))
+        if (
+            parsed.scheme != "http"
+            or not origin_host
+            or parsed.username
+            or parsed.password
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+            or host_parts is None
+        ):
+            return False
+        host_name, host_port = host_parts
+        return origin_host.lower() == host_name and origin_port == (host_port or 80)
+
+    def _path(self) -> str | None:
+        try:
+            path = unquote(urlsplit(self.path).path)
+        except (UnicodeError, ValueError):
+            return None
+        if "\x00" in path:
+            return None
+        return path
+
+    def _read_json(self) -> Mapping[str, Any] | None:
+        raw_length = self.headers.get("Content-Length")
+        try:
+            length = int(raw_length) if raw_length is not None else -1
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_JSON_BYTES:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid JSON body length")
+            return None
+        content_type = (
+            self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        )
+        if content_type != "application/json":
+            self._error(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Content-Type must be application/json",
+            )
+            return None
+        try:
+            value = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._error(HTTPStatus.BAD_REQUEST, "invalid JSON")
+            return None
+        if not isinstance(value, Mapping):
+            self._error(HTTPStatus.BAD_REQUEST, "JSON body must be an object")
+            return None
+        return value
+
+    def _api_get(self, path: str, *, head_only: bool = False) -> None:
+        if not self._host_allowed():
+            self._error(HTTPStatus.BAD_REQUEST, "invalid Host", head_only=head_only)
+            return
+        try:
+            if path == "/api/activity":
+                self._json(HTTPStatus.OK, self.app.watch.status(), head_only=head_only)
+            elif path == "/api/inventory":
+                self._json(
+                    HTTPStatus.OK,
+                    self.app.state.inventory_response(),
+                    head_only=head_only,
+                )
+            elif path == "/api/save":
+                self._json(
+                    HTTPStatus.OK, self.app.state.load_save(), head_only=head_only
+                )
+            else:
+                self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+        except Exception as exc:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc), head_only=head_only)
+
+    def _api_post(self, path: str) -> None:
+        if path not in ("/api/refresh", "/api/save", "/api/activity"):
+            self._error(HTTPStatus.NOT_FOUND, "not found")
+            return
+        if not self._same_origin():
+            self._error(HTTPStatus.FORBIDDEN, "request origin is not allowed")
+            return
+        body = self._read_json()
+        if body is None:
+            return
+        try:
+            if path == "/api/activity":
+                self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
+            elif path == "/api/refresh":
+                ids = body.get("ids")
+                if not isinstance(ids, list) or any(
+                    not isinstance(item, str) for item in ids
+                ):
+                    self._error(
+                        HTTPStatus.BAD_REQUEST, "ids must be an array of strings"
+                    )
+                    return
+                self._json(HTTPStatus.OK, self.app.state.refresh(ids))
+            elif path == "/api/save":
+                if "version" not in body or "game" not in body:
+                    self._error(HTTPStatus.BAD_REQUEST, "version and game are required")
+                    return
+                success, result = self.app.state.save(body["version"], body["game"])
+                self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
+            else:
+                self._error(HTTPStatus.NOT_FOUND, "not found")
+        except ValueError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        except Exception as exc:
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+
+    def _static(self, path: str, *, head_only: bool = False) -> None:
+        if path == "/":
+            path = "/index.html"
+        try:
+            relative = Path(path.lstrip("/"))
+            if any(part in ("", ".", "..") for part in relative.parts):
+                self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+                return
+            target = (self.app.static_root / relative).resolve()
+            target.relative_to(self.app.static_root)
+        except (OSError, ValueError):
+            self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+            return
+        if not target.is_file():
+            self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+            return
+        try:
+            body = target.read_bytes()
+        except OSError:
+            self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+            return
+        content_type = (
+            mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        )
+        self._send_bytes(HTTPStatus.OK, body, content_type, head_only=head_only)
+
+    def do_GET(self) -> None:
+        path = self._path()
+        if path is None:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid path")
+        elif path.startswith("/api/"):
+            self._api_get(path)
+        else:
+            self._static(path)
+
+    def do_HEAD(self) -> None:
+        path = self._path()
+        if path is None:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid path", head_only=True)
+        elif path.startswith("/api/"):
+            self._api_get(path, head_only=True)
+        else:
+            self._static(path, head_only=True)
+
+    def do_POST(self) -> None:
+        path = self._path()
+        if path is None:
+            self._error(HTTPStatus.BAD_REQUEST, "invalid path")
+        elif path.startswith("/api/"):
+            self._api_post(path)
+        else:
+            self._error(HTTPStatus.NOT_FOUND, "not found")
+
+    def do_OPTIONS(self) -> None:
+        self._error(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
+
+
+def create_server(
+    *,
+    host: str = DEFAULT_HOST,
+    port: int = DEFAULT_PORT,
+    root: str | os.PathLike[str] = DEFAULT_ROOT,
+    data: str | os.PathLike[str] = DEFAULT_DATA,
+    static_root: str | os.PathLike[str] | None = None,
+    scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
+    fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]] | Any | None = None,
+) -> MeridianServer:
+    return MeridianServer(
+        (host, port),
+        MeridianRequestHandler,
+        root=root,
+        data=data,
+        static_root=static_root,
+        scanner=scanner,
+        fetcher=fetcher,
+    )
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run the local Meridian server")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument(
+        "--open", action="store_true", help="Open the game in your browser"
+    )
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    parser.add_argument(
+        "--watch",
+        action="store_true",
+        help="Check personal GitHub progress every five minutes",
+    )
+    args = parser.parse_args(argv)
+    server = create_server(port=args.port, root=args.root, data=args.data)
+    if args.watch:
+        server.watch.start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    print(f"Meridian is running at {url}", flush=True)
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:  # pragma: no cover - interactive shutdown.
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":  # pragma: no cover - covered by manual invocation.
+    main()

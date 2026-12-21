@@ -1,0 +1,101 @@
+import * as G from './game.mjs'
+
+const lower = (s) => (typeof s === 'string' ? s.toLowerCase() : '')
+const valid = (e) =>
+  e &&
+  ['pr', 'issue'].includes(e.kind) &&
+  typeof e.personal === 'boolean' &&
+  typeof e.title === 'string' &&
+  typeof e.url === 'string' &&
+  e.number > 0 &&
+  Number.isSafeInteger(e.number) &&
+  typeof e.at === 'string' &&
+  Number.isFinite(Date.parse(e.at)) &&
+  /^[\w.-]+\/[\w.-]+$/.test(e.repo)
+
+// Only apply new evidence. Replaying a journal after a deliberate local reopen
+// or checklist edit must leave that edit alone.
+export function applyActivity(game, inventory, events, tickets = []) {
+  const { tasks, projects } = G.catalog(inventory, game)
+  const issues = new Map(
+    [...tasks.values()].filter((t) => t.source === 'github').map((t) => [lower(t.id), t]),
+  )
+  const receipts = new Map(G.earned(game).map((e) => [lower(e.task), e]))
+  const awarded = []
+  for (const e of events.filter(valid).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    if (lower(projects.get(e.project)?.repo) !== lower(e.repo)) continue
+    const ref = lower(e.repo) + '#' + e.number
+    const id = 'gh:' + ref,
+      key = e.kind + ':' + ref
+    const t = e.kind === 'issue' ? issues.get(id) : null
+    if ((t && t.project !== e.project) || (!e.personal && !t)) continue
+    const seen = game.arrivals?.[key]
+    const time = Date.parse(e.at)
+    if (t && seen !== t.id) {
+      G.change(
+        game,
+        t,
+        t.status === 'done'
+          ? { activityEventKey: key }
+          : { activityEventKey: key, status: 'done', finished: time },
+      )
+      if (game.timer?.id === t.id) game.timer = null
+    }
+    if (e.personal && !receipts.has(id)) {
+      const gold = G.reward(game, t || { id, project: e.project })
+      game.gold += gold
+      const title = `${e.kind === 'pr' ? 'Merged' : 'Closed'} #${e.number} · ${e.title}`
+      G.record(game, 'complete', title, {
+        time,
+        project: e.project,
+        task: t?.id || id,
+        gold,
+        url: e.url,
+        origin: e.kind,
+        eventKey: key,
+      })
+      receipts.set(id, game.history[0])
+      awarded.push(game.history[0])
+    }
+    game.arrivals ||= {}
+    game.arrivals[key] = t?.id || seen || true
+  }
+  for (const s of tickets) {
+    const t = tasks.get(s.id)
+    const receipt = receipts.get('gh:' + lower(s.repo) + '#' + s.pr)
+    if (
+      !t ||
+      t.source !== 'local' ||
+      t.ref !== s.ref ||
+      t.project !== s.project ||
+      lower(projects.get(t.project)?.repo) !== lower(s.repo) ||
+      receipt?.origin !== 'pr' ||
+      receipt.project !== t.project ||
+      t.mergedPR === s.pr
+    )
+      continue
+    // Partial progress follows identical criterion text, never a list index.
+    const ticked = new Map((t.ticks || []).map((c) => [c.text, c]))
+    for (const c of s.checklist) if (c.done && !ticked.has(c.text)) ticked.set(c.text, c)
+    const change = { ticks: [...ticked.values()], mergedPR: s.pr }
+    if (s.done) {
+      if (t.status !== 'done') Object.assign(change, { status: 'done', finished: receipt.time })
+      if (game.timer?.id === t.id) game.timer = null
+      receipt.links ||= []
+      // One PR can finish multiple tickets. It pays the planned bonus once.
+      if (
+        !receipt.planned &&
+        game.plan.includes(t.id) &&
+        receipt.turn === game.turn &&
+        t.status !== 'done'
+      ) {
+        receipt.planned = true
+        receipt.gold += 5
+        game.gold += 5
+      }
+      if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
+    }
+    G.change(game, t, change)
+  }
+  return awarded
+}

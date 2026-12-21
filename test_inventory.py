@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from meridian.inventory import scan
+
+
+def _git_project(
+    root: Path,
+    relative: str,
+    *,
+    remote: str = "",
+    branch: str = "main",
+    updated: int | None = None,
+) -> Path:
+    project = root / relative
+    git = project / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text(f"ref: refs/heads/{branch}\n", encoding="utf-8")
+    if remote:
+        (git / "config").write_text(
+            '[remote "origin"]\n'
+            f"\turl = {remote}\n"
+            "\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+            encoding="utf-8",
+        )
+    if updated is not None:
+        logs = git / "logs"
+        logs.mkdir()
+        (logs / "HEAD").write_text(
+            f"0000000 1111111 Test User <test@example.com> {updated} +0000\tcommit\n",
+            encoding="utf-8",
+        )
+    return project
+
+
+def _ticket(project: Path, feature: str, filename: str, body: str) -> None:
+    issues = project / ".scratch" / feature / "issues"
+    issues.mkdir(parents=True, exist_ok=True)
+    (issues / filename).write_text(body, encoding="utf-8")
+
+
+def test_scan_discovers_projects_and_prefers_atelier_duplicate(tmp_path: Path) -> None:
+    _git_project(
+        tmp_path,
+        "heron",
+        remote="https://github.com/JamesHWade/heron.git",
+        branch="main",
+        updated=1797684465,
+    )
+    _git_project(
+        tmp_path,
+        "atelier/heron",
+        remote="git@github.com:JamesHWade/heron.git",
+        branch="feature/local",
+    )
+    _git_project(
+        tmp_path,
+        "atelier/kilnhouse",
+        remote="https://github.com/JamesHWade/kilnhouse.git",
+    )
+    _git_project(tmp_path, "unrelated", remote="https://example.com/team/unrelated.git")
+    (tmp_path / "broken-link").symlink_to(tmp_path / "does-not-exist")
+    (tmp_path / "heron-link").symlink_to(
+        tmp_path / "heron", target_is_directory=True
+    )
+
+    result = scan(tmp_path)
+    projects = {project["id"]: project for project in result["projects"]}
+
+    assert set(projects) == {"heron", "kilnhouse", "unrelated"}
+    assert projects["heron"]["path"] == "atelier/heron"
+    assert projects["heron"]["repo"] == "jameshwade/heron"
+    assert projects["heron"]["branch"] == "feature/local"
+    assert projects["heron"]["updated"] == ""
+    assert projects["kilnhouse"]["name"] == "Kilnhouse"
+    assert projects["kilnhouse"]["group"] == "atelier"
+    assert projects["unrelated"]["repo"] == ""
+
+
+def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> None:
+    project = _git_project(tmp_path, "heron")
+    _ticket(
+        project,
+        "feature",
+        "01-first-step.md",
+        """# 01. First step\n\n**Status:** ready-for-agent\n\n**Blocked by:** None\n\nA concise first-step summary.\n\n## Acceptance criteria\n\n- [x] Preserve the input.\n- [ ] Verify the output.\n\n## Comments\n\n- [x] This comment is not acceptance.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "02-second-step.md",
+        """# 02. Second step\n\n**Status:** ready-for-agent\n\n**Blocked by:** 01\n\nThe second step depends on the first.\n\n## Acceptance criteria\n\n- [ ] Do the second step.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "03-completed.md",
+        """# 03. Completed\n\n**Status:** ready-for-agent\n\n**Blocked by:** None\n\nAlready done.\n\n## Acceptance criteria\n\n- [x] It is complete.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "04-wontfix.md",
+        """# 04. Won't fix\n\n**Status:** wontfix\n\nNo work.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "05-research-question.md",
+        """# 05. Research question\n\nType: research\nStatus: ready-for-agent\n\nThis is exploratory, not a task.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "06-human-gate.md",
+        """# 06. Human gate\n\n**Status:** ready-for-human\n\n**Requires:** An internal reviewer\n\nA human must review this.\n\n## Acceptance criteria\n\n- [ ] Review the result.\n""",
+    )
+    _ticket(
+        project,
+        "feature",
+        "07-resolved-wayfinding.md",
+        """# 07. Resolved question\n\nType: grilling\nStatus: resolved\n\nThe question is answered.\n""",
+    )
+
+    result = scan(tmp_path)
+    tasks = {task["id"]: task for task in result["tasks"]}
+
+    assert set(tasks) == {
+        "local:heron/feature/01",
+        "local:heron/feature/02",
+        "local:heron/feature/06",
+    }
+    first = tasks["local:heron/feature/01"]
+    assert first["title"] == "First step"
+    assert first["notes"] == "A concise first-step summary."
+    assert first["source"] == "local"
+    assert first["ref"] == ".scratch/feature/issues/01-first-step.md"
+    assert first["role"] == "ready-for-agent"
+    assert first["status"] == "todo"
+    assert first["blockedBy"] == []
+    assert first["checklist"] == [
+        {"text": "Preserve the input.", "done": True},
+        {"text": "Verify the output.", "done": False},
+    ]
+    second = tasks["local:heron/feature/02"]
+    assert second["blockedBy"] == ["local:heron/feature/01"]
+    assert second["status"] == "blocked"
+    gate = tasks["local:heron/feature/06"]
+    assert gate["requires"] == "An internal reviewer"
+    assert gate["blockedBy"] == []
+    assert gate["status"] == "blocked"
+
+
+def test_scan_ignores_completed_blockers_and_keeps_cross_feature_blockers(
+    tmp_path: Path,
+) -> None:
+    project = _git_project(tmp_path, "heron")
+    _ticket(
+        project,
+        "one",
+        "01-done.md",
+        """# 01. Done\n\nStatus: ready-for-agent\nBlocked by: None\n\nDone.\n\n## Acceptance criteria\n- [x] Complete\n""",
+    )
+    _ticket(
+        project,
+        "two",
+        "01-next.md",
+        """# 01. Next\n\nStatus: ready-for-agent\nBlocked by: one/01, one/02\n\nContinue the work.\n\n## Acceptance criteria\n- [ ] Continue\n""",
+    )
+    _ticket(
+        project,
+        "one",
+        "02-open.md",
+        """# 02. Open\n\nStatus: ready-for-agent\nBlocked by: None\n\nAn open dependency.\n\n## Acceptance criteria\n- [ ] Do it\n""",
+    )
+
+    result = scan(tmp_path)
+    tasks = {task["id"]: task for task in result["tasks"]}
+    next_task = tasks["local:heron/two/01"]
+
+    assert next_task["blockedBy"] == ["local:heron/one/02"]
+    assert next_task["status"] == "blocked"
+
+
+def test_scan_resolves_quoted_titles_and_preserves_unknown_blockers(
+    tmp_path: Path,
+) -> None:
+    project = _git_project(tmp_path, "kilnhouse")
+    _ticket(
+        project,
+        "kilnhouse",
+        "01-target.md",
+        """# Shell: connect safely and keep context
+
+Status: ready-for-agent
+Blocked by: None
+
+The target ticket has an active acceptance item.
+
+## Acceptance criteria
+
+- [ ] Connect the shell.
+""",
+    )
+    _ticket(
+        project,
+        "kilnhouse",
+        "02-complete.md",
+        """# Finished and archived
+
+Status: ready-for-agent
+Blocked by: None
+
+## Acceptance criteria
+
+- [x] It is complete.
+""",
+    )
+    _ticket(
+        project,
+        "pilot",
+        "01-dependent.md",
+        """# Pilot dependent
+
+Status: ready-for-agent
+Blocked by: "Shell: connect safely and keep context" in .scratch/kilnhouse, "Finished and archived" in .scratch/kilnhouse, "Unknown and important" in .scratch/missing, 99, None (can start immediately)
+
+Continue only after the dependencies are understood.
+
+## Acceptance criteria
+
+- [ ] Continue the pilot.
+""",
+    )
+
+    result = scan(tmp_path)
+    dependent = next(
+        task for task in result["tasks"] if task["title"] == "Pilot dependent"
+    )
+
+    assert dependent["blockedBy"] == [
+        "local:kilnhouse/kilnhouse/01",
+        "Unknown and important in .scratch/missing",
+        "99",
+    ]
+    assert dependent["status"] == "blocked"
+
+
+def test_scan_keeps_multiline_checklist_text_and_blocks_needs_info(
+    tmp_path: Path,
+) -> None:
+    project = _git_project(tmp_path, "kilnhouse")
+    _ticket(
+        project,
+        "pilot",
+        "01-multiline.md",
+        """# Shell: retain the useful title
+
+Status: needs-info
+Tags: kilnhouse, enhancement, shell
+Blocked by: None
+ADO: 123
+**Priority:** P1
+
+A useful first sentence for this ticket.
+
+- [ ] Keep the first line and
+  continue with the second line and [a link](https://example.com).
+- [x] Already done.
+
+## Comments
+
+- [ ] This comment is not an acceptance item.
+""",
+    )
+
+    result = scan(tmp_path)
+    task = result["tasks"][0]
+
+    assert task["title"] == "Shell: retain the useful title"
+    assert task["notes"] == "A useful first sentence for this ticket."
+    assert "Tags:" not in task["notes"]
+    assert task["role"] == "needs-info"
+    assert task["status"] == "blocked"
+    assert task["checklist"] == [
+        {
+            "text": "Keep the first line and continue with the second line and [a link](https://example.com).",
+            "done": False,
+        },
+        {"text": "Already done.", "done": True},
+    ]
+
+
+def test_cross_project_requirements_keep_human_approval(tmp_path):
+    first = _git_project(tmp_path, "heron")
+    second = _git_project(tmp_path, "atelier/kilnhouse")
+    _ticket(first, "example", "01-prepare.md", "# Prepare\nStatus: ready-for-agent")
+    link = "[Prepare](../../../../../heron/.scratch/example/issues/01-prepare.md)"
+    _ticket(
+        second,
+        "shell",
+        "01-show.md",
+        f"# Show\nStatus: ready-for-agent\nRequires: {link}",
+    )
+    _ticket(
+        second,
+        "shell",
+        "02-check.md",
+        f"# Check\nStatus: ready-for-human\nRequires: {link}, approval",
+    )
+    tasks = {t["id"]: t for t in scan(tmp_path)["tasks"]}
+    show = tasks["local:kilnhouse/shell/01"]
+    assert show["blockedBy"] == ["local:heron/example/01"]
+    assert show["requires"] == ""
+    check = tasks["local:kilnhouse/shell/02"]
+    assert check["blockedBy"] == show["blockedBy"]
+    assert "approval" in check["requires"]

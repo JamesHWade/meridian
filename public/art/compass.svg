@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+<defs><g id="tip"><path d="M40 0 47.2 33 40 40 32.8 33Z" fill="#ffe9ac"/><path d="M40 0V40L47.2 33Z" fill="#b47a30"/></g><g id="cross"><use href="#tip"/><use href="#tip" transform="rotate(90 40 40)"/><use href="#tip" transform="rotate(180 40 40)"/><use href="#tip" transform="rotate(270 40 40)"/></g></defs>
+<circle cx="40" cy="40" r="28" stroke="#dfb460" stroke-width="2"/>
+<circle cx="40" cy="40" r="24.5" stroke="#f7dc9d" stroke-width="1"/>
+<circle cx="40" cy="40" r="21" stroke="#dfb460" stroke-width="3" stroke-dasharray="1 4.5"/>
+<use href="#cross" transform="translate(40 40) rotate(45) scale(.73) translate(-40 -40)"/>
+<use href="#cross"/>
+<circle cx="40" cy="40" r="6.4" fill="#10212d" stroke="#eabd6e" stroke-width="2"/>
+<circle cx="40" cy="40" r="3" fill="#ffe7aa"/>
+</svg>

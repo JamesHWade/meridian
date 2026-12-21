@@ -1,0 +1,406 @@
+import { person } from './townsfolk.mjs'
+import { milestones } from './cities.mjs'
+
+// All three paintings share this coordinate system. Origins are on the ground
+// (or on the waterline), so zooming never separates a person from a path.
+export const width = 1672,
+  height = 941
+const { sin, cos, PI } = Math
+const clamp = (n) => Math.max(0, Math.min(1, n))
+const fade = (n) => clamp(n) ** 2 * (3 - 2 * clamp(n))
+const art = ['town', 'lemon', 'town', 'lemon', 'blossom', 'lemon']
+export function scenery(place) {
+  return art[place.style]
+}
+
+export function plots(place, n) {
+  const { style } = place
+  // Draw from back to front. Keep these keys tied to the map's districts.
+  const land = [
+    [18, 'wards', style === 4 ? 4 : 1, 623, 274, 215],
+    [24, 'wards', style === 5 ? 1 : style, 1054, 273, 226, true],
+    [12, 'spires', style, 836, 295, 291],
+    n < 3 ? [1, 'guild', 4, 445, 387, 166] : [3, 'wards', style === 5 ? 1 : style, 445, 391, 318],
+    n < 6
+      ? [4, 'guild', 4, 1226, 387, 166, true]
+      : [6, 'wards', style === 4 ? 4 : 3, 1226, 391, 318, true],
+  ]
+  const names = new Map(milestones(place))
+  return land
+    .filter(([at]) => n >= at)
+    .map(([at, sheet, tile, x, y, size, mirror]) => ({
+      at,
+      sheet,
+      tile,
+      x,
+      y,
+      size: size * (0.84 + 0.16 * clamp((n - at) / 8)),
+      mirror,
+      name: names.get(at) || 'East cottages',
+    }))
+}
+
+// The first cottages are replaced when a district opens. Keep them in the
+// construction reel, even after they've disappeared from the present skyline.
+export function construction(place, n) {
+  return [1, 3, 4, 6, 12, 18, 24]
+    .filter((at) => at <= n)
+    .map((at) => plots(place, at).find((b) => b.at === at))
+}
+
+// Each ship spends a few seconds alongside the crane. On the way out it
+// continues in the same direction, so the cargo can be traced to a single trip.
+export const voyageLength = 23
+export function voyageFrame(seconds) {
+  const trip = Math.floor(seconds / voyageLength)
+  const t = seconds % voyageLength
+  const approach = 1 - clamp(t / 8)
+  const departure = clamp((t - 15) / 8)
+  const direction = trip % 2 ? -1 : 1
+  const away = approach + departure
+  return {
+    trip,
+    t,
+    direction,
+    x: 832 + 1030 * direction * (departure ** 1.65 - approach ** 1.65),
+    y: 783 + 70 * away + 2.3 * sin(seconds * 2.1),
+    speed: away ** 0.65,
+    state: t < 8 ? 'Arriving' : t < 15 ? 'At the quay' : 'Departing',
+  }
+}
+
+function oval(ctx, x, y, w, h, fill) {
+  ctx.fillStyle = fill
+  ctx.beginPath()
+  ctx.ellipse(x, y, w, h, 0, 0, 2 * PI)
+  ctx.fill()
+}
+function line(ctx, x, y, u, v, color, w) {
+  ctx.strokeStyle = color
+  ctx.lineWidth = w
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(u, v)
+  ctx.stroke()
+}
+
+// The artwork is packed in six-cell sheets. The small insets keep neighboring
+// pennants and roof tips out of the frame.
+function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
+  const inset = sheet === 'spires' ? 10 : 0
+  const bottom = sheet === 'guild' && cell === 2 ? 47 : 0
+  ctx.save()
+  ctx.translate(x, y)
+  if (flip) ctx.scale(-1, 1)
+  ctx.drawImage(
+    images[sheet],
+    (cell % 3) * 512,
+    cell >= 3 ? 512 + inset : 0,
+    512,
+    512 - inset - bottom,
+    -w / 2,
+    -h * 0.94,
+    w,
+    h,
+  )
+  ctx.restore()
+}
+
+function shadow(ctx, x, y, size) {
+  oval(ctx, x + size * 0.035, y - size * 0.04, size * 0.44, size * 0.082, '#33253732')
+  oval(ctx, x + size * 0.04, y - size * 0.04, size * 0.39, size * 0.062, '#3b243f36')
+}
+
+// The roof stays above the masons' platform. Reveal courses of the building
+// upwards from its foundation, without changing the shape of the finished art.
+function build(ctx, images, plot, progress, time) {
+  const { x, y, size, sheet, tile, mirror } = plot
+  const h = sheet === 'spires' ? size * 0.98 : size * 0.9
+  const amount = Math.min(1, progress * 1.14)
+  shadow(ctx, x, y - (sheet === 'wards' ? size * 0.07 : 0), size * 0.93)
+  ctx.save()
+  if (amount < 1) {
+    ctx.beginPath()
+    ctx.rect(x - size / 2, y - h * amount, size, h * amount + size * 0.1)
+    ctx.clip()
+  }
+  sprite(ctx, images, sheet, tile, x, y, size, h, mirror)
+  ctx.restore()
+  if (progress >= 1) return
+  const reach = size * 0.34
+  const step = h * 0.15
+  const deck = y - Math.max(0.12, amount * 0.81) * h
+  ctx.save()
+  ctx.globalAlpha = 1 - fade((progress - 0.86) / 0.14)
+  const beam = (a, b, c, d, r = 4) => {
+    line(ctx, a, b, c, d, '#4b291b', r + 2)
+    line(ctx, a, b - 1, c, d - 1, '#b77938', r)
+    line(ctx, a, b - 2, c, d - 2, '#e1b270', 1.4)
+  }
+  for (let j = -1; j <= 1; j++) beam(x + j * reach, y - 1, x + j * reach, deck - 17)
+  for (let v = deck; v < y; v += step) {
+    for (let k = -1; k < 1; k++) {
+      const a = x + k * reach,
+        b = a + reach
+      beam(a, v, b, Math.min(y, v + step), 2.4)
+      beam(b, v, a, Math.min(y, v + step), 2.4)
+    }
+    beam(x - reach - 8, v, x + reach + 8, v, 5)
+  }
+  beam(x - reach, deck - 14, x + reach, deck - 14, 2.4)
+  for (let j of [-1, 1]) {
+    person(ctx, {
+      x: x + j * reach * 0.8,
+      y: deck,
+      height: 28,
+      facing: -j,
+      variant: j + 5,
+      time: time + j * 0.44,
+      action: 'hammer',
+    })
+    person(ctx, {
+      x: x + j * reach * 1.21,
+      y: y + 2,
+      height: 31,
+      facing: -j,
+      variant: j + 6,
+      time: time + j * 0.68,
+      action: 'hammer',
+    })
+  }
+  for (let k = 0; k < 22; k++) {
+    const phase = (time * 0.74 + k * 0.491) % 1
+    oval(
+      ctx,
+      x + cos(k * 7.7) * reach * (1 + phase * 0.4),
+      deck + 4 - phase * 34,
+      4 + phase * 9,
+      3 + phase * 8,
+      'rgba(255,226,164,' + (1 - phase) * 0.42 + ')',
+    )
+  }
+  ctx.restore()
+}
+
+function markets(ctx, images, time, n) {
+  for (const [x, y, tile, size] of [
+    [316, 556, 0, 151],
+    [1355, 556, 1, 154],
+    [1087, 591, 2, 83],
+    [602, 583, 2, 57],
+  ]) {
+    shadow(ctx, x, y, size)
+    sprite(ctx, images, 'cargo', tile, x, y, size)
+  }
+  // A guild's colors fly over the stalls once the town has its own fleet.
+  if (n >= 9) {
+    for (const x of [381, 1290]) {
+      const y = 500
+      line(ctx, x, y, x, y - 102, '#663a28', 4)
+      oval(ctx, x, y - 104, 4.2, 5.3, '#ffd872')
+      for (let i = 0; i < 48; i++) {
+        const v = y - 101 + sin(i * 0.12 - time * 3) * i * 0.08
+        line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? '#bd3234' : '#1a5a9d', 1.9)
+        line(ctx, x + i, v - 1, x + i, v + 1, '#ffcf66', 1.6)
+      }
+    }
+  }
+}
+
+// Smooth reversals happen at stalls, doorways and steps. A returning porter
+// walks empty-handed. Nobody changes costume or teleports mid-crossing.
+export function pedestrians(n, time, freight) {
+  const people = []
+  function add(x, y, facing, action, variant, offset = 0) {
+    people.push({
+      x,
+      y,
+      facing,
+      action,
+      variant,
+      time: time + offset,
+      height: 38 + (y - 340) * 0.084 + (variant % 3) * 1.35,
+    })
+  }
+  add(399, 543, -1, 'sell', 3)
+  add(1268, 545, 1, 'sell', 7, 0.73)
+  add(291, 568, 1, 'idle', 2)
+  add(1390, 565, -1, 'idle', 4)
+  add(1130, 603, -1, 'hammer', 6)
+  add(1160, 598, -1, 'idle', 2)
+  const lanes = [
+    [246, 431, 1431, 467],
+    [1096, 371, 542, 393],
+    [396, 532, 1252, 501],
+    [688, 564, 972, 356],
+    [1296, 421, 525, 531],
+    [484, 392, 971, 575],
+    [1170, 564, 717, 352],
+    [636, 361, 1088, 422],
+    [1220, 535, 439, 475],
+    [560, 592, 180, 596],
+    [1190, 595, 1512, 598],
+    [975, 378, 655, 554],
+    [206, 455, 1074, 407],
+    [507, 550, 1165, 439],
+    [606, 388, 1374, 431],
+    [805, 545, 488, 429],
+    [1202, 466, 861, 386],
+    [493, 442, 911, 510],
+    [730, 390, 1230, 541],
+    [679, 558, 494, 422],
+    [1304, 443, 236, 420],
+    [316, 463, 1097, 420],
+    [440, 544, 1121, 481],
+    [1194, 552, 993, 363],
+  ]
+  for (let k = 0; k < Math.min(lanes.length, 7 + Math.floor(n * 0.55)); k++) {
+    const [x, y, u, v] = lanes[k]
+    const duration = Math.hypot(x - u, y - v) / (38 + ((k * 7) % 21))
+    const phase = (time + (k * 13.17 + 4.2)) % ((duration + 2) * 2)
+    const out = phase < duration + 2,
+      leg = phase % (duration + 2)
+    const p = out ? clamp(leg / duration) : 1 - clamp(leg / duration)
+    const act = leg > duration ? 'idle' : k % 5 === 2 && out ? 'carry' : 'walk'
+    add(
+      x + (u - x) * p,
+      y + (v - y) * p + sin(p * PI) * ((k % 3) - 1) * 17,
+      (out ? 1 : -1) * Math.sign(u - x),
+      act,
+      k,
+      k * 0.311,
+    )
+  }
+  if (freight) {
+    for (const j of [-1, 1]) {
+      const p = (time * 0.051 + (j === 1 ? 0.45 : 0)) % 1
+      const r = clamp((p < 0.5 ? p : 1 - p) * 2.3)
+      add(
+        843 + j * (36 + 363 * r),
+        610 - 138 * Math.min(1, r * 2.7) + 59 * r,
+        p < 0.5 ? j : -j,
+        p < 0.5 ? 'carry' : 'walk',
+        j + 4,
+        0.74 * j,
+      )
+    }
+  }
+  return people.sort((a, b) => a.y - b.y)
+}
+
+function harbor(ctx, images, trip, incoming) {
+  const { t, x, y, direction, speed } = trip
+  // A capstan on the quay lifts the crates as the vessel ties up.
+  shadow(ctx, 990, 613, 171)
+  sprite(ctx, images, 'cargo', 5, 990, 613, 171)
+  const lift = incoming ? t - 8 : 15 - t
+  const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
+  const dx = 911 + 5 * sin(t * 2)
+  line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
+  line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
+  if (lift > 1 && lift < 5.8) {
+    const rx = dx + 47 * fade((lift - 3.5) / 2)
+    line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
+    line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
+    sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
+  }
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(direction, 1)
+  for (let i = 0; i < 38; i++) {
+    const p = (i * 0.33 + t * 0.7) % 1
+    const fx = 97 - 230 * p - speed * 125 * p
+    const fy = cos(i * 8.21) * (5 + p * 20)
+    line(
+      ctx,
+      fx,
+      fy,
+      fx + 8 + speed * 28,
+      fy + sin(i + t * 2) * 3,
+      'rgba(206,255,252,' + (1 - p) * 0.67 + ')',
+      2,
+    )
+  }
+  oval(ctx, 0, 0, 108, 12, '#04314cab')
+  const barge = trip.trip % 2
+  const tile = barge ? 4 : 3
+  const w = barge ? 220 : 202
+  const h = barge ? 184 : 192
+  ctx.save()
+  ctx.scale(1, -0.35)
+  ctx.globalAlpha = 0.19
+  sprite(ctx, images, 'cargo', tile, 0, 0, w, h)
+  ctx.restore()
+  ctx.rotate(0.015 * sin(t * 2.2))
+  sprite(ctx, images, 'cargo', tile, 0, 0, w, h)
+  ctx.restore()
+}
+
+function air(ctx, images, place, n, time) {
+  if (n >= 9 && place.ship !== 3) {
+    const x = 836 + 470 * cos(1.07 + time * 0.071)
+    const y = 146 + 30 * sin(time * 0.41)
+    sprite(
+      ctx,
+      images,
+      'guild',
+      place.ship,
+      x,
+      y,
+      place.ship === 1 ? 108 : 145,
+      117,
+      sin(1.07 + time * 0.071) < 0,
+    )
+  }
+  for (let k = 0; k < 6; k++) {
+    const x = ((time * 36 + k * 49 + 101) % (width + 100)) - 50,
+      y = 72 + 24 * sin(time * 0.48 + k * 0.59) + (k % 2) * 14
+    ctx.beginPath()
+    ctx.moveTo(x - 12, y - 6 * sin(time * 5 + k) - 3)
+    ctx.quadraticCurveTo(x - 6, y - 6, x, y)
+    ctx.quadraticCurveTo(x + 6, y - 6, x + 12, y - 6 * sin(time * 5 + k) - 3)
+    ctx.strokeStyle = '#66483e88'
+    ctx.lineWidth = 3.8
+    ctx.stroke()
+    ctx.strokeStyle = '#fffdeb'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+  }
+  if (n >= 36) {
+    const theme = (Math.floor(n / 12) - 3) % 4
+    const color = ['#ff9932', '#ee597c', '#6dfcd6', '#ff6749'][theme]
+    for (let k = 0; k < 13 + (n % 12); k++) {
+      const p = (time * 0.054 + k * 0.7234) % 1
+      const x = 332 + ((k * 357) % 987) + 21 * sin(time + k * 4)
+      const y = 386 - p * 416
+      const r = 5 + 3 * sin(k * 67)
+      oval(ctx, x, y, r * 1.9, r * 2.3, color + '44')
+      oval(ctx, x, y, r, r * 1.3, color)
+      oval(ctx, x, y + r * 0.4, r * 0.55, r * 0.7, '#fff8b6')
+    }
+  }
+}
+
+export function paint(ctx, images, model, time, trip, plot, progress) {
+  const { place, n, land, routes } = model
+  ctx.drawImage(images[scenery(place)], 0, 0, width, height)
+  for (let i = 0; i < 140; i++) {
+    const x = 80 + ((i * 563) % 1510) + 6 * sin(i + time * 2)
+    const y = 703 + ((i * 71) % 225) + 3 * sin(i * 37 + time)
+    const a = sin(i * 2.7 + time * 1.5)
+    if (a < 0) continue
+    line(ctx, x, y, x + 19 * a, y + 1, 'rgba(212,255,255,' + a * 0.59 + ')', 2)
+  }
+  for (const b of land) build(ctx, images, b, b.at === plot?.at ? progress : 1, time)
+  if (!n) {
+    sprite(ctx, images, 'cargo', 2, 460, 377, 79)
+    person(ctx, { x: 407, y: 382, height: 35, facing: 1, time, variant: 7, action: 'hammer' })
+    person(ctx, { x: 509, y: 384, height: 37, facing: -1, time, variant: 0, action: 'idle' })
+  }
+  markets(ctx, images, time, n)
+  const crowd = pedestrians(n, time, routes.length > 0)
+  for (const resident of crowd) person(ctx, resident)
+  if (routes.length) harbor(ctx, images, trip, routes[trip.trip % routes.length].to === model.id)
+  air(ctx, images, place, n, time)
+  return crowd
+}

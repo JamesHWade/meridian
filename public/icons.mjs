@@ -1,0 +1,78 @@
+const paths = {
+  map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3Zm7-3v17m6-14v17',
+  cities:
+    'M2 21h20M4 20V10h5V3l3-2 3 2v7h5v10M2 7v3h2m3-3v3m10-3v3m5-3v3h-2m-10 11v-5a2 2 0 0 1 4 0v5m-2-15v3',
+  tasks:
+    'M8 4H5a1 1 0 0 0-1 1v16h16V5a1 1 0 0 0-1-1h-3M8 2h8v4H8ZM8 11l1 1 2-2m3 1h3m-9 5 1 1 2-2m3 1h3',
+  book: 'M12 6Q7 2 2 4v15q6-2 10 2 4-4 10-2V4q-6-2-10 2v15',
+  plus: 'M12 4v16M4 12h16',
+  minus: 'M4 12h16',
+  cross: 'M5 5l14 14m0-14L5 19',
+  check: 'M4 12l5 5L20 6',
+  left: 'm15 5-7 7 7 7',
+  right: 'm9 5 7 7-7 7',
+  up: 'm5 15 7-7 7 7',
+  down: 'm5 9 7 7 7-7',
+  search: 'M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0Zm-2 5 6 6',
+  settings:
+    'm9 4 1-2h4l1 2 2 1 2-.2 2 3.4-1.4 2v3.6l1.4 2-2 3.4-2-.2-2 1-1 2h-4l-1-2-2-1-2 .2-2-3.4 1.4-2v-3.6L3 8.2l2-3.4L7 5Zm6.5 8a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0',
+  sound: 'M3 9h4l6-5v16l-6-5H3Zm13-1q4 4 0 8m3-11q6 7 0 14',
+  mute: 'M2 9h4l6-5v16l-6-5H2Zm14 1 6 6m0-6-6 6',
+  pin: 'M12 22s8-8 8-13a8 8 0 0 0-16 0c0 5 8 13 8 13Zm3-13a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+  target:
+    'M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0M12 1v5m11 6h-5m-6 11v-5M1 12h5m8 0a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+  expand: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  collapse: 'M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6',
+  hammer: 'm3 19 10-10 3 3L6 22Zm6-13 5-4 5 5-1 2 4 2-4 4-1-3Z',
+  edit: 'M4 16 17 3l4 4L8 20l-5 1Zm10-10 4 4',
+  arrow: 'M4 12h16m-7-7 7 7-7 7',
+  out: 'M14 3h7v7m0-7L10 14m0-10H4v16h16v-6',
+  repeat: 'M21 6v5h-5M3 18v-5h5m-5 0a9 9 0 0 0 17 3M21 11A9 9 0 0 0 4 8',
+  compass: 'm17 6-3 8-8 3 3-8Zm5 6a10 10 0 1 0-20 0 10 10 0 1 0 20 0',
+  info: 'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M10 11h2v6m-2 0h4M12 7h.01',
+  help: 'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01',
+  lock: 'M5 10h14v11H5Zm3 0V7a4 4 0 0 1 8 0v3m-4 5v2',
+  flag: 'M5 22V3q4-2 7 0t8 0v10q-4 2-8 0t-7 0',
+  copy: 'M8 8h13v13H8ZM4 16H3V3h13v1',
+  clock: 'M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0M12 6v6l4 2',
+  download: 'M3 15v6h18v-6M12 2v13m-5-5 5 5 5-5',
+  archive: 'M3 3h18v4H3ZM5 7v14h14V7m-9 5h4',
+  scroll:
+    'M5 17V6a3 3 0 0 1 3-3h12a2 2 0 0 1 2 2v3h-5m0 10V6q0-3 3-3M2 16h11v3a2 2 0 1 0 4 0v-3M2 16v3a2 2 0 0 0 2 2h11M9 8h4m-4 4h4',
+  star: 'm12 1 2.7 8.3L23 12l-8.3 2.7L12 23l-2.7-8.3L1 12l8.3-2.7Z',
+  tree: 'M12 2 6 10h3l-5 7h16l-5-7h3ZM12 17v5',
+  shield: 'M12 2 3 5v5q0 7 9 12 9-5 9-12V5ZM8 11l3 3 5-6',
+  branch:
+    'M5 7v10m14-10v1q0 5-7 5t-7 4M8 4a3 3 0 1 0-6 0 3 3 0 1 0 6 0m14 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0M8 20a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+  flask: 'M8 2h8m-6 0v8L4 19q-1 3 2 3h12q3 0 2-3l-6-9V2M8 14h8',
+  anchor: 'M15 5a3 3 0 1 0-6 0 3 3 0 1 0 6 0m-3 3v14m-4-11h8m-14 3q2 8 10 8t10-8M2 18v-4l4 2m12 0 4-2v4',
+  crown: 'M3 7l5 4 4-8 4 8 5-4-3 10H6ZM7 21h10',
+}
+export function icon(name, size = 20) {
+  return (
+    '<svg aria-hidden="true" width="' +
+    size +
+    '" height="' +
+    size +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    paths[name] +
+    '"/></svg>'
+  )
+}
+export const coin = '<span class="coin" aria-hidden="true">✦</span>'
+export const gem = '<span class="gem" aria-hidden="true"></span>'
+export function sun() {
+  return (
+    '<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="#f5ce78" stroke="#8c5a24" stroke-width="0.5">' +
+    Array.from(
+      { length: 16 },
+      (_, i) =>
+        '<path transform="rotate(' +
+        i * 22.5 +
+        ' 40 40)" d="M40 ' +
+        (i % 2 ? 10 : 3) +
+        ' 44 23 40 21 36 23Z"/>',
+    ).join('') +
+    '</g><circle cx="40" cy="40" r="16" fill="#f8ce76"/><circle cx="40" cy="40" r="12" fill="none" stroke="#fff2b7" stroke-width="1.2"/></svg>'
+  )
+}
