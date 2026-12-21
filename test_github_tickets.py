@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from meridian.github_tickets import fetch
+from github_tickets import fetch
 
 
 PROJECTS = [{"id": "heron", "repo": "JamesHWade/heron"}]
@@ -74,7 +74,7 @@ class GitHubTicketsTests(unittest.TestCase):
                 )
             return completed({"data": {"file0": {"object": {"text": ticket}}}})
 
-        with patch("meridian.github_tickets._run_gh", side_effect=run):
+        with patch("github_tickets._run_gh", side_effect=run):
             snapshots, errors = fetch(PROJECTS, TASKS, [EVENT])
 
         self.assertEqual(errors, [])
@@ -195,7 +195,7 @@ class GitHubTicketsTests(unittest.TestCase):
                 )
             return run(query, variables)
 
-        with patch("meridian.github_tickets._run_gh", side_effect=run_with_pagination):
+        with patch("github_tickets._run_gh", side_effect=run_with_pagination):
             snapshots, errors = fetch(PROJECTS, TASKS, events)
 
         self.assertEqual(errors, [])
@@ -231,7 +231,7 @@ class GitHubTicketsTests(unittest.TestCase):
                 )
             return completed({"data": {"file0": {"object": {"text": ticket}}}})
 
-        with patch("meridian.github_tickets._run_gh", side_effect=run):
+        with patch("github_tickets._run_gh", side_effect=run):
             snapshots, errors = fetch(
                 PROJECTS,
                 TASKS,
@@ -268,14 +268,14 @@ class GitHubTicketsTests(unittest.TestCase):
                 )
             return completed({"data": {"file0": {"object": {"text": ticket}}}})
 
-        with patch("meridian.github_tickets._run_gh", side_effect=run):
+        with patch("github_tickets._run_gh", side_effect=run):
             snapshots, errors = fetch(PROJECTS, TASKS, [EVENT])
 
         self.assertEqual(snapshots, [])
         self.assertEqual(errors, [])
 
     def test_does_not_query_github_without_local_tasks(self):
-        with patch("meridian.github_tickets._run_gh") as run:
+        with patch("github_tickets._run_gh") as run:
             snapshots, errors = fetch(PROJECTS, [], [EVENT])
 
         self.assertEqual((snapshots, errors), ([], []))

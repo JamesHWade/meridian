@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from meridian.github_activity import fetch
+from github_activity import fetch
 
 
 def completed(payload, *, returncode=0, stderr=""):
@@ -87,7 +87,7 @@ class GitHubActivityTests(unittest.TestCase):
             }
         }
         with patch(
-            "meridian.github_activity._run_gh",
+            "github_activity._run_gh",
             return_value=completed(fixture),
         ) as run:
             result = fetch(
@@ -126,7 +126,7 @@ class GitHubActivityTests(unittest.TestCase):
             }
         }
         with patch(
-            "meridian.github_activity._run_gh",
+            "github_activity._run_gh",
             return_value=completed(fixture, returncode=1, stderr="rate limited"),
         ):
             result = fetch(
@@ -138,7 +138,7 @@ class GitHubActivityTests(unittest.TestCase):
         self.assertTrue(any("partial results" in error for error in result["errors"]))
 
     def test_invalid_repo_does_not_call_github(self):
-        with patch("meridian.github_activity._run_gh") as run:
+        with patch("github_activity._run_gh") as run:
             result = fetch(
                 [{"id": "bad", "repo": "https://github.com/Owner/Repo"}],
                 "2026-12-20T00:00:00Z",
@@ -193,7 +193,7 @@ def test_latest_close_by_linked_pr_and_subsequent_pages():
         }
     }
     with patch(
-        "meridian.github_activity._run_gh",
+        "github_activity._run_gh",
         side_effect=[completed(first), completed(second)],
     ) as run:
         result = fetch(

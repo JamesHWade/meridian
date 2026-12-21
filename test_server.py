@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from meridian.server import MeridianRequestHandler, MeridianServer
+from server import MeridianRequestHandler, MeridianServer
 
 
 class FakeInventory:
