@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import http.client
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+from meridian.server import MeridianRequestHandler, MeridianServer
+
+
+class FakeInventory:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def scan(self, root: Path) -> dict:
+        self.calls += 1
+        return {
+            "projects": [
+                {"id": "alpha", "name": "Alpha", "repo": "team/alpha"},
+                {"id": "local", "name": "Local", "repo": ""},
+            ],
+            "tasks": [{"id": "local:alpha/one", "title": "One"}],
+        }
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.calls: list[list[dict]] = []
+        self.fail = False
+
+    def fetch(self, projects: list[dict]) -> dict:
+        self.calls.append(projects)
+        if self.fail:
+            return {
+                "tasks": [],
+                "errors": {"alpha": "offline"},
+                "fetched": [],
+                "truncated": [],
+            }
+        return {
+            "tasks": [{"id": "gh-1", "title": "Issue", "project": "alpha"}],
+            "errors": {},
+            "fetched": ["alpha"],
+            "truncated": [],
+        }
+
+
+@pytest.fixture
+def running_server(tmp_path: Path):
+    inventory = FakeInventory()
+    github = FakeGitHub()
+    static = tmp_path / "public"
+    static.mkdir()
+    (static / "index.html").write_text("hello", encoding="utf-8")
+    server = MeridianServer(
+        ("127.0.0.1", 0),
+        MeridianRequestHandler,
+        root=tmp_path / "Projects",
+        data=tmp_path / ".private",
+        static_root=static,
+        scanner=inventory.scan,
+        fetcher=github.fetch,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server, inventory, github
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()
+
+
+def request(server: MeridianServer, method: str, path: str, body=None, **headers):
+    host, port = server.server_address
+    connection = http.client.HTTPConnection(host, port, timeout=2)
+    if body is not None:
+        headers.setdefault("Content-Type", "application/json")
+        body = json.dumps(body)
+    connection.request(method, path, body=body, headers=headers)
+    response = connection.getresponse()
+    data = response.read()
+    result = data.decode("utf-8")
+    connection.close()
+    try:
+        result = json.loads(result)
+    except json.JSONDecodeError:
+        pass
+    return response.status, result, response.headers
+
+
+def test_inventory_is_cached_and_refresh_merges_github_tasks(running_server):
+    server, inventory, github = running_server
+
+    status, first, headers = request(server, "GET", "/api/inventory")
+    assert status == 200
+    assert inventory.calls == 1
+    assert first["projects"][0]["id"] == "alpha"
+    assert [task["id"] for task in first["tasks"]] == ["local:alpha/one"]
+    assert headers["Cache-Control"] == "no-store"
+
+    status, refreshed, _ = request(
+        server,
+        "POST",
+        "/api/refresh",
+        {"ids": ["alpha"]},
+        Origin=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    assert status == 200
+    assert inventory.calls == 2
+    assert [project["id"] for project in github.calls[0]] == ["alpha"]
+    assert {task["id"] for task in refreshed["tasks"]} == {"local:alpha/one", "gh-1"}
+    assert refreshed["tasks"][-1]["project"] == "alpha"
+    assert refreshed["synced"]["alpha"].endswith("Z")
+    assert (server.state.data / "github.json").exists()
+
+    request(server, "GET", "/api/inventory")
+    assert inventory.calls == 2
+
+
+def test_failed_refresh_keeps_the_previous_github_cache(running_server):
+    server, _, github = running_server
+    request(server, "GET", "/api/inventory")
+    request(
+        server,
+        "POST",
+        "/api/refresh",
+        {"ids": ["alpha"]},
+        Origin=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    github.fail = True
+    status, result, _ = request(
+        server,
+        "POST",
+        "/api/refresh",
+        {"ids": ["alpha"]},
+        Origin=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    assert status == 200
+    assert result["errors"] == {"alpha": "offline"}
+    assert any(task["id"] == "gh-1" for task in result["tasks"])
+
+
+def test_empty_refresh_only_rescans_locally(running_server):
+    server, inventory, github = running_server
+    status, result, _ = request(
+        server,
+        "POST",
+        "/api/refresh",
+        {"ids": []},
+        Origin=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    assert status == 200
+    assert result["errors"] == {}
+    assert inventory.calls == 1
+    assert github.calls == []
+
+
+def test_save_uses_versions_and_keeps_a_previous_backup(running_server):
+    server, _, _ = running_server
+    status, result, _ = request(server, "GET", "/api/save")
+    assert (status, result) == (200, {"version": 0, "game": None})
+
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    status, result, _ = request(
+        server, "POST", "/api/save", {"version": 0, "game": {"score": 1}}, Origin=origin
+    )
+    assert (status, result) == (200, {"version": 1})
+    status, result, _ = request(
+        server, "POST", "/api/save", {"version": 0, "game": {"score": 9}}, Origin=origin
+    )
+    assert status == 409
+    assert result["version"] == 1
+
+    status, result, _ = request(
+        server, "POST", "/api/save", {"version": 1, "game": {"score": 2}}, Origin=origin
+    )
+    assert (status, result) == (200, {"version": 2})
+    backup = json.loads((server.state.data / "save.json.bak").read_text())
+    assert backup == {"version": 1, "game": {"score": 1}}
+
+
+def test_writes_require_a_local_host_and_same_origin(running_server):
+    server, _, _ = running_server
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    status, _, _ = request(
+        server,
+        "POST",
+        "/api/save",
+        {"version": 0, "game": {}},
+        Origin="https://evil.example",
+    )
+    assert status == 403
+    status, _, _ = request(
+        server,
+        "POST",
+        "/api/save",
+        {"version": 0, "game": {}},
+        Host="evil.example",
+        Origin=origin,
+    )
+    assert status == 403
+
+
+def test_static_root_has_no_directory_listing_or_traversal(
+    running_server, tmp_path: Path
+):
+    server, _, _ = running_server
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    (server.static_root / "subdir").mkdir()
+    status, body, _ = request(server, "GET", "/")
+    assert (status, body) == (200, "hello")
+    status, _, _ = request(server, "GET", "/subdir/")
+    assert status == 404
+    status, _, _ = request(server, "GET", "/%2e%2e/secret.txt")
+    assert status == 404

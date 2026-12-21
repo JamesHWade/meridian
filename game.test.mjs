@@ -1,0 +1,274 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as G from './public/game.mjs'
+
+function setup() {
+  const projects = ['parallax', 'dowbench', 'graft'].map((id) => ({ id, name: id }))
+  const tasks = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'].map((id, n) => ({
+    id,
+    project: projects[n % 3].id,
+    source: 'local',
+    title: id,
+    ref: 'task.md',
+    status: 'todo',
+    blockedBy: [],
+    requires: '',
+    checklist: [],
+  }))
+  const inventory = { projects, tasks }
+  const game = G.initial(inventory)
+  const list = () => G.catalog(inventory, game).tasks
+  const task = (id) => list().get(id)
+  return { game, inventory, list, task }
+}
+
+test('the three-task plan pays a single bonus, with no gold for reopening', () => {
+  const { game, list, task } = setup()
+  for (const id of ['alpha', 'beta', 'gamma']) assert.ok(G.plan(game, task(id)))
+  assert.equal(G.plan(game, task('alpha')), false)
+  assert.equal(G.plan(game, task('delta')), false)
+  assert.equal(G.build(game, 0), false)
+  assert.ok(G.complete(game, task('alpha')))
+  assert.equal(game.gold, 40)
+  assert.equal(G.complete(game, task('alpha')), false)
+  assert.ok(G.build(game, 0))
+  for (const id of ['beta', 'gamma']) G.complete(game, task(id))
+  G.endTurn(game, list(), 'Progress')
+  assert.deepEqual(game.plan, [])
+  assert.equal(game.turn, 2)
+  assert.equal(game.gold, 45)
+  assert.equal(G.build(game, 0), false)
+  G.change(game, task('alpha'), { status: 'todo' })
+  G.complete(game, task('alpha'))
+  assert.equal(game.gold, 45)
+  assert.equal(G.earned(game).length, 3)
+  G.complete(game, task('delta'))
+  assert.equal(game.gold, 60)
+})
+test('turns carry only unfinished actionable tasks through a season change', () => {
+  const { game, list, task } = setup()
+  game.turn = 4
+  G.plan(game, task('alpha'))
+  G.plan(game, task('beta'))
+  G.change(game, task('beta'), { status: 'blocked' })
+  G.endTurn(game, list(), '')
+  assert.deepEqual(game.plan, ['alpha'])
+  assert.equal(G.date(game), 'Spring, Year 2')
+  assert.equal(game.gold, 25)
+})
+test('notes and refreshed titles do not freeze computed blockers or prerequisites', () => {
+  const { game, inventory, task } = setup()
+  Object.assign(inventory.tasks[1], { status: 'blocked', blockedBy: ['alpha'] })
+  assert.deepEqual(task('alpha').unlocks, ['beta'])
+  assert.equal(G.plan(game, task('beta')), false)
+  const delta = G.edits(task('beta'), {
+    memo: 'Note',
+    title: 'beta',
+    status: 'blocked',
+    priority: 'normal',
+  })
+  assert.deepEqual(delta, { memo: 'Note' })
+  G.change(game, task('beta'), delta)
+  inventory.tasks[1].title = 'Renamed'
+  G.complete(game, task('alpha'))
+  assert.equal(task('beta').title, 'Renamed')
+  assert.equal(task('beta').status, 'todo')
+  G.change(game, task('alpha'), { status: 'todo' })
+  assert.equal(task('beta').status, 'blocked')
+  inventory.tasks[1].requires = 'Access'
+  assert.deepEqual(task('alpha').unlocks, [])
+  G.complete(game, task('alpha'))
+  assert.equal(task('beta').status, 'blocked')
+  G.change(game, task('beta'), { clearance: 'Access', status: 'todo' })
+  assert.equal(task('beta').status, 'todo')
+  inventory.tasks[1].requires = 'New condition'
+  assert.equal(task('beta').status, 'blocked')
+})
+test('a saved copy survives removal from a source, and checklist edits follow text', () => {
+  const { game, inventory, task } = setup()
+  const item = { text: 'One', done: false }
+  inventory.tasks[0].checklist = [item]
+  G.change(game, task('alpha'), { ticks: [{ ...item, done: true }] })
+  inventory.tasks[0].checklist = [{ text: 'Two', done: false }, item]
+  assert.deepEqual(
+    task('alpha').checklist.map((c) => c.done),
+    [false, true],
+  )
+  inventory.tasks.shift()
+  assert.ok(task('alpha').missing)
+  assert.equal(task('alpha').checklist[0].done, true)
+})
+test('bonuses stack by region, not by repeat completions', () => {
+  const { game, list, task } = setup()
+  game.gold = 1000
+  for (let n = 0; n < 9; n++) assert.ok(G.build(game, n))
+  assert.equal(G.reward(game, task('alpha')), 25)
+  for (const id of ['alpha', 'beta', 'gamma']) {
+    G.plan(game, task(id))
+    assert.equal(G.reward(game, task(id)), 30)
+    G.complete(game, task(id))
+  }
+  assert.equal(G.reward(game, task('delta')), 10)
+  assert.equal(G.report(game, list()).gold, 75)
+})
+
+function catalogFor(tasks) {
+  const inventory = {
+    projects: [
+      { id: 'alpha', name: 'Alpha' },
+      { id: 'beta', name: 'Beta' },
+    ],
+    tasks,
+  }
+  const game = G.initial(inventory)
+  game.pins = [['alpha', 'beta']]
+  return { game, tasks: G.catalog(inventory, game).tasks }
+}
+
+test('suggest uses catalog actionability and skips planned or saved work', () => {
+  const { game, tasks } = catalogFor([
+    { id: 'ready', project: 'alpha', title: 'Ready', status: 'todo', blockedBy: [], checklist: [] },
+    { id: 'planned', project: 'alpha', title: 'Planned', status: 'todo', blockedBy: [], checklist: [] },
+    {
+      id: 'blocked',
+      project: 'alpha',
+      title: 'Blocked',
+      status: 'blocked',
+      blockedBy: ['ready'],
+      checklist: [],
+    },
+    {
+      id: 'info',
+      project: 'alpha',
+      title: 'Info',
+      status: 'todo',
+      role: 'needs-info',
+      blockedBy: [],
+      checklist: [],
+    },
+    {
+      id: 'stale',
+      project: 'alpha',
+      title: 'Stale',
+      status: 'todo',
+      stale: true,
+      blockedBy: [],
+      checklist: [],
+    },
+  ])
+  game.plan = ['planned']
+  assert.deepEqual(
+    G.suggest(game, tasks, 10).map((t) => t.id),
+    ['ready'],
+  )
+})
+
+test('suggest favors a recent active-region unlock and balances equal projects', () => {
+  const { game, tasks } = catalogFor([
+    {
+      id: 'finished',
+      project: 'alpha',
+      title: 'Finished',
+      status: 'done',
+      blockedBy: [],
+      checklist: [],
+    },
+    {
+      id: 'follow-up',
+      project: 'alpha',
+      title: 'Follow up',
+      status: 'todo',
+      blockedBy: ['finished'],
+      checklist: [],
+    },
+    {
+      id: 'same-project',
+      project: 'alpha',
+      title: 'Same project',
+      status: 'todo',
+      blockedBy: [],
+      checklist: [],
+    },
+    {
+      id: 'other-project',
+      project: 'beta',
+      title: 'Other project',
+      status: 'todo',
+      blockedBy: [],
+      checklist: [],
+    },
+  ])
+  game.turn = 2
+  game.history = [{ kind: 'complete', task: 'finished', turn: 1 }]
+  assert.equal(G.suggest(game, tasks, 1)[0].id, 'follow-up')
+  assert.deepEqual(
+    G.suggest({ ...game, history: [] }, tasks, 3).map((t) => t.id),
+    ['follow-up', 'other-project', 'same-project'],
+  )
+})
+
+test('reason explains compact signals and nextMove stays in plan order', () => {
+  const { game, tasks } = catalogFor([
+    {
+      id: 'saved',
+      project: 'alpha',
+      title: 'Saved copy',
+      status: 'todo',
+      missing: true,
+      blockedBy: [],
+      checklist: [],
+    },
+    { id: 'first', project: 'alpha', title: 'First', status: 'todo', blockedBy: [], checklist: [] },
+    { id: 'focused', project: 'alpha', title: 'Focused', status: 'doing', blockedBy: [], checklist: [] },
+    {
+      id: 'blocked',
+      project: 'alpha',
+      title: 'Blocked',
+      status: 'blocked',
+      blockedBy: ['first'],
+      checklist: [],
+    },
+  ])
+  game.plan = ['saved', 'first', 'focused']
+  game.timer = { id: 'focused' }
+  assert.equal(G.nextMove(game, tasks).id, 'focused')
+  assert.equal(G.reason({ unlocks: ['a', 'b', 'c'] }), 'Unlocks 3 tasks')
+  assert.equal(G.reason({ status: 'doing' }), 'In progress')
+  assert.equal(G.reason({ role: 'ready-for-agent' }), 'Ready for an agent')
+  game.timer = null
+  assert.equal(G.nextMove(game, tasks).id, 'first')
+})
+
+test('fresh unlocks last through the next turn, including personal cross-project links', () => {
+  const { game, list, task } = setup()
+  G.change(game, task('beta'), { dependency: 'alpha' })
+  assert.ok(!G.suggest(game, list(), 10).some((t) => t.id === 'beta'))
+  G.complete(game, task('alpha'))
+  G.endTurn(game, list())
+  assert.equal(G.suggest(game, list(), 1)[0].id, 'beta')
+  assert.equal(G.reason(task('beta'), game), 'Newly unlocked')
+  G.endTurn(game, list())
+  assert.equal(G.reason(task('beta'), game), 'Ready to start')
+})
+
+test('a second deadline beats project variety and suggestions never commit to the plan', () => {
+  const { game, list, task } = setup()
+  for (const id of ['alpha', 'delta']) G.change(game, task(id), { due: G.today() })
+  G.change(game, task('zeta'), { archived: true })
+  assert.deepEqual(
+    G.suggest(game, list(), 2).map((t) => t.id),
+    ['alpha', 'delta'],
+  )
+  assert.deepEqual(G.suggest(game, list(), 0), [])
+  assert.deepEqual(game.plan, [])
+})
+
+test('suggestions skip a planned item that disappeared from its tracker', () => {
+  const { game, inventory, task, list } = setup()
+  G.plan(game, task('alpha'))
+  G.plan(game, task('beta'))
+  inventory.tasks.shift()
+  assert.equal(G.nextMove(game, list()).id, 'beta')
+  game.plan = []
+  assert.ok(!G.suggest(game, list(), 10).some((t) => t.id === 'alpha'))
+})

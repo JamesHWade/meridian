@@ -1,0 +1,635 @@
+/* The chart shares the world camera. All routes and fog move with the coast. */
+#world.atSea {
+  background: #073464;
+}
+.atSea #stage {
+  min-width: calc((100dvh - var(--top)) * 1.45);
+}
+#ocean,
+.paths {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#ocean button {
+  pointer-events: auto;
+}
+.fog {
+  position: absolute;
+  width: 32%;
+  height: 46%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse closest-side, #92aec9 30%, #447ba4f0 70%, transparent);
+  filter: drop-shadow(0 12px 12px #0a265b77);
+}
+.fog::before,
+.fog::after {
+  content: '';
+  position: absolute;
+  inset: -9%;
+  background: url(art/mist.webp) center/100% 100% no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, #000 64%, transparent 100%);
+  animation: gust 14s ease-in-out infinite alternate;
+}
+.fog::after {
+  inset: -9% -14% -5% 1%;
+  scale: -1 1;
+  animation-duration: 21s;
+  animation-direction: alternate-reverse;
+}
+.bank1,
+.bank2 {
+  width: 29%;
+}
+.bank2,
+.bank4,
+.bank6 {
+  margin-top: 1%;
+  height: 48%;
+}
+.bank3,
+.bank5 {
+  margin-top: -1%;
+}
+.bank5,
+.bank6 {
+  width: 37%;
+}
+.bank5::before,
+.bank6::after,
+.bank4::after {
+  animation-delay: -8s;
+}
+.bank4::after,
+.bank5::before {
+  filter: brightness(0.91) hue-rotate(10deg);
+}
+.fog.lift {
+  animation: part 2s ease-in-out both;
+}
+@keyframes part {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -15%;
+    scale: 1.08;
+  }
+}
+@keyframes gust {
+  to {
+    translate: -4% 3%;
+  }
+}
+.paths {
+  filter: drop-shadow(0 2px 2px #05173499);
+}
+.seaLine {
+  fill: none;
+  stroke: #ffc055;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 2 10;
+  vector-effect: non-scaling-stroke;
+}
+.seaLine.option {
+  stroke: #f4ebccbd;
+  stroke-width: 2;
+}
+.seaLine.discovered {
+  stroke: #93f1cf;
+  stroke-dasharray: 2 9;
+}
+.seaLine.sailing {
+  stroke: #ffe696;
+  stroke-width: 4;
+  stroke-dasharray: 5 12;
+  animation: passage 2s linear infinite;
+  filter: drop-shadow(0 0 3px #d99c2780);
+}
+@keyframes passage {
+  to {
+    stroke-dashoffset: -34;
+  }
+}
+.isle {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--counter, 1));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  white-space: nowrap;
+  filter: drop-shadow(0 3px 5px #03204382);
+}
+.isle:hover {
+  filter: brightness(1.14) drop-shadow(0 0 7px #ffda94);
+}
+.harbour,
+.isle small {
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 2px #132436,
+    inset 0 0 0 3px #dbc59455,
+    0 0 0 2px #081726bb;
+  border: 1px solid var(--gold);
+  padding: 9px 16px;
+  border-radius: 8px;
+  color: #fff3d7;
+}
+.harbour {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font:
+    700 18px/1.15 Georgia,
+    serif;
+}
+.harbour svg,
+.return svg,
+.chartTitle svg,
+.bookGold svg {
+  color: var(--gold);
+}
+.harbour::before {
+  position: absolute;
+  content: '';
+  height: 7px;
+  width: 7px;
+  top: -4px;
+  left: 48%;
+  background: var(--gild);
+  transform: rotate(45deg);
+}
+.isle small {
+  font-weight: 600;
+  font-size: 15px;
+  padding: 6px 13px;
+}
+.medallion {
+  display: grid;
+  place-items: center;
+  color: #ffe598;
+  background: radial-gradient(#31546d, #112436);
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #102131,
+    inset 0 0 0 3px #142c42,
+    inset 0 0 0 4px #f5db857d;
+  width: 50px;
+  height: 50px;
+  font: 700 26px Georgia;
+}
+.distant .medallion {
+  width: 39px;
+  height: 39px;
+  background: #293e58;
+  opacity: 0.85;
+  color: #fff7df;
+  border-color: #c6d8e1;
+}
+.destination .medallion {
+  height: 58px;
+  width: 58px;
+  background: radial-gradient(#335c74, #102837);
+  color: var(--bright);
+  position: relative;
+}
+.destination .medallion::after {
+  content: '';
+  position: absolute;
+  border: 2px solid #ffe19a;
+  inset: -5px;
+  border-radius: 50%;
+  animation: beacon 2.6s infinite ease-out;
+}
+@keyframes beacon {
+  to {
+    scale: 1.55;
+    opacity: 0;
+  }
+}
+.destination small {
+  background: var(--gild);
+  box-shadow:
+    0 0 0 2px #182538,
+    inset 0 0 0 2px #fff3c980;
+  color: #311f0a;
+  font-weight: 700;
+}
+.vessel {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -91%);
+  width: clamp(68px, 7vw, 113px);
+  aspect-ratio: 1;
+}
+.vessel::before {
+  content: '';
+  position: absolute;
+  bottom: -12%;
+  left: -22%;
+  width: 131%;
+  height: 32%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #1a4066 4%, #51f6e5aa 40%, #f4ffff99 50%, transparent 68%);
+  filter: blur(2px);
+  transform: rotate(4deg);
+}
+.vessel img {
+  width: 100%;
+  animation: roll 3.9s ease-in-out infinite alternate;
+  filter: drop-shadow(0 5px 3px #041a2db5);
+  transform-origin: 50% 78%;
+}
+@keyframes roll {
+  from {
+    transform: rotate(-3deg) translateY(2px);
+  }
+  to {
+    transform: rotate(3deg) translateY(-3px);
+  }
+}
+.seaHeader {
+  position: absolute;
+  inset: var(--pad) var(--pad) auto;
+  display: flex;
+  justify-content: space-between;
+}
+#hud > .seaHeader {
+  pointer-events: none;
+}
+.seaHeader button {
+  color: #fff1cd;
+  pointer-events: auto;
+  padding: 8px 15px;
+  min-height: 43px;
+  font-weight: 600;
+}
+.chartTitle {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  white-space: nowrap;
+  gap: 12px;
+}
+.chartTitle strong {
+  font: 700 17px var(--serif);
+}
+.chartTitle small {
+  color: var(--gold);
+  font-size: 15px;
+}
+.journey {
+  position: absolute;
+  bottom: var(--pad);
+  left: 50%;
+  translate: -50%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 18px 14px 122px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+.journey img {
+  position: absolute;
+  bottom: 2px;
+  left: 3px;
+  width: 111px;
+  filter: drop-shadow(0 3px 4px #13243c77);
+  pointer-events: none;
+  border-radius: 0 0 0 9px;
+}
+.course {
+  min-width: 222px;
+  margin-right: 10px;
+}
+.course strong,
+.course small {
+  display: block;
+}
+.course strong {
+  font:
+    700 20px/1.35 Georgia,
+    serif;
+  color: #ffeac2;
+}
+.course small {
+  color: #9be1d4;
+  font-weight: 600;
+  font-size: 14px;
+}
+.gauge {
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 6px;
+  background: #020e19;
+  box-shadow: 0 0 0 1px #e9c68e40;
+}
+.gauge b {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #d49b3a, #ffe79e);
+  box-shadow: 0 0 6px #fdb54c70;
+}
+.seaZoom {
+  position: absolute;
+  bottom: var(--pad);
+  right: var(--pad);
+  display: flex;
+  padding: 4px;
+}
+.voyageLink {
+  position: absolute;
+  bottom: calc(var(--pad) + 116px);
+  right: calc(var(--pad) + 65px);
+  text-align: left;
+  color: var(--bright);
+  padding: 10px 10px 10px 85px;
+  font-size: 17px;
+  font-weight: 600;
+  gap: 12px;
+}
+.voyageLink img {
+  position: absolute;
+  left: -6px;
+  bottom: 4px;
+  width: 86px;
+  filter: drop-shadow(0 4px 3px #04152dbb);
+}
+.voyageLink small {
+  display: block;
+  color: #a9e8dd;
+  font-size: 14px;
+}
+.watchLink {
+  position: absolute;
+  top: 22px;
+  right: calc(var(--pad) + 170px);
+  min-height: 42px;
+  padding: 8px 15px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.lamp {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #92f2cd;
+  box-shadow: 0 0 9px #44ffd4;
+}
+.lamp.off {
+  background: #adbfce;
+  box-shadow: none;
+}
+.lamp.warn {
+  background: #ffc06a;
+  box-shadow: 0 0 7px #ffaf44;
+}
+.watchBox,
+.sailView {
+  padding: 15px;
+  background: #21486155;
+  border: 1px solid #62819366;
+  border-radius: 9px;
+}
+.watchBox {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+.watchBox h3 {
+  font-size: 17px;
+}
+.watchBox h3 svg {
+  margin-right: 4px;
+  color: #96e5cf;
+}
+.watchBox .row {
+  grid-column: 2;
+  grid-row: 1/3;
+}
+.watchBox .due {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.seaItem {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 15px;
+  padding: 11px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.seaItem small {
+  display: block;
+  color: #b3cbdb;
+  padding-top: 3px;
+  font-size: 14px;
+}
+.seaItem svg {
+  color: var(--gold);
+}
+.seaItem svg:last-child {
+  margin-left: auto;
+}
+.sailView {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.sailView img {
+  width: 27%;
+  filter: drop-shadow(0 4px 4px #09213488);
+}
+.sailView h3 {
+  font-size: 22px;
+  margin: 0 0 6px;
+}
+.postcard {
+  height: clamp(110px, 24vh, 227px);
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: url(art/isles.webp) var(--x) var(--y) / 290% auto;
+}
+.atSea ~ #focusbar {
+  top: calc(var(--top) + 82px);
+}
+@media (max-width: 1200px) {
+  nav {
+    gap: 3px;
+  }
+  nav button {
+    padding: 0 10px;
+  }
+  .watchLink {
+    right: calc(var(--pad) + 170px);
+    padding: 8px 12px;
+  }
+  .watchLink span {
+    display: none;
+  }
+  .voyageLink {
+    right: calc(var(--pad) + 49px);
+    bottom: calc(var(--pad) + 101px);
+  }
+  .journey {
+    padding-left: 95px;
+  }
+  .journey img {
+    width: 88px;
+  }
+}
+@media (max-height: 740px) {
+  .watchLink {
+    top: 14px;
+  }
+  .journey {
+    bottom: 12px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  .journey img {
+    width: 94px;
+  }
+  .seaHeader {
+    top: 11px;
+  }
+  .voyageLink {
+    bottom: 112px;
+  }
+}
+@media (max-width: 940px) {
+  .watchLink {
+    right: calc(var(--pad) + 104px);
+  }
+  .voyageLink {
+    display: none;
+  }
+  .seaZoom {
+    flex-direction: column;
+    top: 42%;
+    bottom: auto;
+  }
+  .journey {
+    padding-left: 84px;
+    gap: 7px;
+  }
+  .journey img {
+    width: 80px;
+  }
+  .harbour {
+    font-size: 16px;
+    padding: 8px 12px;
+  }
+  .isle small {
+    font-size: 14px;
+  }
+}
+@media (max-width: 680px) {
+  nav button {
+    width: 36px;
+    padding: 0;
+  }
+  .watchLink {
+    display: none;
+  }
+  .chartTitle strong {
+    font-size: 13px;
+  }
+  .chartTitle {
+    gap: 5px;
+  }
+  .chartTitle svg,
+  .bookGold svg,
+  .return svg,
+  .course + .secondary svg {
+    display: none;
+  }
+  .chartTitle small {
+    font-size: 13px;
+  }
+  .seaHeader button {
+    padding: 5px 11px;
+    font-size: 15px;
+    min-height: 38px;
+  }
+  .journey {
+    width: calc(100vw - 20px);
+    bottom: 10px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 12px;
+    gap: 9px;
+  }
+  .journey img {
+    width: 75px;
+    bottom: 56px;
+    left: 6px;
+  }
+  .course {
+    grid-column: 1/-1;
+    margin: 0 0 3px 80px;
+    min-width: 0;
+  }
+  .course strong {
+    font-size: 18px;
+  }
+  .course small {
+    font-size: 13px;
+  }
+  .seaZoom {
+    right: 8px;
+    top: 40%;
+    padding: 1px;
+  }
+  .watchBox {
+    display: flex;
+    flex-direction: column;
+  }
+  .atSea #stage {
+    height: calc(100% - 110px);
+    min-height: 0;
+    min-width: max(750px, calc((100dvh - 160px) * 1.55));
+    top: calc(50% - 55px);
+  }
+  .seaZoom .bare {
+    width: 31px;
+    height: 31px;
+  }
+  .voyageLink {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  nav button {
+    width: 29px;
+  }
+  .seaHeader {
+    inset: 9px 6px auto;
+  }
+  .chartTitle strong {
+    font-size: 12px;
+  }
+  .seaHeader button {
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+  .chartTitle small {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fog.lift {
+    display: none;
+  }
+}

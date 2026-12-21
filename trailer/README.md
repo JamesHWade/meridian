@@ -1,0 +1,42 @@
+# Meridian · One Tiny Typo
+
+[Watch the 1080p trailer](Meridian.mp4) or [get the smaller 720p copy](Meridian-720p.mp4). Both run for 30 seconds at 30 fps with a stereo score and sound effects. The story works with the audio muted.
+
+## Fox narration
+
+[Watch the fox cut in 1080p](fox/Meridian-Fox.mp4) or [download the 720p version](fox/Meridian-Fox-720p.mp4). Both include optional English captions. A [separate SRT](fox/Meridian-Fox.srt) is available for players and editors.
+
+George voices the cartographer in ElevenLabs Studio using Eleven v4. The [original performance](fox/George-v4.wav) is cut at pauses to fit the 30-second picture. The music and effects dip under the dialogue, and the gull waits for the fox to finish his line.
+
+To remix the voice without another generation, run `sh fox/build.sh /path/to/stems /path/to/new-output /path/to/python` from this directory. Use the folder containing `score.wav` and `foley.wav` from the original build. The script copies both existing video streams, mixes in the narration and adds the timed captions.
+
+## Production notes
+
+This is an animated trailer made with the game’s [illustrations](../ART.md), compass and fonts. The task, interface close-ups and voyage are staged. All data is fictional. The render runs offline without loading a game save, reading project activity or starting Meridian.
+
+The opening uses the game’s starting 25 gold plus 15 for a planned completion. That covers the 40-gold Observatory. Later shots compress city milestones and the voyage to Emberhold. The finished tasks at the beginning and end are a running joke.
+
+The original score in `score.py` is a jig in D major. It uses S. Christian Collins’s [GeneralUser GS](https://schristiancollins.com/generaluser) instruments. The [sound bank](https://github.com/mrbumpy409/GeneralUser-GS) is separate from the project. All effects in `foley.py` are synthesized locally.
+
+## Render another cut
+
+Run from this directory with FFmpeg and ffprobe on PATH. The renderer uses Node, Playwright and a headless Chromium installation. The audio scripts use Python 3.12, NumPy, SciPy and TinySoundFont. The following example keeps the dependencies and working files in a temporary folder.
+
+```sh
+stage=$(mktemp -d)
+npm install --prefix "$stage" playwright
+"$stage/node_modules/.bin/playwright" install chromium
+export NODE_PATH="$stage/node_modules"
+uv venv --python 3.12 "$stage/audio"
+uv pip install --python "$stage/audio/bin/python" numpy scipy
+uv pip install --python "$stage/audio/bin/python" --no-deps tinysoundfont==0.3.7
+sh build.sh /path/to/GeneralUser-GS.sf2 "$stage/Meridian.mp4" "$stage/audio/bin/python"
+```
+
+For a quick check, `node render.cjs "$stage" 0 4.6 14.5 21 27.5` creates individual frames at the specified seconds. The master uses the GeneralUser GS sound bank with SHA-256 `9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`.
+
+## Additional illustration
+
+The built-in ImageGen tool made [landfall.webp](landfall.webp) using the game’s [fox](../public/art/guide.webp) as the character reference. The prompt follows.
+
+> Use case: stylized-concept. One original TRANSPARENT game-character foreground cutout for a comic reaction shot in a lush hand-painted fantasy video game called Meridian. Image 1 is a character model reference for identity, drawing style, anatomy and costume. Illustrate this exact adult red fox cartographer after an unexpected small volcanic puff of soot. Portrait from the waist up. The same large expressive amber eyes, black-tipped fox ears, brass goggles with blue-green lenses up on its forehead, teal embroidered cape and round gold compass brooch. The fox now faces straight toward the viewer breaking the fourth wall with an impeccably deadpan, stunned, wide-eyed expression, uneven raised eyebrows, singed fur sticking out and comical black soot smudges across the fluffy cheeks and nose. Both paws hold up the same illustrated parchment map but its top edge is now scorched, one irregular round hole burnt through it with glowing orange edges, and a tiny orange flame at just one corner. Fox is perfectly fine, just comically surprised. Match the sumptuous, meticulous painterly shading of the reference, warm luminous orange rim light and subtle cool turquoise fill, vibrant expressive fantasy character key art. Crisp edges, high detail. Square composition; full ears and all fur visible with a little margin around silhouette; both paws visible, bottom of torso extends off bottom edge. Real transparent background everywhere behind character, no scene, no panels, no text, no caption, no border, no smoke or floating particles.

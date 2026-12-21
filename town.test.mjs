@@ -1,0 +1,134 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { townModel, goods } from './public/town.mjs'
+import { framing, magnify } from './public/town-camera.mjs'
+import {
+  construction,
+  plots,
+  pedestrians,
+  voyageFrame,
+  voyageLength,
+  width,
+  height,
+} from './public/square.mjs'
+import { site } from './public/cities.mjs'
+import { maps } from './public/game.mjs'
+
+const game = { history: [], pins: maps.map((m) => m.cities) }
+const place = site(game, 'parallax')
+const projects = new Map(game.pins.flat().map((id) => [id, { id }]))
+
+test('building sites follow unique receipts, not linked tickets, duplicates or other cities', () => {
+  const receipts = Array.from({ length: 12 }, (_, i) => ({
+    project: 'parallax',
+    task: 'fix-' + i,
+    time: i + 100,
+    title: 'fix ' + i,
+    kind: 'complete',
+  }))
+  receipts[0].links = ['a', 'b']
+  const saved = {
+    ...game,
+    history: [
+      { ...receipts[0], time: 567, title: 'duplicate' },
+      ...[...receipts].reverse(),
+      { ...receipts[1], project: 'crucible' },
+      { ...receipts[1], kind: 'build', task: 'guild' },
+    ],
+  }
+  const prior = structuredClone(saved)
+  const model = townModel(saved, new Map(), projects, 'parallax')
+  assert.equal(model.n, 12)
+  assert.deepEqual(model.events, receipts)
+  assert.deepEqual(model.current, [12, 'Celestial Palace'])
+  assert.deepEqual(model.next, [18, 'Garden terraces'])
+  assert.equal(model.land.find((b) => b.at === 12).name, 'Celestial Palace')
+  assert.deepEqual(saved, prior)
+})
+
+test('construction shows earlier cottages, then replaces them on the same plot', () => {
+  assert.deepEqual(plots(place, 0), [])
+  assert.deepEqual(construction(place, 0), [])
+  assert.deepEqual(
+    plots(place, 2).map((b) => b.at),
+    [1],
+  )
+  assert.deepEqual(
+    plots(place, 4).map((b) => b.at),
+    [3, 4],
+  )
+  assert.deepEqual(
+    plots(place, 6).map((b) => b.at),
+    [3, 6],
+  )
+  assert.deepEqual(
+    construction(place, 23).map((b) => b.at),
+    [1, 3, 4, 6, 12, 18],
+  )
+  const all = construction(place, 100)
+  assert.equal(all[0].x, all[1].x)
+  assert.equal(all[2].x, all[3].x)
+  assert.equal(all.at(-1).name, 'Guild towers')
+  for (const id of game.pins.flat()) {
+    const land = plots(site(game, id), 52)
+    assert.equal(land.length, 5)
+    assert.equal(new Set(land.map((b) => b.x)).size, 5)
+    for (const b of land)
+      assert.ok(b.x > b.size / 2 && width - b.x > b.size / 2 && b.y > b.size * 0.8)
+  }
+})
+
+test('ships approach, moor, depart, then another ship arrives from the other direction', () => {
+  const frame = voyageFrame
+  assert.ok(frame(0).x < 0)
+  assert.ok(frame(6).x < frame(8).x)
+  assert.equal(frame(8).state, 'At the quay')
+  assert.equal(frame(8).x, frame(14).x)
+  assert.equal(frame(13).speed, 0)
+  assert.equal(frame(18).state, 'Departing')
+  assert.ok(frame(22.99).x > width)
+  assert.equal(frame(voyageLength).trip, 1)
+  assert.ok(frame(voyageLength).x > width)
+  assert.equal(frame(voyageLength).direction, -1)
+  assert.equal(goods('crucible'), 'Blown glass')
+  assert.equal(typeof goods('constructor'), 'string')
+})
+
+test('the square changes with work and time while foot traffic stays on land', () => {
+  assert.ok(pedestrians(0, 0, false).length < pedestrians(30, 0, true).length)
+  assert.notDeepEqual(
+    pedestrians(18, 0, true).map((p) => p.x),
+    pedestrians(18, 1, true).map((p) => p.x),
+  )
+  const actions = new Set()
+  for (let t = 0; t < 120; t += 0.31) {
+    for (const p of pedestrians(65, t, true)) {
+      assert.ok(p.y >= 340 && p.y <= 615 && p.x > 0 && p.x < width)
+      actions.add(p.action)
+    }
+  }
+  assert.deepEqual(actions, new Set(['walk', 'carry', 'hammer', 'sell', 'idle']))
+})
+
+test('pointer zoom preserves the location under the cursor and clamps the camera to all four edges', () => {
+  for (const [w, h] of [
+    [390, 680],
+    [1440, 835],
+    [2560, 820],
+    [844, 340],
+  ]) {
+    const start = framing(w, h)
+    const px = w * 0.58,
+      py = h * 0.61
+    const close = magnify(start, 2, px, py)
+    const at = (v) => [v.x + (px - w / 2) / v.sx, v.y + (py - h / 2) / v.sy]
+    assert.ok(at(start).every((n, i) => Math.abs(n - at(close)[i]) < 1e-5))
+    assert.equal(magnify(close, 5).zoom, 2.8)
+    assert.equal(magnify(close, 0.05).zoom, 1)
+    for (const edge of [-1000, 3000]) {
+      const { x, y, sx, sy } = framing(w, h, 2, edge, edge)
+      assert.ok(x >= w / 2 / sx - 1e-5 && x <= width - w / 2 / sx + 1e-5)
+      assert.ok(y >= h / 2 / sy - 1e-5 && y <= height - h / 2 / sy + 1e-5)
+    }
+  }
+})

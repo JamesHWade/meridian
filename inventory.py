@@ -1,0 +1,864 @@
+"""Read-only discovery of local projects and their Markdown work items.
+
+The module deliberately keeps the boundary small: :func:`scan` reads Git's
+local metadata and the local ``.scratch`` issue tracker, and returns plain
+Python dictionaries.  It never starts Git, contacts a remote, or writes to the
+checkout.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+import os
+import re
+from typing import Any, Iterable
+from urllib.parse import urlsplit
+
+
+_TRIAGE_ROLES = {
+    "needs-triage",
+    "needs-info",
+    "ready-for-agent",
+    "ready-for-human",
+    "wontfix",
+}
+_SKIP_TYPES = {"research", "prototype", "grilling"}
+_FIELD_RE = re.compile(
+    r"^\s*(?:\*\*)?(?P<field>status|blocked\s+by|requires|type)"
+    r"(?:\*\*)?\s*:\s*(?P<value>.*?)\s*$",
+    re.IGNORECASE,
+)
+_HEADING_RE = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<text>.*?)\s*#*\s*$")
+_CHECK_RE = re.compile(r"^\s*(?:[-*+]\s+)?\[(?P<mark>[ xX])\]\s+(?P<text>.+?)\s*$")
+_NUMBERED_FILE_RE = re.compile(r"^(?P<number>\d+)(?:[-_.].*)?$")
+_NUMBER_RE = re.compile(r"(?<!\d)(?P<number>\d{1,4})(?!\d)")
+_METADATA_RE = re.compile(
+    r"^\s*(?:\*\*)?(?:tags?|labels?|ado|priority)(?:\*\*)?\s*:", re.IGNORECASE
+)
+_MAX_NOTES_LENGTH = 280
+
+_DISPLAY_NAMES = {
+    "parallax": "Parallax",
+    "crucible": "Crucible",
+    "deputy": "Deputy",
+    "dsprrr": "dsprrr",
+    "graft": "Graft",
+    "scans": "Scans",
+    "tempest": "Tempest",
+    "suppose": "Suppose",
+    "dowbench": "DowBench",
+    "measure": "Measure",
+    "measure.sec": "measure.sec",
+    "measure-service": "Measure Service",
+    "rill": "Rill",
+    "3d-printing-workshop": "Print Workshop",
+}
+
+
+def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
+    """Discover local Git projects and active Markdown tickets below ``root``.
+
+    Only directories directly below ``root`` and directly below ``root/ai4r``
+    are considered projects.  Symlinked directories are ignored so a link into
+    a checkout cannot make the same project appear twice or lead discovery
+    outside the requested tree.
+    """
+
+    base = Path(root).expanduser()
+    try:
+        base = base.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return {"projects": [], "tasks": []}
+    if not base.is_dir():
+        return {"projects": [], "tasks": []}
+
+    candidates = _project_candidates(base)
+    projects = _select_projects(candidates, base)
+    tasks, ticket_catalog = _tasks_for_projects(base, projects)
+    _resolve_dependencies(tasks, ticket_catalog)
+    return {"projects": projects, "tasks": tasks}
+
+
+def _project_candidates(base: Path) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    seen_real: set[str] = set()
+
+    for group, parent in (("Projects", base), ("ai4r", base / "ai4r")):
+        if parent != base and (not parent.exists() or parent.is_symlink()):
+            continue
+        try:
+            entries = sorted(parent.iterdir(), key=lambda item: item.name.casefold())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name == "ai4r" and parent == base:
+                # The ai4r children are handled in the second pass below.
+                continue
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            try:
+                real = str(entry.resolve(strict=True))
+            except (OSError, RuntimeError):
+                continue
+            if real in seen_real:
+                continue
+            if not _has_git_marker(entry):
+                continue
+            seen_real.add(real)
+            metadata = _git_metadata(entry)
+            candidates.append(
+                {
+                    "path": entry,
+                    "real": real,
+                    "group": group,
+                    "repo_key": metadata["repo_key"],
+                    "repo": metadata["repo"],
+                    "branch": metadata["branch"],
+                    "updated": metadata["updated"],
+                }
+            )
+    return candidates
+
+
+def _has_git_marker(project: Path) -> bool:
+    marker = project / ".git"
+    try:
+        # A normal checkout uses a directory; a worktree uses a text file.
+        # Reject a symlink marker rather than following an arbitrary path.
+        return (
+            marker.exists()
+            and not marker.is_symlink()
+            and (marker.is_dir() or marker.is_file())
+        )
+    except OSError:
+        return False
+
+
+def _select_projects(
+    candidates: list[dict[str, Any]], base: Path
+) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    by_remote: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        remote = candidate["repo_key"]
+        if remote and remote in by_remote:
+            previous = by_remote[remote]
+            # An ai4r checkout is the canonical copy when a top-level checkout
+            # and a grouped checkout point at the same remote.
+            if previous["group"] == "ai4r" or candidate["group"] != "ai4r":
+                continue
+            selected.remove(previous)
+        selected.append(candidate)
+        if remote:
+            by_remote[remote] = candidate
+
+    selected.sort(key=lambda item: item["path"].relative_to(base).as_posix().casefold())
+    used_ids: set[str] = set()
+    projects: list[dict[str, Any]] = []
+    for candidate in selected:
+        base_id = candidate["path"].name.lower()
+        project_id = base_id or "project"
+        suffix = 2
+        while project_id in used_ids:
+            project_id = f"{base_id}-{suffix}"
+            suffix += 1
+        used_ids.add(project_id)
+        candidate["id"] = project_id
+        relative = candidate["path"].relative_to(base).as_posix()
+        projects.append(
+            {
+                "id": project_id,
+                "name": _DISPLAY_NAMES.get(
+                    base_id, _display_name(candidate["path"].name)
+                ),
+                "path": relative,
+                "group": candidate["group"],
+                "repo": candidate["repo"],
+                "branch": candidate["branch"],
+                "updated": candidate["updated"],
+            }
+        )
+    return projects
+
+
+def _display_name(name: str) -> str:
+    return name.replace("-", " ").replace("_", " ").strip().title()
+
+
+def _git_metadata(project: Path) -> dict[str, str]:
+    git_dir, common_dir = _git_directories(project)
+    if git_dir is None:
+        return {"repo_key": "", "repo": "", "branch": "", "updated": ""}
+
+    config = common_dir / "config"
+    if not config.is_file():
+        config = git_dir / "config"
+    remote_url = _origin_url(config)
+    repo = _repo_from_url(remote_url)
+    branch = _branch(git_dir / "HEAD")
+    updated = _reflog_date(git_dir / "logs" / "HEAD")
+    if not updated and common_dir != git_dir:
+        updated = _reflog_date(common_dir / "logs" / "HEAD")
+    return {
+        # ``repo`` is intentionally restricted to GitHub below.  The full
+        # remote still gives us a private, normalized deduplication key for a
+        # non-GitHub checkout without exposing its owner or path.
+        "repo_key": _normalise_repo(repo) or _remote_key(remote_url),
+        "repo": repo,
+        "branch": branch,
+        "updated": updated,
+    }
+
+
+def _git_directories(project: Path) -> tuple[Path | None, Path | None]:
+    marker = project / ".git"
+    try:
+        if marker.is_dir() and not marker.is_symlink():
+            return marker, marker
+        if not marker.is_file() or marker.is_symlink():
+            return None, None
+        first = marker.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None, None
+    if not first:
+        return None, None
+    match = re.match(r"\s*gitdir:\s*(.+?)\s*$", first[0], re.IGNORECASE)
+    if not match:
+        return None, None
+    raw = Path(match.group(1))
+    if not raw.is_absolute():
+        raw = marker.parent / raw
+    try:
+        git_dir = raw.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None, None
+    if not git_dir.is_dir():
+        return None, None
+    common_dir = git_dir
+    commondir = git_dir / "commondir"
+    if commondir.is_file():
+        try:
+            raw_common = Path(
+                commondir.read_text(encoding="utf-8", errors="replace").strip()
+            )
+            if not raw_common.is_absolute():
+                raw_common = git_dir / raw_common
+            common_dir = raw_common.resolve(strict=True)
+            if not common_dir.is_dir():
+                common_dir = git_dir
+        except (OSError, RuntimeError):
+            common_dir = git_dir
+    return git_dir, common_dir
+
+
+def _origin_url(config: Path) -> str:
+    if not config.is_file():
+        return ""
+    try:
+        lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    section = ""
+    urls: dict[str, str] = {}
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            continue
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key.lower() != "url":
+            continue
+        match = re.match(r'remote\s+["\']?([^"\']+)["\']?$', section, re.IGNORECASE)
+        if match:
+            urls[match.group(1).lower()] = value
+    return urls.get("origin", next(iter(urls.values()), ""))
+
+
+def _repo_from_url(url: str) -> str:
+    value = url.strip().strip("\"'")
+    if not value or value.startswith(("file:", "/", "./", "../")):
+        return ""
+    if re.match(r"^[^/@]+@[^/:]+:.+", value):
+        # SCP-like SSH URL: git@github.com:owner/repo.git
+        host, value = value.split("@", 1)[1].split(":", 1)
+    else:
+        parsed = urlsplit(value)
+        host = parsed.hostname or ""
+        value = parsed.path if parsed.scheme and parsed.path else ""
+    if host.lower() not in {"github.com", "www.github.com"}:
+        return ""
+    value = value.split("?", 1)[0].split("#", 1)[0].strip("/")
+    parts = [part for part in value.split("/") if part and part != "."]
+    if len(parts) < 2:
+        return ""
+    owner, name = parts[-2:]
+    if name.lower().endswith(".git"):
+        name = name[:-4]
+    if not owner or not name:
+        return ""
+    return f"{owner}/{name}".lower()
+
+
+def _normalise_repo(repo: str) -> str:
+    return repo.strip().lower().removesuffix(".git")
+
+
+def _remote_key(url: str) -> str:
+    """Return a stable internal key for deduplicating a non-GitHub remote."""
+
+    value = url.strip().strip("\"'")
+    if not value or value.startswith(("file:", "/", "./", "../")):
+        return ""
+    if re.match(r"^[^/@]+@[^/:]+:.+", value):
+        host, path = value.split("@", 1)[1].split(":", 1)
+    else:
+        parsed = urlsplit(value)
+        host = parsed.hostname or ""
+        path = parsed.path
+    path = path.split("?", 1)[0].split("#", 1)[0].strip("/").lower()
+    if path.endswith(".git"):
+        path = path[:-4]
+    return f"{host.lower()}/{path}" if host and path else ""
+
+
+def _branch(head: Path) -> str:
+    try:
+        line = (
+            head.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+        )
+    except (OSError, IndexError):
+        return ""
+    prefix = "ref: refs/heads/"
+    return line[len(prefix) :] if line.startswith(prefix) else ""
+
+
+def _reflog_date(log: Path) -> str:
+    try:
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        matches = re.findall(r"\s(\d{9,})(?:\s[+-]\d{4})(?:\s|$)", line)
+        if not matches:
+            continue
+        try:
+            return (
+                datetime.fromtimestamp(int(matches[-1]), tz=timezone.utc)
+                .date()
+                .isoformat()
+            )
+        except (OverflowError, OSError, ValueError):
+            continue
+    return ""
+
+
+def _tasks_for_projects(
+    base: Path, projects: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
+    tasks: list[dict[str, Any]] = []
+    catalog: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for project in projects:
+        project_path = base / project["path"]
+        project_tasks, project_catalog = _tasks_for_project(project_path, project)
+        tasks.extend(project_tasks)
+        catalog.update(project_catalog)
+    return tasks, catalog
+
+
+def _tasks_for_project(
+    project_path: Path, project: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
+    scratch = project_path / ".scratch"
+    if scratch.is_symlink() or not scratch.is_dir():
+        return [], {}
+    tasks: list[dict[str, Any]] = []
+    catalog: dict[tuple[str, str, str], dict[str, Any]] = {}
+    try:
+        feature_dirs = sorted(scratch.iterdir(), key=lambda item: item.name.casefold())
+    except OSError:
+        return [], {}
+    for feature_dir in feature_dirs:
+        if feature_dir.is_symlink() or not feature_dir.is_dir():
+            continue
+        issues = feature_dir / "issues"
+        if issues.is_symlink() or not issues.is_dir():
+            continue
+        try:
+            files = sorted(issues.iterdir(), key=lambda item: item.name.casefold())
+        except OSError:
+            continue
+        for path in files:
+            if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".md":
+                continue
+            ticket = _read_ticket(path)
+            if ticket is None:
+                continue
+            feature = feature_dir.name.lower()
+            number = ticket["number"]
+            task_id = f"local:{project['id']}/{feature}/{number}"
+            key = (project["id"], feature, number)
+            catalog[key] = {
+                "id": task_id,
+                "file": path,
+                "project": project["id"],
+                "feature": feature,
+                "number": number,
+                "title": ticket["title"],
+                "state": ticket["state"],
+            }
+            if ticket["state"] != "active":
+                continue
+            tasks.append(
+                {
+                    "id": task_id,
+                    "project": project["id"],
+                    "title": ticket["title"],
+                    "notes": ticket["notes"],
+                    "source": "local",
+                    "ref": path.relative_to(project_path).as_posix(),
+                    "role": ticket["role"],
+                    "blockedBy": ticket["blocked_tokens"],
+                    "requires": ticket["requires"],
+                    "status": "blocked"
+                    if ticket["role"] == "needs-info" or ticket["requires"]
+                    else "todo",
+                    "checklist": ticket["checklist"],
+                    "_feature": feature,
+                    "_number": number,
+                }
+            )
+    return tasks, catalog
+
+
+def _read_ticket(path: Path) -> dict[str, Any] | None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = _ticket_fields(text)
+    status = _normalise_role(fields.get("status", ""))
+    ticket_type = fields.get("type", "").strip().strip("\"'").lower()
+    number = _ticket_number(path)
+    if number is None:
+        return None
+    title = _ticket_title(text, path.stem)
+    checklist = _ticket_checklist(text)
+    notes = _ticket_notes(text)
+    complete = bool(checklist) and all(item["done"] for item in checklist)
+    explicitly_closed = status in {"wontfix", "resolved", "done", "completed", "closed"}
+    valid_role = status in _TRIAGE_ROLES and status != "wontfix"
+    if explicitly_closed or complete:
+        state = "completed"
+    elif valid_role and ticket_type not in _SKIP_TYPES:
+        state = "active"
+    else:
+        state = "unknown"
+    return {
+        "number": number,
+        "title": title,
+        "notes": notes,
+        "role": status,
+        "requires": fields.get("requires", ""),
+        "blocked_tokens": _dependency_tokens(fields.get("blocked by", "")),
+        "checklist": checklist,
+        "state": state,
+    }
+
+
+def _ticket_number(path: Path) -> str | None:
+    match = _NUMBERED_FILE_RE.match(path.stem)
+    if match:
+        return str(int(match.group("number"))).zfill(2)
+    number_match = _NUMBER_RE.search(path.stem)
+    if not number_match:
+        return None
+    return str(int(number_match.group("number"))).zfill(2)
+
+
+def _ticket_fields(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        match = _FIELD_RE.match(line)
+        if not match:
+            continue
+        field = re.sub(r"\s+", " ", match.group("field").lower())
+        value = match.group("value").strip()
+        # In ``**Status:** ready-for-agent`` the closing emphasis markers are
+        # after the colon, so the deliberately permissive field expression
+        # leaves them at the start of the captured value.
+        if value.startswith("**"):
+            value = value[2:].lstrip()
+        fields[field] = value
+    return fields
+
+
+def _normalise_role(value: str) -> str:
+    return re.sub(r"\s+", "-", value.strip().lower())
+
+
+def _clean_value(value: str) -> str:
+    value = value.strip()
+    if value.lower() in {"none", "nil", "null", "-", "n/a"}:
+        return ""
+    value = re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", value)
+    value = re.sub(r"[*_`]+", "", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _ticket_title(text: str, fallback: str) -> str:
+    for line in text.splitlines():
+        match = _HEADING_RE.match(line)
+        if not match or len(match.group("marks")) != 1:
+            continue
+        title = match.group("text").strip()
+        title = re.sub(r"^\d+(?:\s*[.)-]\s*|\s+)", "", title)
+        if title:
+            return title
+    return (
+        re.sub(r"^\d+[-_.]?", "", fallback)
+        .replace("-", " ")
+        .replace("_", " ")
+        .strip()
+        .title()
+    )
+
+
+def _section_lines(text: str, wanted: Iterable[str]) -> list[str]:
+    wanted = tuple(wanted)
+    lines = text.splitlines()
+    in_section = False
+    section_depth = 0
+    result: list[str] = []
+    for line in lines:
+        heading = _HEADING_RE.match(line)
+        if heading:
+            heading_text = heading.group("text").lower()
+            depth = len(heading.group("marks"))
+            if in_section and depth <= section_depth:
+                in_section = False
+            if any(word in heading_text for word in wanted):
+                in_section = True
+                section_depth = depth
+                continue
+        if in_section:
+            result.append(line)
+    return result
+
+
+def _ticket_checklist(text: str) -> list[dict[str, Any]]:
+    has_section = any(
+        any(word in match.group("text").lower() for word in ("acceptance", "checklist"))
+        for match in (_HEADING_RE.match(line) for line in text.splitlines())
+        if match
+    )
+    if has_section:
+        lines = _section_lines(text, ("acceptance", "checklist"))
+    else:
+        # Older tickets put their acceptance boxes directly after the opening
+        # summary. Keep those boxes, but stop before comments so a checked
+        # discussion item cannot make an unfinished ticket disappear.
+        lines = []
+        for line in text.splitlines():
+            heading = _HEADING_RE.match(line)
+            if heading and any(
+                word in heading.group("text").lower()
+                for word in ("comment", "origin", "discussion", "history", "notes")
+            ):
+                break
+            lines.append(line)
+    checklist: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for line in lines:
+        match = _CHECK_RE.match(line)
+        if match:
+            if current is not None:
+                checklist.append(current)
+            current = {
+                "text": match.group("text").strip(),
+                "done": match.group("mark").lower() == "x",
+            }
+            continue
+        if not line.strip():
+            if current is not None:
+                checklist.append(current)
+                current = None
+            continue
+        if _HEADING_RE.match(line):
+            if current is not None:
+                checklist.append(current)
+                current = None
+            continue
+        if current is not None:
+            current["text"] = f"{current['text']} {line.strip()}"
+    if current is not None:
+        checklist.append(current)
+    for item in checklist:
+        item["text"] = re.sub(r"\s+", " ", item["text"]).strip()
+    return checklist
+
+
+def _ticket_notes(text: str) -> str:
+    lines = text.splitlines()
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    stop = False
+    for line in lines:
+        heading = _HEADING_RE.match(line)
+        if heading:
+            heading_text = heading.group("text").lower()
+            if any(
+                word in heading_text for word in ("acceptance", "origin", "comments")
+            ):
+                stop = True
+            if current:
+                blocks.append(current)
+                current = []
+            continue
+        if stop:
+            continue
+        if not line.strip():
+            if current:
+                blocks.append(current)
+                current = []
+            continue
+        if (
+            _FIELD_RE.match(line)
+            or _METADATA_RE.match(line)
+            or _CHECK_RE.match(line)
+            or line.lstrip().startswith(("- ", "* "))
+        ):
+            continue
+        current.append(line.strip())
+    if current:
+        blocks.append(current)
+    for block in blocks:
+        value = " ".join(part for part in block if part)
+        if not value or value.startswith("#"):
+            continue
+        value = re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", value)
+        value = re.sub(r"[*_`]+", "", value)
+        value = re.sub(r"\s+", " ", value).strip()
+        if len(value) > _MAX_NOTES_LENGTH:
+            return value[: _MAX_NOTES_LENGTH - 1].rstrip() + "…"
+        return value
+    return ""
+
+
+def _dependency_tokens(value: str) -> list[str]:
+    clean = value.strip()
+    if not clean:
+        return []
+    clean = re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", clean)
+    pieces: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    for character in clean:
+        if character in {'"', "'"}:
+            if quote is None:
+                quote = character
+            elif quote == character:
+                quote = None
+            current.append(character)
+            continue
+        if quote is None and character in {",", ";", "\n"}:
+            piece = "".join(current).strip()
+            if piece:
+                pieces.append(piece)
+            current = []
+            continue
+        current.append(character)
+    piece = "".join(current).strip()
+    if piece:
+        pieces.append(piece)
+    return [_clean_dependency_token(piece) for piece in pieces if piece.strip()]
+
+
+def _clean_dependency_token(value: str) -> str:
+    value = value.strip()
+    quoted = re.match(r"^[\"'](.*?)[\"'](?P<rest>.*)$", value)
+    if quoted:
+        value = f"{quoted.group(1)}{quoted.group('rest')}"
+    return value.strip().strip("`*_[]\"'").strip()
+
+
+def _is_no_blocker(value: str) -> bool:
+    normalized = re.sub(r"\s+", " ", value.strip().lower())
+    return normalized in {"none", "nil", "null", "-", "n/a"} or normalized.startswith(
+        "none (can start immediately)"
+    )
+
+
+def _resolve_dependencies(
+    tasks: list[dict[str, Any]], catalog: dict[tuple[str, str, str], dict[str, Any]]
+) -> None:
+    # Only match references against files already scanned. Never open a link.
+    files = {record["file"]: record for record in catalog.values()}
+    by_id = {record["id"]: record for record in catalog.values()}
+    active_ids = {
+        record["id"] for record in catalog.values() if record["state"] == "active"
+    }
+    title_index: dict[str, list[dict[str, Any]]] = {}
+    for record in catalog.values():
+        if record["state"] not in {"active", "completed", "unknown"}:
+            continue
+        title_index.setdefault(_normalise_title(record["title"]), []).append(record)
+    for task in tasks:
+        resolved: list[str] = []
+        for token in task["blockedBy"]:
+            target = _resolve_dependency(token, task, catalog, title_index, active_ids)
+            if target and target not in resolved:
+                resolved.append(target)
+        base = by_id[task["id"]]["file"].parent
+        raw = task["requires"]
+        residual = raw
+        for match in re.finditer(r"\[[^]]+\]\(([^)]+)\)", raw):
+            path = Path(os.path.normpath(base / match.group(1).split("#")[0]))
+            linked = files.get(path)
+            if not linked or linked["state"] == "unknown":
+                continue
+            if linked["state"] == "active" and linked["id"] not in resolved:
+                resolved.append(linked["id"])
+            residual = residual.replace(match[0], "")
+        # Leave mixed human/access requirements intact for manual review.
+        task["requires"] = _clean_value(raw) if residual.strip(" ,;.") else ""
+        task["blockedBy"] = resolved
+        if resolved or task["requires"] or task["role"] == "needs-info":
+            task["status"] = "blocked"
+        else:
+            task["status"] = "todo"
+        del task["_feature"]
+        del task["_number"]
+
+
+def _resolve_dependency(
+    token: str,
+    task: dict[str, Any],
+    catalog: dict[tuple[str, str, str], dict[str, Any]],
+    title_index: dict[str, list[dict[str, Any]]],
+    active_ids: set[str],
+) -> str | None:
+    token = _clean_dependency_token(token)
+    if not token or _is_no_blocker(token):
+        return None
+    if token in active_ids:
+        return token
+
+    key = _dependency_key(token, task, catalog)
+    if key is not None:
+        record = catalog.get(key)
+        if record is not None:
+            if record["state"] == "completed":
+                return None
+            if record["state"] == "active":
+                return record["id"]
+            return token
+
+    title = _dependency_title(token)
+    if title:
+        candidates = title_index.get(_normalise_title(title), [])
+        feature_hint, number_hint = _dependency_hint(token)
+        if feature_hint:
+            candidates = [
+                candidate
+                for candidate in candidates
+                if candidate["feature"] == feature_hint
+            ]
+        if number_hint:
+            candidates = [
+                candidate
+                for candidate in candidates
+                if candidate["number"] == number_hint
+            ]
+        active = [
+            candidate for candidate in candidates if candidate["state"] == "active"
+        ]
+        unknown = [
+            candidate for candidate in candidates if candidate["state"] == "unknown"
+        ]
+        if len(active) == 1:
+            return active[0]["id"]
+        if active:
+            current_project = [
+                candidate
+                for candidate in active
+                if candidate["project"] == task["project"]
+            ]
+            if len(current_project) == 1:
+                return current_project[0]["id"]
+            return token
+        if (
+            not unknown
+            and candidates
+            and all(candidate["state"] == "completed" for candidate in candidates)
+        ):
+            return None
+    return token
+
+
+def _dependency_key(
+    token: str,
+    task: dict[str, Any],
+    catalog: dict[tuple[str, str, str], dict[str, Any]],
+) -> tuple[str, str, str] | None:
+    if token in {record["id"] for record in catalog.values()}:
+        for key, record in catalog.items():
+            if record["id"] == token:
+                return key
+    path_match = re.search(r"\.scratch/([^/\s,;]+)/issues/(\d+)", token)
+    if path_match:
+        return (
+            task["project"],
+            path_match.group(1).lower(),
+            str(int(path_match.group(2))).zfill(2),
+        )
+
+    parts = [part for part in token.removesuffix(".md").split("/") if part]
+    number: str | None = None
+    if len(parts) == 1:
+        number_match = re.fullmatch(r"\d+", parts[0])
+        if number_match:
+            number = str(int(parts[0])).zfill(2)
+            return (task["project"], task["_feature"], number)
+        return None
+    if not re.fullmatch(r"\d+", parts[-1]):
+        return None
+    number = str(int(parts[-1])).zfill(2)
+    project_ids = {key[0] for key in catalog}
+    if len(parts) >= 3 and parts[0] in project_ids:
+        return (parts[0], parts[-2].lower(), number)
+    return (task["project"], parts[-2].lower(), number)
+
+
+def _dependency_title(token: str) -> str:
+    path_context = re.search(r"\s+in\s+(?:[A-Za-z0-9_.-]+\s+)?\.scratch/", token)
+    if path_context:
+        return token[: path_context.start()].strip()
+    if ".scratch/" in token:
+        prefix = token.split(".scratch/", 1)[0].strip()
+        return re.sub(r"\s+in\s*$", "", prefix, flags=re.IGNORECASE)
+    if re.search(r"\s", token) and not re.search(r"\d", token):
+        return token
+    return ""
+
+
+def _dependency_hint(token: str) -> tuple[str, str]:
+    feature = ""
+    number = ""
+    path_match = re.search(r"\.scratch/([^/\s,;]+)", token)
+    if path_match:
+        feature = path_match.group(1).lower().rstrip(".)]")
+    issue_match = re.search(r"\.scratch/[^/\s,;]+/issues/(\d+)", token)
+    if issue_match:
+        number = str(int(issue_match.group(1))).zfill(2)
+    return feature, number
+
+
+def _normalise_title(value: str) -> str:
+    value = re.sub(r"[*_`]+", "", value)
+    value = re.sub(r"\s+", " ", value).strip().strip(".:")
+    return value.casefold()
