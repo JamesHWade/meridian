@@ -3,7 +3,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from meridian.github_issues import fetch
+from github_issues import fetch
 
 
 def completed(payload, *, returncode=0, stderr=""):
@@ -52,7 +52,7 @@ class GitHubIssuesTests(unittest.TestCase):
             }
         }
         with patch(
-            "meridian.github_issues.subprocess.run", return_value=completed(fixture)
+            "github_issues.subprocess.run", return_value=completed(fixture)
         ) as run:
             result = fetch([{"id": "deputy", "repo": "JamesHWade/deputy"}])
 
@@ -83,7 +83,7 @@ class GitHubIssuesTests(unittest.TestCase):
         self.assertEqual(result["errors"], {})
 
     def test_invalid_repositories_are_reported_without_running_gh(self):
-        with patch("meridian.github_issues.subprocess.run") as run:
+        with patch("github_issues.subprocess.run") as run:
             result = fetch(
                 [
                     {"id": "bad-url", "repo": "https://github.com/owner/repo"},
@@ -113,7 +113,7 @@ class GitHubIssuesTests(unittest.TestCase):
             ],
         }
         with patch(
-            "meridian.github_issues.subprocess.run",
+            "github_issues.subprocess.run",
             return_value=completed(fixture, returncode=1),
         ):
             result = fetch(
@@ -131,7 +131,7 @@ class GitHubIssuesTests(unittest.TestCase):
 
     def test_timeout_is_a_project_error(self):
         with patch(
-            "meridian.github_issues.subprocess.run",
+            "github_issues.subprocess.run",
             side_effect=subprocess.TimeoutExpired("gh", 20),
         ):
             result = fetch([{"id": "deputy", "repo": "JamesHWade/deputy"}])

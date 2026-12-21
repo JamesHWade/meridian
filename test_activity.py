@@ -1,5 +1,5 @@
-from meridian.activity import Watch
-from meridian.server import MeridianState
+from activity import Watch
+from server import MeridianState
 
 
 def event(number=1, personal=True, kind="pr"):

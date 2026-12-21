@@ -8,7 +8,7 @@
 
 George voices the cartographer in ElevenLabs Studio using Eleven v4. The [original performance](fox/George-v4.wav) is cut at pauses to fit the 30-second picture. The music and effects dip under the dialogue, and the gull waits for the fox to finish his line.
 
-To remix the voice without another generation, run `sh fox/build.sh /path/to/stems /path/to/new-output /path/to/python` from this directory. Use the folder containing `score.wav` and `foley.wav` from the original build. The script copies both existing video streams, mixes in the narration and adds the timed captions.
+To remix the voice, use Python with NumPy and SciPy, plus FFmpeg on PATH. From this directory, run `sh fox/build.sh stems /path/to/new-output /path/to/python`. The [music](stems/score.wav) and [sound effects](stems/foley.wav) from the original render are included. The script copies both existing video streams, mixes in the narration and adds the timed captions.
 
 ## Production notes
 

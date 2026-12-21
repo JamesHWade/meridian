@@ -1279,7 +1279,7 @@ function settings(key) {
       .map(([k, v]) => `<p class="due">${esc(projectName(k))} · ${esc(v)}</p>`)
       .join('')}
     ${inventory.truncated.length ? `<p>Latest 100 only · ${esc(inventory.truncated.map(projectName).join(', '))}</p>` : ''}
-    <h3>Local save</h3><p>Progress saves automatically in meridian/.private. Downloads can contain private task notes.</p>
+    <h3>Local save</h3><p>Progress saves automatically on this computer. The default save folder is .private in the Meridian checkout. Downloads can contain private task notes.</p>
     ${row(button('export', i('download', 16) + 'Download save', 'gold'), button('csv', i('download', 16) + 'Export tasks CSV', 'secondary'))}`,
     'detail',
   )

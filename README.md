@@ -6,7 +6,11 @@ A single-player strategy game for managing a real portfolio of projects. Your pr
 
 Double-click **Play Meridian.command** to open [the world map](http://127.0.0.1:7842/). The launcher reuses a running game or starts one for this login. You can close Terminal. After logging out, reopen the launcher to resume. To stop the background game manually, run `launchctl remove com.jameshwade.meridian.local`.
 
-You can also run `python3 meridian/server.py --watch --open` from the Parallax checkout. Meridian uses Python 3.12+ and a modern browser. There is no package installation or build step. The HTML needs the local server. The artwork, fonts and audio are all local.
+## Run from a terminal
+
+Open the Meridian repository in a terminal and run `python3 server.py --open`. Add `--watch` to enable the same GitHub activity checks as the Mac launcher. Stop a terminal session with **Ctrl+C**.
+
+Meridian needs Python 3.12+ and a modern browser. The local server serves the game, artwork, fonts and audio directly from this checkout. There is no package installation or build step. You can play even if none of the example projects are on your machine.
 
 ## Play while working
 
@@ -62,6 +66,13 @@ Press **N** on the map, type a task and press **Enter** to save. Expand the opti
 
 ## Checks
 
-From the Parallax root, run `node --test meridian/*.test.mjs` and `PYTHONPATH=. pytest -q meridian`. Tests use fixtures and isolated loopback servers. Node and pytest are only needed for tests.
+Run both suites from the root of this repository. They use fixtures and isolated loopback servers. Playing the game requires neither Node nor pytest.
 
-See [art prompts](ART.md) and the bundled font licenses in [public/fonts](public/fonts/).
+```sh
+node --test ./*.test.mjs
+pytest -q
+```
+
+For a second instance alongside a running game, start a separate server with `python3 server.py --port 7843 --root /path/to/test-projects --data "$(mktemp -d)" --open`. This keeps test progress separate from your save and leaves the GitHub watch off.
+
+See the [trailer and production notes](trailer/README.md), [art prompts](ART.md) and bundled font licenses in [public/fonts](public/fonts/).
