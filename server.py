@@ -22,7 +22,15 @@ from urllib.parse import unquote, urlsplit
 
 
 if __package__:
-    from . import activity, github_issues, inventory, reviews, sessions, survey
+    from . import (
+        activity,
+        github_issues,
+        inventory,
+        reviews,
+        sessions,
+        survey,
+        tailnet,
+    )
 else:
     import activity
     import github_issues
@@ -30,6 +38,7 @@ else:
     import reviews
     import sessions
     import survey
+    import tailnet
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7842
@@ -221,7 +230,9 @@ class MeridianServer(ThreadingHTTPServer):
         fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]]
         | Any
         | None = None,
+        gate: tailnet.Gate | None = None,
     ) -> None:
+        self.gate = gate
         self.state = MeridianState(
             root=root, data=data, scanner=scanner, fetcher=fetcher
         )
@@ -246,6 +257,35 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
     def app(self) -> MeridianServer:
         return self.server  # type: ignore[return-value]
 
+    def parse_request(self) -> bool:
+        self._body_settled = False
+        return super().parse_request()
+
+    def _body_length(self) -> int | None:
+        """Return the size of the body, or None when it cannot be relied on."""
+        sizes = self.headers.get_all("Content-Length", [])
+        if "Transfer-Encoding" in self.headers or len(sizes) > 1:
+            return None
+        size = sizes[0] if sizes else "0"
+        if not (size.isascii() and size.isdigit() and len(size) < 12):
+            return None
+        return int(size) if int(size) <= MAX_JSON_BYTES else None
+
+    def _settle_body(self) -> None:
+        """Clear a body nobody read, or it would be taken for the next request.
+
+        A web page or another account could otherwise hide a request in one that
+        is refused, and the hidden one would look as if it came from this Mac.
+        """
+        if self._body_settled:
+            return
+        self._body_settled = True
+        length = self._body_length()
+        if length is None:
+            self.send_header("Connection", "close")
+        else:
+            self.rfile.read(length)
+
     def _send_bytes(
         self,
         status: int | HTTPStatus,
@@ -255,6 +295,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         head_only: bool = False,
     ) -> None:
         self.send_response(status)
+        self._settle_body()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -306,7 +347,39 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             return None
         return hostname.lower(), port
 
+    def _proxied(self) -> bool:
+        """Tell requests carried by Tailscale Serve from ones made on this Mac.
+
+        Serve passes on whatever Host the visitor sent, even 127.0.0.1. It always
+        sets the forwarding headers itself, so those decide.
+        """
+        return any(
+            name.lower().startswith(("x-forwarded-", "tailscale-", "forwarded"))
+            for name in self.headers
+        )
+
+    def _admitted(self) -> bool:
+        if not self._proxied():
+            return True  # The API still checks for a local Host.
+        host = self._host_parts(self.headers.get("Host"))
+        logins = self.headers.get_all("Tailscale-User-Login", [])
+        return (
+            self.app.gate is not None
+            and host is not None
+            and len(logins) == 1
+            and self.app.gate.admits(host[0], logins[0])
+        )
+
+    def _refuse(self, *, head_only: bool = False) -> None:
+        self._error(
+            HTTPStatus.FORBIDDEN,
+            "Meridian opens only for the Tailscale account signed in on its Mac.",
+            head_only=head_only,
+        )
+
     def _host_allowed(self) -> bool:
+        if self._proxied():
+            return self._admitted()
         actual = self._host_parts(self.headers.get("Host"))
         if actual is None:
             return False
@@ -322,7 +395,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             return False
         origin = self.headers.get("Origin")
         if not origin:
-            return True  # Non-browser clients have no Origin; Host is still checked.
+            # Non-browser clients on this Mac have no Origin; Host is still checked.
+            return not self._proxied()
+        scheme, default_port = ("https", 443) if self._proxied() else ("http", 80)
         try:
             parsed = urlsplit(origin)
             origin_host = parsed.hostname
@@ -331,7 +406,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             return False
         host_parts = self._host_parts(self.headers.get("Host"))
         if (
-            parsed.scheme != "http"
+            parsed.scheme != scheme
             or not origin_host
             or parsed.username
             or parsed.password
@@ -342,7 +417,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         ):
             return False
         host_name, host_port = host_parts
-        return origin_host.lower() == host_name and origin_port == (host_port or 80)
+        return origin_host.lower() == host_name and origin_port == (
+            host_port or default_port
+        )
 
     def _path(self) -> str | None:
         try:
@@ -354,12 +431,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         return path
 
     def _read_json(self) -> Mapping[str, Any] | None:
-        raw_length = self.headers.get("Content-Length")
-        try:
-            length = int(raw_length) if raw_length is not None else -1
-        except ValueError:
-            length = -1
-        if length < 0 or length > MAX_JSON_BYTES:
+        length = self._body_length()
+        if not length:
             self._error(HTTPStatus.BAD_REQUEST, "invalid JSON body length")
             return None
         content_type = (
@@ -371,6 +444,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "Content-Type must be application/json",
             )
             return None
+        self._body_settled = True
         try:
             value = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -505,6 +579,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         self._send_bytes(HTTPStatus.OK, body, content_type, head_only=head_only)
 
     def do_GET(self) -> None:
+        if not self._admitted():
+            self._refuse()
+            return
         path = self._path()
         if path is None:
             self._error(HTTPStatus.BAD_REQUEST, "invalid path")
@@ -514,6 +591,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             self._static(path)
 
     def do_HEAD(self) -> None:
+        if not self._admitted():
+            self._refuse(head_only=True)
+            return
         path = self._path()
         if path is None:
             self._error(HTTPStatus.BAD_REQUEST, "invalid path", head_only=True)
@@ -523,6 +603,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             self._static(path, head_only=True)
 
     def do_POST(self) -> None:
+        if not self._admitted():
+            self._refuse()
+            return
         path = self._path()
         if path is None:
             self._error(HTTPStatus.BAD_REQUEST, "invalid path")
@@ -544,6 +627,7 @@ def create_server(
     static_root: str | os.PathLike[str] | None = None,
     scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
     fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]] | Any | None = None,
+    gate: tailnet.Gate | None = None,
 ) -> MeridianServer:
     return MeridianServer(
         (host, port),
@@ -553,6 +637,7 @@ def create_server(
         static_root=static_root,
         scanner=scanner,
         fetcher=fetcher,
+        gate=gate,
     )
 
 
@@ -569,8 +654,18 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Check personal GitHub progress every five minutes",
     )
+    parser.add_argument(
+        "--tailscale",
+        action="store_true",
+        help="Let your own Tailscale account in through Tailscale Serve",
+    )
     args = parser.parse_args(argv)
-    server = create_server(port=args.port, root=args.root, data=args.data)
+    server = create_server(
+        port=args.port,
+        root=args.root,
+        data=args.data,
+        gate=tailnet.Gate() if args.tailscale else None,
+    )
     if args.watch:
         server.watch.start()
     url = f"http://127.0.0.1:{server.server_port}/"
