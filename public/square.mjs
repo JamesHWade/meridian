@@ -1,28 +1,28 @@
 import { person } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
+import { sceneryFor } from './world.mjs'
 
-// All three paintings share this coordinate system. Origins are on the ground
+// All six paintings share this coordinate system. Origins are on the ground
 // (or on the waterline), so zooming never separates a person from a path.
 export const width = 1672,
   height = 941
 const { sin, cos, PI } = Math
 const clamp = (n) => Math.max(0, Math.min(1, n))
 const fade = (n) => clamp(n) ** 2 * (3 - 2 * clamp(n))
-const art = ['town', 'lemon', 'town', 'lemon', 'blossom', 'lemon']
 export function scenery(place) {
-  return art[place.style]
+  return sceneryFor(place)
 }
 
 export function plots(place, n) {
   const { style } = place
   // Draw from back to front. Keep these keys tied to the map's districts.
   const land = [
-    [18, 'wards', style === 4 ? 4 : 1, 623, 274, 215],
-    [24, 'wards', style === 5 ? 1 : style, 1054, 273, 226, true],
+    [18, 'terraces', style, 623, 274, 224],
+    [24, 'towers', style, 1054, 273, 232, true],
     [12, 'spires', style, 836, 295, 291],
-    n < 3 ? [1, 'guild', 4, 445, 387, 166] : [3, 'wards', style === 5 ? 1 : style, 445, 391, 318],
+    n < 3 ? [1, 'cottages', style, 445, 387, 178] : [3, 'wards', style === 5 ? 1 : style, 445, 391, 318],
     n < 6
-      ? [4, 'guild', 4, 1226, 387, 166, true]
+      ? [4, 'cottages', style, 1226, 387, 178, true]
       : [6, 'wards', style === 4 ? 4 : 3, 1226, 391, 318, true],
   ]
   const names = new Map(milestones(place))
@@ -87,6 +87,7 @@ function line(ctx, x, y, u, v, color, w) {
 // The artwork is packed in six-cell sheets. The small insets keep neighboring
 // pennants and roof tips out of the frame.
 function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
+  if (!images[sheet]) return
   const inset = sheet === 'spires' ? 10 : 0
   const bottom = sheet === 'guild' && cell === 2 ? 47 : 0
   ctx.save()
@@ -182,15 +183,29 @@ function build(ctx, images, plot, progress, time) {
   ctx.restore()
 }
 
-function markets(ctx, images, time, n) {
-  for (const [x, y, tile, size] of [
-    [316, 556, 0, 151],
-    [1355, 556, 1, 154],
-    [1087, 591, 2, 83],
-    [602, 583, 2, 57],
+function markets(ctx, images, time, n, place) {
+  const view = scenery(place)
+  const hasProps = !!images.props
+  const left =
+    hasProps && view === 'blossom'
+      ? ['props', 1, 154, false]
+      : hasProps && (view === 'lemon' || view === 'harbor')
+        ? ['props', 2, 154, false]
+        : ['cargo', 0, 151, false]
+  const right =
+    hasProps && (view === 'citadel' || view === 'skyport')
+      ? ['props', 3, 156, true]
+      : hasProps && view === 'blossom'
+        ? ['props', 1, 154, true]
+        : ['cargo', 1, 154, false]
+  for (const [x, y, sheet, tile, size, flip] of [
+    [316, 556, ...left],
+    [1355, 556, ...right],
+    [1087, 591, 'cargo', 2, 83, false],
+    [602, 583, 'cargo', 2, 57, false],
   ]) {
     shadow(ctx, x, y, size)
-    sprite(ctx, images, 'cargo', tile, x, y, size)
+    sprite(ctx, images, sheet, tile, x, y, size, size, flip)
   }
   // A guild's colors fly over the stalls once the town has its own fleet.
   if (n >= 9) {
@@ -322,17 +337,16 @@ function harbor(ctx, images, trip, incoming) {
     )
   }
   oval(ctx, 0, 0, 108, 12, '#04314cab')
-  const barge = trip.trip % 2
-  const tile = barge ? 4 : 3
-  const w = barge ? 220 : 202
-  const h = barge ? 184 : 192
+  const hull = images.props ? trip.trip % 3 : trip.trip % 2
+  const [sheet, tile, w, h] =
+    hull === 2 ? ['props', 5, 224, 196] : hull === 1 ? ['cargo', 4, 220, 184] : ['cargo', 3, 202, 192]
   ctx.save()
   ctx.scale(1, -0.35)
   ctx.globalAlpha = 0.19
-  sprite(ctx, images, 'cargo', tile, 0, 0, w, h)
+  sprite(ctx, images, sheet, tile, 0, 0, w, h)
   ctx.restore()
   ctx.rotate(0.015 * sin(t * 2.2))
-  sprite(ctx, images, 'cargo', tile, 0, 0, w, h)
+  sprite(ctx, images, sheet, tile, 0, 0, w, h)
   ctx.restore()
 }
 
@@ -381,7 +395,30 @@ function air(ctx, images, place, n, time) {
   }
 }
 
-export function paint(ctx, images, model, time, trip, plot, progress) {
+function drawPings(ctx, pings, time) {
+  for (const ping of pings) {
+    const age = time - ping.born
+    if (age < 0 || age > 0.85) continue
+    const p = age / 0.85
+    const alpha = (1 - p) * (1 - p)
+    ctx.save()
+    ctx.strokeStyle = `rgba(255, 232, 152, ${alpha * 0.9})`
+    ctx.lineWidth = 2.4 * (1 - p * 0.5)
+    ctx.beginPath()
+    ctx.arc(ping.x, ping.y - p * 16, 8 + p * (ping.radius || 28), 0, 2 * PI)
+    ctx.stroke()
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * 2 * PI + p * 0.8
+      const d = 10 + p * (ping.radius || 28) * 1.15
+      const sx = ping.x + cos(a) * d
+      const sy = ping.y - 8 - p * 18 + sin(a) * d * 0.55
+      oval(ctx, sx, sy, 2.5 * (1 - p * 0.5), 2.5 * (1 - p * 0.5), `rgba(255, 246, 198, ${alpha})`)
+    }
+    ctx.restore()
+  }
+}
+
+export function paint(ctx, images, model, time, trip, plot, progress, pings = []) {
   const { place, n, land, routes } = model
   ctx.drawImage(images[scenery(place)], 0, 0, width, height)
   for (let i = 0; i < 140; i++) {
@@ -397,10 +434,19 @@ export function paint(ctx, images, model, time, trip, plot, progress) {
     person(ctx, { x: 407, y: 382, height: 35, facing: 1, time, variant: 7, action: 'hammer' })
     person(ctx, { x: 509, y: 384, height: 37, facing: -1, time, variant: 0, action: 'idle' })
   }
-  markets(ctx, images, time, n)
+  if (n >= 12 && images.props) {
+    shadow(ctx, 836, 356, 108)
+    sprite(ctx, images, 'props', 0, 836, 356, 108)
+  }
+  markets(ctx, images, time, n, place)
   const crowd = pedestrians(n, time, routes.length > 0)
   for (const resident of crowd) person(ctx, resident)
+  if (n >= 36 && images.props) {
+    shadow(ctx, 706, 624, 140)
+    sprite(ctx, images, 'props', 4, 706, 624, 152)
+  }
   if (routes.length) harbor(ctx, images, trip, routes[trip.trip % routes.length].to === model.id)
   air(ctx, images, place, n, time)
+  if (pings.length) drawPings(ctx, pings, time)
   return crowd
 }

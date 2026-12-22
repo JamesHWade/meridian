@@ -502,6 +502,12 @@ nav .active::before {
   width: 100%;
   background: url(art/wonders.webp) no-repeat 0 center/300% auto;
 }
+.sprite.region1 {
+  background-image: url(art/wonders-reach.webp);
+}
+.sprite.region2 {
+  background-image: url(art/wonders-coast.webp);
+}
 .sprite1 {
   background-position: 50% center;
 }
@@ -2447,4 +2453,169 @@ dialog #save-error:not(:empty) {
 
 body:has(#time) .routeList {
   top: 132px;
+}
+
+/* Persistent celebration & feedback layer above the world map */
+#fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+.fxBurst {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--counter, 1));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.fxRing {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid #ffe494;
+  box-shadow: 0 0 14px #ffc857aa, inset 0 0 10px #fff2ba66;
+  animation: fxRingOut 0.9s cubic-bezier(0.18, 0.85, 0.32, 1) forwards;
+}
+.fxBurst.grand .fxRing {
+  width: 96px;
+  height: 96px;
+  border-width: 2.5px;
+  box-shadow: 0 0 24px #ffd464cc, inset 0 0 18px #fff5c888;
+  animation-duration: 1.25s;
+}
+.fxDust {
+  position: absolute;
+  width: 110px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fff1c288, #ffd68033 55%, transparent 72%);
+  animation: fxDustOut 0.95s ease-out forwards;
+}
+.fxPill,
+.fxBanner {
+  position: relative;
+  z-index: 1;
+  background: #0e1d2bf5;
+  border: 1px solid #ffe48c;
+  color: #ffdf95;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 16px;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px #04101a99;
+  animation: float 1.75s cubic-bezier(0.22, 0.9, 0.32, 1) both;
+}
+.fxPill {
+  font: 700 19px Source;
+  padding: 3px 12px;
+}
+.fxBanner {
+  font: 700 14px var(--serif);
+  letter-spacing: 0.04em;
+  color: #fff3cb;
+  background: linear-gradient(145deg, #274857f5, #0e202ef5);
+  border-color: #ffde80;
+  padding: 4px 13px;
+  box-shadow: 0 4px 18px #04101aaa, 0 0 14px #ffc95766;
+  animation-duration: 2.2s;
+}
+.fxMote {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-size: 15px;
+  color: #fff5c6;
+  text-shadow: 0 0 6px #ffb300;
+  opacity: 0;
+  pointer-events: none;
+}
+.fxBurst.grand .fxMote {
+  font-size: 17px;
+  text-shadow: 0 0 9px #ffbe2e;
+}
+@keyframes fxRingOut {
+  0% {
+    opacity: 0.92;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+@keyframes fxDustOut {
+  0% {
+    opacity: 0.9;
+    transform: translateY(10px) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(1.6);
+  }
+}
+
+/* Tactile turn-plan pips & micro-delight cues */
+.turnPips {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.turnPips i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.25px solid #c9ad6a88;
+  background: #0a1824;
+  transition:
+    background-color 0.28s,
+    border-color 0.28s,
+    box-shadow 0.28s,
+    transform 0.28s;
+}
+.turnPips i.planned {
+  border-color: #e5c47a;
+  background: #2b4a5d;
+}
+.turnPips i.done {
+  border-color: #ffe89e;
+  background: #ffd166;
+  box-shadow: 0 0 7px #ffcb52aa;
+  transform: scale(1.12);
+}
+.box:active:not(:disabled) {
+  transform: scale(0.88);
+}
+.craft.affordable {
+  animation: craftInvite 3.2s ease-in-out infinite;
+}
+@keyframes craftInvite {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.14) drop-shadow(0 0 6px #78f0cc66);
+  }
+}
+.victory {
+  border-radius: 6px;
+  margin-top: 4px;
+  background: linear-gradient(90deg, #6e4e184d, #b8882e40, #6e4e184d);
+  border: 1px solid #f0cb7266;
+}
+.victory:hover {
+  background: linear-gradient(90deg, #87601f66, #d09b3859, #87601f66);
+}
+.voyageLink .gauge {
+  height: 4px;
+  margin-top: 5px;
+  min-width: 118px;
 }

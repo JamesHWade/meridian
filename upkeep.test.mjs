@@ -1,0 +1,332 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as G from './public/game.mjs'
+import { applySurvey, lights, realmLight, waive, frontier, household } from './public/upkeep.mjs'
+import { DAY, evidence, kinds } from './public/errands.mjs'
+import { counsel, decree, proclaim } from './public/decrees.mjs'
+
+const NOW = Date.parse('2026-12-21T12:00:00Z')
+const sec = (daysAgo, now = NOW) => Math.floor((now - daysAgo * DAY) / 1000)
+
+// A tidy, recently visited checkout. Tests change only what they are about.
+const tidy = (fields = {}) => ({
+  last: sec(1),
+  mine: sec(1),
+  weeks: Array(12).fill(0),
+  branch: 'main',
+  upstream: 'origin/main',
+  remote: true,
+  behind: 0,
+  loose: { count: 0, oldest: 0, newest: 0, files: [] },
+  unsent: { count: 0, since: 0, branches: [] },
+  idle: { count: 0, since: 0, branches: [] },
+  ...fields,
+})
+function realm(cities) {
+  const inventory = {
+    projects: Object.keys(cities).map((id) => ({ id, name: id, repo: 'player/' + id })),
+    tasks: [],
+  }
+  const game = G.initial(inventory)
+  game.pins = [Object.keys(cities), [], []]
+  const survey = { cities }
+  return {
+    game,
+    survey,
+    inventory,
+    tasks: (now = NOW) => G.catalog(inventory, game, now).tasks,
+    projects: (now = NOW) => G.catalog(inventory, game, now).projects,
+    look: (now = NOW) => applySurvey(game, survey, G.catalog(inventory, game, now).projects, 'player', now),
+    lights: (now = NOW) => lights(game, survey, G.catalog(inventory, game).projects, 'player', now),
+  }
+}
+
+test('a tidy city posts nothing, and work in progress is left alone', () => {
+  const r = realm({
+    tidy: tidy(),
+    busy: tidy({
+      loose: { count: 9, oldest: sec(20), newest: sec(0.1), files: ['a'] },
+      unsent: { count: 2, since: sec(0.2), branches: [] },
+      behind: 4,
+    }),
+  })
+  assert.deepEqual(r.look(), { posted: [], cleared: [], changed: false })
+  assert.equal(r.tasks().size, 0)
+})
+
+test('loose files pay once, when the tree is clean, even if you edit them first', () => {
+  const r = realm({ rill: tidy({ loose: { count: 23, oldest: sec(8), newest: sec(5), files: ['a.md'] } }) })
+  assert.deepEqual(r.look().posted, ['errand:rill/loose'])
+  const t = r.tasks().get('errand:rill/loose')
+  assert.equal(t.title, 'Commit or clear 23 changes')
+  assert.equal(t.bounty, 16)
+  assert.equal(G.complete(r.game, t), false, 'nobody can tick an errand off by hand')
+
+  // Picking the work back up is not finishing it.
+  r.survey.cities.rill.loose = { count: 23, oldest: sec(8), newest: sec(-0.1), files: ['a.md'] }
+  const later = NOW + DAY / 10
+  assert.equal(r.look(later).cleared.length, 0)
+  assert.ok(r.game.errands['errand:rill/loose'])
+
+  r.survey.cities.rill.loose = { count: 0, oldest: 0, newest: 0, files: [] }
+  const { cleared } = r.look(later + 1000)
+  assert.equal(cleared.length, 1)
+  assert.equal(cleared[0].title, 'Put away 23 changes')
+  assert.equal(r.game.gold, 25 + 16)
+  assert.deepEqual(r.look(later + 2000).cleared, [])
+  assert.equal(r.game.gold, 25 + 16)
+})
+
+test('new work does not hide that the old work was committed', () => {
+  const r = realm({ rill: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
+  r.look()
+  const later = NOW + DAY
+  Object.assign(r.survey.cities.rill, {
+    last: sec(0, NOW + DAY / 2),
+    loose: { count: 2, oldest: sec(0, NOW + DAY / 2), newest: sec(0, later), files: [] },
+  })
+  assert.equal(r.look(later).cleared.length, 1)
+  // Touching every file without a commit is not enough.
+  const s = realm({ rill: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
+  s.look()
+  s.survey.cities.rill.loose = { count: 5, oldest: sec(0, NOW + DAY / 2), newest: sec(0, later), files: [] }
+  assert.equal(s.look(later).cleared.length, 0)
+})
+
+test('silence brings the mist, and a commit lifts it for a bounty that grew', () => {
+  const r = realm({ suppose: tidy({ last: sec(102), mine: sec(102) }), graft: tidy({ last: sec(45) }) })
+  assert.equal(r.lights().get('suppose').stage, 'misted')
+  assert.equal(r.lights().get('graft').stage, 'fading')
+  assert.deepEqual(realmLight(r.game, r.lights()), { awake: 2, lit: 0 })
+  r.look()
+  const t = r.tasks().get('errand:suppose/quiet')
+  assert.equal(t.notes, 'No sign of you for 102 days. The mist came in behind you.')
+  assert.ok(t.bounty > r.tasks().get('errand:graft/quiet').bounty)
+  r.survey.cities.suppose.last = sec(0, NOW + DAY)
+  const { cleared } = r.look(NOW + DAY)
+  assert.deepEqual(
+    cleared.map((e) => [e.project, e.errand, e.gold]),
+    [['suppose', 'quiet', t.bounty]],
+  )
+  assert.equal(r.lights(NOW + DAY).get('suppose').stage, 'lit')
+})
+
+test('clearing an old errand counts as a visit, but only pulling does not', () => {
+  const quiet = { last: sec(102), mine: sec(102) }
+  const r = realm({
+    a: tidy({ ...quiet, unsent: { count: 3, since: sec(102), branches: [] } }),
+    b: tidy({ ...quiet, behind: 40 }),
+  })
+  r.look()
+  r.survey.cities.a.unsent = { count: 0, since: 0, branches: [] }
+  r.survey.cities.b.behind = 0
+  const { cleared } = r.look(NOW + 60000)
+  assert.deepEqual(cleared.map((e) => e.project + '/' + e.errand).sort(), ['a/quiet', 'a/unsent', 'b/behind'])
+  assert.ok(r.game.errands['errand:b/quiet'] && !r.game.errands['errand:b/quiet'].done)
+})
+
+test('old branches come five at a time, and only again after the turn ends', () => {
+  const r = realm({ tempest: tidy({ idle: { count: 54, since: sec(300), branches: [] } }) })
+  r.look()
+  const id = 'errand:tempest/idle'
+  assert.equal(r.tasks().get(id).title, 'Finish or delete 5 old branches')
+  r.survey.cities.tempest.idle = { count: 51, since: sec(200), branches: [] }
+  assert.equal(r.look(NOW + 1000).cleared.length, 0)
+  assert.equal(r.tasks().get(id).hint, '2 of 5 to go')
+  assert.match(r.tasks().get(id).clears, /^No more than 49 branches have/)
+  r.survey.cities.tempest.idle = { count: 40, since: sec(200), branches: [] }
+  assert.equal(r.look(NOW + 2000).cleared.length, 1)
+  assert.deepEqual(r.look(NOW + 3000).posted, [])
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.deepEqual(r.look(NOW + 4000).posted, [id])
+  assert.equal(r.game.errands[id].goal, 35)
+})
+
+test('an unreadable checkout neither pays nor posts', () => {
+  const r = realm({ a: tidy({ remote: false }) })
+  r.look()
+  const before = structuredClone(r.game)
+  r.survey.cities.a = { at: 1, error: 'Git did not answer' }
+  assert.equal(r.look(NOW + 1000).changed, false)
+  delete r.survey.cities.a
+  assert.equal(r.look(NOW + 2000).changed, false)
+  assert.deepEqual(r.game, before)
+})
+
+test('resting a city calls off its errands without pay, and waking it posts them again', () => {
+  const r = realm({ a: tidy({ last: sec(200), remote: false }) })
+  assert.equal(r.look().posted.length, 2)
+  G.plan(r.game, r.tasks().get('errand:a/beacon'))
+  r.game.rhythms = { a: 'resting' }
+  assert.equal(r.look(NOW + 1000).cleared.length, 0)
+  assert.deepEqual([r.game.errands, r.game.plan, r.game.gold], [{}, [], 25])
+  assert.equal(r.lights().get('a').stage, 'resting')
+  r.game.rhythms.a = 'quarterly'
+  assert.equal(r.look(NOW + 2000).posted.length, 2)
+})
+
+test('a waived finding stays quiet until it goes away and comes back', () => {
+  const r = realm({ a: tidy({ remote: false }) })
+  r.look()
+  assert.ok(waive(r.game, 'errand:a/beacon'))
+  assert.deepEqual(r.look(NOW + 1000).posted, [])
+  r.survey.cities.a.remote = true
+  r.look(NOW + 2000)
+  r.survey.cities.a.remote = false
+  assert.deepEqual(r.look(NOW + 3000).posted, ['errand:a/beacon'])
+})
+
+test('only cities on the map post errands', () => {
+  const r = realm({ a: tidy({ remote: false }), b: tidy({ remote: false }) })
+  r.game.pins = [['a'], [], []]
+  assert.deepEqual(r.look().posted, ['errand:a/beacon'])
+  r.game.pins = [['b'], [], []]
+  assert.deepEqual(r.look(NOW + 1000).posted, ['errand:b/beacon'])
+  assert.deepEqual(Object.keys(r.game.errands), ['errand:b/beacon'])
+})
+
+test('someone else’s repository rests until you have worked in it', () => {
+  const projects = new Map([
+    ['ragnar', { id: 'ragnar', repo: 'tidyverse/ragnar' }],
+    ['ellmer', { id: 'ellmer', repo: 'tidyverse/ellmer' }],
+    ['mine', { id: 'mine', repo: 'player/mine' }],
+    ['idea', { id: 'idea', founded: NOW - 3 * DAY }],
+  ])
+  const survey = {
+    cities: { ragnar: tidy({ mine: 0 }), ellmer: tidy({ mine: sec(12) }), mine: tidy({ mine: 0 }) },
+  }
+  const seen = lights({ history: [] }, survey, projects, 'Player', NOW)
+  assert.deepEqual(
+    [...seen].map(([id, l]) => [id, l.stage, l.days]),
+    [
+      ['ragnar', 'resting', null],
+      ['ellmer', 'lit', 12],
+      ['mine', 'lit', 1],
+      ['idea', 'lit', 3],
+    ],
+  )
+  assert.equal(household(new Map([...projects, ['x', { repo: 'player/x' }], ['y', { repo: 'player/y' }]]), ''), 'player')
+})
+
+test('errands can be planned orders and count toward a full plan', () => {
+  const r = realm({
+    a: tidy({ remote: false }),
+    b: tidy({ behind: 9 }),
+    c: tidy({ unsent: { count: 1, since: sec(4), branches: [] } }),
+  })
+  r.look()
+  for (const t of r.tasks().values()) assert.ok(G.plan(r.game, t))
+  assert.equal(Object.keys(r.game.copies).length, 0)
+  r.survey.cities.a.remote = true
+  r.survey.cities.b.behind = 0
+  r.survey.cities.c.unsent = { count: 0, since: 0, branches: [] }
+  const { cleared } = r.look(NOW + 1000)
+  assert.deepEqual(cleared.map((e) => e.gold).sort((a, b) => a - b), [10, 16, 35])
+  const { done, gold } = G.report(r.game, r.tasks())
+  assert.deepEqual([done.length, gold], [3, 15])
+  G.endTurn(r.game, r.tasks(), '')
+  assert.deepEqual([r.game.plan, r.game.errands], [[], {}])
+})
+
+test('lit cities send tribute, mist stops it, and an empty turn earns none', () => {
+  const r = realm({ a: tidy(), b: tidy({ last: sec(45) }), c: tidy({ last: sec(90) }) })
+  assert.equal(G.report(r.game, r.tasks(), r.lights()).tribute.gold, 0)
+  G.record(r.game, 'complete', 'Merged', { task: 'x', project: 'a', gold: 10, time: NOW })
+  const { cities, gold } = G.report(r.game, r.tasks(), r.lights()).tribute
+  assert.deepEqual(cities.map((c) => c.gold), [3, 2, 0])
+  assert.equal(gold, 5)
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.equal(r.game.gold, 30)
+  assert.equal(r.game.history[0].gold, 5)
+})
+
+test('a realm with every city lit sends half as much again', () => {
+  const r = realm(Object.fromEntries([...'abcdef'].map((id) => [id, tidy()])))
+  G.record(r.game, 'complete', 'Merged', { task: 'x', project: 'a', gold: 10, time: NOW })
+  const { radiant, gold } = G.tribute(r.game, r.lights())
+  assert.deepEqual([radiant, gold], [true, 27])
+})
+
+test('each decree rewards the work it names, and is fixed once it has paid', () => {
+  const pay = (id, t, wins = []) => {
+    const r = realm({ a: tidy(), b: tidy() })
+    for (const [n, project] of wins.entries())
+      G.record(r.game, 'complete', 'Merged', { task: 'w' + n, project, gold: 10 })
+    assert.ok(proclaim(r.game, id, G.earned(r.game).length))
+    return G.reward(r.game, { id: 't', project: 'a', ...t })
+  }
+  assert.equal(pay('tour', {}), 25)
+  assert.equal(pay('tour', {}, ['a']), 10)
+  assert.equal(pay('focus', {}, ['a']), 15)
+  assert.equal(pay('focus', {}, ['b']), 10)
+  assert.equal(pay('focus', {}, Array(9).fill('a')), 10)
+  assert.equal(pay('roads', { unlocks: ['x'] }), 30)
+  assert.equal(pay('lamps', { source: 'errand', kind: 'quiet', bounty: 40 }), 80)
+  assert.equal(pay('harbor', { source: 'errand', kind: 'loose', bounty: 15 }), 30)
+  assert.equal(pay('harbor', { source: 'errand', kind: 'quiet', bounty: 40 }), 40)
+
+  const r = realm({ a: tidy() })
+  assert.equal(decree(r.game), null)
+  assert.ok(proclaim(r.game, 'tour', 0))
+  assert.ok(proclaim(r.game, 'focus', 0))
+  assert.equal(proclaim(r.game, 'tour', 1), false)
+  assert.equal(proclaim(r.game, 'nonsense', 0), false)
+  G.endTurn(r.game, r.tasks(), '')
+  assert.equal(decree(r.game), null)
+})
+
+test('the fox reads the realm, and rarely gives the same advice twice', () => {
+  const game = { turn: 2 }
+  const first = counsel(game, { misted: 9, errands: 3, roads: 1 })
+  assert.equal(first.length, 3)
+  assert.equal(first[0].id, 'lamps')
+  assert.match(first[0].why, /^9 cities have gone quiet/)
+  assert.equal(counsel({ turn: 3, decree: { id: 'lamps', turn: 2 } }, { misted: 3, errands: 6 })[0].id, 'harbor')
+  assert.equal(counsel(game, {}).length, 3)
+})
+
+test('suggestions keep a place for upkeep beside the main work', () => {
+  const r = realm({ a: tidy({ remote: false, last: sec(200) }), b: tidy({ behind: 9 }) })
+  r.look()
+  const work = (n) => ({ id: 'w' + n, project: 'a', source: 'manual', title: 'w' + n, status: 'todo', priority: 'high' })
+  for (let n = 0; n < 5; n++) r.game.copies['w' + n] = work(n)
+  const kindsOf = (limit) => G.suggest(r.game, r.tasks(), limit).map((t) => t.kind || 'work')
+  assert.deepEqual(kindsOf(3), ['work', 'work', 'quiet'])
+  proclaim(r.game, 'harbor', 0)
+  assert.deepEqual(kindsOf(3), ['work', 'beacon', 'behind'])
+  r.game.decree = null
+  G.plan(r.game, r.tasks().get('errand:a/quiet'))
+  assert.deepEqual(kindsOf(2), ['work', 'work'])
+  r.game.copies = {}
+  assert.deepEqual(kindsOf(2), ['beacon', 'behind'])
+})
+
+test('a busy project without a city is offered the quietest site', () => {
+  const r = realm({ a: tidy(), old: tidy({ last: sec(312) }), new: tidy({ weeks: [...Array(10).fill(0), 47, 5] }) })
+  r.game.pins = [['a', 'old'], [], []]
+  assert.deepEqual(frontier(r.game, r.survey, r.projects(), r.lights()), {
+    project: 'new',
+    commits: 52,
+    slot: 1,
+    replaces: 'old',
+    days: 312,
+  })
+  r.game.pins = [['a'], [], []]
+  assert.equal(frontier(r.game, r.survey, r.projects(), r.lights()), null)
+})
+
+test('every kind of errand can show its evidence and says how it clears', () => {
+  const city = tidy({
+    behind: 9,
+    loose: { count: 14, files: ['a.md', 'b.md'] },
+    unsent: { count: 2, branches: [{ name: 'main', count: 2 }] },
+    idle: { count: 3, branches: [{ name: 'x', at: sec(40), merged: true, subject: 's' }] },
+  })
+  for (const kind of Object.keys(kinds)) {
+    assert.ok(evidence(kind, city, NOW).length, kind)
+    assert.ok(kinds[kind].clears({ goal: 0 }) && kinds[kind].advice)
+  }
+  assert.deepEqual(evidence('loose', city, NOW), ['a.md', 'b.md', 'and 12 more'])
+  assert.deepEqual(evidence('idle', city, NOW), ['x · 40 days ago · already merged', 'and 2 more'])
+  assert.deepEqual(evidence('loose', { error: 'x' }), [])
+})

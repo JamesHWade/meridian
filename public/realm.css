@@ -1,0 +1,537 @@
+/* Mist sits above the buildings and below the nameplates. */
+#mist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mistBank {
+  position: absolute;
+  aspect-ratio: 1.55;
+  transform: translate(-50%, -50%);
+  opacity: var(--thick);
+}
+.mistBank::before,
+.mistBank::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url(art/mist.webp) center/100% 100% no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, #000 48%, transparent 100%);
+  animation: gust 17s ease-in-out infinite alternate;
+}
+.mistBank::after {
+  inset: 8% -10% -12% 6%;
+  scale: -1 1;
+  animation-duration: 26s;
+  animation-direction: alternate-reverse;
+}
+.mistBank.rolling {
+  animation: roll 3.2s ease-out both;
+}
+.mistBank.parting {
+  animation: unveil 2.8s ease-in-out both;
+}
+@keyframes roll {
+  from {
+    opacity: 0;
+    translate: -14% 6%;
+  }
+}
+@keyframes unveil {
+  to {
+    opacity: 0;
+    translate: 9% -16%;
+    scale: 1.35;
+  }
+}
+
+/* Errands hang from the nameplate, like the banners on a Civ city. */
+.pips {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+}
+.pip {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  color: #ffe3a3;
+  font: 700 12px Source;
+  background: radial-gradient(circle at 35% 25%, #4c5f70, #14283a 70%);
+  border: 1.5px solid #d9b169;
+  box-shadow: 0 2px 5px #04111caa;
+}
+.pip:hover {
+  transform: translateY(-2px) scale(1.12);
+}
+.pip.quiet,
+.seal.quiet {
+  color: #eef6ff;
+  border-color: #cfe0f0;
+  background: radial-gradient(circle at 35% 25%, #9db4ca, #3c5872 75%);
+}
+.pip.beacon,
+.seal.beacon {
+  background: radial-gradient(circle at 35% 25%, #a4553f, #4a1f1c 75%);
+}
+.site.misted .plate,
+.site.fading .plate {
+  border-color: #b9c7d3;
+}
+.site.misted .plate {
+  background: linear-gradient(180deg, #46596b, #2a3c4d 55%, #2c3e4e);
+}
+
+.realmLight svg {
+  color: #ffd27a;
+  filter: drop-shadow(0 0 5px #ffb84788);
+}
+.realmLight small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.endturn .income {
+  font: 700 13px Source;
+  letter-spacing: 0;
+  padding: 2px 8px;
+  border-radius: 20px;
+  color: #ffe9b6;
+  background: #4a3413;
+}
+
+/* The standing decree stays in view while you work. */
+.edict {
+  width: 100%;
+  height: 30px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 15px;
+  white-space: nowrap;
+  font-size: 14px;
+  background: linear-gradient(90deg, #7a551f7a, #2c3a4533);
+  border-bottom: 1px solid var(--line);
+}
+.edict svg,
+.edict strong {
+  color: var(--bright);
+}
+.edict small {
+  margin-left: auto;
+  color: #c9d3d6;
+  font-size: 13px;
+}
+
+.seal {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #ffe3a3;
+  border: 1.5px solid #d9b169;
+  background: radial-gradient(circle at 35% 25%, #4c5f70, #14283a 70%);
+}
+.seal.artSeal {
+  width: 48px;
+  height: 48px;
+  overflow: visible;
+  position: relative;
+}
+.seal.artSeal b {
+  display: block;
+  width: 46px;
+  height: 46px;
+  background: url(art/errands.webp) no-repeat 0 0 / 300% 200%;
+  filter: drop-shadow(0 2px 3px #04111caa);
+}
+.errands {
+  display: grid;
+  gap: 8px;
+}
+.errand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1px solid #d6ae6840;
+  background: linear-gradient(110deg, #3f556b4d, #1f35442e);
+}
+.errandMain {
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.errand strong,
+.errand small {
+  display: block;
+}
+.errand strong {
+  color: #fff1cf;
+}
+.errand small {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.3;
+}
+.errand.done {
+  opacity: 0.7;
+}
+.bounty {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--bright);
+  font-weight: 700;
+}
+.standing {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.standing > :is(div, p) {
+  flex: 1;
+  min-width: 0;
+}
+.standing strong {
+  display: block;
+  color: #ffebbf;
+}
+.standing.misted strong,
+.standing.fading strong {
+  color: #cfe0f0;
+}
+.rhythm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 24px;
+}
+.spark b {
+  width: 5px;
+  border-radius: 1px;
+  background: linear-gradient(#ffd98d, #c8923f);
+}
+.spark b.none {
+  background: #73869555;
+}
+.contented {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  color: #cfe3cf;
+}
+
+/* Projects double as the ledger of the realm. */
+.card {
+  position: relative;
+}
+.card .vital {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+.card .spark {
+  height: 18px;
+}
+.card .spark b {
+  width: 4px;
+}
+.card .state {
+  font-size: 13px;
+}
+.card.misted .state,
+.card.fading .state {
+  color: #cfe0f0;
+}
+.card .worth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  color: var(--bright);
+  font-size: 14px;
+  font-weight: 700;
+}
+.frontier {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  border-radius: 8px;
+  border: 1px solid #d6ae6866;
+  background: linear-gradient(100deg, #6a4a1f55, #2c3a4544);
+}
+.frontier img {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+}
+.frontier p {
+  flex: 1;
+}
+
+/* Council and dawn. */
+.decrees {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+}
+.decrees article {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+  padding: 24px 15px 17px;
+  border-radius: 9px;
+  border: 1px solid #e6c77c47;
+  background: radial-gradient(ellipse at 50% 12%, #3e596f, #142736 68%);
+  transition: transform 0.2s;
+}
+.decrees article:hover {
+  transform: translateY(-3px);
+}
+.decrees .favored {
+  border-color: #ffdf92;
+  box-shadow: 0 0 22px #ffc65c2e;
+}
+.decrees .seal {
+  width: 62px;
+  height: 62px;
+}
+.advisorMedallion {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 2px solid #e4bd6d;
+  background: radial-gradient(circle at 50% 35%, #446982, #112436 72%);
+  box-shadow:
+    inset 0 0 0 3px #0c1f2e,
+    0 5px 14px #04121d99;
+  overflow: hidden;
+  flex: none;
+}
+.decrees .favored .advisorMedallion {
+  border-color: #ffe399;
+  box-shadow:
+    inset 0 0 0 3px #0c1f2e,
+    0 0 18px #ffc95c44,
+    0 5px 14px #04121d99;
+}
+.advisorMedallion img {
+  width: 106%;
+  height: 106%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 3px 5px #04111c99);
+}
+.storyBanner {
+  position: relative;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid #d9b56e66;
+  box-shadow: 0 5px 18px #04132099;
+  height: clamp(118px, 21vh, 185px);
+  background: #0d2131;
+}
+.storyBanner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+}
+.storyBanner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 52%, #091722cc 100%);
+}
+.advisorBar {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 10px 15px;
+  border-radius: 9px;
+  border: 1px solid #d6ae6852;
+  background: linear-gradient(105deg, #2d4d635c, #13283844);
+}
+.advisorBar img {
+  width: 68px;
+  height: 68px;
+  flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px #041320aa);
+}
+.advisorBar > div {
+  flex: 1;
+  min-width: 0;
+}
+.advisorBar p {
+  color: #d6e2e6;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.decrees p {
+  font-size: 15px;
+}
+.decrees .counsel {
+  flex: 1;
+  color: var(--muted);
+  font-size: 14px;
+}
+.decrees button {
+  width: 100%;
+}
+.ribbon {
+  position: absolute;
+  top: -10px;
+  padding: 2px 12px;
+  border-radius: 20px;
+  color: #3a2508;
+  background: var(--gild);
+  font-weight: 700;
+  font-size: 13px;
+}
+.caravans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.caravan {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px 4px 5px;
+  border-radius: 20px;
+  font-size: 14px;
+  background: #33495c80;
+  border: 1px solid #d6ae6838;
+}
+.caravan .crest {
+  width: 22px;
+  height: 25px;
+}
+.caravan b {
+  color: var(--bright);
+}
+.caravan.misted {
+  color: #9fb0bd;
+  background: #5f758833;
+  border-color: #b9c7d333;
+}
+.caravan.misted b {
+  color: #b9c7d3;
+}
+.dawn .caravan {
+  animation: arrive 0.5s ease-out both;
+  animation-delay: calc(0.15s + var(--n) * 0.07s);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+.purse {
+  font-size: 17px;
+}
+.purse strong {
+  color: var(--bright);
+  font-size: 24px;
+}
+.evidence {
+  margin: 0;
+  padding: 11px 14px;
+  list-style: none;
+  border-radius: 7px;
+  background: #071521a6;
+  font:
+    13px/1.6 ui-monospace,
+    Menlo,
+    monospace;
+  color: #cfdbe2;
+  overflow-wrap: anywhere;
+}
+.townMist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    url(art/mist.webp) 0 20%/70% 60% no-repeat,
+    url(art/mist.webp) 100% 60%/75% 60% no-repeat,
+    linear-gradient(#b8cad83d, #9fb6c84d);
+  opacity: 0.6;
+  animation: gust 23s ease-in-out infinite alternate;
+}
+.townMist.fading {
+  opacity: 0.3;
+}
+
+@media (max-width: 680px) {
+  /* Renown gives way to the lantern. It still leads the Chronicle. */
+  .economy .resource[data-act='chronicle'] {
+    display: none;
+  }
+  .economy .resource[data-act='chronicle'] + .resource::before {
+    margin-left: 0;
+  }
+  .decrees {
+    grid-template-columns: 1fr;
+  }
+  .pip {
+    width: 23px;
+    height: 23px;
+  }
+  /* The turn dock covers the ground below the southern cities. */
+  .low .pips {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .low:has(.cityLevel) .pips {
+    bottom: calc(100% + 27px);
+  }
+  .standing > div {
+    flex-basis: 100%;
+  }
+  .frontier {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mistBank,
+  .mistBank::before,
+  .mistBank::after,
+  .townMist,
+  .dawn .caravan {
+    animation: none;
+  }
+  .mistBank.parting {
+    display: none;
+  }
+}

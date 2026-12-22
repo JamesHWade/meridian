@@ -33,6 +33,15 @@
 .addition .wards {
   background-image: url(art/wards.webp);
 }
+.addition .cottages {
+  background-image: url(art/cottages.webp);
+}
+.addition .terraces {
+  background-image: url(art/terraces.webp);
+}
+.addition .towers {
+  background-image: url(art/towers.webp);
+}
 .addition .guild {
   background-image: url(art/guild.webp);
 }

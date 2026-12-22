@@ -27,6 +27,35 @@ export function goods(id) {
     ]
   )
 }
+const wareCells = new Map(
+  Object.entries({
+    'Star charts': 0,
+    Instruments: 0,
+    'Brass scales': 0,
+    'Blown glass': 1,
+    Porcelain: 1,
+    Miniatures: 1,
+    'Sealed letters': 2,
+    'Printing blocks': 2,
+    Silk: 3,
+    Sailcloth: 3,
+    Wool: 3,
+    Spices: 4,
+    Saffron: 4,
+    Indigo: 4,
+    Tea: 4,
+    Saplings: 5,
+    Honey: 5,
+  }),
+)
+export const wareCell = (good) => wareCells.get(good) ?? 4
+export function speakerCell(person, place) {
+  if (person.action === 'sell') return 0
+  if (person.action === 'hammer') return 1
+  if (person.action === 'carry') return 2
+  if (place.style === 4 && person.variant % 2) return 4
+  return [3, 5, 0, 1, 2, 4][person.variant % 6]
+}
 
 export function townModel(game, tasks, projects, id) {
   const place = site(game, id)
@@ -44,8 +73,9 @@ export function townModel(game, tasks, projects, id) {
     routes: tradeRoutes(game, tasks, projects, id),
     next: future(place, n),
     current: milestone(place, n),
-    open: [...tasks.values()].filter((t) => t.project === id && !t.archived && t.status !== 'done')
-      .length,
+    open: [...tasks.values()].filter(
+      (t) => t.project === id && !t.archived && t.status !== 'done' && t.source !== 'errand',
+    ).length,
   }
 }
 
@@ -55,7 +85,8 @@ const imagesByName = new Map()
 async function loadArt(place) {
   const images = {}
   await Promise.all(
-    [scenery(place), 'guild', 'spires', 'wards', 'cargo'].map(async (name) => {
+    [scenery(place), 'guild', 'spires', 'wards', 'cargo', 'cottages', 'terraces', 'towers', 'props'].map(
+      async (name) => {
       if (!imagesByName.has(name)) {
         const img = new Image()
         img.src = 'art/' + name + '.webp'
@@ -87,8 +118,11 @@ export function visitTown({
   projectName,
   crest,
   chime,
+  sound,
   back,
   atSea,
+  stage = () => '',
+  gossip = () => [],
 }) {
   const name = esc(projectName(id))
   let model = townModel(game, tasks, projects, id)
@@ -109,6 +143,7 @@ export function visitTown({
     `
     <div class="square">
       <canvas aria-label="The market square and quay of ${name}"></canvas>
+      <div class="townMist" aria-hidden="true" hidden></div>
       <div class="townLoading" role="status">Approaching ${name}…</div>
       <div class="townCamera frame">
         ${local('in', icon('plus', 19), 'Zoom in')}
@@ -159,9 +194,14 @@ export function visitTown({
     visible = model,
     follow = false,
     targetX = width / 2,
-    fromX = width / 2
+    fromX = width / 2,
+    pings = [],
+    hammerBeat = -1
 
   function labels() {
+    const haze = $('.townMist')
+    haze.hidden = !['misted', 'fading'].includes(stage())
+    haze.classList.toggle('fading', stage() === 'fading')
     $('.townName small').textContent =
       'Level ' +
       (1 + Math.floor(model.n / 3)) +
@@ -190,15 +230,25 @@ export function visitTown({
     start = time
     duration = all ? 3.6 : 6.5
     currentWork = null
+    hammerBeat = -1
   }
   function works() {
     if (queue.length && time - start >= duration) {
       queue.shift()
       start = time
-      chime([440, 659, 880], 0.33)
+      hammerBeat = -1
+      if (sound) sound.play('milestone')
+      else chime([440, 659, 880], 0.33)
     }
     const plot = queue[0]
     const progress = plot ? Math.min(1, (time - start) / duration) : 1
+    if (plot && progress < 0.88 && !paused) {
+      const beat = Math.floor((time - start) / 0.56)
+      if (beat > hammerBeat) {
+        hammerBeat = beat
+        sound?.play('townHammer', { step: beat, pan: (plot.x / width) * 1.2 - 0.6 })
+      }
+    }
     const [at, target] = model.next,
       left = at - model.n
     const previous = model.current?.[0] || 0
@@ -245,10 +295,19 @@ export function visitTown({
         : kind === 'activity' && event
           ? `<small>Latest work in ${esc(projectName(from))}</small>${/^https:\/\/github\.com\//i.test(event.url) ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${esc(event.title)} ${icon('out', 14)}</a>` : tasks.has(event.task) ? link(tasks.get(event.task)) : esc(event.title)}`
           : ''
+    const cargo = goods(from)
+    const cell = wareCell(cargo)
+    const pos = `${(cell % 3) * 50}% ${cell >= 3 ? 100 : 0}%`
     manifest.innerHTML = `
       <div>${icon('anchor', 18)} Cargo manifest ${local('dismiss', icon('cross', 18), 'Close manifest')}</div>
-      <strong>${esc(projectName(from))} → ${esc(projectName(to))}</strong>
-      <p>${goods(from)} · ${kind === 'dependency' ? 'Project route' : kind === 'activity' ? 'Merchant voyage inspired by completed work' : 'Coastal voyage'}</p>
+      <div class="manifestArt">
+        <img class="harborKeeper" src="art/harbormaster.webp" alt="" draggable="false">
+        <div>
+          <strong>${esc(projectName(from))} → ${esc(projectName(to))}</strong>
+          <p>${cargo} · ${kind === 'dependency' ? 'Project route' : kind === 'activity' ? 'Merchant voyage inspired by completed work' : 'Coastal voyage'}</p>
+        </div>
+        <span class="wareBadge" aria-hidden="true" style="background-position:${pos}"></span>
+      </div>
       ${work}
       ${button('town', 'Visit ' + esc(projectName(partner)) + icon('right', 16), 'gold', partner)}`
     manifest.hidden = false
@@ -326,7 +385,8 @@ export function visitTown({
     const dx = canvas.width / w,
       dy = canvas.height / h
     ctx.setTransform(dx * sx, 0, 0, dy * sy, dx * (w / 2 - x * sx), dy * (h / 2 - y * sy))
-    crowd = paint(ctx, images, visible, time, trip, plot, progress)
+    pings = pings.filter((p) => time - p.born <= 0.85)
+    crowd = paint(ctx, images, visible, time, trip, plot, progress, pings)
     trade(trip)
   }
   function tick(now) {
@@ -354,10 +414,14 @@ export function visitTown({
     b.setAttribute('aria-label', b.title)
     schedule()
   }
-  function say(text, x, y) {
+  function say(text, x, y, speaker = -1) {
     clearTimeout(speechTimer)
     balloon.hidden = false
-    balloon.textContent = text
+    balloon.classList.toggle('withPortrait', speaker >= 0)
+    if (speaker >= 0) {
+      const pos = `${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
+      balloon.innerHTML = `<span class="speakerPortrait" aria-hidden="true" style="background-position:${pos}"></span><span>${esc(text)}</span>`
+    } else balloon.textContent = text
     const half = balloon.offsetWidth / 2 + 5
     balloon.style.left =
       Math.min(view.w - half, Math.max(half, view.w / 2 + (x - view.x) * view.sx)) + 'px'
@@ -365,18 +429,43 @@ export function visitTown({
       Math.max(balloon.offsetHeight + 12, view.h / 2 + (y - view.y) * view.sy - 8) + 'px'
     speechTimer = setTimeout(() => (balloon.hidden = true), 3600)
   }
-  function select(x, y) {
-    if (!manifest.hidden) return hideManifest()
+  function hitTest(x, y) {
     const trip = voyageFrame(sailing)
     if (route && Math.abs(x - trip.x) < 113 && y > trip.y - 151 && y < trip.y + 16)
-      return revealManifest()
+      return { kind: 'ship', trip }
     const person = crowd
       .slice()
       .reverse()
       .find((p) => Math.hypot(x - p.x, y - p.y + p.height / 2) < p.height * 0.68)
-    if (person) {
+    if (person) return { kind: 'person', person }
+    const plot = visible.land.find(
+      (b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8,
+    )
+    if (plot) return { kind: 'plot', plot }
+    return null
+  }
+  function ping(x, y, radius = 26) {
+    pings.push({ x, y, born: time, radius })
+    if (paused) draw()
+  }
+  function select(x, y) {
+    if (!manifest.hidden) return hideManifest()
+    const hit = hitTest(x, y)
+    if (hit?.kind === 'ship') {
+      sound?.play('townShip')
+      ping(hit.trip.x, hit.trip.y - 54, 42)
+      return revealManifest()
+    }
+    if (hit?.kind === 'person') {
+      const { person } = hit
+      sound?.play('townTap', { variant: person.variant })
+      ping(person.x, person.y - person.height * 0.72, 22)
+      const rumors = gossip()
       const line =
-        person.action === 'carry' && route
+        // Half the square talks of what the city needs. The rest talk shop.
+        rumors.length && person.variant % 2
+          ? rumors[Math.floor(person.variant / 2) % rumors.length]
+          : person.action === 'carry' && route
           ? goods(route.from) + ' for the market!'
           : person.action === 'sell'
             ? 'Fresh from the morning market!'
@@ -392,14 +481,27 @@ export function visitTown({
                   'Meet me at the compass rose.',
                   model.n ? 'We built this place together.' : 'Every city starts with one cottage.',
                 ][person.variant % 4]
-      return say(line, person.x, person.y - person.height)
+      return say(line, person.x, person.y - person.height, speakerCell(person, model.place))
     }
-    const plot = visible.land.find(
-      (b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8,
-    )
-    if (plot) return say(plot.name + ' · ' + model.events[plot.at - 1].title, x, y)
+    if (hit?.kind === 'plot') {
+      const { plot } = hit
+      sound?.play('townTap', { variant: plot.at })
+      ping(plot.x, plot.y - plot.size * 0.45, 38)
+      return say(plot.name + ' · ' + model.events[plot.at - 1].title, x, y)
+    }
     balloon.hidden = true
   }
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!view || e.buttons) return
+      const r = canvas.getBoundingClientRect()
+      const sx = view.x + (e.clientX - r.left - view.w / 2) / view.sx
+      const sy = view.y + (e.clientY - r.top - view.h / 2) / view.sy
+      canvas.style.cursor = hitTest(sx, sy) ? 'pointer' : ''
+    },
+    { signal },
+  )
   const camera = lens(
     canvas,
     (v) => {
@@ -429,11 +531,15 @@ export function visitTown({
       buildSequence(true)
       play(true)
     }
-    if (key === 'cargo') revealManifest()
+    if (key === 'cargo') {
+      if (manifest.hidden && route) sound?.play('townShip')
+      revealManifest()
+    }
     if (key === 'dismiss') hideManifest()
     if (key === 'next') {
       manifest.hidden = true
       sailing = (Math.floor(sailing / voyageLength) + 1) * voyageLength + (paused ? 10 : 5.8)
+      sound?.play('steer')
       draw()
       control('next')?.focus({ preventScroll: true })
     }

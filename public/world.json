@@ -1,0 +1,1035 @@
+{
+  "version": 1,
+  "music": {
+    "crownlands": [
+      "audio/crownlands.mp3",
+      "audio/crownlands-02.mp3",
+      "audio/crownlands-03.mp3"
+    ],
+    "skyreach": [
+      "audio/skyreach.mp3",
+      "audio/skyreach-02.mp3",
+      "audio/skyreach-03.mp3"
+    ],
+    "coast": [
+      "audio/coast.mp3",
+      "audio/coast-02.mp3",
+      "audio/coast-03.mp3"
+    ],
+    "sea": [
+      "audio/sea.mp3",
+      "audio/sea-02.mp3",
+      "audio/sea-03.mp3"
+    ],
+    "town": [
+      "audio/town.mp3",
+      "audio/town-02.mp3",
+      "audio/town-03.mp3"
+    ]
+  },
+  "seasons": [
+    {
+      "name": "Spring",
+      "mote": "#fff2be",
+      "glint": "#d9fbf5"
+    },
+    {
+      "name": "Summer",
+      "mote": "#ffe5a1",
+      "glint": "#e8fff8"
+    },
+    {
+      "name": "Autumn",
+      "mote": "#f1a45e",
+      "glint": "#d5f5e9"
+    },
+    {
+      "name": "Winter",
+      "mote": "#eaf7ff",
+      "glint": "#efffff"
+    }
+  ],
+  "wonders": [
+    {
+      "name": "Observatory",
+      "cost": 40,
+      "effect": "Earn 5 extra gold on the first task you finish each turn."
+    },
+    {
+      "name": "Guildhall",
+      "cost": 55,
+      "effect": "Earn 5 extra gold when you finish work in a new city after the first each turn."
+    },
+    {
+      "name": "Sunspire",
+      "cost": 75,
+      "effect": "Collect 20 extra gold for finishing a full three-task plan."
+    }
+  ],
+  "styles": [
+    {
+      "tower": "Celestial Palace",
+      "borough": "Jade Quarter",
+      "traffic": 0,
+      "scenery": "town"
+    },
+    {
+      "tower": "Star Academy",
+      "borough": "Scholars’ Court",
+      "traffic": 1,
+      "scenery": "skyport"
+    },
+    {
+      "tower": "Lion Keep",
+      "borough": "The Ramparts",
+      "traffic": 0,
+      "scenery": "citadel"
+    },
+    {
+      "tower": "Clock Hall",
+      "borough": "Market Square",
+      "traffic": 1,
+      "scenery": "lemon"
+    },
+    {
+      "tower": "Lantern Temple",
+      "borough": "Cherry Gardens",
+      "traffic": 2,
+      "scenery": "blossom"
+    },
+    {
+      "tower": "Sun Beacon",
+      "borough": "Old Quay",
+      "traffic": 3,
+      "scenery": "harbor"
+    }
+  ],
+  "vehicles": [
+    "Skyship",
+    "Festival balloon",
+    "Dragon kite",
+    "Treasure fleet"
+  ],
+  "festivals": [
+    "Festival of lights",
+    "Balloon carnival",
+    "Festival of stars",
+    "Flight of dragons"
+  ],
+  "regions": [
+    {
+      "id": "crownlands",
+      "name": "The Crownlands",
+      "art": "kingdom",
+      "wonderSheet": "wonders",
+      "music": "crownlands",
+      "defaultScenery": "town",
+      "plots": [
+        [
+          36.7,
+          26
+        ],
+        [
+          73.5,
+          48
+        ],
+        [
+          72.3,
+          88
+        ]
+      ],
+      "slots": [
+        {
+          "city": "heron",
+          "site": [
+            51.5,
+            53.6
+          ],
+          "style": 0,
+          "scenery": "town",
+          "keep": [
+            51.5,
+            44.7,
+            19
+          ],
+          "west": [
+            39.3,
+            43.3,
+            10.5
+          ],
+          "east": [
+            64,
+            43.6,
+            10
+          ],
+          "lane": [
+            61.7,
+            25.5,
+            7.8
+          ]
+        },
+        {
+          "city": "graft",
+          "site": [
+            21.2,
+            30
+          ],
+          "style": 1,
+          "scenery": "skyport",
+          "keep": [
+            20.4,
+            24.1,
+            10.3
+          ],
+          "west": [
+            13.8,
+            27,
+            7.6
+          ],
+          "east": [
+            27.1,
+            26,
+            8.2
+          ],
+          "lane": [
+            29.3,
+            18,
+            5.5
+          ]
+        },
+        {
+          "city": "deputy",
+          "site": [
+            79.7,
+            29
+          ],
+          "style": 2,
+          "scenery": "citadel",
+          "keep": [
+            80.7,
+            23.5,
+            11
+          ],
+          "west": [
+            72.4,
+            26,
+            8.2
+          ],
+          "east": [
+            88.3,
+            24,
+            8
+          ],
+          "lane": [
+            69,
+            17.5,
+            6.6
+          ]
+        },
+        {
+          "city": "dsprrr",
+          "site": [
+            22.5,
+            62.5
+          ],
+          "style": 3,
+          "scenery": "lemon",
+          "keep": [
+            20.9,
+            55.3,
+            10.2
+          ],
+          "west": [
+            13.6,
+            56.7,
+            8.6
+          ],
+          "east": [
+            27.9,
+            54.2,
+            8.4
+          ],
+          "lane": [
+            10.5,
+            44,
+            5.4
+          ]
+        },
+        {
+          "city": "kilnhouse",
+          "site": [
+            88,
+            56
+          ],
+          "style": 4,
+          "scenery": "blossom",
+          "keep": [
+            88,
+            52.4,
+            14.3
+          ],
+          "west": [
+            81.5,
+            54,
+            9
+          ],
+          "east": [
+            94.8,
+            53.5,
+            8.6
+          ],
+          "lane": [
+            80.7,
+            40.7,
+            9.4
+          ]
+        },
+        {
+          "city": "millrace",
+          "site": [
+            57,
+            87
+          ],
+          "style": 5,
+          "scenery": "harbor",
+          "keep": [
+            58.6,
+            79,
+            11.5
+          ],
+          "west": [
+            51,
+            81.4,
+            8.6
+          ],
+          "east": [
+            65,
+            82,
+            9
+          ],
+          "lane": [
+            42.6,
+            85.4,
+            8.5
+          ]
+        }
+      ],
+      "atmosphere": {
+        "water": [
+          [
+            0.67,
+            0.82,
+            0.31,
+            0.17
+          ],
+          [
+            0.49,
+            0.73,
+            0.17,
+            0.18
+          ],
+          [
+            0.49,
+            0.53,
+            0.045,
+            0.19
+          ],
+          [
+            0.72,
+            0.56,
+            0.05,
+            0.19
+          ]
+        ],
+        "sparkles": [
+          [
+            0.5,
+            0.44
+          ],
+          [
+            0.22,
+            0.27
+          ],
+          [
+            0.75,
+            0.25
+          ],
+          [
+            0.85,
+            0.55
+          ],
+          [
+            0.59,
+            0.76
+          ]
+        ],
+        "flocks": 2
+      }
+    },
+    {
+      "id": "skyreach",
+      "name": "The Skyreach",
+      "art": "reach",
+      "wonderSheet": "wonders-reach",
+      "music": "skyreach",
+      "defaultScenery": "skyport",
+      "plots": [
+        [
+          35,
+          27
+        ],
+        [
+          71,
+          52
+        ],
+        [
+          41,
+          78
+        ]
+      ],
+      "slots": [
+        {
+          "city": "tempest",
+          "site": [
+            51,
+            48
+          ],
+          "style": 1,
+          "scenery": "skyport",
+          "keep": [
+            50,
+            38.6,
+            16
+          ],
+          "west": [
+            37.9,
+            38.9,
+            10.7
+          ],
+          "east": [
+            62.5,
+            39.6,
+            10.7
+          ],
+          "lane": [
+            61.9,
+            23.5,
+            7.4
+          ]
+        },
+        {
+          "city": "scans",
+          "site": [
+            20,
+            26
+          ],
+          "style": 2,
+          "scenery": "citadel",
+          "keep": [
+            20.6,
+            22.3,
+            10.7
+          ],
+          "west": [
+            14.4,
+            23.6,
+            7.1
+          ],
+          "east": [
+            25.9,
+            24.6,
+            7.5
+          ],
+          "lane": [
+            31,
+            17.5,
+            7
+          ]
+        },
+        {
+          "city": "suppose",
+          "site": [
+            80,
+            24
+          ],
+          "style": 0,
+          "scenery": "skyport",
+          "keep": [
+            81.7,
+            20.8,
+            9.8
+          ],
+          "west": [
+            74.1,
+            21,
+            7.9
+          ],
+          "east": [
+            88.7,
+            20,
+            8.2
+          ],
+          "lane": [
+            68,
+            18,
+            6
+          ]
+        },
+        {
+          "city": "ellmer",
+          "site": [
+            20,
+            61
+          ],
+          "style": 3,
+          "scenery": "lemon",
+          "keep": [
+            19.8,
+            54.7,
+            10.3
+          ],
+          "west": [
+            11.8,
+            56.1,
+            8.7
+          ],
+          "east": [
+            26.1,
+            55,
+            7.5
+          ],
+          "lane": [
+            30,
+            46,
+            6
+          ]
+        },
+        {
+          "city": "shinychat",
+          "site": [
+            87,
+            60
+          ],
+          "style": 0,
+          "scenery": "skyport",
+          "keep": [
+            88.4,
+            52.6,
+            11.3
+          ],
+          "west": [
+            80.7,
+            56,
+            8.7
+          ],
+          "east": [
+            94.5,
+            53.3,
+            8.3
+          ],
+          "lane": [
+            77,
+            45,
+            6
+          ]
+        },
+        {
+          "city": "rill",
+          "site": [
+            57,
+            89
+          ],
+          "style": 5,
+          "scenery": "harbor",
+          "keep": [
+            54.4,
+            76,
+            12.8
+          ],
+          "west": [
+            47.2,
+            79.8,
+            9
+          ],
+          "east": [
+            61.8,
+            81.2,
+            9
+          ],
+          "lane": [
+            71,
+            88,
+            8.4
+          ]
+        }
+      ],
+      "atmosphere": {
+        "water": [
+          [
+            0.6,
+            0.26,
+            0.24,
+            0.15
+          ],
+          [
+            0.39,
+            0.5,
+            0.14,
+            0.18
+          ],
+          [
+            0.63,
+            0.68,
+            0.22,
+            0.17
+          ],
+          [
+            0.73,
+            0.88,
+            0.22,
+            0.12
+          ],
+          [
+            0.18,
+            0.28,
+            0.12,
+            0.17
+          ]
+        ],
+        "sparkles": [
+          [
+            0.5,
+            0.43
+          ],
+          [
+            0.2,
+            0.23
+          ],
+          [
+            0.78,
+            0.23
+          ],
+          [
+            0.86,
+            0.55
+          ],
+          [
+            0.57,
+            0.78
+          ]
+        ],
+        "flocks": 2
+      }
+    },
+    {
+      "id": "coast",
+      "name": "The Azure Coast",
+      "art": "coast",
+      "wonderSheet": "wonders-coast",
+      "music": "coast",
+      "defaultScenery": "lemon",
+      "plots": [
+        [
+          37,
+          25
+        ],
+        [
+          73,
+          45
+        ],
+        [
+          74,
+          82
+        ]
+      ],
+      "slots": [
+        {
+          "city": "measure",
+          "site": [
+            51,
+            53
+          ],
+          "style": 1,
+          "scenery": "lemon",
+          "keep": [
+            51.4,
+            39.9,
+            16.6
+          ],
+          "west": [
+            39,
+            45,
+            11.2
+          ],
+          "east": [
+            63.1,
+            42.4,
+            10.4
+          ],
+          "lane": [
+            62.3,
+            27.2,
+            7.8
+          ]
+        },
+        {
+          "city": "measure.sec",
+          "site": [
+            21,
+            28
+          ],
+          "style": 1,
+          "scenery": "lemon",
+          "keep": [
+            21.6,
+            21.5,
+            10.8
+          ],
+          "west": [
+            13.1,
+            22.9,
+            8.5
+          ],
+          "east": [
+            27.8,
+            23.5,
+            8
+          ],
+          "lane": [
+            30,
+            16,
+            6.4
+          ]
+        },
+        {
+          "city": "measure-service",
+          "site": [
+            80,
+            30
+          ],
+          "style": 5,
+          "scenery": "harbor",
+          "keep": [
+            78,
+            21,
+            10.9
+          ],
+          "west": [
+            71.3,
+            23.8,
+            8.4
+          ],
+          "east": [
+            86.5,
+            23.5,
+            9.6
+          ],
+          "lane": [
+            92,
+            34.2,
+            7
+          ]
+        },
+        {
+          "city": "ragnar",
+          "site": [
+            19,
+            60
+          ],
+          "style": 0,
+          "scenery": "lemon",
+          "keep": [
+            17.1,
+            51.3,
+            11.4
+          ],
+          "west": [
+            10.2,
+            52.5,
+            8.8
+          ],
+          "east": [
+            24,
+            53,
+            8.2
+          ],
+          "lane": [
+            27.8,
+            42,
+            5.6
+          ]
+        },
+        {
+          "city": "vitals",
+          "site": [
+            88,
+            56
+          ],
+          "style": 1,
+          "scenery": "lemon",
+          "keep": [
+            89.3,
+            48.8,
+            12.2
+          ],
+          "west": [
+            80.6,
+            52.4,
+            8.7
+          ],
+          "east": [
+            95.3,
+            52,
+            8.1
+          ],
+          "lane": [
+            75.7,
+            42,
+            7
+          ]
+        },
+        {
+          "city": "print-shed",
+          "site": [
+            56,
+            87
+          ],
+          "style": 3,
+          "scenery": "lemon",
+          "keep": [
+            56.1,
+            77.8,
+            10.6
+          ],
+          "west": [
+            48,
+            79.4,
+            8.2
+          ],
+          "east": [
+            63.7,
+            79.2,
+            8.7
+          ],
+          "lane": [
+            71.2,
+            87.6,
+            8
+          ]
+        }
+      ],
+      "atmosphere": {
+        "water": [
+          [
+            0.18,
+            0.19,
+            0.18,
+            0.13
+          ],
+          [
+            0.75,
+            0.19,
+            0.2,
+            0.17
+          ],
+          [
+            0.5,
+            0.48,
+            0.29,
+            0.29
+          ],
+          [
+            0.78,
+            0.73,
+            0.19,
+            0.17
+          ],
+          [
+            0.28,
+            0.86,
+            0.23,
+            0.12
+          ],
+          [
+            0.06,
+            0.56,
+            0.12,
+            0.2
+          ]
+        ],
+        "sparkles": [
+          [
+            0.5,
+            0.45
+          ],
+          [
+            0.2,
+            0.23
+          ],
+          [
+            0.78,
+            0.23
+          ],
+          [
+            0.86,
+            0.55
+          ],
+          [
+            0.57,
+            0.78
+          ]
+        ],
+        "glintsPerZone": 5,
+        "flocks": 3
+      }
+    }
+  ],
+  "sea": {
+    "art": "isles",
+    "music": "sea",
+    "fare": 10,
+    "atmosphere": {
+      "water": [
+        [
+          0.5,
+          0.4,
+          0.45,
+          0.06
+        ],
+        [
+          0.52,
+          0.91,
+          0.48,
+          0.06
+        ],
+        [
+          0.08,
+          0.17,
+          0.08,
+          0.08
+        ],
+        [
+          0.43,
+          0.68,
+          0.05,
+          0.18
+        ]
+      ],
+      "sparkles": [
+        [
+          0.1,
+          0.42
+        ],
+        [
+          0.3,
+          0.31
+        ],
+        [
+          0.55,
+          0.32
+        ],
+        [
+          0.82,
+          0.28
+        ]
+      ],
+      "flocks": 2
+    },
+    "islands": [
+      {
+        "name": "Port Meridian",
+        "x": 10.5,
+        "y": 44,
+        "port": [
+          21,
+          49
+        ],
+        "text": "The fox left a map on the quay. Two courses run east, one through the mist and one along the reefs."
+      },
+      {
+        "name": "Rainfall Arch",
+        "hint": "The singing falls",
+        "x": 30,
+        "y": 18,
+        "port": [
+          29,
+          37
+        ],
+        "from": 0,
+        "miles": 2,
+        "loot": 5,
+        "text": "The arch hums in the trade winds. Behind the curtain of water, the crew finds a chart inked in silver."
+      },
+      {
+        "name": "Pearlstrand",
+        "hint": "The coral shallows",
+        "x": 28.5,
+        "y": 71,
+        "port": [
+          32,
+          49
+        ],
+        "from": 0,
+        "miles": 6,
+        "loot": 10,
+        "text": "At low tide, a shell the size of a cathedral opens its doors. A pearl diver gives us a compass that points to spring."
+      },
+      {
+        "name": "Starglass",
+        "hint": "The frozen signal",
+        "x": 55.5,
+        "y": 17,
+        "port": [
+          52.5,
+          37
+        ],
+        "from": 1,
+        "miles": 12,
+        "loot": 20,
+        "text": "The brass orrery is still turning. Through its lens we see a red beacon pulsing somewhere beyond the ice."
+      },
+      {
+        "name": "Bloomwake",
+        "hint": "The floating petals",
+        "x": 55,
+        "y": 65,
+        "port": [
+          49,
+          47
+        ],
+        "from": 2,
+        "miles": 16,
+        "loot": 25,
+        "text": "A pink tide carries the ship to a village beneath one immense tree. Each lantern in its branches marks a sailor safely home."
+      },
+      {
+        "name": "Emberhold",
+        "hint": "The smoking horizon",
+        "x": 84,
+        "y": 18,
+        "port": [
+          80,
+          38
+        ],
+        "from": 3,
+        "miles": 25,
+        "loot": 40,
+        "text": "We slip through the basalt gates on the ebb. In the forge under the mountain, the smiths cast a bell from a fallen star."
+      },
+      {
+        "name": "The Sunspire",
+        "hint": "The golden beacon",
+        "x": 84,
+        "y": 66,
+        "port": [
+          75,
+          49
+        ],
+        "from": 4,
+        "miles": 35,
+        "loot": 60,
+        "text": "The last tower throws a bridge of light across the strait. From here we can see the little red roofs of Port Meridian."
+      }
+    ]
+  }
+}

@@ -345,7 +345,7 @@ dialog.town {
   position: absolute;
   z-index: 4;
   transform: translate(-50%, -100%);
-  max-width: min(300px, 82vw);
+  max-width: min(340px, 86vw);
   width: max-content;
   padding: 10px 16px;
   border-radius: 12px;
@@ -356,6 +356,23 @@ dialog.town {
   box-shadow: 0 3px 13px #2a180a55;
   pointer-events: none;
   overflow-wrap: anywhere;
+}
+.townSpeech.withPortrait {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 15px 7px 8px;
+}
+.speakerPortrait {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1.5px solid #96682c;
+  background:
+    url(art/townsfolk.webp) no-repeat 0 0 / 300% 200%,
+    radial-gradient(#345a6e, #122839);
+  box-shadow: 0 2px 6px #2a180a3d;
 }
 .townSpeech::before {
   position: absolute;
@@ -393,13 +410,42 @@ dialog.town {
   width: 34px;
   height: 34px;
 }
-.manifest > strong {
+.manifest > strong,
+.manifestArt strong {
   font:
-    700 21px Georgia,
+    700 20px Georgia,
     serif;
   color: #fff0cb;
   display: block;
-  margin: 5px 0;
+  margin: 0 0 4px;
+}
+.manifestArt {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: linear-gradient(120deg, #27485d77, #11263655);
+  border: 1px solid #d6ae683d;
+}
+.manifestArt > div {
+  flex: 1;
+  min-width: 0;
+}
+.harborKeeper {
+  width: 58px;
+  height: 58px;
+  flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px #04132099);
+}
+.wareBadge {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  background: url(art/wares.webp) no-repeat 0 0 / 300% 200%;
+  filter: drop-shadow(0 3px 5px #04132088);
 }
 .manifest p {
   font-size: 15px;

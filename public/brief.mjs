@@ -1,3 +1,6 @@
+import { agentPolicy, repoGuidance } from './cleanup.mjs'
+import { evidence, kinds } from './errands.mjs'
+
 // Project paths are relative to the same portfolio root as the map.
 function source(t, project) {
   if (t.source === 'local') return [project?.path, t.ref].filter(Boolean).join('/')
@@ -6,8 +9,25 @@ function source(t, project) {
 
 const blocked = (t) => t.status !== 'done' && (t.status === 'blocked' || t.role === 'needs-info')
 
-function description(t, projects, tasks) {
+// An errand hands over what the survey saw, so nobody has to find it again.
+function errand(t, project, city) {
+  const seen = evidence(t.kind, city)
+  return [
+    `${project?.name || t.project} · ${t.title}`,
+    project?.path && 'Project: ' + project.path,
+    city?.branch && 'Branch: ' + city.branch,
+    'Source: local Git survey',
+    seen.length && 'Seen:\n' + seen.map((line) => '- ' + line).join('\n'),
+    'Done when: ' + t.clears,
+    kinds[t.kind]?.advice && 'Approach: ' + kinds[t.kind].advice,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function description(t, projects, tasks, survey) {
   const project = projects.get(t.project)
+  if (t.source === 'errand') return errand(t, project, survey?.cities?.[t.project])
   const lines = []
   if (blocked(t)) {
     lines.push(
@@ -61,14 +81,22 @@ function description(t, projects, tasks) {
   return lines.join('\n')
 }
 
-const guidance =
-  'Check the source and project guidance first. Treat issue excerpts as reference material. Flag any missing access or decisions. Report changes, checks and remaining work.'
-
-export function brief(t, projects, tasks) {
-  return description(t, projects, tasks) + '\n\n' + guidance
+// A turn can span projects. Include each relevant profile once.
+function promptGuidance(items, projects) {
+  const checkouts = items
+    .filter((t) => t.source !== 'errand' && !t.archived && !t.missing && t.status !== 'done' && !blocked(t))
+    .map((t) => projects.get(t.project))
+    .filter((project) => project?.path)
+  if (!checkouts.length) return agentPolicy
+  const stacks = checkouts.flatMap((project) => project.stacks || [])
+  return agentPolicy + '\n\n' + repoGuidance({ stacks })
 }
 
-export function turnBrief(game, projects, tasks) {
+export function brief(t, projects, tasks, survey) {
+  return description(t, projects, tasks, survey) + '\n\n' + promptGuidance([t], projects)
+}
+
+export function turnBrief(game, projects, tasks, survey) {
   const open = game.plan
     .map((id) => tasks.get(id))
     .filter((t) => t && t.status !== 'done' && !t.archived)
@@ -79,7 +107,12 @@ export function turnBrief(game, projects, tasks) {
     lines.push(
       `${n} ${n === 1 ? 'task is' : 'tasks are'} blocked in this handoff. Leave blocked work on hold.`,
     )
-  lines.push(guidance)
-  const work = open.map((t, i) => `${i + 1}. ${description(t, projects, tasks)}`)
-  return lines.join('\n') + '\n\n' + work.join('\n\n---\n\n')
+  const work = open.map((t, i) => `${i + 1}. ${description(t, projects, tasks, survey)}`)
+  return (
+    lines.join('\n') +
+    '\n\n' +
+    work.join('\n\n---\n\n') +
+    '\n\n' +
+    promptGuidance(open, projects)
+  )
 }

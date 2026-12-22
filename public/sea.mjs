@@ -29,7 +29,7 @@ export function ocean(game, button, reveal = []) {
     }
     if (!known || reveal.includes(n))
       fog.push(
-        `<div aria-hidden="true" class="fog bank${n} ${known ? 'lift' : ''}" style="left:${p.x}%;top:${p.y}%"></div>`,
+        `<div aria-hidden="true" data-key="fog-${n}" class="fog bank${n} ${known ? 'lift' : ''}" style="left:${p.x}%;top:${p.y}%"></div>`,
       )
     const label = known ? p.name : reachable ? p.hint : 'Uncharted waters'
     const marker = known
@@ -42,15 +42,15 @@ export function ocean(game, button, reveal = []) {
         'isle ' + (known ? 'known' : n === target ? 'destination' : reachable ? 'possible' : 'distant'),
         n,
         label,
-        `style="left:${p.x}%;top:${known ? (n === 0 ? 58 : n % 2 ? 31 : 74) : p.y}%"`,
+        `data-key="isle-${n}" style="left:${p.x}%;top:${known ? (n === 0 ? 58 : n % 2 ? 31 : 74) : p.y}%"`,
       ),
     )
   })
   const [sx, sy] = target ? leg(target).at(miles / islands[target].miles) : islands[6].port
   return (
     fog.join('') +
-    `<svg class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${routes.join('')}</svg>
-   <div class="vessel" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
+    `<svg data-key="sea-paths" class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${routes.join('')}</svg>
+   <div data-key="vessel" class="vessel" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
     marks.join('')
   )
 }
@@ -58,12 +58,12 @@ export function ocean(game, button, reveal = []) {
 export function seaControls(game, button, ib) {
   const { log, target, miles, missing } = voyage(game),
     dest = islands[target]
-  return `<div class="seaHeader">
+  return `<div data-key="sea-head" class="seaHeader">
   ${button('world', i('left', 17) + 'Cities', 'frame return')}
   ${button('chart', i('compass', 19) + '<strong>The Veiled Sea</strong> <small>' + log.length + ' / 6</small>', 'frame chartTitle')}
-  ${button('chronicle', coin + '<b>' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
+  ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
  </div>
- <div class="frame journey">
+ <div data-key="sea-journey" class="frame journey">
   <img alt="" src="art/guide.webp" draggable="false">
   <div class="course">
    <small>${dest ? 'Sailing to ' + dest.hint.toLowerCase() : 'All six islands discovered'}</small>
@@ -73,7 +73,7 @@ export function seaControls(game, button, ib) {
   ${button('chart', i('compass', 17) + (dest ? 'Set course' : 'Atlas'), 'secondary')}
   ${dest ? button('island', i('anchor', 16) + 'Charter', 'gold', target, 'Charter passage') : button('world', 'Return home', 'gold')}
  </div>
- <div class="seaZoom frame">${ib('zoomIn', 'plus', 'Zoom in')}${ib('home', 'target', 'Find the ship')}${ib('zoomOut', 'minus', 'Zoom out')}</div>`
+ <div data-key="sea-zoom" class="seaZoom frame">${ib('zoomIn', 'plus', 'Zoom in')}${ib('home', 'target', 'Find the ship')}${ib('zoomOut', 'minus', 'Zoom out')}</div>`
 }
 
 export function chartPanel(game, button) {
@@ -113,7 +113,7 @@ export function islandPanel(game, n, button) {
   if (known)
     return [
       p.name,
-      `<div class="postcard" style="--x:${Math.min(100, Math.max(0, (p.x - 18) * 1.56))}%;--y:${p.y < 30 ? 0 : p.y > 60 ? 100 : 50}%"></div>
+      `<div class="postcard"><img src="art/isle-${n}.webp" alt="${p.name}" draggable="false"></div>
   <p>${p.text}</p>${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${entry.sailed} leagues sailed · ${coin} ${p.loot} found</p>` : ''}
   <div class="row">${button('close', 'Back to sea', 'gold')}${button('chart', 'View atlas', 'text')}</div>`,
       'Port of call',
