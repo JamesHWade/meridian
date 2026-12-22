@@ -102,3 +102,25 @@ def test_bad_activity_journal_does_not_replace_or_block_a_save(tmp_path):
     assert not w.enabled and w.status()["errors"]
     assert state.save(0, {"gold": 10})[0]
     assert (tmp_path / "activity.json").read_text() == "broken"
+
+
+def test_watch_offers_closed_tickets_so_a_merge_can_claim_them(tmp_path):
+    ticket = {"id": "local:parallax/x/01", "source": "local", "title": "Done"}
+    state = MeridianState(
+        data=tmp_path,
+        scanner=lambda _: {
+            "projects": [{"id": "parallax", "repo": "me/parallax"}],
+            "tasks": [],
+            "closed": [ticket],
+        },
+    )
+    offered = []
+
+    def read(_, tasks, new):
+        offered.extend(tasks)
+        return [], []
+
+    feed = {"viewer": "Me", "events": [event()], "errors": []}
+    watch = Watch(state, lambda *_: feed, read)
+    watch.check()
+    assert offered == [ticket]

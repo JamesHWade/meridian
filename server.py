@@ -103,6 +103,7 @@ class MeridianState:
             self._inventory = self._scanner(self.root)
         projects = self._inventory["projects"]
         tasks = list(self._inventory["tasks"])
+        efforts = list(self._inventory.get("efforts", []))
         synced, truncated = {}, []
         for project in projects:
             key, repo = project["id"], project["repo"]
@@ -112,13 +113,17 @@ class MeridianState:
             if cached.get("repo", repo) != repo:
                 continue
             tasks.extend(cached["tasks"])
+            efforts.extend(cached.get("efforts", []))
             synced[key] = cached["synced"]
             if cached.get("truncated"):
                 truncated.append(key)
         return {
             "projects": projects,
             "tasks": tasks,
+            "efforts": efforts,
             "synced": synced,
+            "closed": list(self._inventory.get("closed", [])),
+            "sources": dict(self._inventory.get("sources", {})),
             "errors": dict(self._errors),
             "truncated": truncated,
         }
@@ -148,6 +153,9 @@ class MeridianState:
                     "synced": _now(),
                     "truncated": key in result["truncated"],
                     "tasks": [t for t in result["tasks"] if t["project"] == key],
+                    "efforts": [
+                        e for e in result.get("efforts", []) if e["project"] == key
+                    ],
                 }
             if result["fetched"]:
                 self._write_json_atomic(

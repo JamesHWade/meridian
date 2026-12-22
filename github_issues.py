@@ -9,9 +9,24 @@ import subprocess
 from collections.abc import Mapping
 from typing import Any
 
+if __package__:
+    from . import inventory
+else:
+    import inventory
+
 
 _GH_TIMEOUT_SECONDS = 20
 _MAX_NOTES_LENGTH = 280
+_MAX_CHECKS = 20
+_MAX_CHECK_LENGTH = 400
+_FINISH_HEADINGS = (
+    "acceptance",
+    "checklist",
+    "done when",
+    "definition of done",
+    "success criteria",
+)
+_BULLET_RE = re.compile(r"^ ?(?:[-*+]|\d+[.)])\s+(?P<text>\S.*)$")
 _TRIAGE_ROLES = frozenset(
     {
         "needs-triage",
@@ -28,6 +43,9 @@ _BLOCKED_LABELS = frozenset({"blocked", "needs-info", "wontfix"})
 # value reach ``gh``.
 _REPO_PATTERN = re.compile(
     r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?"
+)
+_PART_OF_RE = re.compile(
+    r"^\W*part of\s+(?P<repo>[\w.-]+/[\w.-]+)?#(?P<number>\d+)", re.I | re.M
 )
 _TOKEN_PATTERN = re.compile(
     r"(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)", re.IGNORECASE
@@ -46,6 +64,7 @@ def fetch(projects: list[dict]) -> dict:
     valid, validation_errors = _validated_projects(projects)
     result: dict[str, Any] = {
         "tasks": [],
+        "efforts": [],
         "errors": dict(validation_errors),
         "fetched": [],
         "truncated": [],
@@ -104,15 +123,25 @@ def fetch(projects: list[dict]) -> dict:
             result["errors"][project_id] = "repository not found or inaccessible"
             continue
         try:
-            tasks, is_truncated = _repository_tasks(project_id, repo, repo_data)
+            tasks, efforts, is_truncated = _repository_tasks(
+                project_id, repo, repo_data
+            )
         except ValueError as error:
             result["errors"][project_id] = _safe_message(error)
             continue
         result["tasks"].extend(tasks)
+        result["efforts"].extend(efforts)
         result["fetched"].append(project_id)
         if is_truncated:
             result["truncated"].append(project_id)
 
+    # An issue is an effort when others belong to it.
+    parents = {task["parent"] for task in result["tasks"]}
+    result["efforts"] = [
+        effort
+        for effort in result["efforts"]
+        if effort["finished"] or effort["id"] in parents
+    ]
     return result
 
 
@@ -174,7 +203,17 @@ def _graphql_request(
         title
         body
         url
+        createdAt
         labels(first: 50) {{ nodes {{ name }} }}
+        parent {{ number repository {{ nameWithOwner }} }}
+        blockedBy(first: 20) {{
+          nodes {{ number state repository {{ nameWithOwner }} }}
+        }}
+        subIssues(first: 50) {{
+          nodes {{
+            number title state stateReason closedAt repository {{ nameWithOwner }}
+          }}
+        }}
       }}
       pageInfo {{ hasNextPage }}
     }}
@@ -246,7 +285,7 @@ def _graphql_data(
 
 def _repository_tasks(
     project_id: str, repo: str, repository: Any
-) -> tuple[list[dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
     if not isinstance(repository, Mapping):
         raise ValueError("GitHub returned invalid repository data")
     if "__meridian_error__" in repository:
@@ -259,6 +298,7 @@ def _repository_tasks(
         raise ValueError("GitHub returned invalid issue list")
 
     tasks: list[dict[str, Any]] = []
+    efforts: list[dict[str, Any]] = []
     for issue in nodes:
         if not isinstance(issue, Mapping) or _is_pull_request(issue):
             continue
@@ -272,25 +312,90 @@ def _repository_tasks(
         issue_url = issue.get("url")
         if not isinstance(issue_url, str) or not issue_url:
             issue_url = f"https://github.com/{repo}/issues/{number}"
+        body = issue.get("body")
+        blockers = [
+            _issue_id(blocker, repo)
+            for blocker in _nodes(issue.get("blockedBy"))
+            if blocker.get("state") == "OPEN"
+        ]
+        efforts.append(
+            {
+                "id": f"gh:{repo}#{number}",
+                "project": project_id,
+                "began": _text(issue.get("createdAt")),
+                "goal": inventory.purpose(body),
+                "finished": [
+                    _finished_child(child, repo)
+                    for child in _nodes(issue.get("subIssues"))
+                    if child.get("state") == "CLOSED"
+                ],
+            }
+        )
         tasks.append(
             {
                 "id": f"gh:{repo}#{number}",
                 "project": project_id,
                 "title": _text(issue.get("title")),
-                "notes": _excerpt(issue.get("body")),
+                "notes": _excerpt(body),
                 "source": "github",
                 "ref": f"#{number}",
                 "url": issue_url,
                 "role": _triage_role(labels),
-                "blockedBy": [],
+                "parent": _parent_id(issue, repo),
+                "blockedBy": blockers,
                 "requires": "",
-                "status": "blocked" if _is_blocked(labels) else "todo",
-                "checklist": [],
+                "status": "blocked" if blockers or _is_blocked(labels) else "todo",
+                "sourceBlocked": _is_blocked(labels),
+                "checklist": _finish_line(body),
             }
         )
     page_info = issues.get("pageInfo")
     truncated = isinstance(page_info, Mapping) and bool(page_info.get("hasNextPage"))
-    return tasks, truncated
+    return tasks, efforts, truncated
+
+
+def _nodes(connection: Any) -> list[Mapping[str, Any]]:
+    nodes = connection.get("nodes") if isinstance(connection, Mapping) else None
+    return [
+        node
+        for node in (nodes if isinstance(nodes, list) else [])
+        if isinstance(node, Mapping) and isinstance(node.get("number"), int)
+    ]
+
+
+def _issue_id(issue: Mapping[str, Any], home: str) -> str:
+    repository = issue.get("repository")
+    name = repository.get("nameWithOwner") if isinstance(repository, Mapping) else None
+    # The portfolio spells its own repository names, so keep that spelling.
+    if not isinstance(name, str) or name.casefold() == home.casefold():
+        name = home
+    else:
+        name = name.casefold()
+    return f"gh:{name}#{issue['number']}"
+
+
+def _finished_child(issue: Mapping[str, Any], repo: str) -> dict[str, Any]:
+    child = {
+        "id": _issue_id(issue, repo),
+        "title": _text(issue.get("title")),
+        "at": _text(issue.get("closedAt")),
+    }
+    if issue.get("stateReason") in ("NOT_PLANNED", "DUPLICATE"):
+        child["dropped"] = True
+    return child
+
+
+def _parent_id(issue: Mapping[str, Any], repo: str) -> str:
+    """The issue this one belongs to, by GitHub's own link or its first words."""
+
+    parent = issue.get("parent")
+    if isinstance(parent, Mapping) and isinstance(parent.get("number"), int):
+        return _issue_id(parent, repo)
+    named = _PART_OF_RE.search(_text(issue.get("body")))
+    if not named:
+        return ""
+    name = named["repo"].casefold() if named["repo"] else repo
+    return f"gh:{name}#{named['number']}"
 
 
 def _is_pull_request(issue: Mapping[str, Any]) -> bool:
@@ -323,6 +428,29 @@ def _is_blocked(labels: list[str]) -> bool:
     return any(
         label in _BLOCKED_LABELS or label.endswith("/blocked") for label in labels
     )
+
+
+def _finish_line(body: Any) -> list[dict[str, Any]]:
+    """How the issue says it will be done: boxes, bullets or a sentence."""
+
+    if not isinstance(body, str):
+        return []
+    section = inventory._section_lines(body, _FINISH_HEADINGS)
+    checks = inventory._ticket_checklist("\n".join(section) if section else body)
+    if section and not checks:
+        for line in section:
+            bullet = _BULLET_RE.match(line)
+            if bullet:
+                checks.append({"text": bullet.group("text").strip(), "done": False})
+            elif checks and line.strip():
+                checks[-1]["text"] += " " + line.strip()
+        prose = " ".join(" ".join(section).split())
+        if not checks and prose:
+            checks = [{"text": prose, "done": False}]
+    return [
+        {**check, "text": check["text"][:_MAX_CHECK_LENGTH]}
+        for check in checks[:_MAX_CHECKS]
+    ]
 
 
 def _excerpt(body: Any) -> str:
