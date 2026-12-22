@@ -6,6 +6,7 @@ import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
 import { count, kinds } from './errands.mjs'
 import { decree, decrees } from './decrees.mjs'
+import { FRESH_DAYS } from './roadmap.mjs'
 import * as R from './realm.mjs'
 
 const empty = (text) => `<p class="blank">${esc(text)}</p>`
@@ -226,6 +227,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and 10 gold, or 15 gold if planned. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one turn. End a turn with something finished and every lit city sends tribute. Larger cities send more, and a realm with no dark cities sends half as much again. Each wonder you build raises the price of the next. Build all nine to reach a golden age.</p>
     <p>When a merged PR updates a matching Markdown ticket, the map carries over its checked steps. Completing that ticket through a PR gives credit once. A PR that also closes a separate GitHub issue can earn both rewards.</p>
     <h3>Send work to T3 Code</h3><p>Choose Draft in T3 on a task or use ⌘/Ctrl+K to search and ⌘/Ctrl+Enter to draft the first task. Choose an existing session or start a new one. In the message box, ⌘/Ctrl+Enter sends. Choose Repo cleanup in a city or a blank session to draft a cleanup with checks for the detected languages. Use Add repo checks on other drafts to include the same guidance. Review the instructions, provider, model and workspace. Start session sends the prompt to your agent. T3 can allow commands and file changes with full access. Open in T3 shows approvals, diffs and stop controls. Sending work earns no rewards.</p>
+    <h3>Know where a project is going</h3><p>Each city shows whether its roadmap answers five questions: where it is going, what comes next, how you will know it worked, what can wait and which open work leads there. Meridian quotes the answers it finds. Only you can say whether the plan is compelling. Your verdict lasts ${FRESH_DAYS} days or until the headings change. Shape in T3 asks an agent to propose a direction. In Projects, Needs a roadmap lists the mapped projects still without one.</p>
     <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to T3 or update any source tracker.</p>
     <p class="subtle">N to add a task · / or ⌘ K to search · Enter to open a result · B to build · Enter on the map to press the turn button · Esc to return</p>
     ${button('close', 'Explore the map', 'gold')}`,
@@ -263,7 +265,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Project sources</h3>
     <p>${inventory.projects.length} local projects · ${inventory.tasks.length - imported} Markdown tickets · ${imported} GitHub issues from ${Object.keys(inventory.synced).length} repositories</p>
     <p>Rescan local checkouts or refresh open issues for mapped projects through the GitHub CLI. Other projects can refresh from their city. Imports are read-only and limited to the latest 100 open issues per repository.</p>
-    <p>To find errands, Meridian runs read-only Git commands in your checkouts when you open the game, return to its window and every two minutes while it is in view. It never fetches, so it only knows what your last fetch or pull saw. Copied errand briefs include file and branch names.</p>
+    <p>To find errands, Meridian runs read-only Git commands in your checkouts when you open the game, return to its window and every two minutes while it is in view. It never fetches, so it only knows what your last fetch or pull saw. It also reads each project’s roadmap. Copied briefs can include file names, branch names and lines from the roadmap.</p>
     ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + 'Refresh mapped issues', 'secondary'))}
     ${Object.entries(inventory.errors)
       .map(([k, v]) => `<p class="due">${esc(projectName(k))} · ${esc(v)}</p>`)
