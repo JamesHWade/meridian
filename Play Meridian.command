@@ -15,12 +15,13 @@ if ! meridian_ready && ! launchctl list "$job" >/dev/null 2>&1; then
   fi
   mkdir -p .private
   launchctl submit -l "$job" -o "$PWD/.private/server.log" -e "$PWD/.private/server-error.log" -- \
-    /usr/bin/env "PATH=$PATH" "$(command -v python3)" "$PWD/server.py" --port 7842 --watch
+    /usr/bin/env "PATH=$PATH" "$(command -v python3)" "$PWD/server.py" --port 7842 --watch --tailscale
 fi
 
 for attempt in {1..30}; do
   if meridian_ready; then
     open "$url"
+    python3 tailnet.py --port 7842 || true
     exit
   fi
   sleep 0.2

@@ -12,6 +12,31 @@ Open the Meridian repository in a terminal and run `python3 server.py --open`. A
 
 Meridian needs Python 3.12+ and a modern browser. The local server serves the game, artwork, fonts and audio directly from this checkout. There is no package installation or build step. You can play even if none of the example projects are on your machine.
 
+## Play on your phone
+
+[Tailscale](https://tailscale.com/download) connects your phone to this Mac without opening the game to the internet.
+
+1. Install Tailscale on both and sign in with the same account.
+2. Open **Play Meridian.command**. The first time, Terminal may show a link for turning on HTTPS. Approve it and wait for the address.
+3. Open the address on your phone and add it to your Home Screen.
+
+- Meridian lets in only the Tailscale account signed in on this Mac. It refuses other accounts, shared visitors and tagged devices.
+- Anyone holding your unlocked phone can use the game, including to start agent sessions. If you lose it, remove it from your Tailscale machines page.
+- The Mac must be awake with Meridian running. **Open in T3** links work only on the Mac.
+- To stop sharing, run `tailscale serve --https=7842 off`. The launcher shares the game again the next time you open it with Tailscale connected.
+- From a terminal, start the game with `python3 server.py --tailscale` and share it with `python3 tailnet.py`.
+
+## Move to a new Mac
+
+Your progress is in `.private/`, which is not in Git, so a fresh clone starts a new game.
+
+1. On the old Mac, close Meridian's tabs and run `launchctl remove com.jameshwade.meridian.local`.
+2. Copy this whole folder, including `.private/`, to the same place on the new Mac. Migration Assistant does this for you.
+3. On the new Mac, install Python 3.12+ and `gh`, then run `gh auth login`.
+4. Open **Play Meridian.command**. If you play on your phone, use the new address it prints.
+
+Play on one Mac at a time. Saves from two copies cannot be merged.
+
 ## Play while working
 
 The launcher starts a read-only GitHub watch through your existing `gh` login. Its first check looks back 24 hours. It checks every five minutes while Meridian runs, including when no tab is open. It resumes from the previous check after a restart, with overlap for indexing delays. The game reads the local journal on open, on returning to the tab and periodically while playing. Changes wait for open editors and undo prompts. Use **Chronicle** to check now, pause or resume and open the original PRs and issues. Run without `--watch` for a session without automatic network requests.
@@ -246,7 +271,7 @@ If the same work is written down in both places, it appears twice. Close one of 
 - **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. The import keeps a short excerpt, any acceptance checks it finds in the issue text, and its parent, sub-issues and blockers. A failed refresh retains the previous cache. While the GitHub watch is on, mapped projects you own refresh by themselves once their issues are an hour old. So do other mapped projects you have refreshed before. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
 - Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
 - Project routes come from known ticket dependencies, explicit local ticket links in requirements and tasks linked inside Meridian. Unknown prerequisites and access requirements need manual review. A completed task inside the game is your own planning record. It does not certify acceptance criteria, run an agent, edit a ticket, close an issue or change a checkout.
-- The server binds only to 127.0.0.1. Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
+- The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account. It keeps no copy of your account name. Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.
 
 ## Checks
