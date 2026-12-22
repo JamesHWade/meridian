@@ -97,3 +97,55 @@ Create a matching variant of this game environment. Preserve the exact wide 16:9
 ### public/art/cargo.webp
 
 Original hand-painted miniature strategy game sprite sheet on genuine transparent background. Exactly SIX isolated separate high-detail game props, landscape 3:2 overall aspect ratio. Arrange a perfect even 3-column, 2-row grid of square cells. Centers at x=16.67%,50%,83.33% and y=25%,75%. Fit each piece into its own cell with generous 9% padding of transparency around all objects. Crisp shapes legible in miniature. No frames, text, UI or watermarks. Slightly elevated camera looking down at 23 degrees. Warm sunshine from upper left, gold highlights and richly shaded indigo and teal shadows. Lush painterly textures and vibrant jewel colors, beautifully refined storybook fantasy. Top row left: a beautiful wheeled farmers market fruit cart with red and white striped scalloped awning and colorful baskets of produce, view from slight angle. Top middle: matching book merchant's stall under blue and ivory striped awning with stacks of books, scrolls and brass telescope. Top right: group of cargo for a dock, rope-bound wooden shipping crates, a barrel and a small tightly rolled rug with a brass clasp. Bottom row left: an ornate small medieval cargo sailing boat, SIDE VIEW bow pointing to the RIGHT, single unfurled triangular creamy sail with gold sun symbol and teal pennant, shallow wooden hull with gold trim loaded with crates, NO water, whole unobstructed complete boat. Bottom middle: beautiful small open cargo barge, side-on pointing RIGHT with barrels, bales and silk parasol cabin with turquoise roof and red pennants, no mast, no sail, NO water. Bottom right: a wooden medieval treadmill construction crane with huge wheel and a long inclined jib pointing LEFT, rope pulley at tip, with no dangling cargo. All objects completely separate, centered in their square cells. Empty transparent gutters. No characters, no flooring, no background, no cast shadows outside objects.
+
+## Expanded landscapes, buildings, characters and emblems
+
+Generated with Nano Banana 3 (`image-generator`) referencing the original atlas maps, town square, wonder sheet and fox cartographer, then aligned, alpha-matted and encoded to WebP.
+
+### Additional town square backdrops (1672x941, matching `town.webp`)
+
+- **`public/art/citadel.webp`** — Autumnal highland fortress variant of `town.webp` preserving the exact compass plaza, quay edge, docks, staircases and empty upper terrace, with crenellated stone watchtowers, crimson roofs and banners, burgundy awnings, autumn maples and snow-dusted crags behind.
+- **`public/art/skyport.webp`** — Skyreach highland observatory variant of `town.webp` (referencing `reach.webp`) with white limestone and cobalt/amethyst academy domes, brass armillary finials, jacaranda trees, and cascading sky-mesa waterfalls and suspension bridges behind.
+- **`public/art/harbor.webp`** — Golden-hour maritime port variant of `town.webp` (referencing `coast.webp`) with whitewashed harbor guildhouses, ochre and teal roofs, twin signal turrets with brass lanterns, and a distant lighthouse archipelago across the bay.
+
+### Veiled Sea island postcards (1024x576, referencing `isles.webp`)
+
+- **`public/art/isle-0.webp`** — Port Meridian: terraced emerald harbor town, red-roofed houses, timber shipyard with scaffolding and piers, cream stone watchtower lighthouse under morning light.
+- **`public/art/isle-1.webp`** — Rainfall Arch: colossal vine-draped natural stone sea-arch, canary-yellow rainforest canopy, cascading turquoise waterfalls with mist rainbow and hidden silver steps.
+- **`public/art/isle-2.webp`** — Pearlstrand: cathedral-sized pearlescent-white and gilded seashell temple above marble colonnades, palms and turquoise coral tidal pools.
+- **`public/art/isle-3.webp`** — Starglass: faceted ice-blue glacier crags crowned by a silver astronomical observatory spire and gleaming golden brass armillary orrery.
+- **`public/art/isle-4.webp`** — Bloomwake: immense flowering pink cherry blossom tree hung with warm golden sailor lanterns, cascading purple wisteria, cozy cottages and floating petals.
+- **`public/art/isle-5.webp`** — Emberhold: dark basalt and obsidian medieval sea fortress built into an active volcanic caldera with glowing lava falls plunging into steaming sapphire water.
+- **`public/art/isle-6.webp`** — The Sunspire: tiered sunlit white marble wonder-city with neoclassical colonnades, hanging gardens, tiered waterfalls, teal and saffron banners, and the blazing golden sun-wheel lighthouse.
+
+### Panoramic story banners (1280x640)
+
+- **`public/art/golden-age.webp`** — Wide celebration panorama uniting Meridian's capital citadel and wonders (Observatory, Guildhall, Sunspire) with skyships, hot air balloons, festival lanterns and caravels over a turquoise bay. Shown in Build Wonders upon reaching a Golden Age and at the top of the Field Guide.
+- **`public/art/council-hall.webp`** — Sunlit ivory observatory loggia at dawn with a carved oak map table, nautical charts, brass dividers, glowing compass, wax-sealed decrees and brass lanterns overlooking misty valleys and distant spires. Shown in the Council and Dawn dialogs.
+
+### Regional wonders (2172x724, 3:1 transparent sheets matching `wonders.webp`)
+
+- **`public/art/wonders-reach.webp`** — Three wonders of The Skyreach on fitted stone bases: Skyreach Observatory (amethyst dome & spinning brass armillary), Skyreach Guildhall (blue-and-copper alpine pavilion with skyship mooring mast), and Skyreach Sunspire (violet-and-jade spire crowned with a golden sun-wheel astrolabe).
+- **`public/art/wonders-coast.webp`** — Three wonders of The Azure Coast on fitted stone bases: Azure Coast Observatory (Moorish rose-gold & azure dome with jacaranda), Azure Coast Guildhall (neoclassical marble colonnade merchant exchange with terracotta dome & bougainvillea), and Azure Coast Sunspire (tiered marble harbor colossus lighthouse with palms).
+
+### City growth & market square sheets (1536x1024, 3x2 transparent 512x512 cells)
+
+- **`public/art/cottages.webp`** — Six regional starter cottage clusters for Milestones 1 & 4: Alpine Jade Cottages, Scholars' Cloister Cottages, Highland Keep Cottages, Market Timber Cottages, Blossom Tea Cottages, and Harbor Stone Cottages.
+- **`public/art/terraces.webp`** — Six regional Garden Terraces for Milestone 18: Alpine Conservatory Terrace, Starlight Cloister Garden, Autumn Orchard Rampart Terrace, Sunlit Conservatory & Herb Plaza, Zen Blossom Lotus Terrace, and Lemon Grove Peristyle Terrace.
+- **`public/art/towers.webp`** — Six regional Guild Towers for Milestone 24: Cartographers' Guild Tower, Scribes' & Astrolabe Tower, Ironwrights' Bastion Tower, Merchants' Weighing & Clock Hall, Silk & Lantern Makers' Pagoda Tower, and Shipwrights' Guildhouse & Belfry.
+- **`public/art/props.webp`** — Six town square props & vessels: Compass Plaza Fountain (n>=12), East Asian Tea & Lantern Stall, Mediterranean Citrus & Spice Stall, Artisan Glassware & Tapestry Stall, Royal Festival Banner Arch (n>=36), and Two-Masted Azure Merchant Brigantine (side view facing right).
+
+### Characters & advisors (400x400 transparent cutouts referencing `guide.webp`, plus 1536x1024 sheet)
+
+- **`public/art/warden.webp`** — The Owl Lantern-Keeper: tawny owl warden with brass spectacles, gold-embroidered midnight-teal mantle and glowing brass street-lantern (Night of Lanterns decree & Needs Attention).
+- **`public/art/fox-wager.webp`** — The Fox Cartographer (Wager Pose): the exact fox from `guide.webp` grinning mischievously while fanning three golden crimson-ribboned royal order medallions (The Fox's Wager decree).
+- **`public/art/harbormaster.webp`** — The Otter Harbormaster: river otter captain in sea-teal coat with brass compass buttons, striped neckerchief, captain's cap, shipping manifest and brass spyglass (Clear the Harbors decree & Cargo Manifest).
+- **`public/art/architect.webp`** — The Badger Master Builder: European badger architect in terracotta-and-gold mason's waistcoat with drafting spectacles, brass dividers and spire blueprints (One Great Work decree & Build Wonders).
+- **`public/art/courier.webp`** — The Falcon Wayfarer: peregrine falcon royal courier in emerald-and-gold travel cloak with wind-goggles, astrolabe clasp, leather dispatch satchel and crimson-sealed scroll (Open the Roads decree & Project Routes).
+- **`public/art/chronicler.webp`** — The Stag Royal Herald: red stag envoy with tiny golden compass charms on its antlers, crimson-and-gold brocade doublet, teal sun-clasped sash, embossed chronicle ledger and golden quill (The Grand Tour decree & Chronicle).
+- **`public/art/townsfolk.webp`** — 3x2 sheet of six friendly townsfolk busts (Market Florist, Master Stonemason, Harbor Sailor, Academy Scholar, Blossom Lantern-Maker, Traveling Town Bard) shown in interactive resident speech bubbles in the town square.
+
+### Trade goods & errand emblems (1536x1024, 3x2 transparent 512x512 cells)
+
+- **`public/art/wares.webp`** — Six painted trade goods badges for the Cargo Manifest: Star Charts & Brass Instruments, Blown Glass & Porcelain, Sealed Letters & Printing Blocks, Dyed Silk & Sailcloth, Spices/Saffron & Tea Chest, and Saplings & Golden Honey.
+- **`public/art/errands.webp`** — Six painted repository errand emblems: Glowing Brass Lantern in Mist (`quiet`), Dock Crates & Barrel (`loose`), Wax-Sealed Dispatch Letters (`unsent`), Coastal Signal Beacon (`beacon`), Timber Builder's Scaffolding (`idle`), and Courier Cutter & Royal Post-Horn (`behind`).
