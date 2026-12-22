@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from t3_projects import T3Error, checkout, linked_projects
+from t3_projects import T3Error, checkout, default_provider, linked_projects
 
 
 def _git_checkout(root: Path, relative: str) -> Path:
@@ -189,3 +189,22 @@ def test_linked_projects_raises_friendly_error_for_missing_or_incompatible_db(
     database.write_text("not sqlite", encoding="utf-8")
     with pytest.raises(T3Error, match="^T3 project metadata is unavailable\\.$"):
         linked_projects(home, tmp_path, [{"id": "heron", "path": "heron"}])
+
+
+def test_default_provider_is_empty_unless_the_project_names_one(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "t3"
+    assert default_provider(home, "one") == ""
+    _t3_db(
+        home,
+        [
+            ("one", "/one", None, None, '{"instanceId": "codex"}'),
+            ("two", "/two", None, None, None),
+            ("three", "/three", None, None, "not json"),
+            ("four", "/four", None, None, '{"instanceId": 4}'),
+        ],
+    )
+    assert default_provider(home, "one") == "codex"
+    for project in ("two", "three", "four", "missing"):
+        assert default_provider(home, project) == ""

@@ -22,11 +22,12 @@ from urllib.parse import unquote, urlsplit
 
 
 if __package__:
-    from . import activity, github_issues, inventory, sessions, survey
+    from . import activity, github_issues, inventory, reviews, sessions, survey
 else:
     import activity
     import github_issues
     import inventory
+    import reviews
     import sessions
     import survey
 
@@ -422,11 +423,12 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/activity",
             "/api/survey",
             "/api/sessions",
+            "/api/review",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
         if not self._same_origin() or (
-            path == "/api/sessions"
+            path in ("/api/sessions", "/api/review")
             and (
                 not self.headers.get("Origin")
                 or self.headers.get("X-Meridian-Sessions") != "1"
@@ -441,6 +443,14 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/sessions":
                 projects = self.app.state.inventory_response()["projects"]
                 self._json(HTTPStatus.OK, self.app.sessions.request(body, projects))
+            elif path == "/api/review":
+                projects = self.app.state.inventory_response()["projects"]
+                self._json(
+                    HTTPStatus.OK,
+                    reviews.read(
+                        body, projects, self.app.state.root, self.app.sessions
+                    ),
+                )
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/refresh":
@@ -462,9 +472,10 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
         except Exception as exc:
-            message = (
-                "Could not contact T3 Code." if path == "/api/sessions" else str(exc)
-            )
+            message = {
+                "/api/sessions": "Could not contact T3 Code.",
+                "/api/review": "Could not read this change.",
+            }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
     def _static(self, path: str, *, head_only: bool = False) -> None:

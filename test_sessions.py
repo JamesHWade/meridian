@@ -111,7 +111,7 @@ def test_sessions_actions_are_scoped_and_use_fake_cli(monkeypatch, tmp_path: Pat
         PROJECTS,
     ) == {"started": "t3-alpha", "message": "Investigate"}
     assert FakeCLI.instances[-1].start_calls == [
-        ("t3-alpha", "Investigate", True, "openai", "test-model")
+        ("t3-alpha", "Investigate", True, "openai", "test-model", "")
     ]
     assert app.request({"action": "list", "project": "alpha"}, PROJECTS) == {
         "threads": [{"id": "thread-alpha", "projectId": "t3-alpha", "title": "Alpha"}]
@@ -219,9 +219,7 @@ def test_models_fall_back_to_manifest_when_instance_config_is_unavailable(
     data = home / "userdata"
     data.mkdir(parents=True)
     (data / "model-manifest.json").write_text(
-        json.dumps(
-            {"manifest": {"currentModels": {"codex": ["gpt-current"]}}}
-        ),
+        json.dumps({"manifest": {"currentModels": {"codex": ["gpt-current"]}}}),
         encoding="utf-8",
     )
 
@@ -288,8 +286,18 @@ def write_probe(home: Path, instance: str, models: object) -> None:
     )
 
 
-def probed(slug: str, **rest) -> dict:
-    return {"slug": slug, "name": slug.title(), **rest}
+def probed(slug: str, option: str = "", levels: tuple[str, ...] = (), **rest) -> dict:
+    return {
+        "slug": slug,
+        "name": slug.title(),
+        "capabilities": {
+            "optionDescriptors": [
+                {"id": "serviceTier", "options": [{"id": "max"}]},
+                {"id": option, "options": [{"id": level} for level in levels]},
+            ]
+        },
+        **rest,
+    }
 
 
 def test_each_provider_opens_on_its_preferred_model(tmp_path: Path):
@@ -331,7 +339,7 @@ def test_live_provider_reports_replace_the_manifest(tmp_path: Path):
             probed("old", isLegacy=True),
             {"name": "No slug"},
             "nonsense",
-            probed("star", isDefault=True),
+            probed("star", "thought_level", ("low", "ultra", "xhigh"), isDefault=True),
         ],
     )
     write_probe(tmp_path, "codex", [])  # A failed probe reports no models.
@@ -345,7 +353,20 @@ def test_live_provider_reports_replace_the_manifest(tmp_path: Path):
         "codex": ["gpt-current"],
     }
     assert choices["names"]["star"] == "Star"
+    assert choices["efforts"]["antigravity"] == {
+        "": [],
+        "star": ["low", "xhigh"],
+        "planner": [],
+    }
     assert "me@x.test" not in json.dumps(choices)
+
+    assert (
+        sessions._effort_option(tmp_path, "antigravity", "star", "xhigh")
+        == "thought_level=xhigh"
+    )
+    for model, effort in (("star", "high"), ("planner", "low"), ("typed", "low")):
+        with pytest.raises(ValueError, match="effort"):
+            sessions._effort_option(tmp_path, "antigravity", model, effort)
 
 
 def write_runtime(
@@ -405,10 +426,107 @@ def test_dispatch_rechecks_pending_input_without_blocking_replies(
     body = dict(project="alpha", thread="thread-alpha", message="Review the chart")
     if waiting == "neither":
         app.request(dict(body, action="dispatch"), PROJECTS)
-        assert FakeCLI.instances[-1].send_calls == [("thread-alpha", "Review the chart")]
+        assert FakeCLI.instances[-1].send_calls == [
+            ("thread-alpha", "Review the chart")
+        ]
     else:
         with pytest.raises(ValueError, match="needs input"):
             app.request(dict(body, action="dispatch"), PROJECTS)
         assert FakeCLI.instances[-1].send_calls == []
     app.request(dict(body, action="send"), PROJECTS)
     assert FakeCLI.instances[-1].send_calls == [("thread-alpha", "Review the chart")]
+
+
+def test_states_cover_several_projects_and_never_guess(monkeypatch, tmp_path: Path):
+    app, links, _ = fake_session(monkeypatch, tmp_path)
+
+    def rows(self, project_id: str) -> list[dict[str, Any]]:
+        if project_id == "t3-beta":
+            raise sessions.T3Error("unreadable")
+        return [
+            {
+                "id": "thread-alpha",
+                "projectId": "t3-alpha",
+                "title": "Private title",
+                "status": "idle",
+                "waiting": False,
+                "updatedAt": "2026-12-22T10:00:00Z",
+                "branch": "t3/fix",
+                "pull": {"number": 7, "url": "https://github.com/o/r/pull/7"},
+            },
+            {"id": "elsewhere", "projectId": "t3-other", "status": "idle"},
+        ]
+
+    monkeypatch.setattr(FakeCLI, "list_threads", rows)
+    wanted = [
+        {"project": "alpha", "thread": "thread-alpha"},
+        {"project": "alpha", "thread": "elsewhere"},
+        {"project": "beta", "thread": "thread-beta"},
+        {"project": "unlinked", "thread": "x"},
+        "nonsense",
+    ]
+    result = app.request({"action": "states", "threads": wanted}, PROJECTS)
+    # A thread from another project is missing, and an unread project says nothing.
+    assert result == {
+        "threads": {
+            "thread-alpha": {
+                "status": "idle",
+                "waiting": False,
+                "updatedAt": "2026-12-22T10:00:00Z",
+                "branch": "t3/fix",
+                "pull": {"number": 7, "url": "https://github.com/o/r/pull/7"},
+            },
+            "elsewhere": {"missing": True},
+        }
+    }
+    for bad in (None, "x", [{}] * 41):
+        with pytest.raises(ValueError):
+            app.request({"action": "states", "threads": bad}, PROJECTS)
+
+
+def test_effort_uses_the_option_of_the_driver_behind_an_instance(
+    monkeypatch, tmp_path: Path
+):
+    app, _, _ = fake_session(monkeypatch, tmp_path)
+    data = tmp_path / "t3-home" / "userdata"
+    data.joinpath("settings.json").write_text(
+        json.dumps(
+            {
+                "providerInstances": {
+                    "work": {"driver": "claudeAgent"},
+                    "codex": {"driver": "codex"},
+                    "cursor": {"driver": "cursor"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    data.joinpath("model-manifest.json").write_text(
+        json.dumps({"manifest": {"currentModels": {"claudeAgent": ["opus"]}}}),
+        encoding="utf-8",
+    )
+    efforts = app.request({"action": "status"}, PROJECTS)["efforts"]
+    assert set(efforts) == {"work", "codex"}
+    assert "max" in efforts["work"]["opus"] and "max" not in efforts["codex"][""]
+
+    def start(provider: str, effort: str) -> tuple[Any, ...]:
+        app.request(
+            {
+                "action": "start",
+                "project": "alpha",
+                "message": "Go",
+                "worktree": True,
+                "provider": provider,
+                "model": "m",
+                "effort": effort,
+            },
+            PROJECTS,
+        )
+        return FakeCLI.instances[-1].start_calls[0][-1]
+
+    assert start("work", "high") == "effort=high"
+    assert start("codex", "high") == "reasoningEffort=high"
+    assert start("work", "") == ""
+    for provider, effort in (("codex", "max"), ("cursor", "high"), ("work", "x=y")):
+        with pytest.raises(ValueError, match="effort"):
+            start(provider, effort)

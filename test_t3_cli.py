@@ -54,6 +54,7 @@ def test_list_threads_uses_pinned_home_and_exposes_only_thread_fields(tmp_path: 
             "mode": "full-access",
             "branch": "feature/x",
             "worktree": "/tmp/worktree",
+            "pull": None,
         }
     ]
     command = run.call_args.args[0]
@@ -109,6 +110,7 @@ def test_show_normalizes_messages_and_error(tmp_path: Path):
             "mode": "full-access",
             "branch": "",
             "worktree": "",
+            "pull": None,
         },
         "messages": [
             {"role": "user", "text": "hello"},
@@ -158,6 +160,16 @@ def test_start_and_send_use_stdin_and_normalize_delivery(tmp_path: Path):
     assert first.args[0][7] == "--json"
     assert first.kwargs["input"] == "make a plan"
     assert second.kwargs["input"] == "continue"
+
+
+def test_start_adds_a_model_option_only_beside_its_model(tmp_path: Path):
+    with patch(
+        "t3_cli.subprocess.run", return_value=completed({"threadId": "thread-1"})
+    ) as run:
+        cli(tmp_path).start("p", "go", True, "claudeAgent", "opus", "effort=high")
+    command = run.call_args.args[0]
+    at = command.index("--option")
+    assert command[at - 2 : at + 2] == ["--model", "opus", "--option", "effort=high"]
 
 
 def test_start_passes_valid_provider_and_model_pair(tmp_path: Path):
@@ -247,3 +259,24 @@ def test_invalid_json_is_a_t3_error(tmp_path: Path):
     with patch("t3_cli.subprocess.run", return_value=bad):
         with pytest.raises(T3Error, match="invalid JSON"):
             cli(tmp_path).list_threads("project-1")
+
+
+def test_a_session_links_its_newest_open_pull_request(tmp_path: Path):
+    def pull(number: object, state: str, url: str = "") -> dict[str, object]:
+        url = url or f"https://github.com/owner/repo/pull/{number}"
+        return {"number": number, "state": state, "url": url, "host": "private"}
+
+    def found(*rows: object) -> object:
+        payload = [{"threadId": "one", "projectId": "p", "pullRequests": list(rows)}]
+        with patch("t3_cli.subprocess.run", return_value=completed(payload)):
+            return cli(tmp_path).list_threads("p")[0]["pull"]
+
+    assert found(pull(3, "open"), pull(9, "merged"), pull(5, "open")) == {
+        "number": 5,
+        "state": "open",
+        "url": "https://github.com/owner/repo/pull/5",
+    }
+    assert found(pull(3, "closed"), pull(9, "merged"))["number"] == 9
+    # Only plain GitHub pull request links reach the page.
+    for url in ("javascript:alert(1)", "https://evil.example/o/r/pull/1"):
+        assert found(pull(1, "open", url), "nonsense", pull("2", "open")) is None

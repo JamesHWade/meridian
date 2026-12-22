@@ -89,3 +89,21 @@ def linked_projects(
         for key, path in _project_paths(root, projects).items()
         if str(path) in exact and _available(path)
     }
+
+
+def default_provider(home: Path, project_id: str) -> str:
+    """The provider T3 uses for this project when the player names none."""
+    database = home / "userdata" / "statev2.sqlite"
+    try:
+        with closing(
+            sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.25)
+        ) as db:
+            db.execute("PRAGMA query_only = ON")
+            row = db.execute(
+                """SELECT json_extract(default_model_selection_json, '$.instanceId')
+                   FROM projection_projects WHERE project_id = ?""",
+                (project_id,),
+            ).fetchone()
+    except (ValueError, sqlite3.Error):
+        return ""
+    return row[0] if row and isinstance(row[0], str) else ""
