@@ -217,3 +217,70 @@ def test_static_root_has_no_directory_listing_or_traversal(
     assert status == 404
     status, _, _ = request(server, "GET", "/%2e%2e/secret.txt")
     assert status == 404
+
+
+def test_survey_reads_checkouts_by_project_and_checks_the_origin(running_server):
+    server, _, _ = running_server
+    seen = []
+
+    def look(path):
+        seen.append(path.name)
+        return {"last": len(seen)}
+
+    server.surveyor.look = look
+    projects = [{"id": n, "path": n, "repo": ""} for n in ("alpha", "beta")]
+    server.state._scanner = lambda root: {"projects": projects, "tasks": []}
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+
+    status, first, _ = request(server, "GET", "/api/survey")
+    assert status == 200
+    assert set(first["cities"]) == {"alpha", "beta"}
+    request(server, "GET", "/api/survey")
+    assert len(seen) == 2
+
+    status, second, _ = request(
+        server, "POST", "/api/survey", {"ids": ["beta", "missing"]}, Origin=origin
+    )
+    assert status == 200
+    assert seen[2:] == ["beta"]
+    assert second["cities"]["beta"]["last"] == 3
+
+    status, _, _ = request(
+        server, "POST", "/api/survey", {"ids": "beta"}, Origin=origin
+    )
+    assert status == 400
+    status, _, _ = request(
+        server, "POST", "/api/survey", {"ids": []}, Origin="http://evil.example"
+    )
+    assert status == 403
+    assert len(seen) == 3
+
+
+def test_sessions_http_requires_post_same_origin_and_opt_in_header(running_server):
+    calls = []
+    server, _, _ = running_server
+    assert not list(server.state.data.iterdir())
+    server.sessions.request = lambda body, projects: calls.append(body) or {"ok": True}
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    assert request(server, "GET", "/api/sessions")[0] == 404
+    for headers in (
+        {"X-Meridian-Sessions": "1"},
+        {"Origin": origin},
+        {"Origin": "http://evil.example", "X-Meridian-Sessions": "1"},
+    ):
+        assert (
+            request(server, "POST", "/api/sessions", {"action": "status"}, **headers)[0]
+            == 403
+        )
+    assert calls == []
+    status, result, _ = request(
+        server,
+        "POST",
+        "/api/sessions",
+        {"action": "status"},
+        Origin=origin,
+        **{"X-Meridian-Sessions": "1"},
+    )
+    assert (status, result) == (200, {"ok": True})
+    assert calls == [{"action": "status"}]
+    assert not list(server.state.data.iterdir())

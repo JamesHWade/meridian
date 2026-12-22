@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from t3_cli import T3CLI, T3Error
+
+
+def completed(payload, *, returncode: int = 0, stderr: str = ""):
+    return subprocess.CompletedProcess(
+        ["t3"],
+        returncode,
+        stdout=json.dumps(payload),
+        stderr=stderr,
+    )
+
+
+def cli(tmp_path: Path) -> T3CLI:
+    return T3CLI(Path("t3"), tmp_path / "t3-home")
+
+
+def test_list_threads_uses_pinned_home_and_exposes_only_thread_fields(tmp_path: Path):
+    payload = {
+        "threadId": "mcp:thread-1",
+        "projectId": "project-1",
+        "title": "Triage",
+        "status": "running",
+        "waitingForInput": True,
+        "updatedAt": "2026-12-22T01:02:03Z",
+        "providerInstanceId": "codex",
+        "model": "gpt-5",
+        "runtimeMode": "full-access",
+        "branch": "feature/x",
+        "worktreePath": "/tmp/worktree",
+        "secret": "must not escape",
+    }
+    with patch("t3_cli.subprocess.run", return_value=completed([payload])) as run:
+        result = cli(tmp_path).list_threads("project-1")
+
+    assert result == [
+        {
+            "id": "mcp:thread-1",
+            "projectId": "project-1",
+            "title": "Triage",
+            "status": "running",
+            "waiting": True,
+            "updatedAt": "2026-12-22T01:02:03Z",
+            "provider": "codex",
+            "model": "gpt-5",
+            "mode": "full-access",
+            "branch": "feature/x",
+            "worktree": "/tmp/worktree",
+        }
+    ]
+    command = run.call_args.args[0]
+    assert command == [
+        "t3",
+        "thread",
+        "list",
+        "--project",
+        "project-1",
+        "--json",
+        "--base-dir",
+        str(tmp_path / "t3-home"),
+    ]
+    assert run.call_args.kwargs["shell"] is False
+    assert run.call_args.kwargs["timeout"] > 0
+
+
+def test_show_normalizes_messages_and_error(tmp_path: Path):
+    payload = {
+        "thread": {
+            "threadId": "mcp:thread-1",
+            "projectId": "project-1",
+            "title": "Triage",
+            "status": "completed",
+            "pendingRequestCount": 1,
+            "updatedAt": "when",
+            "providerInstanceId": "claude",
+            "model": "sonnet",
+            "runtimeMode": "full-access",
+            "branch": None,
+            "worktreePath": None,
+            "internal": {"token": "hidden"},
+        },
+        "messages": [
+            {"role": "user", "text": "hello", "runId": "hidden"},
+            {"role": "assistant", "text": "world"},
+        ],
+        "error": None,
+    }
+    with patch("t3_cli.subprocess.run", return_value=completed(payload)) as run:
+        result = cli(tmp_path).show("mcp:thread-1")
+
+    assert result == {
+        "thread": {
+            "id": "mcp:thread-1",
+            "projectId": "project-1",
+            "title": "Triage",
+            "status": "completed",
+            "waiting": True,
+            "updatedAt": "when",
+            "provider": "claude",
+            "model": "sonnet",
+            "mode": "full-access",
+            "branch": "",
+            "worktree": "",
+        },
+        "messages": [
+            {"role": "user", "text": "hello"},
+            {"role": "assistant", "text": "world"},
+        ],
+        "error": "",
+    }
+    assert run.call_args.args[0][1:] == [
+        "thread",
+        "show",
+        "mcp:thread-1",
+        "--messages",
+        "20",
+        "--json",
+        "--base-dir",
+        str(tmp_path / "t3-home"),
+    ]
+
+
+def test_start_and_send_use_stdin_and_normalize_delivery(tmp_path: Path):
+    start = completed(
+        {"threadId": "mcp:thread-1", "projectId": "project-1", "runId": "run-1"}
+    )
+    send = completed(
+        {"threadId": "mcp:thread-1", "delivery": "steered", "runId": "run-2"}
+    )
+    with patch("t3_cli.subprocess.run", side_effect=[start, send]) as run:
+        adapter = cli(tmp_path)
+        assert adapter.start("project-1", "make a plan", True) == {
+            "id": "mcp:thread-1",
+            "delivery": "started",
+        }
+        assert adapter.send("mcp:thread-1", "continue") == {
+            "id": "mcp:thread-1",
+            "delivery": "sent",
+        }
+
+    first, second = run.call_args_list
+    assert first.args[0][1:7] == [
+        "thread",
+        "start",
+        "project-1",
+        "-",
+        "--worktree",
+        "HEAD",
+    ]
+    assert first.args[0][7] == "--json"
+    assert first.kwargs["input"] == "make a plan"
+    assert second.kwargs["input"] == "continue"
+
+
+def test_start_passes_valid_provider_and_model_pair(tmp_path: Path):
+    with patch(
+        "t3_cli.subprocess.run",
+        return_value=completed({"threadId": "thread-1"}),
+    ) as run:
+        result = cli(tmp_path).start(
+            "project-1", "start", False, provider="codex", model="gpt-5.5"
+        )
+    assert result == {"id": "thread-1", "delivery": "started"}
+    assert run.call_args.args[0][1:11] == [
+        "thread",
+        "start",
+        "project-1",
+        "-",
+        "--provider",
+        "codex",
+        "--model",
+        "gpt-5.5",
+        "--json",
+        "--base-dir",
+    ]
+
+
+@pytest.mark.parametrize(
+    "method,args",
+    [
+        ("list_threads", ("--bad",)),
+        ("show", ("thread with spaces",)),
+        ("send", ("thread-1", "\x00secret")),
+        ("start", ("project-1", "hello", "yes")),
+        ("start", ("project-1", "hello", False, "codex", "")),
+    ],
+)
+def test_validation_prevents_subprocess_calls(tmp_path: Path, method: str, args: tuple):
+    with patch("t3_cli.subprocess.run") as run:
+        with pytest.raises(ValueError):
+            getattr(cli(tmp_path), method)(*args)
+    run.assert_not_called()
+
+
+def test_add_resolves_absolute_path_and_failure_does_not_leak_output(tmp_path: Path):
+    project = tmp_path / "projects" / "demo"
+    secret = "provider-secret"
+    failed = subprocess.CompletedProcess(
+        ["t3"],
+        1,
+        stdout=secret,
+        stderr=secret,
+    )
+    with patch("t3_cli.subprocess.run", return_value=failed) as run:
+        with pytest.raises(T3Error) as error:
+            cli(tmp_path).add(project)
+
+    assert secret not in str(error.value)
+    assert run.call_args.args[0][0:3] == ["t3", "project", "add"]
+    assert run.call_args.args[0][3] == str(project.resolve())
+
+
+def test_no_default_model_error_is_actionable_without_raw_stderr(tmp_path: Path):
+    secret = "provider-secret"
+    failed = subprocess.CompletedProcess(
+        ["t3"],
+        1,
+        stdout="",
+        stderr=f"Pass modelSelection: the project has no default model: {secret}",
+    )
+    with patch("t3_cli.subprocess.run", return_value=failed):
+        with pytest.raises(T3Error, match="Pass both provider and model") as error:
+            cli(tmp_path).start("project-1", "hello", False)
+    assert secret not in str(error.value)
+
+
+def test_timeout_is_sanitized(tmp_path: Path):
+    with patch(
+        "t3_cli.subprocess.run",
+        side_effect=subprocess.TimeoutExpired("t3", 30, output="secret"),
+    ):
+        with pytest.raises(T3Error, match="timed out") as error:
+            cli(tmp_path).send("thread-1", "hello")
+    assert "secret" not in str(error.value)
+
+
+def test_invalid_json_is_a_t3_error(tmp_path: Path):
+    bad = subprocess.CompletedProcess(["t3"], 0, stdout='{"oops":', stderr="secret")
+    with patch("t3_cli.subprocess.run", return_value=bad):
+        with pytest.raises(T3Error, match="invalid JSON"):
+            cli(tmp_path).list_threads("project-1")
