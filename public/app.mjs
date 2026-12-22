@@ -19,6 +19,7 @@ import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, frontier, lights, realmLight, waive } from './upkeep.mjs'
 import { count, evidence, kinds } from './errands.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
+import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
 import * as R from './realm.mjs'
 
 const $ = (s) => document.querySelector(s)
@@ -88,6 +89,7 @@ let inventory,
 let watch = { events: [], errors: [] }
 let survey,
   light = new Map(),
+  roads = new Map(),
   scouting,
   surveyNote = '',
   dawn = null
@@ -95,6 +97,7 @@ const mistDrawn = new Map()
 const isErrand = (t) => t?.source === 'errand'
 const errandsOf = (id) =>
   sorted.filter((t) => isErrand(t) && t.project === id && t.status !== 'done')
+const openWork = (id) => sorted.filter((t) => t.project === id && active(t) && !isErrand(t))
 const projectName = (id) => projects.get(id)?.name || id
 const taskList = () => game.plan.map((id) => tasks.get(id)).filter(Boolean)
 const slots = () => game.pins.flat()
@@ -141,6 +144,12 @@ function recalculate() {
       scores.get(a.id) - scores.get(b.id) ||
       (a.due || '~').localeCompare(b.due || '~') ||
       (b.finished || 0) - (a.finished || 0),
+  )
+  roads = new Map(
+    [...projects.values()].map((p) => [
+      p.id,
+      outlook(game, p, survey?.cities[p.id], light.get(p.id), openWork(p.id), !!inventory.synced[p.id]),
+    ]),
   )
 }
 function save() {
@@ -485,7 +494,7 @@ function seaWorld() {
 
 function renderTop() {
   const current = state.sea && state.page === 'world' ? 'explore' : state.page
-  const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup'].includes(current) ? 'sessions' : current)) || tabs[0]
+  const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap'].includes(current) ? 'sessions' : current)) || tabs[0]
   if (!game.timer) document.title = 'Meridian · ' + tab[2]
   morphChildren(
     $('#top'),
@@ -747,25 +756,26 @@ function renderWorld(remember = true) {
         .map((id, s) => {
           const [x, y] = map.sites[s],
             p = projects.get(id)
-          const open = sorted.filter((t) => t.project === id && active(t) && !isErrand(t))
+          const open = openWork(id)
+          const road = roads.get(id)
           const errands = errandsOf(id)
           const mood = survey ? R.mood(light.get(id)) : ''
           const lvl = G.level(game, id)
           const added = gains.find((r) => r.project === id)?.events.length || 0
           const available = open.filter((t) => t.status !== 'blocked' && !t.missing)
           const label = p
-            ? `${p.name} · ${open.length} open tasks · Level ${lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
+            ? `${p.name} · ${open.length} open tasks · Level ${lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
             : 'Choose a project'
           const lead = next?.project === id
           const peek = p
-            ? `<span class="peek"><b>Level ${lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${mood ? '<span>' + mood + '</span>' : ''}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
+            ? `<span class="peek"><b>Level ${lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
             : ''
           return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;--tint:${colors[s]}">
       ${p ? button('town', '<span>' + i('search', 15) + ' Visit city</span>', 'hit', id, 'Visit ' + p.name) : ''}
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
-      <strong>${p ? esc(p.name) : 'Settle'}</strong>${p ? `<span class="count">${open.length}</span>` : ''}</span>
+      <strong>${p ? esc(p.name) : 'Settle'}</strong>${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
       ${lvl > 1 || added ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
         'city',
         p ? id : s,
@@ -1036,8 +1046,9 @@ function show() {
     return page(title, body, '', kicker)
   }
   if (key === 'route-list') return routePage()
-  if (['sessions', 'dispatch', 'cleanup'].includes(key)) {
+  if (['sessions', 'dispatch', 'cleanup', 'roadmap'].includes(key)) {
     if (key === 'cleanup' && !inventory.projects.some((p) => p.id === id && p.path)) return back()
+    if (key === 'roadmap' && !roads.get(id)) return back()
     const task = key === 'dispatch' ? tasks.get(id) : null
     if (key === 'dispatch' && (!task || !canDispatch(task))) return back()
     page('Sessions', '<div id="sessions"></div>', 'sessions', 'T3 Code')
@@ -1046,7 +1057,12 @@ function show() {
       project: task?.project || id,
       taskId: task?.id,
       suggested: taskList().find(canDispatch)?.project,
-      draft: key === 'cleanup' ? cleanupBrief(projects.get(id)) : task && sessionBrief(task, projects, tasks, survey),
+      draft:
+        key === 'cleanup'
+          ? cleanupBrief(projects.get(id))
+          : key === 'roadmap'
+            ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
+            : task && sessionBrief(task, projects, tasks, survey),
       worktree: !isErrand(task),
       esc, crest,
     })
@@ -1082,6 +1098,7 @@ function projectPage(key) {
     ai4r: 'ai4r',
     pinned: 'On the map',
     needs: 'Needs attention',
+    roadmap: 'Needs a roadmap',
     active: 'With open tasks',
     personal: 'Personal',
   }
@@ -1110,6 +1127,8 @@ function frontierNote() {
   }</p>${button('annex', 'Settle it', 'gold', f.project + '|' + f.slot)}</div>`
 }
 
+// Ask for a plan where you have chosen to work. A resting city can go without.
+const charted = (id) => !!locationOf(id) && !!roads.get(id) && light.get(id)?.stage !== 'resting'
 function projectCards() {
   const stats = new Map(),
     worth = new Map()
@@ -1131,6 +1150,7 @@ function projectCards() {
         ai4r: p.group === 'ai4r',
         pinned: !!locationOf(p.id),
         needs: worth.has(p.id),
+        roadmap: charted(p.id) && wanting(roads.get(p.id)),
         active: stats.has(p.id),
         personal: p.group === 'Personal',
       }[state.scope],
@@ -1148,8 +1168,17 @@ function projectCards() {
           `<p>${list.length ? 'Cities waiting for a lantern or a steady hand. Clear their errands in Git and the realm pays you on the next survey.' : 'Every lantern in the realm burns bright. Nothing needs tending today.'}</p>`,
         )
       : ''
+  const planned = slots().filter(charted)
+  const chronicler =
+    state.scope === 'roadmap'
+      ? R.advisorBar(
+          'chronicler',
+          `<p>${planned.filter((id) => !wanting(roads.get(id))).length} of ${count(planned.length, 'mapped project')} ${planned.length === 1 ? 'has' : 'have'} a compelling roadmap. Open a project to read what is missing and give your verdict.</p>`,
+        )
+      : ''
   return (
     warden +
+    chronicler +
     `<div class="cards">${list
       .map((p) => {
         const stat = stats.get(p.id),
@@ -1158,12 +1187,12 @@ function projectCards() {
           state.page === 'choose' ? 'settle' : 'city',
           crest(p.id, 19) +
             `<div><h3>${esc(p.name)}</h3><span>${esc(place || p.group)} · ${stat?.open || 0} open${stat?.blocked ? ' · ' + stat.blocked + ' blocked' : ''}</span>
-            ${survey ? `<div class="vital"><span class="state">${R.mood(light.get(p.id))}</span>${R.spark(survey.cities[p.id]?.weeks)}</div>` : ''}</div>${worth.has(p.id) ? `<span class="worth" title="Bounties waiting">${worth.get(p.id)}${coin}</span>` : ''}`,
+            ${survey ? `<div class="vital"><span class="state">${R.mood(light.get(p.id))}</span>${R.spark(survey.cities[p.id]?.weeks)}</div>` : ''}${place || roads.get(p.id)?.road ? roadTag(roads.get(p.id)) : ''}</div>${worth.has(p.id) ? `<span class="worth" title="Bounties waiting">${worth.get(p.id)}${coin}</span>` : ''}`,
           'card ' + ((survey && light.get(p.id)?.stage) || ''),
           p.id,
         )
       })
-      .join('')}</div>` + (list.length ? '' : empty(state.scope === 'needs' ? 'Every city is content. Nothing needs you today.' : 'No matching projects.'))
+      .join('')}</div>` + (list.length ? '' : empty({ needs: 'Every city is content. Nothing needs you today.', roadmap: 'No mapped project needs a roadmap.' }[state.scope] || 'No matching projects.'))
   )
 }
 function listPage(key, id) {
@@ -1201,6 +1230,7 @@ function listPage(key, id) {
     ${ib('pin', 'pin', 'Place on map', id)}</div>
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
     ${upkeep(p)}
+    ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
     ${p.path || p.repo ? `<details class="extras"><summary>${esc(p.path || p.repo)} ${p.branch ? ' · ' + esc(p.branch) : ''}</summary><div class="subtle projectpath">${projectLink(p)}</div>${syncInfo(p)}</details>` : ''}
     ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup in T3') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
@@ -1882,11 +1912,23 @@ async function handle(a, id) {
       G.change(game, t, { archived: a === 'archive' })
       if (a === 'archive' && game.timer?.id === id) game.timer = null
       return update(state.page === 'task' ? 'back' : 'show')
+    case 'verdict': {
+      const [vote, project] = id.split('|')
+      if (!judge(game, project, vote === 'yes', roads.get(project))) return
+      state.road = project
+      sound.play('plan')
+      return update()
+    }
     case 'copy':
+    case 'copy-roadmap':
     case 'copy-plan': {
       const content =
-        a === 'copy' ? brief(t, projects, tasks, survey) : turnBrief(game, projects, tasks, survey)
-      const name = a === 'copy' ? 'Task brief' : 'Turn brief'
+        a === 'copy'
+          ? brief(t, projects, tasks, survey)
+          : a === 'copy-roadmap'
+            ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
+            : turnBrief(game, projects, tasks, survey)
+      const name = { copy: 'Task brief', 'copy-roadmap': 'Roadmap brief', 'copy-plan': 'Turn brief' }[a]
       try {
         await navigator.clipboard.writeText(content)
         notify(name + ' copied')

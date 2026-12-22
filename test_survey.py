@@ -129,6 +129,32 @@ def test_idle_branches_skip_the_default_current_and_recent_ones(city: Path) -> N
     assert idle["count"] == 2
 
 
+def test_the_roadmap_reports_its_last_change_and_skips_ignored_copies(
+    city: Path,
+) -> None:
+    (city / "docs").mkdir()
+    (city / ".gitignore").write_text("docs/\n", encoding="utf-8")
+    (city / "docs" / "ROADMAP.md").write_text("# Built copy\n", encoding="utf-8")
+    commit(city, "a", 60)
+    assert survey.inspect(city, NOW)["roadmap"] is None
+
+    plan = city / "roadmap.md"
+    plan.write_text("# Plan\n\n## Next: berths\n", encoding="utf-8")
+    os.utime(plan, (NOW - DAY,) * 2)
+    found = survey.inspect(city, NOW)["roadmap"]
+    assert (found["path"], found["at"], found["draft"]) == (
+        "roadmap.md",
+        NOW - DAY,
+        True,
+    )
+
+    commit(city, "b", 40)
+    commit(city, "c", 2)
+    found = survey.inspect(city, NOW)["roadmap"]
+    assert (found["at"], found["draft"]) == (NOW - 40 * DAY, False)
+    assert found["parts"] == {"next": "Next: berths"}
+
+
 def test_an_empty_repository_is_quiet_rather_than_broken(city: Path) -> None:
     (city / "draft").write_text("x", encoding="utf-8")
     result = survey.inspect(city, NOW)
@@ -138,6 +164,7 @@ def test_an_empty_repository_is_quiet_rather_than_broken(city: Path) -> None:
 
 
 def test_the_survey_changes_nothing(city: Path) -> None:
+    (city / "roadmap.md").write_text("# Plan\n", encoding="utf-8")
     commit(city, "a", 5)
     with_remote(city)
     commit(city, "b", 1)

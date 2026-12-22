@@ -1,4 +1,5 @@
-"""Read-only survey of local checkouts: what is loose, unsent, unfinished or quiet.
+"""Read-only survey of local checkouts: what is loose, unsent, unfinished, quiet
+or without a plan.
 
 Everything here comes from Git commands that only read. The survey never
 fetches, so "behind" means behind the last fetch. The game decides what a
@@ -14,6 +15,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Mapping
+
+if __package__:
+    from . import roadmap
+else:
+    import roadmap
 
 DAY = 86400
 WEEKS = 12
@@ -252,6 +258,35 @@ def _history(path: Path, email: str, now: int) -> dict[str, Any]:
     return {"last": last, "mine": mine, "weeks": weeks}
 
 
+def _roadmap(path: Path, loose: list[str]) -> dict[str, Any] | None:
+    """The roadmap in this checkout and when it last changed."""
+
+    names = _git(
+        path,
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        *roadmap.PATHSPECS,
+    ).split("\0")
+    found = roadmap.find(path, filter(None, names))
+    if found is None:
+        return None
+    name = found["path"]
+    draft = any(name == f or (f.endswith("/") and name.startswith(f)) for f in loose)
+    try:
+        at = (
+            int((path / name).stat().st_mtime)
+            if draft
+            else int(_git(path, "log", "-1", "--format=%ct", "--", name) or 0)
+        )
+    except (SurveyError, OSError):
+        at = 0  # The age is unknown. The roadmap itself still counts.
+    return {**found, "at": at, "draft": draft}
+
+
 def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
     """Describe one checkout."""
 
@@ -277,6 +312,7 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
         },
         "unsent": _unsent(path, branches),
         "idle": _idle(path, branches, _default_branch(path, names), now),
+        "roadmap": _roadmap(path, files),
     }
 
 

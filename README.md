@@ -99,6 +99,37 @@ Meridian remembers the identities of completions seen in this browser, separatel
 - **Let detail emerge from a simple action.** The [Townscaper development interview](https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making) describes how simple inputs produce varied architecture. In Meridian, terrain determines the building sites, and existing work determines how they develop.
 - **Keep the player in control.** [Ryan, Rigby and Przybylski’s research on motivation in games](https://selfdeterminationtheory.org/SDT/documents/2006_RyanRigbyPrzybylski_MandE.pdf) associates autonomy and competence with enjoyment. Meridian makes progress visible, keeps the tour optional and leaves cities standing during quiet weeks. Mist marks a neglected project without taking anything away, and resting a project is always an option.
 
+## Know where a project is going
+
+Each city says whether its project has a roadmap worth following. Hover over a city for the label. Open the city and select it to see the evidence, or choose **Projects → Needs a roadmap** for the mapped projects still without one. A scroll on the nameplate marks a roadmap you called compelling.
+
+Meridian looks for a Markdown or Quarto file with *roadmap* in its name, up to two folders deep, then for a Roadmap section in the README. It skips files Git ignores. It quotes the line that answers each question:
+
+| Question | What counts |
+| --- | --- |
+| Where is it going? | A goal, purpose, audience or outcome |
+| What comes next? | A named milestone, phase, version or priority |
+| How will you know it worked? | Exit or acceptance criteria, or “complete when…” |
+| What can wait? | Later work, or work left out |
+| Which open work leads there? | Full issue links or `.scratch` ticket paths that match open tasks |
+
+| Label | What it means |
+| --- | --- |
+| No roadmap | No file or README section was found |
+| Roadmap has gaps | The scan found no answer to at least one question |
+| Roadmap out of date | It is at least 90 days old and the project has recent commits |
+| Roadmap awaits your verdict | Every question has an answer |
+| Compelling roadmap, or not compelling yet | You read it and said so |
+
+- **You give the verdict.** The scan matches words, so it can miss an answer phrased another way and can’t judge a plan. **It’s compelling** and **Not yet** outrank the checks. A verdict lasts 90 days or until the roadmap’s headings change, so ticking off an item keeps it.
+- **Shape in T3** drafts a session that reads the project, weighs at least two directions and proposes one page in a draft PR. The other directions come back in its report. **Copy brief** gives you the same text. The label updates once the roadmap reaches your checkout.
+- Repositories owned by someone else show no label. A resting project stays off the **Needs a roadmap** list. Roadmaps pay no gold.
+
+### Design choices
+
+- **Keep one page that is easy to change.** The [GOV.UK Service Manual](https://www.gov.uk/service-manual/agile-delivery/developing-a-roadmap) describes a roadmap as a plan that is easy to understand, simple to adjust and moves toward a vision in steps.
+- **Say what can wait.** [Now-Next-Later roadmaps](https://www.prodpad.com/glossary/now-next-later-roadmap/) sort work by confidence and leave out dates that nobody can keep.
+
 ## Your first turn
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
@@ -115,7 +146,7 @@ Press **N** on the map, type a task and press **Enter** to save. Expand the opti
 ## Sources and privacy
 
 - Meridian reads local Git metadata in immediate checkouts under `~/Projects` and `~/Projects/ai4r`. It prefers ai4r when multiple checkouts share an origin. It reads active Markdown tickets under `.scratch/<feature>/issues/`. **Settings → Rescan local** picks up new files or edits. These reflect the current local branches, including uncommitted tickets.
-- The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. Copied briefs and prompts you send to T3 can include those names.
+- The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to T3 can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
 - **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. A failed refresh retains the previous cache. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
 - Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
 - Project routes come from known ticket dependencies, explicit local ticket links in requirements and tasks linked inside Meridian. Unknown prerequisites and access requirements need manual review. A completed task inside the game is your own planning record. It does not certify acceptance criteria, run an agent, edit a ticket, close an issue or change a checkout.
