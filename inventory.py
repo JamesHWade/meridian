@@ -54,6 +54,29 @@ _DISPLAY_NAMES = {
     "rill": "Rill",
     "3d-printing-workshop": "Print Workshop",
 }
+_STACK_ORDER = ("r-package", "python", "javascript")
+_PYTHON_MARKERS = {
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "Pipfile",
+    "poetry.lock",
+    "tox.ini",
+}
+_SOURCE_STACKS = {
+    ".py": "python",
+    ".pyi": "python",
+    ".js": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
+    ".jsx": "javascript",
+    ".ts": "javascript",
+    ".tsx": "javascript",
+}
+_DESCRIPTION_PACKAGE_RE = re.compile(
+    r"^\s*Package\s*:\s*\S+", re.MULTILINE
+)
+_MAX_STACK_MARKER_BYTES = 64 * 1024
 
 
 def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
@@ -166,24 +189,77 @@ def _select_projects(
         used_ids.add(project_id)
         candidate["id"] = project_id
         relative = candidate["path"].relative_to(base).as_posix()
-        projects.append(
-            {
-                "id": project_id,
-                "name": _DISPLAY_NAMES.get(
-                    base_id, _display_name(candidate["path"].name)
-                ),
-                "path": relative,
-                "group": candidate["group"],
-                "repo": candidate["repo"],
-                "branch": candidate["branch"],
-                "updated": candidate["updated"],
-            }
-        )
+        project = {
+            "id": project_id,
+            "name": _DISPLAY_NAMES.get(
+                base_id, _display_name(candidate["path"].name)
+            ),
+            "path": relative,
+            "group": candidate["group"],
+            "repo": candidate["repo"],
+            "branch": candidate["branch"],
+            "updated": candidate["updated"],
+        }
+        stacks = _project_stacks(candidate["path"])
+        if stacks:
+            project["stacks"] = stacks
+        projects.append(project)
     return projects
 
 
 def _display_name(name: str) -> str:
     return name.replace("-", " ").replace("_", " ").strip().title()
+
+
+def _project_stacks(project: Path) -> list[str]:
+    stacks: set[str] = set()
+
+    description = _regular_root_file(project / "DESCRIPTION")
+    if description is not None and _has_r_package_field(description):
+        stacks.add("r-package")
+
+    try:
+        entries = project.iterdir()
+        for entry in entries:
+            try:
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+            except OSError:
+                continue
+            name = entry.name
+            if name in _PYTHON_MARKERS or (
+                name.startswith("requirements") and name.endswith(".txt")
+            ):
+                stacks.add("python")
+            if name == "package.json":
+                stacks.add("javascript")
+            stack = _SOURCE_STACKS.get(entry.suffix.lower())
+            if stack is not None:
+                stacks.add(stack)
+    except OSError:
+        pass
+
+    return [stack for stack in _STACK_ORDER if stack in stacks]
+
+
+def _regular_root_file(path: Path) -> Path | None:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+    except OSError:
+        return None
+    return path
+
+
+def _has_r_package_field(path: Path) -> bool:
+    try:
+        with path.open(
+            "r", encoding="utf-8", errors="replace"
+        ) as handle:
+            text = handle.read(_MAX_STACK_MARKER_BYTES)
+    except OSError:
+        return False
+    return _DESCRIPTION_PACKAGE_RE.search(text) is not None
 
 
 def _git_metadata(project: Path) -> dict[str, str]:

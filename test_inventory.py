@@ -78,6 +78,53 @@ def test_scan_discovers_projects_and_prefers_ai4r_duplicate(tmp_path: Path) -> N
     assert projects["unrelated"]["repo"] == ""
 
 
+def test_scan_reports_root_stack_markers_in_stable_order_and_omits_unknown(
+    tmp_path: Path,
+) -> None:
+    marked = _git_project(tmp_path, "marked")
+    (marked / "DESCRIPTION").write_text(
+        "Package: marked\nTitle: A package\n", encoding="utf-8"
+    )
+    (marked / "pyproject.toml").write_text(
+        "[project]\nname = 'marked'\n", encoding="utf-8"
+    )
+    (marked / "package.json").write_text("{}\n", encoding="utf-8")
+    unknown = _git_project(tmp_path, "unknown")
+    nested = unknown / "vendor" / "nested"
+    nested.mkdir(parents=True)
+    (nested / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    outside = tmp_path / "package.json"
+    outside.write_text("{}\n", encoding="utf-8")
+    (unknown / "package.json").symlink_to(outside)
+
+    projects = {project["id"]: project for project in scan(tmp_path)["projects"]}
+
+    assert projects["marked"]["stacks"] == [
+        "r-package",
+        "python",
+        "javascript",
+    ]
+    assert "stacks" not in projects["unknown"]
+
+
+def test_scan_uses_root_source_fallback_without_nested_or_symlink_reads(
+    tmp_path: Path,
+) -> None:
+    mixed = _git_project(tmp_path, "mixed")
+    (mixed / "server.py").write_text("print('hello')\n", encoding="utf-8")
+    (mixed / "game.test.mjs").write_text("export {};\n", encoding="utf-8")
+    nested = mixed / "vendor" / "nested"
+    nested.mkdir(parents=True)
+    (nested / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    target = tmp_path / "outside.py"
+    target.write_text("print('outside')\n", encoding="utf-8")
+    (mixed / "linked.py").symlink_to(target)
+
+    project = scan(tmp_path)["projects"][0]
+
+    assert project["stacks"] == ["python", "javascript"]
+
+
 def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> None:
     project = _git_project(tmp_path, "parallax")
     _ticket(

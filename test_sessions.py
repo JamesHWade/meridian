@@ -1,0 +1,328 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import sessions
+
+
+PROJECTS = [
+    {"id": "alpha", "name": "Alpha", "repo": "team/alpha"},
+    {"id": "beta", "name": "Beta", "repo": "team/beta"},
+]
+READY = {
+    "url": "http://127.0.0.1:43127",
+    "environment": "11111111-1111-4111-8111-111111111111",
+}
+
+
+class FakeCLI:
+    instances: list["FakeCLI"] = []
+
+    def __init__(self, *args: Any) -> None:
+        self.add_calls: list[Path] = []
+        self.start_calls: list[tuple[Any, ...]] = []
+        self.list_calls: list[str] = []
+        self.show_calls: list[str] = []
+        self.send_calls: list[tuple[str, Any]] = []
+        type(self).instances.append(self)
+
+    def add(self, path: Path) -> None:
+        self.add_calls.append(path)
+
+    def start(self, *args: Any) -> dict[str, Any]:
+        self.start_calls.append(args)
+        return {"started": args[0], "message": args[1]}
+
+    def list_threads(self, project_id: str) -> list[dict[str, Any]]:
+        self.list_calls.append(project_id)
+        return [
+            {"id": "thread-alpha", "projectId": "t3-alpha", "title": "Alpha"},
+            {"id": "thread-beta", "projectId": "t3-beta", "title": "Beta"},
+        ]
+
+    def show(self, thread_id: str) -> dict[str, Any]:
+        self.show_calls.append(thread_id)
+        return {"thread": {"id": thread_id, "projectId": "t3-alpha"}, "messages": []}
+
+    def send(self, thread_id: str, message: Any) -> dict[str, Any]:
+        self.send_calls.append((thread_id, message))
+        return {"sent": thread_id, "message": message}
+
+
+def fake_session(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[sessions.Sessions, dict[str, tuple[str, bool]], Path]:
+    home = tmp_path / "t3-home"
+    (home / "userdata").mkdir(parents=True)
+    executable = tmp_path / "t3"
+    executable.write_text("fake", encoding="utf-8")
+    executable.chmod(0o700)
+    monkeypatch.setenv("T3CODE_HOME", str(home))
+    monkeypatch.setattr(sessions, "executable", lambda: executable)
+    monkeypatch.setattr(sessions, "_runtime", lambda ignored: dict(READY))
+    monkeypatch.setattr(sessions, "T3CLI", FakeCLI)
+    monkeypatch.setattr(
+        sessions, "checkout", lambda root, projects, project: Path(root) / str(project)
+    )
+    links: dict[str, tuple[str, bool]] = {
+        "alpha": ("t3-alpha", True),
+        "beta": ("t3-beta", False),
+    }
+    monkeypatch.setattr(
+        sessions, "linked_projects", lambda home, root, projects: dict(links)
+    )
+    FakeCLI.instances.clear()
+    return sessions.Sessions(tmp_path / "projects"), links, executable
+
+
+def test_sessions_actions_are_scoped_and_use_fake_cli(monkeypatch, tmp_path: Path):
+    app, links, executable = fake_session(monkeypatch, tmp_path)
+    launched: list[Path] = []
+    monkeypatch.setattr(app, "_launch", lambda program: launched.append(program))
+
+    status = app.request({"action": "status"}, PROJECTS)
+    assert status["state"] == "ready"
+    assert status["linked"] == ["alpha", "beta"]
+    assert status["defaults"] == ["alpha"]
+    assert app.request({"action": "launch"}, PROJECTS)["state"] == "ready"
+    assert launched == [executable]
+
+    links.clear()
+    assert app.request({"action": "add", "project": "alpha"}, PROJECTS) == {
+        "added": True
+    }
+    assert FakeCLI.instances[-1].add_calls == [tmp_path / "projects" / "alpha"]
+
+    links["alpha"] = ("t3-alpha", True)
+    assert app.request(
+        {
+            "action": "start",
+            "project": "alpha",
+            "message": "Investigate",
+            "worktree": True,
+            "provider": "openai",
+            "model": "test-model",
+        },
+        PROJECTS,
+    ) == {"started": "t3-alpha", "message": "Investigate"}
+    assert FakeCLI.instances[-1].start_calls == [
+        ("t3-alpha", "Investigate", True, "openai", "test-model")
+    ]
+    assert app.request({"action": "list", "project": "alpha"}, PROJECTS) == {
+        "threads": [{"id": "thread-alpha", "projectId": "t3-alpha", "title": "Alpha"}]
+    }
+    shown = app.request(
+        {"action": "show", "project": "alpha", "thread": "thread-alpha"}, PROJECTS
+    )
+    assert shown["thread"]["id"] == shown["threads"][0]["id"] == "thread-alpha"
+    assert shown["messages"] == []
+    assert app.request(
+        {
+            "action": "send",
+            "project": "alpha",
+            "thread": "thread-alpha",
+            "message": "Continue",
+        },
+        PROJECTS,
+    ) == {"sent": "thread-alpha", "message": "Continue"}
+
+
+def test_thread_and_project_mismatches_are_rejected_before_show_or_send(
+    monkeypatch, tmp_path: Path
+):
+    app, links, _ = fake_session(monkeypatch, tmp_path)
+    links.clear()
+    links["alpha"] = ("t3-alpha", True)
+
+    with pytest.raises(ValueError, match="no longer listed"):
+        app.request(
+            {"action": "send", "project": "alpha", "thread": "thread-beta"},
+            PROJECTS,
+        )
+    assert FakeCLI.instances[-1].send_calls == []
+    with pytest.raises(ValueError, match="no longer listed"):
+        app.request(
+            {"action": "show", "project": "alpha", "thread": "thread-beta"},
+            PROJECTS,
+        )
+    assert FakeCLI.instances[-1].show_calls == []
+    with pytest.raises(ValueError, match="Add this checkout"):
+        app.request({"action": "list", "project": "beta"}, PROJECTS)
+    assert FakeCLI.instances[-1].list_calls == []
+
+
+def test_status_distinguishes_stopped_and_missing_without_linking(
+    monkeypatch, tmp_path: Path
+):
+    app = sessions.Sessions(tmp_path / "projects")
+    monkeypatch.setattr(
+        sessions, "linked_projects", lambda *args: pytest.fail("linked")
+    )
+    monkeypatch.setattr(sessions, "_runtime", lambda ignored: None)
+    monkeypatch.setattr(sessions, "executable", lambda: tmp_path / "t3")
+    assert app.request({"action": "status"}, PROJECTS) == {"state": "stopped"}
+    monkeypatch.setattr(sessions, "executable", lambda: None)
+    assert app.request({"action": "status"}, PROJECTS) == {"state": "missing"}
+    with pytest.raises(sessions.T3Error, match="Start T3 Code"):
+        app.request({"action": "list", "project": "alpha"}, PROJECTS)
+
+
+def test_models_map_configured_instance_ids_to_driver_catalog(tmp_path: Path):
+    home = tmp_path / "home"
+    data = home / "userdata"
+    data.mkdir(parents=True)
+    (data / "settings.json").write_text(
+        json.dumps(
+            {
+                "providerInstances": {
+                    "codex": {"driver": "codex"},
+                    "codex-work": {"driver": "codex"},
+                    "claudeAgent": {"driver": "claudeAgent"},
+                    "local": {"driver": "unknown"},
+                    "disabled": {"driver": "codex", "enabled": False},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (data / "model-manifest.json").write_text(
+        json.dumps(
+            {
+                "manifest": {
+                    "currentModels": {
+                        "codex": ["gpt-current", 12],
+                        "claudeAgent": ["claude-current"],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert sessions._models(home) == {
+        "codex": ["gpt-current"],
+        "codex-work": ["gpt-current"],
+        "local": [],
+        "claudeAgent": ["claude-current"],
+    }
+
+
+def test_models_fall_back_to_manifest_when_instance_config_is_unavailable(
+    tmp_path: Path,
+):
+    home = tmp_path / "home"
+    data = home / "userdata"
+    data.mkdir(parents=True)
+    (data / "model-manifest.json").write_text(
+        json.dumps(
+            {"manifest": {"currentModels": {"codex": ["gpt-current"]}}}
+        ),
+        encoding="utf-8",
+    )
+
+    assert sessions._models(home) == {"codex": ["gpt-current"]}
+
+    (data / "settings.json").write_text("not-json", encoding="utf-8")
+    assert sessions._models(home) == {"codex": ["gpt-current"]}
+
+
+def test_models_can_recover_from_current_models_with_provider_catalog(
+    tmp_path: Path,
+):
+    home = tmp_path / "home"
+    data = home / "userdata"
+    data.mkdir(parents=True)
+    (data / "settings.json").write_text(
+        json.dumps({"providerInstances": {"codex-alt": {"driver": "codex"}}}),
+        encoding="utf-8",
+    )
+    (data / "model-manifest.json").write_text(
+        json.dumps(
+            {
+                "manifest": {
+                    "providers": {
+                        "codex": {
+                            "models": [
+                                {"slug": "legacy", "status": "legacy"},
+                                {"slug": "current", "status": "current"},
+                            ]
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert sessions._models(home) == {"codex-alt": ["current"]}
+
+
+def write_runtime(
+    home: Path,
+    info: dict[str, Any] | None = None,
+    environment: str = READY["environment"],
+) -> None:
+    data = home / "userdata"
+    data.mkdir(parents=True, exist_ok=True)
+    runtime = {"pid": os.getpid(), "port": 43127, "origin": "http://127.0.0.1:43127"}
+    runtime.update(info or {})
+    (data / "server-runtime.json").write_text(json.dumps(runtime), encoding="utf-8")
+    (data / "environment-id").write_text(environment, encoding="utf-8")
+
+
+def test_runtime_returns_none_for_stale_process(monkeypatch, tmp_path: Path):
+    home = tmp_path / "home"
+    write_runtime(home)
+
+    def stale(pid: int, signal: int) -> None:
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(sessions.os, "kill", stale)
+    assert sessions._runtime(home) is None
+
+
+@pytest.mark.parametrize(
+    ("info", "environment", "match"),
+    [
+        ({"pid": "123"}, READY["environment"], "Could not identify"),
+        ({"origin": "http://192.0.2.5:43127"}, READY["environment"], "127.0.0.1"),
+        ({}, "not-a-uuid", "Could not identify"),
+    ],
+)
+def test_runtime_rejects_malformed_or_nonloopback_metadata(
+    monkeypatch, tmp_path: Path, info, environment, match
+):
+    home = tmp_path / "home"
+    write_runtime(home, info=info, environment=environment)
+    monkeypatch.setattr(sessions.os, "kill", lambda pid, signal: None)
+    with pytest.raises(sessions.T3Error, match=match):
+        sessions._runtime(home)
+
+
+@pytest.mark.parametrize("waiting", ["list", "show", "neither"])
+def test_dispatch_rechecks_pending_input_without_blocking_replies(
+    monkeypatch, tmp_path: Path, waiting: str
+):
+    app, _, _ = fake_session(monkeypatch, tmp_path)
+    target = {"id": "thread-alpha", "projectId": "t3-alpha"}
+    monkeypatch.setattr(
+        FakeCLI, "list_threads", lambda *_: [dict(target, waiting=waiting == "list")]
+    )
+    monkeypatch.setattr(
+        FakeCLI, "show", lambda *_: {"thread": dict(target, waiting=waiting == "show")}
+    )
+    body = dict(project="alpha", thread="thread-alpha", message="Review the chart")
+    if waiting == "neither":
+        app.request(dict(body, action="dispatch"), PROJECTS)
+        assert FakeCLI.instances[-1].send_calls == [("thread-alpha", "Review the chart")]
+    else:
+        with pytest.raises(ValueError, match="needs input"):
+            app.request(dict(body, action="dispatch"), PROJECTS)
+        assert FakeCLI.instances[-1].send_calls == []
+    app.request(dict(body, action="send"), PROJECTS)
+    assert FakeCLI.instances[-1].send_calls == [("thread-alpha", "Review the chart")]

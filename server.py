@@ -22,11 +22,13 @@ from urllib.parse import unquote, urlsplit
 
 
 if __package__:
-    from . import activity, github_issues, inventory
+    from . import activity, github_issues, inventory, sessions, survey
 else:
     import activity
     import github_issues
     import inventory
+    import sessions
+    import survey
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7842
@@ -215,6 +217,8 @@ class MeridianServer(ThreadingHTTPServer):
             root=root, data=data, scanner=scanner, fetcher=fetcher
         )
         self.watch = activity.Watch(self.state)
+        self.surveyor = survey.Surveyor(self.state.root)
+        self.sessions = sessions.Sessions(self.state.root)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
@@ -381,6 +385,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     self.app.state.inventory_response(),
                     head_only=head_only,
                 )
+            elif path == "/api/survey":
+                self._json(HTTPStatus.OK, self._survey(), head_only=head_only)
             elif path == "/api/save":
                 self._json(
                     HTTPStatus.OK, self.app.state.load_save(), head_only=head_only
@@ -390,29 +396,51 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc), head_only=head_only)
 
+    def _survey(self, ids: list[str] | None = None) -> dict[str, Any]:
+        projects = self.app.state.inventory_response()["projects"]
+        return self.app.surveyor.survey(projects, ids)
+
+    def _ids(self, body: Mapping[str, Any]) -> list[str] | None:
+        ids = body.get("ids")
+        if isinstance(ids, list) and all(isinstance(item, str) for item in ids):
+            return ids
+        self._error(HTTPStatus.BAD_REQUEST, "ids must be an array of strings")
+        return None
+
     def _api_post(self, path: str) -> None:
-        if path not in ("/api/refresh", "/api/save", "/api/activity"):
+        if path not in (
+            "/api/refresh",
+            "/api/save",
+            "/api/activity",
+            "/api/survey",
+            "/api/sessions",
+        ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
-        if not self._same_origin():
+        if not self._same_origin() or (
+            path == "/api/sessions"
+            and (
+                not self.headers.get("Origin")
+                or self.headers.get("X-Meridian-Sessions") != "1"
+            )
+        ):
             self._error(HTTPStatus.FORBIDDEN, "request origin is not allowed")
             return
         body = self._read_json()
         if body is None:
             return
         try:
-            if path == "/api/activity":
+            if path == "/api/sessions":
+                projects = self.app.state.inventory_response()["projects"]
+                self._json(HTTPStatus.OK, self.app.sessions.request(body, projects))
+            elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/refresh":
-                ids = body.get("ids")
-                if not isinstance(ids, list) or any(
-                    not isinstance(item, str) for item in ids
-                ):
-                    self._error(
-                        HTTPStatus.BAD_REQUEST, "ids must be an array of strings"
-                    )
-                    return
-                self._json(HTTPStatus.OK, self.app.state.refresh(ids))
+                if (ids := self._ids(body)) is not None:
+                    self._json(HTTPStatus.OK, self.app.state.refresh(ids))
+            elif path == "/api/survey":
+                if (ids := self._ids(body)) is not None:
+                    self._json(HTTPStatus.OK, self._survey(ids))
             elif path == "/api/save":
                 if "version" not in body or "game" not in body:
                     self._error(HTTPStatus.BAD_REQUEST, "version and game are required")
@@ -421,10 +449,15 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
+        except sessions.T3Error as exc:
+            self._error(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
         except Exception as exc:
-            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            message = (
+                "Could not contact T3 Code." if path == "/api/sessions" else str(exc)
+            )
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
     def _static(self, path: str, *, head_only: bool = False) -> None:
         if path == "/":
