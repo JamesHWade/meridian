@@ -1,0 +1,95 @@
+import { record, earned, days, dayOf, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+
+// An age asks for attention over time, which no burst of agent work can buy.
+// Everything here is read from the chronicle, so older saves start with credit.
+const names = [
+  'Age of Founding',
+  'Golden Age',
+  'Age of Lanterns',
+  'Age of Sails',
+  'Age of Stars',
+  'Age of Legends',
+]
+export const ageName = (n) =>
+  n <= names.length ? names[n - 1] : names.at(-1) + ' ' + numeral(n - names.length + 1)
+
+const upkeep = (game) => earned(game).filter((e) => e.origin === 'errand')
+// Turns can be ended at any time, so a day counts once however many it holds.
+const evenings = (game, test) =>
+  new Set(game.history.filter((e) => e.kind === 'turn' && test(e)).map((e) => dayOf(e.time))).size
+
+export const deeds = [
+  {
+    id: 'plans',
+    icon: 'flag',
+    step: 5,
+    rule: (n) => `Finish a full turn plan on ${n} days`,
+    // Turns from before ages only kept the count in their title.
+    count: (game) => evenings(game, (e) => e.full ?? / · 3 of 3 planned/.test(e.title)),
+  },
+  {
+    id: 'errands',
+    icon: 'crate',
+    step: 10,
+    rule: (n) => `Clear ${n} errands`,
+    count: (game) => upkeep(game).length,
+  },
+  {
+    id: 'roads',
+    icon: 'branch',
+    step: 4,
+    rule: (n) => `Finish ${n} tasks that unblock other work`,
+    count: (game) => earned(game).filter((e) => e.opened).length,
+  },
+  {
+    id: 'radiant',
+    icon: 'lantern',
+    step: 3,
+    rule: (n) => `End a turn with every waking city lit on ${n} days`,
+    count: (game) => evenings(game, (e) => e.radiant),
+  },
+  {
+    id: 'returns',
+    icon: 'mist',
+    step: 3,
+    rule: (n) => `Bring back ${n} quiet cities`,
+    count: (game) => upkeep(game).filter((e) => e.errand === 'quiet').length,
+  },
+]
+export const DEEDS_NEEDED = 3
+
+// What stands between the realm and its next age.
+export function horizon(game) {
+  const age = ageOf(game)
+  const total = maps.length * wonders.length
+  const goal = (count, need) => ({ count: Math.min(count, need), need, met: count >= need })
+  const raised = Array.from({ length: total }, (_, n) => rank(game, n)).filter((r) => r >= age).length
+  const result = {
+    age,
+    next: ageName(age + 1),
+    wonders: goal(raised, total),
+    days: goal(days(game), 20 * age * (age + 1)),
+    deeds: deeds.map((d) => {
+      const need = (d.step * age * (age + 1)) / 2
+      return { ...d, text: d.rule(need), ...goal(d.count(game), need) }
+    }),
+  }
+  const done = result.deeds.filter((d) => d.met).length
+  result.ready = result.wonders.met && result.days.met && done >= DEEDS_NEEDED
+  return result
+}
+
+// The one thing worth saying about the next age where there is little room.
+export function nearest({ ready, days, wonders, deeds }) {
+  if (ready) return 'Ready to begin'
+  if (!days.met) return `${days.count} / ${days.need} city-days`
+  if (!wonders.met) return `${wonders.count} / ${wonders.need} wonders`
+  return `${deeds.filter((d) => d.met).length} / ${DEEDS_NEEDED} deeds`
+}
+
+export function advance(game) {
+  const { ready, age, next } = horizon(game)
+  if (!ready) return false
+  record(game, 'age', 'The ' + next + ' began', { age: age + 1, stones: stones(game) })
+  return true
+}

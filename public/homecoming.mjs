@@ -1,5 +1,19 @@
 import { snapshot, changes, lastDay } from './visits.mjs'
-import { site, buildings, milestone, future, vista } from './cities.mjs'
+import {
+  aim,
+  buildings,
+  future,
+  grow,
+  land,
+  lens,
+  milestone,
+  planned,
+  prepare,
+  sheetOf,
+  site,
+  stageName,
+  vista,
+} from './cities.mjs'
 import { icon } from './icons.mjs'
 
 const level = (n) => 1 + Math.floor(n / 3)
@@ -39,36 +53,95 @@ export function homecoming(game, account) {
     }, 4000)
   }
   const recent = (game) => changes(game, baseline)
-  function map(game) {
+  // What each city looks like now, and what it looked like when last drawn.
+  function growth(game) {
     const counts = new Map(snapshot(game).projects.map((p) => [p.project, p.completions.length]))
     const previous = new Map(recent(game).map((p) => [p.project, p.before]))
-    return game.pins[game.region]
-      .map((id, index) => {
+    return game.pins[game.region].map((id, index) => {
+      const n = counts.get(id) || 0
+      return { id, index, n, was: drawn.get(id) ?? previous.get(id) ?? n }
+    })
+  }
+  function map(game) {
+    return growth(game)
+      .map(({ id, index, n, was }) => {
         if (!id) return ''
-        const n = counts.get(id) || 0
-        const was = drawn.get(id) ?? previous.get(id) ?? n
         drawn.set(id, n)
         return buildings(site(game, id), n, was, 0.35 + index * 0.11)
       })
       .join('')
   }
-  return { begin, remember, recent, map }
+  // Draw the cities into the map. While a page covers the map the builders
+  // wait, so the player never misses the moment a district goes up.
+  function draw(layer, game, { hold = false, onBuild } = {}) {
+    const cities = growth(game)
+    const turn = (layer.turn = {})
+    const paint = () => {
+      // The player may have travelled on while the art was loading.
+      if (layer.turn !== turn) return
+      while (layer.children.length < cities.length)
+        layer.append(Object.assign(document.createElement('span'), { className: 'ground' }))
+      for (const { id, index, n, was } of cities) {
+        const plot = layer.children[index]
+        const wait = hold && n > was
+        const key = id ? id + ' ' + (wait ? was : n) : ''
+        if ((plot.dataset.drawn || '') === key) continue
+        // Another project moved in. Clear the ground first.
+        if (!key || plot.dataset.city !== id) plot.replaceChildren()
+        plot.dataset.drawn = key
+        plot.dataset.city = id || ''
+        if (!id) continue
+        if (!wait) drawn.set(id, n)
+        const place = site(game, id)
+        grow(plot, wait ? buildings(place, was) : buildings(place, n, was, 0.1 + index * 0.08))
+        if (!wait && n > was) onBuild?.({ id, n, was, place })
+      }
+      layer.classList.add('ready')
+    }
+    const loading = prepare(cities.filter((c) => c.n).map((c) => sheetOf(site(game, c.id))))
+    if (loading) loading.then(paint)
+    else paint()
+  }
+  return { begin, remember, recent, map, draw }
 }
 
 export function cityPortrait(game, id, button) {
   const place = site(game, id)
   const n = game.history.filter((e) => e.kind === 'complete' && e.project === id).length
   const [at, name] = future(place, n)
-  const title = name + ' in ' + numberOf(at - n, 'completion')
-  const copy = `<span class="portraitText"><strong>${name}</strong><small>${numberOf(at - n, 'completion')} to go</small></span>`
-  if (!n) return `<div class="portrait">${vista(place, n)}${copy}</div>`
+  const next = planned(place, n)
+  // Open land shows the first camp as a daydream over the empty meadow.
+  const view = vista(place, n, n, next ? { extra: next.html } : {})
+  if (!n)
+    return `<div class="portrait open">${view}<span class="portraitText"><strong>Open land</strong><small>Finish one task here to pitch the first camp.</small></span></div>`
   return button(
     'growth',
-    vista(place, n) + copy + '<span class="portraitPlay">' + icon('repeat', 15) + ' Replay</span>',
+    view +
+      `<span class="portraitText"><strong>${stageName(n)}</strong><small>${name} in ${numberOf(at - n, 'task')}</small></span>` +
+      '<span class="portraitPlay">' +
+      icon('repeat', 15) +
+      ' Replay</span>',
     'portrait',
     id,
-    'Watch this city grow · ' + title,
+    'Watch this city grow · ' + name + ' in ' + numberOf(at - n, 'task'),
   )
+}
+
+// Cities used to stand finished from the first day. Say once why the land is
+// open now, and offer the busiest city's story as proof that nothing was lost.
+export function firstSight(game, store = globalThis.localStorage) {
+  const key = 'meridian.openland.1'
+  try {
+    if (store.getItem(key)) return null
+    store.setItem(key, 'seen')
+  } catch {
+    return null
+  }
+  const pinned = new Set(game.pins.flat())
+  const [most] = changes(game, empty).filter((r) => pinned.has(r.project))
+  return most
+    ? { id: most.project, text: 'Cities now rise from open land. Yours kept all they earned.' }
+    : null
 }
 
 export function opening(rows, button, cls = '') {
@@ -103,12 +176,14 @@ export function playback({
   projectName,
   tasks,
   chime,
+  sound,
 }) {
   const view = rows.find((r) => r.project === project) || rows[0]
   if (!view) return
   const { project: id, before, after } = view
   const events = [...view.events].reverse()
   const place = site(game, id)
+  const wide = lens(place, after).span
   const index = rows.indexOf(view)
   const heading =
     period === 'day'
@@ -149,7 +224,7 @@ export function playback({
     label,
     `
    <div class="screen">
-     ${vista(place, after)}
+     ${vista(place, after, after, { base: wide })}
      <div class="filmTitle"><strong>${levelChange}</strong><small>+${numberOf(after - before, 'completion')}</small></div>
      ${browse ? goTo(previous, 'Previous city', 'left') + goTo(next, 'Next city', 'right') : ''}
      <div class="caption"></div>
@@ -184,35 +259,18 @@ export function playback({
   function show(step, animate = false) {
     const n = before + step
     const area = $('.structures')
-    const markup = buildings(place, n)
-    if (animate && n > last && n < 36) {
-      // Keep the airship in motion as new buildings arrive.
-      const template = document.createElement('template')
-      template.innerHTML = markup
-      const old = new Map([...area.children].map((el) => [el.dataset.piece, el]))
-      for (const el of [...template.content.children]) {
-        const piece = el.dataset.piece
-        const current = old.get(piece)
-        if (current && piece) {
-          current.style.cssText = el.style.cssText
-          old.delete(piece)
-        } else {
-          if (piece) {
-            el.classList.add('rising')
-            el.style.setProperty('--delay', '0s')
-          }
-          area.append(el)
-        }
-      }
-      for (const [key, el] of old) if (key) el.remove()
-    } else area.innerHTML = markup
+    if (animate && n > last) grow(area, buildings(place, n, last))
+    else area.innerHTML = buildings(place, n)
+    $('.panorama').style.transform = aim(lens(place, n), wide)
+    // Dusk falls for the festival, so the lanterns have something to light.
+    $('.screen').classList.toggle('evening', n >= 36)
     last = n
     slider.value = step
     const event = events[step - 1]
     const [at, nextName] = future(place, n)
     const built = milestone(place, n)
     const status =
-      step === 0 ? (before ? 'Before this work' : 'Founding day') : built?.[1] || 'First cottages'
+      step === 0 ? (before ? 'Before this work' : 'Open land') : built?.[1] || stageName(n)
     $('.caption').innerHTML =
       `<span>${icon('crown', 16)} Level ${level(n)}</span><strong>${status}</strong>`
     $('.track span').textContent = step + ' / ' + events.length
@@ -233,7 +291,9 @@ export function playback({
       : ''
     $('.citation').innerHTML =
       `<small>${event ? date + ' · ' : ''}${nextName} in ${numberOf(at - n, 'completion')}</small><div>${event ? source : label + ' · ' + numberOf(before, 'completion')}</div>`
-    if (step && active && built?.[0] === n) chime([392, 523, 659], 0.38)
+    if (!step || !active) return
+    if (built?.[0] === n) chime([392, 523, 659], 0.38)
+    else sound?.play('townHammer', { step: n })
   }
   function stop() {
     clearTimeout(timer)
@@ -250,21 +310,26 @@ export function playback({
     active = true
     play.innerHTML = '<span aria-hidden="true">Ⅱ</span> Pause'
     show(from)
-    // Hold the skyline at each new landmark. Avoid flashing every title
-    // in a large import. Dragging the slider still visits every event.
-    const beats = []
+    // Every completion raises something, so show them all. Linger on each new
+    // stage and hurry through a long run of festival lanterns.
+    const stride = Math.max(1, Math.ceil((events.length - from) / 90))
+    const frames = []
     for (let step = from + 1; step <= events.length; step++) {
       const n = before + step
-      if (milestone(place, n)?.[0] === n || step === events.length) beats.push(step)
+      const turning = milestone(place, n)?.[0] === n
+      if (!turning && step !== events.length && n > 36 && step % stride) continue
+      frames.push([step, turning ? (n > 36 ? 900 : 1600) : n > 24 ? 260 : 700])
     }
-    const frames = beats.length <= 8 ? beats : [...beats.slice(0, 5), ...beats.slice(-3)]
+    const total = frames.reduce((sum, [, ms]) => sum + ms, 0)
+    const pace = frames.length < 6 ? 1.5 : Math.min(1, 26000 / total)
     function advance() {
       if (!root.open || !slider.isConnected || document.hidden) return stop()
-      show(frames.shift(), !reduced)
+      const [step, ms] = frames.shift()
+      show(step, !reduced)
       if (!frames.length) stop()
-      else timer = setTimeout(advance, 1450)
+      else timer = setTimeout(advance, ms * pace)
     }
-    timer = setTimeout(advance, 780)
+    timer = setTimeout(advance, 900)
   }
   play.onclick = () => {
     if (active) {
@@ -279,6 +344,11 @@ export function playback({
   slider.oninput = () => seek(+slider.value)
   slider.onpointerdown = stop
   if (reduced) seek(events.length)
-  else run(0)
+  else {
+    show(0)
+    Promise.resolve(prepare([sheetOf(place), `art/${land(place.region)}.webp`])).then(() => {
+      if (root.open && slider.isConnected && !active && +slider.value === 0) run(0)
+    })
+  }
   return stop
 }

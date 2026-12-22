@@ -124,19 +124,57 @@
       "wonderSheet": "wonders",
       "music": "crownlands",
       "defaultScenery": "town",
-      "plots": [
-        [
-          36.7,
-          26
-        ],
-        [
-          73.5,
-          48
-        ],
-        [
-          72.3,
-          88
-        ]
+      "grounds": [
+        {
+          "id": "snowmeadow",
+          "name": "High Meadow",
+          "why": "Close to the snow, under clear skies",
+          "at": [
+            31.9,
+            18.6
+          ],
+          "suits": 0
+        },
+        {
+          "id": "crossroads",
+          "name": "King’s Crossing",
+          "why": "Where the bridge road meets the autumn woods",
+          "at": [
+            76.6,
+            47.2
+          ],
+          "suits": 1
+        },
+        {
+          "id": "harborhead",
+          "name": "Harbor Head",
+          "why": "Every ship in the bay will see it",
+          "at": [
+            75.8,
+            64.8
+          ],
+          "suits": 2
+        },
+        {
+          "id": "westbluff",
+          "name": "West Bluff",
+          "why": "Above the river mouth, beside the market bridge",
+          "at": [
+            35.9,
+            63.5
+          ],
+          "suits": 1
+        },
+        {
+          "id": "pinesaddle",
+          "name": "Pine Saddle",
+          "why": "A quiet shoulder of the mountain",
+          "at": [
+            43.2,
+            16.8
+          ],
+          "suits": 0
+        }
       ],
       "slots": [
         {
@@ -192,9 +230,9 @@
             8.2
           ],
           "lane": [
-            29.3,
-            18,
-            5.5
+            10.5,
+            21,
+            5.2
           ]
         },
         {
@@ -221,9 +259,9 @@
             8
           ],
           "lane": [
-            69,
+            91.5,
             17.5,
-            6.6
+            6
           ]
         },
         {
@@ -279,9 +317,9 @@
             8.6
           ],
           "lane": [
-            80.7,
-            40.7,
-            9.4
+            95.2,
+            42.5,
+            8
           ]
         },
         {
@@ -373,19 +411,57 @@
       "wonderSheet": "wonders-reach",
       "music": "skyreach",
       "defaultScenery": "skyport",
-      "plots": [
-        [
-          35,
-          27
-        ],
-        [
-          71,
-          52
-        ],
-        [
-          41,
-          78
-        ]
+      "grounds": [
+        {
+          "id": "cloudledge",
+          "name": "Cloud Ledge",
+          "why": "A bare crag above the weather",
+          "at": [
+            7.8,
+            36.9
+          ],
+          "suits": 0
+        },
+        {
+          "id": "valleyfork",
+          "name": "Valley Fork",
+          "why": "The valley roads meet here",
+          "at": [
+            70.9,
+            57.4
+          ],
+          "suits": 1
+        },
+        {
+          "id": "skyshelf",
+          "name": "Sky Shelf",
+          "why": "Airships steer for it from every side",
+          "at": [
+            76.9,
+            70.7
+          ],
+          "suits": 2
+        },
+        {
+          "id": "gorgeisle",
+          "name": "Gorge Isle",
+          "why": "An island in the middle of the falls",
+          "at": [
+            32.4,
+            66.9
+          ],
+          "suits": 2
+        },
+        {
+          "id": "blossomterrace",
+          "name": "Blossom Terrace",
+          "why": "High meadow with a wide eastern sky",
+          "at": [
+            92.4,
+            36.2
+          ],
+          "suits": 0
+        }
       ],
       "slots": [
         {
@@ -628,19 +704,57 @@
       "wonderSheet": "wonders-coast",
       "music": "coast",
       "defaultScenery": "lemon",
-      "plots": [
-        [
-          37,
-          25
-        ],
-        [
-          73,
-          45
-        ],
-        [
-          74,
-          82
-        ]
+      "grounds": [
+        {
+          "id": "lookout",
+          "name": "Lookout Rock",
+          "why": "The highest cliff on the southern strait",
+          "at": [
+            31,
+            82.6
+          ],
+          "suits": 0
+        },
+        {
+          "id": "bridgehead",
+          "name": "Bridge Head",
+          "why": "The harbor road crosses the water here",
+          "at": [
+            76.7,
+            64.7
+          ],
+          "suits": 1
+        },
+        {
+          "id": "cypressisle",
+          "name": "Cypress Isle",
+          "why": "In the middle of the strait, seen from every harbor",
+          "at": [
+            36.6,
+            65.2
+          ],
+          "suits": 2
+        },
+        {
+          "id": "rosehill",
+          "name": "Rose Hill",
+          "why": "Above the lamps of the town",
+          "at": [
+            5.6,
+            16.6
+          ],
+          "suits": 0
+        },
+        {
+          "id": "outerisle",
+          "name": "Outer Isle",
+          "why": "The first land a ship sees from the west",
+          "at": [
+            3.9,
+            29.6
+          ],
+          "suits": 2
+        }
       ],
       "slots": [
         {
@@ -725,9 +839,9 @@
             9.6
           ],
           "lane": [
-            92,
-            34.2,
-            7
+            67.5,
+            14.5,
+            6
           ]
         },
         {

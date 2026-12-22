@@ -1,0 +1,1023 @@
+// The morning dispatch. Once a day, propose what to hand out, then send it all
+// with one approval. Choosing is pure. Sending goes one session at a time.
+import { button, esc, morphChildren } from './dom.mjs'
+import { reason, suggest, urgency } from './game.mjs'
+import { handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
+import { icon } from './icons.mjs'
+import { advisorBar } from './realm.mjs'
+import {
+  agentSelection,
+  dispatchable,
+  draftError,
+  efforts,
+  keepAgent,
+  lastAgent,
+  providerNames,
+  threadUrl,
+} from './sessions.mjs'
+import { namedIn, suggestSkill, withSkills } from './skills.mjs'
+
+const BUILDS = 3
+const SCOUTS = 2
+const DAY = 24 * 60 * 60 * 1000
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
+
+const left = (t) => (t.checklist || []).filter((c) => !c.done).length
+const open = (t) => !t.archived && !t.missing && t.status !== 'done'
+const words = (t) => [t.title, ...(t.checklist || []).map((c) => c.text)].join('\n')
+
+// Issues often say in prose what they wait for and what they belong to. The
+// import keeps only formal links, so read the sentence that names the number.
+function ties(tasks, projects) {
+  const repo = (t) => (projects.get(t.project)?.repo || '').toLowerCase()
+  const list = [...tasks.values()].filter(open)
+  const issues = new Map(
+    list.filter((t) => t.source === 'github' && repo(t)).map((t) => [repo(t) + t.ref, t.id]),
+  )
+  const waits = new Set(),
+    leads = new Map(),
+    parents = new Set()
+  for (const t of list) {
+    const text = [t.notes, ...(t.checklist || []).map((c) => c.text)].join('\n')
+    const said = /\b(part of|depends on|blocked by|dependenc(?:y|ies):)(.{0,200}?)(?=[.;]\s|…|$)/gim
+    for (const [, tie, rest] of text.matchAll(said)) {
+      for (const [, other, n] of rest.matchAll(/([\w.-]+\/[\w.-]+)?#(\d+)\b/g)) {
+        const id = issues.get((other || repo(t)).toLowerCase() + '#' + n)
+        if (!id || id === t.id) continue
+        if (/part/i.test(tie)) parents.add(id)
+        else {
+          waits.add(t.id)
+          leads.set(id, (leads.get(id) || 0) + 1)
+        }
+      }
+    }
+  }
+  return { waits, leads, parents }
+}
+
+// A roadmap is a list of other tasks. One session can't finish it.
+const roadmap = (t, parents) =>
+  parents.has(t.id) ||
+  left(t) > 10 ||
+  /\b(road ?map|epic|umbrella|milestones|sub-issues)\b/i.test(words(t)) ||
+  (t.checklist || []).filter((c) => /^\W*#\d+\b/.test(c.text)).length > 1
+const parked = (t) =>
+  /^(defer|park|postpone)\b/i.test(t.title) ||
+  /^\W*(deferred|on hold|parked|postponed)\b/i.test(t.notes || '')
+// Releases and choices speak for the player, whatever their label says.
+const personal = (t) => /^(release|publish|announce|submit|deploy|choose|decide)\b/i.test(t.title)
+const needsPeople = (t) => /\b(human|in person|(intended|another|real)[- ](person|user|reader|scientist|reviewer))\b/i.test(words(t))
+const asks = (t) => /(#|\*\*)\s*(question|find out|open questions?)\b/i.test(t.notes || '')
+
+// Rank every task that could start now, by lane. Lower scores come first.
+export function rank({ game, tasks, projects, now = Date.now() }) {
+  const { waits, leads, parents } = ties(tasks, projects)
+  // Every mapped city counts, not only the ones on the map in view.
+  const flat = { ...game, plan: [], region: 0, pins: [game.pins.flat()] }
+  const care = {}
+  for (const e of game.history)
+    if (e.kind === 'complete' && now - e.time < 14 * DAY) care[e.project] = (care[e.project] || 0) + 1
+  const pools = { send: [], scout: [], self: [] }
+  for (const t of tasks.values()) {
+    if (!open(t) || game.envoys?.[t.id] || !['todo', 'doing'].includes(t.status)) continue
+    // Another branch has closed it. A second agent would only repeat the work.
+    if (t.awaiting) continue
+    if (waits.has(t.id) || roadmap(t, parents) || parked(t)) continue
+    const planned = game.plan.includes(t.id)
+    const waiting = leads.get(t.id) || 0
+    let lane = handoff(t).lane
+    // A task in progress has the player's own hands on it.
+    if (t.source !== 'errand' && (t.status === 'doing' || (lane === 'send' && personal(t)))) lane = 'self'
+    if (lane === 'self' ? t.role === 'needs-info' || t.source === 'errand' : !dispatchable(t, projects)) continue
+    // "One small improvement" names no work. A real task there lifts the mist too.
+    if (t.kind === 'quiet') continue
+    let score = urgency(t, flat) - Math.min(15, care[t.project] || 0) - (waiting && 6 + Math.min(30, 6 * waiting))
+    if (planned) score -= 100
+    if (reason(t, game) === 'Newly unlocked') score -= 35
+    if (lane === 'send') {
+      const checks = t.checklist?.length || 0
+      score -= t.role === 'ready-for-agent' ? 35 : 0
+      score -= checks > 1 && left(t) ? 20 : 0
+      score += needsPeople(t) ? 30 : 0
+      // Upkeep pays well, but loose changes and unsent commits are half-made
+      // decisions of the player's. Old branches are safer to hand over.
+      if (t.source === 'errand') score += ['loose', 'unsent'].includes(t.kind) ? 70 : 45
+    }
+    // A scout earns the most where nobody has written a finish line.
+    if (lane === 'scout')
+      score += (t.checklist?.length ? 12 : 0) - (t.role === 'needs-triage' ? 15 : 0) - (asks(t) ? 10 : 0)
+    const why = waiting > 1 ? waiting + ' tasks wait for it' : waiting ? 'Another task waits for it' : ''
+    pools[lane].push({ t, score, why: t.unlocks?.length ? '' : why })
+  }
+  for (const pool of Object.values(pools))
+    pool.sort(
+      (a, b) =>
+        a.score - b.score ||
+        (a.t.due || '~').localeCompare(b.t.due || '~') ||
+        a.t.id.localeCompare(b.t.id),
+    )
+  const why = new Map(
+    Object.values(pools)
+      .flat()
+      .map(({ t, why }) => [t.id, why || reason(t, game)]),
+  )
+  const ids = (pool) => pool.map(({ t }) => t.id)
+  return { send: ids(pools.send), scout: ids(pools.scout), self: ids(pools.self), why }
+}
+
+// Three builds are as much as one person can review in a day. Every session
+// already out comes back to the same desk, so it takes a place.
+export function room(team) {
+  const back = yours(team)
+  const out = team.length - back
+  const free = Math.max(0, BUILDS - team.length)
+  const note =
+    back >= REVIEW_LIMIT
+      ? `${plural(back, 'session')} are waiting for you. Look at those before you send more.`
+      : !free
+        ? `${plural(team.length, 'session')} are already out. Let some come home before you send more.`
+        : back && out
+          ? `A shorter list today, with ${back} waiting for you and ${out} still out.`
+          : team.length
+            ? `A shorter list today, with ${plural(team.length, 'session')} ${back ? 'waiting for you' : 'still out'}.`
+            : ''
+  return { builds: free, scouts: free === BUILDS ? SCOUTS : free ? 1 : 0, note }
+}
+
+const projectOf = (tasks) => (id) => tasks.get(id)?.project
+
+// What to send today. The same portfolio always gives the same list.
+export function choose({ game, tasks, projects, team, now }) {
+  const pools = rank({ game, tasks, projects, now })
+  const { builds, scouts, note } = room(team)
+  const project = projectOf(tasks)
+  const spread = (pool, size, taken = new Set()) => {
+    const picked = []
+    for (const id of pool) {
+      if (picked.length === size) break
+      if (taken.has(project(id))) continue
+      taken.add(project(id))
+      picked.push(id)
+    }
+    return picked
+  }
+  const rows = [
+    ...spread(pools.send, builds).map((id) => ({ id, lane: 'send' })),
+    ...spread(pools.scout, scouts).map((id) => ({ id, lane: 'scout' })),
+  ]
+  return { back: team.filter((e) => phases[e.phase].yours), rows, own: ownTask(game, tasks, pools, rows), note, pools }
+}
+
+// Planned work the agents aren't taking comes first. Otherwise, something
+// only the player can settle.
+function ownPool(game, tasks, pools) {
+  const planned = game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status) && !game.envoys?.[id])
+  if (planned.length || game.plan.length >= 3) return planned
+  const spare = suggest(game, tasks, 6).filter((t) => t.source !== 'errand').map((t) => t.id)
+  return [...new Set([...pools.self, ...spare])]
+}
+function ownTask(game, tasks, pools, rows) {
+  return ownPool(game, tasks, pools).find((id) => !rows.some((r) => r.id === id)) || ''
+}
+
+// The next best candidate for a place. `passed` holds what the player turned
+// down, so pressing Swap again keeps moving and comes round to the start.
+export function swap({ game, tasks, pools, rows, own, passed }, lane, id) {
+  const project = projectOf(tasks)
+  const pool = lane === 'self' ? ownPool(game, tasks, pools) : pools[lane]
+  const others = rows.filter((r) => r.lane === lane && r.id !== id).map((r) => project(r.id))
+  const free = pool.filter(
+    (x) => x !== id && x !== own && !rows.some((r) => r.id === x) && (lane === 'self' || !others.includes(project(x))),
+  )
+  return free.find((x) => !passed.has(x)) || free[0] || ''
+}
+
+// Two builds in one repository can collide. Scouts change nothing.
+export const crowded = (rows, tasks) => {
+  const project = projectOf(tasks)
+  const seen = new Set()
+  return new Set(
+    rows
+      .filter((r) => r.lane === 'send')
+      .filter((r) => seen.has(project(r.id)) || !seen.add(project(r.id)))
+      .map((r) => r.id),
+  )
+}
+
+// Everything T3 needs to start one session, the same as the composer sends.
+// `task` and `mode` let the server recognize a repeat.
+export const startRequest = (job, { provider, model, effort }, skills = []) => ({
+  project: job.project,
+  thread: '',
+  message: withSkills(job.briefs[job.mode], skills, job.mode === 'scout'),
+  skills,
+  provider,
+  model,
+  effort,
+  worktree: job.worktree,
+  task: job.id,
+  mode: job.mode,
+})
+
+export function approval(rows) {
+  const send = rows.filter((r) => r.lane === 'send').length
+  const scout = rows.length - send
+  return [send && 'Send ' + send, scout && (send ? 'scout ' : 'Scout ') + scout].filter(Boolean).join(' and ')
+}
+
+// T3's effort levels come per provider, or per model within it. Read both here.
+export const levelsFor = (host, provider, model) => {
+  const own = host.efforts?.[provider]
+  return Array.isArray(own) ? own : own?.[model] ?? own?.[''] ?? []
+}
+const modelName = (host, id) => host.names?.[id] || id
+
+// One agent takes the whole list. Keep the last choice while T3 still offers it.
+export function agentFor(host, projects, saved = {}) {
+  const hasDefault = projects.every((id) => host.defaults.includes(id))
+  const models = Object.fromEntries(Object.entries(host.models).filter(([, ids]) => ids.length))
+  const known = saved.provider === '' ? hasDefault : models[saved.provider]?.includes(saved.model)
+  const { provider, model, choices } = agentSelection(models, hasDefault, known ? saved : {})
+  const levels = levelsFor(host, provider, model)
+  return {
+    hasDefault,
+    models,
+    choices,
+    levels,
+    agent: { provider, model, effort: levels.includes(saved.effort) ? saved.effort : '' },
+  }
+}
+
+// Send in turn. The guard is set before anything waits, so a double click finds
+// it already closed. A failure marks its own row and leaves the rest alone. A
+// start with no clear answer is never sent again unless `again` asks for it.
+export function createRun({ start, healthy, changed }) {
+  const marks = new Map()
+  let under = null
+  return {
+    marks,
+    get under() {
+      return under
+    },
+    stop() {
+      if (under) under.stopped = true
+      changed()
+    },
+    async send(ids, again = false) {
+      const settled = again ? ['sent'] : ['sent', 'unsure']
+      const queue = ids.filter((id) => !settled.includes(marks.get(id)?.state))
+      if (under || !queue.length) return false
+      under = { total: queue.length, n: 0 }
+      try {
+        for (const id of queue) {
+          if (under.stopped) break
+          under.n++
+          const mark = { state: 'starting' }
+          marks.set(id, mark)
+          changed()
+          const slow = setTimeout(() => {
+            mark.slow = true
+            changed()
+          }, 6000)
+          try {
+            await start(id, again)
+            marks.set(id, { state: 'sent' })
+          } catch (err) {
+            marks.set(id, { state: err.unsure ? 'unsure' : 'failed', error: err.message })
+            const well = await healthy()
+            // With one start unknown, more would only add to the doubt.
+            if (err.halt || err.unsure || !well) break
+          } finally {
+            clearTimeout(slow)
+          }
+          changed()
+        }
+      } finally {
+        under = null
+        changed()
+      }
+      return true
+    },
+  }
+}
+
+// A note in this browser that a start has no clear answer yet, so a reloaded
+// page knows to ask about it. It holds task ids, times and any skill chosen,
+// and stays out of the save.
+const NOTES = 'meridian.starting'
+function notes() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(NOTES))
+    if (!kept || Array.isArray(kept) || typeof kept !== 'object') return new Map()
+    return new Map(Object.entries(kept).filter(([, n]) => Number.isFinite(n?.at) && Array.isArray(n.skills)))
+  } catch {
+    return new Map()
+  }
+}
+function note(id, on, skills = []) {
+  const kept = notes()
+  // A retry keeps the first time, so a search still covers the first try.
+  if (on) kept.set(id, kept.get(id) || { at: Date.now(), skills })
+  else kept.delete(id)
+  try {
+    if (kept.size) localStorage.setItem(NOTES, JSON.stringify(Object.fromEntries(kept)))
+    else localStorage.removeItem(NOTES)
+  } catch {
+    // Without storage, opening the dispatch still asks the server.
+  }
+}
+
+const laneText = {
+  send: ['Send', 'Build it and bring back a draft'],
+  scout: ['Scout', 'Read only. Find out what it takes'],
+  self: ['Yours', 'Goes into your turn'],
+}
+const act = (name, label, cls = '', id = '', title = '', other = '') =>
+  `<button type="button" class="${cls}" data-morning="${name}" data-id="${esc(id)}" ${title ? `title="${esc(title)}" aria-label="${esc(title)}"` : ''} ${other}>${label}</button>`
+
+// `app` lends the page the game: its state, one task's handoff, and the save.
+export function createMorning(app) {
+  let list = null,
+    root = null,
+    host = null,
+    trouble = '',
+    fixing = '',
+    open = '',
+    finding = null,
+    says = '',
+    choice = null,
+    asking = 0
+  let leaving = []
+  // Tasks the server is still starting for a page that has since reloaded.
+  const pending = new Set()
+  // What is installed for each project and agent, and the skills the player
+  // chose by task. Nothing waits for this list, and nothing fails without it.
+  const shelves = new Map()
+  const picked = new Map()
+  // Uncertain starts the player left out of this list.
+  const hidden = new Set()
+
+  const run = createRun({
+    start,
+    changed: draw,
+    healthy: async () => {
+      await look()
+      return host?.state === 'ready'
+    },
+  })
+  const { marks } = run
+  const task = (id) => app.world().tasks.get(id)
+  const ready = (id) => {
+    const { game, projects } = app.world()
+    return dispatchable(task(id), projects) && !game.envoys?.[id] && !pending.has(id)
+  }
+  const marked = (...states) => list.rows.filter((r) => states.includes(marks.get(r.id)?.state))
+  const chosen = (id) => (picked.has(id) ? [picked.get(id)] : [])
+  const unsent = () => list.rows.filter((r) => !['sent', 'unsure'].includes(marks.get(r.id)?.state))
+  const sent = () => marked('sent')
+  const unsure = () => marked('unsure')
+  const finished = () => !!list && !run.under && sent().length > 0 && sent().length === list.rows.length
+
+  // Today's list follows the portfolio until the player changes it. After that
+  // it only loses what can no longer be sent.
+  function today() {
+    const world = app.world()
+    // A start that may be under way counts as out, until something says it isn't.
+    const held = [...pending, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
+    const next = choose({
+      ...world,
+      game: { ...world.game, envoys: { ...world.game.envoys, ...Object.fromEntries(held.map((id) => [id, {}])) } },
+      team: [...world.team.filter((e) => !marks.has(e.id)), ...[...new Set(held)].map(() => ({ phase: 'sent' }))],
+    })
+    if (!run.under && (list?.day !== world.day || !(list.touched || marks.size))) {
+      marks.clear()
+      list = { ...next, day: world.day, passed: new Set(), touched: false, why: next.pools.why }
+      list.rows = list.rows.filter((r) => ready(r.id))
+      return list
+    }
+    const { back, note, pools } = next
+    // A task keeps its reason after it leaves the pool.
+    Object.assign(list, { back, note, pools, why: new Map([...list.why, ...pools.why]) })
+    list.rows = list.rows.filter((r) => marks.has(r.id) || (ready(r.id) && !held.includes(r.id)))
+    if (list.own && !['todo', 'doing'].includes(task(list.own)?.status)) list.own = ''
+    return list
+  }
+
+  async function start(id, again) {
+    // Until a second try has an answer, the first one is still in doubt.
+    const refuse = (text, kind) => {
+      throw Object.assign(new Error(text), { unsure: again, ...kind })
+    }
+    if (!ready(id)) refuse('This task can’t be sent any more.')
+    const { projects, tasks } = app.world()
+    const job = app.job(id)
+    const { agent, hasDefault } = settings()
+    const body = startRequest(job, agent, chosen(id))
+    const problem = draftError(body, hasDefault)
+    if (problem) refuse(problem)
+    // A session the save can't record would be lost, so check the save first.
+    const stale = await app.current()
+    if (stale) refuse(stale, { halt: true })
+    note(id, true, body.skills)
+    // Before a second try, look for the first. This page may know of a start
+    // that the server has forgotten.
+    let reply = again ? await lookFor(id).catch((err) => refuse(err.message)) : {}
+    try {
+      if (!reply.id) reply = await app.request('start', again ? { ...body, again } : body)
+    } catch (err) {
+      // No readable reply says nothing about the start.
+      if (err instanceof TypeError || err instanceof SyntaxError)
+        refuse('Meridian’s server did not answer.', { unsure: true })
+      note(id, false)
+      throw err
+    }
+    const thread = reply.id
+    if (!thread) refuse(reply.unsure || 'T3 did not say whether it started.', { unsure: true })
+    keepAgent(JSON.stringify([host.environment, projects.get(job.project).path]), agent)
+    app.sent(id, thread, job.mode)
+    leaving.push(tasks.get(id).project)
+    app.sound('tick', { done: true })
+    await file(id, thread)
+  }
+
+  // Once the save has it, the server can forget it.
+  async function file(id, thread) {
+    if (!(await app.saved())) return
+    await app.request('filed', { task: id, thread }).catch(() => {})
+    note(id, false)
+  }
+
+  // Search T3 for a start that nobody confirmed. This only reads.
+  const lookFor = (id) => {
+    const { at = 0, skills = chosen(id) } = notes().get(id) || {}
+    return app.request('check', { ...startRequest(app.job(id), {}, skills), since: at / 1000 })
+  }
+
+  function adopt(id, thread, mode) {
+    if (!app.world().game.envoys?.[id]) app.sent(id, thread, mode)
+    if (marks.has(id)) marks.set(id, { state: 'sent' })
+    return file(id, thread)
+  }
+
+  // Nobody can say whether this one started. Show it, and let the player decide.
+  function doubt(id) {
+    const { game, day } = app.world()
+    if (marks.has(id) || hidden.has(id) || !dispatchable(task(id), app.world().projects) || game.envoys?.[id]) return
+    if (!root && game.morning?.day === day) return
+    today()
+    marks.set(id, { state: 'unsure', error: 'T3 did not say whether it started.' })
+    for (const name of notes().get(id)?.skills || []) picked.set(id, name)
+    if (!list.rows.some((r) => r.id === id)) list.rows.push({ id, lane: laneOf(id) })
+    if (list.own === id) list.own = ''
+  }
+
+  async function check(id) {
+    const mark = marks.get(id)
+    if (mark?.state !== 'unsure') return
+    mark.busy = true
+    draw()
+    try {
+      const reply = await lookFor(id)
+      if (reply.id) {
+        await adopt(id, reply.id, app.job(id).mode)
+        says = task(id).title + ' did start'
+      } else mark.error = reply.unsure
+    } catch (err) {
+      mark.error = err.message
+    }
+    mark.busy = false
+    mark.looked = true
+    settle()
+    draw()
+  }
+
+  // Pick up sessions that started while no page was there to record them.
+  async function recover(ask) {
+    clearTimeout(asking)
+    if (run.under || !(ask || notes().size)) return
+    const reply = await app.request('started').catch(() => null)
+    if (!reply?.starts || run.under) return
+    const { envoys = {} } = app.world().game
+    pending.clear()
+    let found = 0
+    for (const s of reply.starts) {
+      // Another window may be about to record this one. Give it a moment.
+      if (s.state === 'starting' || (s.thread && s.age < 3)) pending.add(s.task)
+      else if (s.thread) {
+        if (!envoys[s.task]) found++
+        await adopt(s.task, s.thread, s.mode)
+      } else doubt(s.task)
+    }
+    // The server knows nothing about these. It restarted, or never heard of them.
+    const known = new Set(reply.starts.map((s) => s.task))
+    for (const [id, { at }] of notes()) {
+      if (known.has(id) || run.under) continue
+      if (envoys[id] || !task(id)) {
+        note(id, false)
+        continue
+      }
+      const seen = ask || Date.now() - at < 15 * 60000 ? await lookFor(id).catch(() => ({})) : {}
+      if (seen.id) {
+        found++
+        await adopt(id, seen.id, app.job(id).mode)
+      } else doubt(id)
+    }
+    settle()
+    if (pending.size) asking = setTimeout(() => recover(true), 1500)
+    if (found) app.notify(plural(found, 'session') + ' had already started. ' + (found === 1 ? 'It is' : 'They are') + ' with your agents now.')
+    draw()
+  }
+
+  async function look(action = 'status') {
+    try {
+      host = await app.request(action)
+      trouble = ''
+    } catch (err) {
+      host = null
+      trouble = err.message
+    }
+    draw()
+  }
+
+  function settings() {
+    const rows = list.rows.filter((r) => marks.get(r.id)?.state !== 'sent')
+    return agentFor(host, rows.map((r) => task(r.id).project), choice || lastAgent())
+  }
+  // Skills this row's session would find. Ask once, and draw again when it's here.
+  function installed(id) {
+    const { project, worktree } = app.job(id)
+    if (host?.state !== 'ready' || !host.linked.includes(project)) return []
+    const { provider } = settings().agent
+    const key = JSON.stringify([project, provider])
+    if (!shelves.has(key)) {
+      shelves.set(key, [])
+      app
+        .request('skills', { project, provider })
+        .then(({ skills }) => {
+          if (Array.isArray(skills)) shelves.set(key, skills)
+          if (root && skills?.length) draw()
+        })
+        .catch(() => {})
+    }
+    return shelves.get(key).filter((skill) => !(worktree && skill.uncommitted))
+  }
+  const strangers = () => [
+    ...new Set(
+      unsent()
+        .map((r) => task(r.id).project)
+        .filter((id) => !host.linked.includes(id)),
+    ),
+  ]
+
+  async function fix(action) {
+    if (fixing) return
+    fixing = action
+    draw()
+    let failed = ''
+    try {
+      if (action === 'add')
+        for (const project of strangers()) await app.request('add', { project })
+    } catch (err) {
+      failed = err.message
+    }
+    await look(action === 'launch' ? 'launch' : 'status')
+    trouble ||= failed
+    fixing = ''
+    draw()
+  }
+
+  // Once everything on the list has gone, today is done.
+  function settle() {
+    if (!finished() || app.world().game.morning?.day === list.day) return
+    app.mark('sent')
+    app.sound('tick', { done: true, allDone: true })
+  }
+
+  async function approve(ids, again) {
+    if (run.under) return
+    list.touched = true
+    says = ''
+    open = ''
+    if (list.own) app.plan(list.own)
+    if (!ids.length) {
+      app.mark('sent')
+      app.leave()
+      return reset()
+    }
+    if (!(await run.send(ids, again))) return
+    settle()
+    draw()
+    if (!root) {
+      const left = unsent().length + unsure().length
+      app.notify(
+        left ? `${plural(left, 'task')} did not go out` : `${plural(sent().length, 'session')} on the way`,
+        left ? button('morning', 'Open', 'small') : '',
+      )
+      depart()
+      if (!left) reset()
+    }
+  }
+
+  function depart() {
+    if (leaving.length) app.depart(leaving)
+    leaving = []
+  }
+  function reset() {
+    list = null
+    marks.clear()
+  }
+
+  // What the turn panel says while there is still something to decide. A full
+  // turn leaves no line for it, so there it is one small button in the heading.
+  // A folded panel only shows a dot.
+  function entry(size) {
+    const { game, day } = app.world()
+    if (!run.under && !marks.size && game.morning?.day === day) return ''
+    const { back } = today()
+    const failed = marked('failed').length
+    const rows = unsent()
+    const send = rows.filter((r) => r.lane === 'send').length
+    const said = run.under
+      ? `Sending ${run.under.n} of ${run.under.total}`
+      : failed
+        ? `${failed} did not start`
+        : unsure().length
+        ? `${unsure().length} to check`
+        : [send && send + ' to send', rows.length - send && rows.length - send + ' to scout'].filter(Boolean).join(', ') ||
+          (back.length ? back.length + ' to look at' : '')
+    if (!said) return ''
+    if (size === 'dot') return '<i data-key="morning" class="morningDot" role="img" aria-label="The morning dispatch is ready"></i>'
+    if (size === 'small')
+      return button('morning', icon('letter', 16) + '<i></i>', 'bare morningMini', '', 'Morning dispatch · ' + said, 'data-key="morning"')
+    return button(
+      'morning',
+      `${icon('letter', 15)}<strong>Morning dispatch</strong><small>${said}</small>`,
+      'morningEntry',
+      '',
+      'Morning dispatch · ' + said,
+      'data-key="morning"',
+    )
+  }
+
+  function rowView(row, n, close) {
+    const t = task(row.id)
+    const mark = marks.get(row.id)
+    const own = row.lane === 'self'
+    const why = list.why.get(row.id) || handoff(t).why
+    const locked = run.under || mark?.state === 'sent'
+    // T3 starts any skill the text names, even when the name came from an issue.
+    const strays =
+      own || locked || mark?.state === 'unsure'
+        ? []
+        : namedIn(app.job(row.id).briefs[app.job(row.id).mode], installed(row.id)).filter((name) => name !== picked.get(row.id))
+    const other = !locked && mark?.state !== 'unsure' && swap({ ...app.world(), ...list }, row.lane, row.id)
+    const label = `<strong>${esc(app.short(t))}</strong><small>${esc(app.projectName(t.project))} · ${esc(why)}${chosen(row.id).map((name) => ' · with ' + esc(name)).join('')}${own ? '' : `<u>${open === row.id ? 'Close brief' : 'Read brief'}</u>`}</small>`
+    const state = {
+      starting: `<span class="rowState">${mark?.slow ? 'Still starting…' : 'Starting…'}</span>`,
+      sent: `<span class="rowState gone">${icon('check', 16)}${row.lane === 'scout' ? 'Scouting' : 'Sent'}</span>`,
+    }[mark?.state]
+    return `<div data-key="${row.lane}-${n}" class="morningRow ${mark ? 'is-' + mark.state : ''}">
+      ${app.crest(t.project, 17)}
+      ${own ? button('task', label, 'morningTask', row.id) : act('brief', label, 'morningTask', row.id, '', `aria-expanded="${open === row.id}"`)}
+      ${state || ''}
+      ${locked || mark?.state === 'starting' ? '' : `<span class="rowTools">${other ? act('swap', icon('repeat', 17), 'bare', row.id, 'Swap for another task', `data-lane="${row.lane}"`) : ''}${act('drop', icon('cross', 16), 'bare', row.id, 'Leave out · ' + t.title, `data-lane="${row.lane}"`)}</span>`}
+      ${mark?.state === 'unsure' ? askView(row, mark) : mark?.state === 'failed' ? `<div data-key="note" class="rowNote bad"><p>${esc(mark.error)}</p>${run.under ? '' : `<div class="rowAsk">${act('again', 'Try again', 'small', row.id, 'Try again · ' + t.title)}</div>`}</div>` : close ? `<p class="rowNote">A second build in ${esc(app.projectName(t.project))}. Two agents in one repository can get in each other’s way.</p>` : ''}
+      ${strays.length ? `<p data-key="strays" class="rowNote">This brief names ${strays.map((name) => '$' + esc(name)).join(' and ')}, so T3 will start ${strays.length > 1 ? 'those skills' : 'that skill'} too.</p>` : ''}
+    </div>${open === row.id ? briefView(row) : ''}`
+  }
+
+  function askView({ id }, { error, busy, looked }) {
+    const link = looked && host?.url ? ` <a href="${esc(threadUrl(host))}" target="_blank" rel="noreferrer">Open T3 Code</a>` : ''
+    // Not `disabled`, which would drop the keyboard's place.
+    const off = busy || run.under ? 'aria-disabled="true"' : ''
+    return `<div data-key="note" class="rowNote"><p><strong>Not sure it started.</strong> ${esc(error)}${link}</p>
+      <div class="rowAsk">${act('check', busy ? 'Checking…' : 'Check T3', 'small', id, '', off)}${act('retry', 'Try again', 'small', id, '', off)}</div></div>`
+  }
+
+  function briefView(row) {
+    const job = app.job(row.id)
+    const fixed = run.under || ['sent', 'unsure'].includes(marks.get(row.id)?.state)
+    const { stacks } = app.world().projects.get(job.project)
+    const tip = !fixed && suggestSkill(task(row.id), installed(row.id), { mode: job.mode, stacks })
+    return `<div data-key="brief" class="morningBrief"><pre tabindex="0" aria-label="Task brief">${esc(startRequest(job, {}, chosen(row.id)).message)}</pre>
+      ${tip ? `<label class="morningSkill"><input type="checkbox" data-skill="${esc(tip.name)}" data-id="${esc(row.id)}" ${picked.has(row.id) ? 'checked' : ''}><span>Use <b>${esc(tip.name)}</b>, because ${esc(tip.why)}.</span></label>` : ''}
+      ${fixed ? '' : button('dispatch', 'Edit and send this one alone', 'text', row.id)}</div>`
+  }
+
+  function section(lane, rows, extra = '') {
+    if (!rows.length && !extra) return ''
+    const [title, hint] = laneText[lane]
+    const close = crowded(rows, app.world().tasks)
+    const said = lane === 'self' && app.world().game.plan.includes(list.own) ? 'Already in your turn' : hint
+    return `<section data-key="lane-${lane}" class="morningLane to-${lane}"><h2>${title}<small>${said}</small></h2>
+      ${rows.map((r, n) => rowView(r, n, close.has(r.id))).join('')}${extra}</section>`
+  }
+
+  function backView() {
+    if (!list.back.length) return ''
+    const shown = list.back.slice(0, 4)
+    return `<section data-key="back" class="morningLane"><h2>Came back<small>Waiting for you</small></h2>
+      ${shown
+        .map(
+          (e) => `<div data-key="back-${esc(e.id)}" class="morningRow">${app.crest(e.project, 17)}
+          <div class="morningTask"><strong>${esc(app.short(e.task))}</strong><small>${esc(app.projectName(e.project))} · ${phases[e.phase].name}${e.pull ? ' · PR #' + esc(e.pull.number) : ''}</small></div>
+          ${button('desk', 'Open', 'small', e.id, 'Open · ' + e.task.title)}</div>`,
+        )
+        .join('')}
+      ${list.back.length > shown.length ? button('away', `See all ${list.back.length}`, 'text') : ''}</section>`
+  }
+
+  function finder() {
+    const { tasks } = app.world()
+    const { pools } = list
+    const terms = finding.toLowerCase().split(/\s+/).filter(Boolean)
+    const rank = new Map([...pools.send, ...pools.scout].map((id, n) => [id, n]))
+    const found = [...tasks.values()]
+      .filter((t) => ready(t.id) && t.id !== list.own && !list.rows.some((r) => r.id === t.id))
+      .filter((t) => terms.every((w) => (t.title + ' ' + app.projectName(t.project)).toLowerCase().includes(w)))
+      .sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999) || a.id.localeCompare(b.id))
+    return `<div data-key="finder" class="morningFinder">
+      <div class="row"><label class="query">${icon('search', 18)}<input type="search" data-key="find" aria-label="Find a task to add" placeholder="Find a task or project" value="${esc(finding)}" autocomplete="off"></label>
+      ${act('found', 'Cancel', 'secondary')}</div>
+      <div class="listhead">${found.length > 12 ? 'The first 12 of ' + found.length : plural(found.length, 'task')}</div>
+      ${found
+        .slice(0, 12)
+        .map(
+          (t, n) =>
+            `<div data-key="found-${n}" class="morningRow">${app.crest(t.project, 17)}${act('add', `<strong>${esc(app.short(t))}</strong><small>${esc(app.projectName(t.project))} · ${esc(laneOf(t.id) === 'scout' ? 'Scout' : 'Send')} · ${esc(handoff(t).why)}</small>`, 'morningTask', t.id)}</div>`,
+        )
+        .join('')}</div>`
+  }
+  const laneOf = (id) => (app.job(id).mode === 'scout' ? 'scout' : 'send')
+
+  function greeting() {
+    if (run.under) return 'Sending them out one at a time. You can close this and carry on.'
+    if (finished())
+      return `All away. ${sent().length === 1 ? 'It comes' : 'They come'} back to this list when there is something for you to look at.`
+    const lost = unsure().length
+    if (lost)
+      return `${lost === 1 ? 'One' : lost} may or may not have started. Check T3 before you send ${lost === 1 ? 'it' : 'them'} again.`
+    const failed = marked('failed').length
+    if (failed) {
+      const others = unsent().length - failed ? ' The others are still here.' : sent().length ? ' The rest are away.' : ''
+      return `${failed === 1 ? 'One' : failed} did not start.${others}`
+    }
+    if (sent().length) return `${sent().length} away, and ${unsent().length} still here.`
+    if (list.note) return esc(list.note)
+    if (!list.rows.length)
+      return list.passed.size
+        ? 'Nothing left on the list. Add a task, or leave it for today.'
+        : 'Nothing is ready for an agent today. A checklist on a task helps it get there.'
+    return (new Date().getHours() < 12 ? 'Good morning. ' : '') + 'Change what you like, then send it all at once.'
+  }
+
+  function agentLine() {
+    const { agent, models, choices, levels, hasDefault } = settings()
+    const select = (name, label, items, value) =>
+      `<select data-agent="${name}" aria-label="${label}">${items.map(([id, text]) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select>`
+    return `<div data-key="agent" class="morningAgent">
+      ${select('provider', 'Agent', [...(hasDefault ? [['', 'Project default']] : []), ...Object.keys(models).map((id) => [id, providerNames.get(id) || id])], agent.provider)}
+      ${agent.provider ? select('model', 'Model', choices.map((id) => [id, modelName(host, id)]), agent.model) : ''}
+      ${levels.length ? select('effort', 'Effort', [['', 'Default effort'], ...levels.map((id) => [id, (efforts[id] || id) + ' effort'])], agent.effort) : ''}
+      <small>Agents run with full access in T3.</small>
+    </div>`
+  }
+
+  function footer() {
+    const rows = unsent()
+    const line = (text, main, small = '') =>
+      `${text ? `<p class="morningSays ${trouble ? 'bad' : ''}">${text}</p>` : ''}<div class="morningGo">${main}</div>${small ? `<small>${small}</small>` : ''}`
+    if (run.under) {
+      const { n, total, stopped } = run.under
+      return line(
+        '',
+        `<span class="gauge" aria-hidden="true"><b style="width:${(100 * (n - 1)) / total}%"></b></span>${stopped ? '' : act('stop', 'Stop after this one', 'secondary')}`,
+        stopped ? 'Stopping after this one.' : `Starting ${n} of ${total}`,
+      )
+    }
+    if (finished()) return line('', button('world', 'Back to the map', 'gold'))
+    const later = act('dismiss', sent().length ? 'Done for today' : 'Not today', 'secondary later')
+    if (!rows.length)
+      return line('', later + (list.own && !app.world().game.plan.includes(list.own) ? act('approve', 'Add to my turn', 'gold') : ''))
+    if (trouble && !host) return line(esc(trouble), later + act('look', 'Try again', 'gold'))
+    if (!host) return line('Looking for T3 Code…', later + act('approve', approval(rows), 'gold', '', '', 'disabled'))
+    if (host.state === 'missing')
+      return line(
+        'Sending needs T3 Code. <a href="https://t3.codes/docs/install" target="_blank" rel="noreferrer">How to install it</a>',
+        later + act('look', 'Look again', 'gold'),
+      )
+    if (host.state !== 'ready')
+      return line(
+        'T3 Code is closed. Starting it opens a tab and sends nothing.',
+        later + act('launch', fixing ? 'Starting…' : 'Start T3 Code', 'gold', '', '', fixing ? 'aria-disabled="true"' : ''),
+      )
+    const missing = strangers()
+    if (missing.length) {
+      const names = missing.map((id) => esc(app.projectName(id)))
+      const said = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' are' : names[0] + ' is'
+      return line(
+        trouble ? esc(trouble) : `${said} not in T3 Code yet. Adding ${names.length > 1 ? 'them' : 'it'} sends nothing.`,
+        later + act('link', fixing ? 'Adding…' : `Add ${plural(names.length, 'project')} to T3`, 'gold', '', '', fixing ? 'aria-disabled="true"' : ''),
+      )
+    }
+    const { agent, hasDefault } = settings()
+    const problem = draftError({ message: ' ', ...agent }, hasDefault)
+    if (problem)
+      return line(
+        `T3 Code has no model ready. <a href="${esc(threadUrl(host))}" target="_blank" rel="noreferrer">Set one up in T3</a>`,
+        later + act('look', 'Look again', 'gold'),
+      )
+    const failed = rows.every((r) => marks.get(r.id)?.state === 'failed')
+    return (
+      agentLine() +
+      line(
+        '',
+        later + act('approve', failed && rows.length > 1 ? 'Try all ' + rows.length + ' again' : approval(rows), 'gold'),
+      )
+    )
+  }
+
+  function draw() {
+    if (!root) return app.refresh()
+    today()
+    const editable = !run.under && !finished()
+    const lanes = (lane) => list.rows.filter((r) => r.lane === lane)
+    const body =
+      finding !== null
+        ? finder()
+        : `${advisorBar('harbormaster', `<p>${greeting()}</p>`)}
+      ${backView()}
+      ${section('send', lanes('send'))}
+      ${section('scout', lanes('scout'))}
+      ${editable ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}</div>` : ''}
+      ${list.own && !finished() ? section('self', [{ id: list.own, lane: 'self' }]) : ''}`
+    morphChildren(
+      root,
+      `<div data-key="body" class="morningBody">${body}</div>
+      <div data-key="status" class="morningStatus" role="status">${esc(says)}</div>
+      ${finding !== null ? '' : `<div data-key="foot" class="morningFoot">${footer()}</div>`}`,
+    )
+  }
+
+  function press(name, id, lane) {
+    if (name === 'stop') return run.stop()
+    if (name === 'brief') {
+      open = open === id ? '' : id
+      return draw()
+    }
+    if (run.under || marks.get(id)?.busy) return
+    if (name === 'approve') return approve(unsent().map((r) => r.id))
+    if (name === 'again') return approve([id])
+    if (name === 'retry') return approve([id], true)
+    if (name === 'check') return check(id)
+    if (name === 'look') return look()
+    if (name === 'launch') return fix('launch')
+    if (name === 'link') return fix('add')
+    if (name === 'dismiss') {
+      app.mark(sent().length ? 'sent' : 'dismissed')
+      app.leave()
+      return reset()
+    }
+    if (name === 'find' || name === 'found') {
+      finding = name === 'find' ? '' : null
+      draw()
+      return root.querySelector(finding === null ? '[data-morning="find"]' : '[type="search"]')?.focus()
+    }
+    list.touched = true
+    if (name === 'add') {
+      const row = { id, lane: laneOf(id) }
+      list.rows.push(row)
+      finding = null
+      says = task(id).title + ' added'
+      draw()
+      return root.querySelector('[data-morning="find"]')?.focus()
+    }
+    if (name === 'swap') {
+      const next = swap({ ...app.world(), ...list }, lane, id)
+      if (!next) return
+      list.passed.add(id)
+      if (lane === 'self') list.own = next
+      else list.rows.find((r) => r.id === id).id = next
+      marks.delete(id)
+      if (open === id) open = ''
+      says = 'Now ' + task(next).title
+      return draw()
+    }
+    if (name === 'drop') {
+      const at = list.rows.filter((r) => r.lane === lane).findIndex((r) => r.id === id)
+      list.passed.add(id)
+      if (marks.get(id)?.state === 'unsure') hidden.add(id)
+      marks.delete(id)
+      if (lane === 'self') list.own = ''
+      else list.rows = list.rows.filter((r) => r.id !== id)
+      says = task(id).title + ' left out'
+      draw()
+      const near = root.querySelectorAll(`[data-morning="drop"][data-lane="${lane}"]`)
+      ;(near[Math.min(at, near.length - 1)] || root.querySelector('[data-morning="find"]'))?.focus()
+    }
+  }
+
+  function openPage(el) {
+    root = el
+    finding = null
+    open = ''
+    says = ''
+    today()
+    draw()
+    root.onclick = (e) => {
+      const el = e.target.closest('[data-morning]')
+      if (!el) return
+      // Drawing again can turn this button into another one. Stop here, so the
+      // map's own handler never acts on what it became.
+      e.stopPropagation()
+      if (!el.disabled) press(el.dataset.morning, el.dataset.id, el.dataset.lane)
+    }
+    root.oninput = (e) => {
+      if (e.target.type !== 'search') return
+      finding = e.target.value
+      draw()
+    }
+    root.onchange = (e) => {
+      const { agent: field, skill, id } = e.target.dataset
+      if (skill) {
+        e.stopPropagation()
+        if (e.target.checked) picked.set(id, skill)
+        else picked.delete(id)
+        return draw()
+      }
+      if (!field) return
+      e.stopPropagation()
+      const { agent } = settings()
+      choice = { ...agent, [field]: e.target.value }
+      if (field === 'provider') {
+        // Another agent may not have the skill, or may call it something else.
+        picked.clear()
+        choice.model = host.models[e.target.value]?.[0] || ''
+      }
+      draw()
+    }
+    root.onkeydown = (e) => {
+      if (e.key !== 'Escape' || finding === null) return
+      // Close the finder first, and keep the dialog from closing with it.
+      e.preventDefault()
+      e.stopPropagation()
+      press('found')
+    }
+    if (!run.under) {
+      shelves.clear()
+      look()
+      recover(true)
+    }
+    return () => {
+      root.onclick = root.oninput = root.onchange = root.onkeydown = null
+      root.replaceChildren()
+      root = null
+      // The turn panel still shows what was true before the page opened.
+      setTimeout(app.refresh)
+      if (run.under) return
+      depart()
+      if (finished()) reset()
+    }
+  }
+
+  return { entry, open: openPage, recover, draw }
+}
+
+// A small send-off. Each courier leaves the turn panel for its city.
+export function couriers(stage, panel, sites) {
+  const layer = stage?.querySelector('#fx')
+  if (!layer || !panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const map = stage.getBoundingClientRect(),
+    desk = panel.getBoundingClientRect()
+  const from = [(100 * (desk.left + 50 - map.left)) / map.width, (100 * (desk.top + 18 - map.top)) / map.height]
+  sites.forEach((site, n) => {
+    // Cities on another map lie beyond the edge of this one.
+    const [x, y] = site ? [site[0], site[1] - 5] : [103, 18 + n * 9]
+    const token = document.createElement('i')
+    token.className = 'courierToken'
+    layer.append(token)
+    const [a, b] = from
+    // A shallow arc reads as flight. The last step fades over the rooftops.
+    const steps = Array.from({ length: 13 }, (_, k) => {
+      const t = k / 12
+      const lift = 4 * t * (1 - t) * (9 + n * 1.5)
+      return {
+        left: a + (x - a) * t + '%',
+        top: b + (y - b) * t - lift + '%',
+        opacity: k === 0 || k === 12 ? 0 : 1,
+        transform: `translate(-50%, -50%) scale(${k === 12 ? 0.6 : 1})`,
+      }
+    })
+    const flight = token.animate(steps, { duration: 1500, delay: n * 190, easing: 'ease-in-out', fill: 'both' })
+    flight.onfinish = () => {
+      token.remove()
+      if (!site) return
+      const ring = document.createElement('i')
+      ring.className = 'courierRing'
+      Object.assign(ring.style, { left: x + '%', top: y + '%' })
+      layer.append(ring)
+      setTimeout(() => ring.remove(), 900)
+    }
+    flight.oncancel = () => token.remove()
+  })
+}

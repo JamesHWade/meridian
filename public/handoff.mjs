@@ -1,0 +1,80 @@
+// Decide who should pick up a task next, and what the handoff still lacks.
+// An agent does its best work when it can check its own result, so a written
+// finish line matters more here than priority or size.
+const undecided =
+  /^(decide|choose|explore|investigate|research|evaluate|assess|compare|design|spike|rfc|proposal)\b|\bshould we\b|\?\s*$/i
+
+export const lanes = {
+  send: 'Agent-ready',
+  scout: 'Scout first',
+  self: 'Needs you',
+}
+
+const lane = (id, why) => ({ lane: id, why })
+
+export function handoff(t) {
+  if (t.source === 'errand')
+    return t.kind === 'beacon'
+      ? lane('self', 'You choose where it lives')
+      : lane('send', 'The survey checks the result')
+  if (t.awaiting) return lane('self', `Closed on ${t.awaiting}, not merged yet`)
+  if (t.role === 'needs-info') return lane('self', 'Waiting for information')
+  if (t.role === 'ready-for-human') return lane('self', 'Marked for a person')
+  if (t.role === 'needs-triage') return lane('scout', 'Not triaged yet')
+  const finish = !!t.checklist?.length
+  if (t.role === 'ready-for-agent')
+    return lane('send', finish ? 'Agent-ready, with a finish line' : 'Marked ready for an agent')
+  if (finish) return lane('send', 'Has a finish line')
+  if (undecided.test(t.title || '')) return lane('scout', 'Asks a question first')
+  return lane('send', 'No finish line yet')
+}
+
+// Read the checks a scout proposed, so the next brief can hold work to them.
+export function finishLine(text = '') {
+  const lines = text.split('\n')
+  const start = lines.findLastIndex((line) => /^\W*(finish line|acceptance)/i.test(line))
+  return lines
+    .slice(start + 1)
+    .map((line) => line.match(/^\s*[-*+]\s+\[[ xX]\]\s+(.+)$/)?.[1].trim().slice(0, 400))
+    .filter(Boolean)
+    .slice(0, 12)
+}
+
+// T3 says what a thread is doing. This says what it means for you.
+export const phases = {
+  asking: { name: 'Needs an answer', yours: true },
+  failed: { name: 'Stopped early', yours: true },
+  back: { name: 'Back for review', yours: true },
+  lost: { name: 'Session not found', yours: true },
+  working: { name: 'At work' },
+  sent: { name: 'Sent' },
+}
+const order = Object.keys(phases)
+
+export function phase(report) {
+  if (!report) return 'sent'
+  if (report.missing) return 'lost'
+  if (report.waiting) return 'asking'
+  if (['failed', 'error'].includes(report.status)) return 'failed'
+  if (['idle', 'completed', 'stopped', 'interrupted'].includes(report.status)) return 'back'
+  return 'working'
+}
+
+// The save remembers where a task went. It never keeps what was said there.
+export function send(game, t, { thread, mode, now = Date.now() }) {
+  ;(game.envoys ||= {})[t.id] = { thread, project: t.project, mode, at: now }
+}
+
+export function envoys(game, tasks, reports) {
+  return Object.entries(game.envoys || {})
+    .map(([id, e]) => {
+      const report = reports.get(e.thread)
+      return { ...e, id, task: tasks.get(id), phase: phase(report), pull: report?.pull }
+    })
+    .filter((e) => e.task && e.task.status !== 'done' && !e.task.archived)
+    .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase) || a.at - b.at)
+}
+
+// Review is the scarce step. Past this many, sending more only grows the pile.
+export const REVIEW_LIMIT = 3
+export const yours = (list) => list.filter((e) => phases[e.phase].yours).length

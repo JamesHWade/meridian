@@ -1,0 +1,603 @@
+import { esc, button, ib, morphChildren } from './dom.mjs'
+import { icon as i } from './icons.mjs'
+import { count } from './errands.mjs'
+import { finishLine, phases } from './handoff.mjs'
+import { draftError, request } from './sessions.mjs'
+
+// Review is the slow step now, so one page holds everything a judgment needs.
+// Everything on it that an agent, a diff or GitHub wrote is untrusted text.
+export const waiting = (team) => team.filter((e) => phases[e.phase].yours)
+
+// Characters that hide or reorder text are shown, so what is read is what runs.
+const unseen = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+const reveal = (text) =>
+  String(text ?? '').replace(unseen, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`)
+export const plain = (text) => esc(reveal(text))
+// Names sit on one line, whatever they contain.
+const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
+const name = (text) => plain(oneLine(text))
+// The same for a message, where a hidden character would reach the agent unseen.
+const said = (text) => reveal(oneLine(text)).slice(0, 300)
+
+export function githubLink(url) {
+  try {
+    const { protocol, host, username, password, href } = new URL(url)
+    return protocol === 'https:' && host === 'github.com' && !username && !password ? href : ''
+  } catch {
+    return ''
+  }
+}
+const link = (url, label, cls = 'link') => {
+  const href = githubLink(url)
+  return href
+    ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label} ${i('out', 14)}</a>`
+    : `<span>${label}</span>`
+}
+
+// Agents write Markdown. Show its shape without letting it make a page.
+const span = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^()\s]+)\)|(https:\/\/github\.com\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:])/g
+function inline(text) {
+  let html = '',
+    at = 0
+  for (const m of text.matchAll(span)) {
+    const [whole, code, bold, label, url, bare] = m
+    html += plain(text.slice(at, m.index))
+    at = m.index + whole.length
+    if (code) html += `<code>${plain(code)}</code>`
+    else if (bold) html += `<strong>${plain(bold)}</strong>`
+    else if (bare) html += link(bare, plain(bare))
+    // A link elsewhere keeps its address in view and is not made clickable.
+    else if (githubLink(url)) html += link(url, plain(label || url))
+    else html += plain(label) + (/^https?:/i.test(url) ? ` (${plain(url)})` : '')
+  }
+  return html + plain(text.slice(at))
+}
+
+export function prose(text = '') {
+  const out = []
+  let kind = '',
+    lines = []
+  const flush = () => {
+    if (lines.length)
+      out.push(
+        kind === 'code' || kind === 'table'
+          ? `<pre>${lines.map(plain).join('\n')}</pre>`
+          : kind === 'list'
+            ? `<ul>${lines.join('')}</ul>`
+            : `<p>${lines.map(inline).join('\n')}</p>`,
+      )
+    lines = []
+  }
+  const into = (next) => {
+    if (kind !== next) flush()
+    kind = next
+  }
+  for (const line of String(text).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      into(kind === 'code' ? '' : 'code')
+      continue
+    }
+    if (kind === 'code') {
+      lines.push(line)
+      continue
+    }
+    const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/)
+    const item = line.match(/^(\s*)(?:[-*+]|(\d+[.)]))\s+(?:\[([ xX])\]\s+)?(.+)$/)
+    if (heading) {
+      into('')
+      out.push(`<h4>${inline(heading[1])}</h4>`)
+    } else if (item) {
+      into('list')
+      const [, indent, number, tick, body] = item
+      const mark = tick ? i(tick === ' ' ? 'minus' : 'check', 13) : esc(number || '')
+      lines.push(`<li class="${indent.length > 1 ? 'deep' : ''} ${mark ? 'marked' : ''}">${mark ? `<b>${mark}</b>` : ''}<span>${inline(body)}</span></li>`)
+    } else if (!line.trim()) into('')
+    else if (/^\s*\|/.test(line)) {
+      into('table')
+      lines.push(line)
+    } else if (kind === 'list' && /^\s{2,}/.test(line)) lines.push(`<li class="deep more"><span>${inline(line.trim())}</span></li>`)
+    else {
+      into('text')
+      lines.push(line)
+    }
+  }
+  flush()
+  return out.join('')
+}
+
+// One number column leaves a phone room to read the code beside it.
+export function diff(patch) {
+  let before = 0,
+    after = 0
+  return patch
+    .replace(/\n$/, '')
+    .split('\n')
+    .map((line) => {
+      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/)
+      if (hunk) {
+        before = +hunk[1]
+        after = +hunk[2]
+        return `<div class="hunk"><b></b><span>${hunk[3] ? plain(hunk[3]) : 'Line ' + (after || before)}</span></div>`
+      }
+      const sign = line[0]
+      if (sign === '\\') return ''
+      const gone = sign === '-'
+      const n = gone ? before++ : after++
+      if (sign !== '+' && !gone) before++
+      return `<div class="${gone ? 'gone' : sign === '+' ? 'added' : ''}"><b>${n}</b><i>${gone ? '−' : sign === '+' ? '+' : ' '}</i><span>${plain(line.slice(1))}</span></div>`
+    })
+    .join('')
+}
+
+const list = (...parts) => parts.filter(Boolean).join(' · ')
+
+// Say first whether the checks are a reason to wait. Unfinished, missing and
+// unreadable checks each get their own words, so none can pass for a pass.
+export function verdict({ state, counts: n = {}, more } = {}) {
+  const passed = n.passed && n.passed + ' passed'
+  const skipped = n.skipped && n.skipped + ' skipped'
+  const rest = more && 'GitHub has more than Meridian read'
+  if (state === 'failed')
+    return [count(n.failed, 'check') + ' failed', list(n.running && n.running + ' not finished', passed, skipped, rest)]
+  if (state === 'running') return [count(n.running, 'check') + ' not finished', list(passed, skipped, rest)]
+  if (state === 'passed')
+    return [n.passed === 1 ? 'The check passed' : more ? n.passed + ' checks passed' : `All ${n.passed} checks passed`, list(skipped, rest)]
+  if (state === 'none') return ['No checks ran', skipped || 'Nothing has tested this pull request.']
+  return ['Checks can’t be read', 'Your GitHub login may not cover them.']
+}
+
+// A first draft of what to say. The player edits it before it goes anywhere.
+export function sendBack({ task, notes = '', facts, scout = false }) {
+  const pull = facts?.pull
+  const open = (task.checklist || []).filter((c) => !c.done).map((c) => '- ' + said(c.text))
+  const failed = (facts?.checks?.failed || []).map((c) => '- ' + said(c.name))
+  return [
+    scout
+      ? 'I read your report and need more before I decide.'
+      : `This is not ready yet. Keep going on the same branch${pull ? ` and update PR #${pull.number}` : ''}.`,
+    !scout && open.length && 'I could not confirm:\n' + open.join('\n'),
+    failed.length && 'These checks failed:\n' + failed.join('\n'),
+    pull?.mergeable === 'no' && `The branch conflicts with ${said(pull.base) || 'its base'}.`,
+    notes.trim() && 'My notes:\n' + notes.trim(),
+    !scout && 'When you are done, say how you checked each point.',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+// What can be done next, the likeliest last, where the main button sits.
+export function choices(e, facts) {
+  const pull = facts?.pull || e.pull
+  if (e.phase === 'asking') return ['aside', 'answer']
+  if (e.phase === 'lost') return pull ? ['aside', 'pull'] : ['aside']
+  if (!phases[e.phase].yours) return ['session']
+  if (pull && ['merged', 'closed'].includes(facts?.pull?.state)) return ['aside', 'pull']
+  if (e.phase === 'failed') return ['aside', 'back', 'session']
+  if (e.mode === 'scout') return ['aside', 'back', 'build']
+  return ['aside', 'second', 'back', pull ? 'pull' : 'session']
+}
+
+async function read(e, signal) {
+  const response = await fetch('/api/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
+    body: JSON.stringify({ project: e.project, thread: e.thread }),
+    signal,
+  })
+  if (response.status === 404) throw new Error('Restart Meridian to read this change.')
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not read this change.')
+  return result
+}
+
+// What was read, and notes in progress, last until the tab closes. None of it
+// goes into the save.
+const shelf = new Map()
+const FOLDED = ['test', 'generated', 'lock']
+
+const size = (f) =>
+  `<span class="lineCount">${f.added ? `<b class="plus">+${f.added.toLocaleString('en')}</b>` : ''}${f.deleted ? `<b class="less">−${f.deleted.toLocaleString('en')}</b>` : ''}</span>`
+
+export function patchView(f, facts, notable) {
+  const page = githubLink(facts.pull?.url)
+  const there = page && page + '/files' + (/^[0-9a-f]{64}$/.test(f.anchor) ? '#diff-' + f.anchor : '')
+  const none = {
+    binary: 'This file has no text to compare.',
+    large: 'This diff is too large to show here.',
+  }[f.shown]
+  return `<div class="patchBar">${f.was ? `<span>Was ${name(f.was)}</span>` : ''}${
+    notable ? `<button type="button" class="text" data-desk="note">${i('edit', 14)} Add a note</button>` : ''
+  }${there ? link(there, 'Open on GitHub') : ''}</div>${
+    none || !f.patch ? `<p>${none || 'No lines changed.'}</p>` : `<div class="diff">${diff(f.patch)}</div>`
+  }${f.shown === 'cut' ? '<p>The rest of this diff is not shown here.</p>' : ''}`
+}
+
+export function filesView(facts, opened = new Set(), notable = true) {
+  const files = facts.files || []
+  const row = (f) => {
+    const at = f.path.lastIndexOf('/') + 1
+    const open = opened.has(f.path)
+    return `<details class="file ${f.group === 'first' ? 'first' : ''}" data-key="file-${files.indexOf(f)}" data-file="${files.indexOf(f)}" ${open ? 'open' : ''}>
+      <summary><bdi class="path">${at ? `<small>${name(f.path.slice(0, at))}</small>` : ''}<b>${name(f.path.slice(at))}</b></bdi>${size(f)}
+      <span class="reason">${f.reasons.map(name).join(' · ')}</span></summary>
+      <div class="patch">${open ? patchView(f, facts, notable) : ''}</div></details>`
+  }
+  const main = files.filter((f) => !FOLDED.includes(f.group))
+  const folded = files.filter((f) => FOLDED.includes(f.group))
+  const risky = main.filter((f) => f.group === 'first').length
+  const shown = Math.max(8, Math.min(risky, 14))
+  const fold = (key, label, rows) =>
+    rows.length
+      ? `<details class="deskFold" data-key="${key}" data-fold="${key}" ${opened.has(key) ? 'open' : ''}><summary>${label}</summary>${rows.map(row).join('')}</details>`
+      : ''
+  const kinds = list(
+    ...[['test', 'test'], ['generated', 'generated file'], ['lock', 'lock file']].map(([group, word]) => {
+      const n = folded.filter((f) => f.group === group).length
+      return n && count(n, word)
+    }),
+  )
+  return `${risky ? '<p class="hush">Places to look first are marked. A mark is not a fault.</p>' : ''}
+    <div class="files">${main.slice(0, shown).map(row).join('')}${fold('/more', count(main.length - shown, 'more file'), main.slice(shown))}${fold('/folded', kinds, folded)}</div>`
+}
+
+export function checksView({ facts, error, busy }) {
+  const again = `<button type="button" class="bare" data-desk="again" aria-label="Check again" title="Check again" ${busy ? 'aria-busy="true"' : ''}>${i('repeat', 16)}</button>`
+  const head = `<div class="deskHead"><h2>Checks</h2>${again}</div>`
+  const card = (state, icon, title, note = '', more = '') =>
+    `${head}<div class="verdict ${state}"><span class="lampIcon">${i(icon, 17)}</span><div><strong>${esc(title)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div></div>${more}`
+  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', 'Asking GitHub…')
+  const pull = facts.pull
+  if (!pull) return card('none', 'minus', 'No pull request', 'Only the agent has checked this work.')
+  if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
+  const [title, note] = verdict(facts.checks)
+  const { state, failed = [], running = [] } = facts.checks
+  const page = githubLink(pull.url)
+  const line = (c) => `<li>${link(githubLink(c.url) || (page && page + '/checks'), name(c.name))}${c.word === 'Failed' ? '' : `<small>${esc(c.word)}</small>`}</li>`
+  // Name what went wrong or waits for the player. The rest is only a number.
+  const named = [...failed, ...running.filter((c) => c.word !== 'Running')]
+  const base = name(pull.base) || 'its base'
+  const signs = [
+    pull.state === 'merged' && ['good', 'Merged. The task finishes here once its issue or ticket closes.'],
+    pull.state === 'closed' && ['bad', 'Closed without merging'],
+    pull.state === 'open' && pull.mergeable === 'no' && ['bad', 'Conflicts with ' + base],
+    pull.state === 'open' && pull.draft && ['', 'Still a draft'],
+    pull.decision === 'approved' && ['good', 'Approved on GitHub'],
+    pull.decision === 'changes' && ['bad', 'Changes requested on GitHub'],
+  ].filter(Boolean)
+  const icon = { failed: 'cross', running: 'clock', passed: 'check', none: 'minus' }[state] || 'help'
+  return card(
+    state, icon, title, note,
+    `${named.length ? `<ul class="named">${named.map(line).join('')}</ul>` : ''}
+    ${signs.length ? `<ul class="signs">${signs.map(([mood, text]) => `<li class="${mood}">${text}</li>`).join('')}</ul>` : ''}
+    ${error ? `<p class="hush">Could not check again. ${esc(error)}</p>` : ''}`,
+  )
+}
+
+const retry = '<button type="button" class="small" data-desk="again">Try again</button>'
+
+export function changeView({ facts, error, opened, notable }) {
+  const total = facts?.pull?.changed ?? facts?.changed ?? facts?.files?.length
+  const lines = facts && size({ added: facts.pull?.added ?? facts.added ?? 0, deleted: facts.pull?.deleted ?? facts.deleted ?? 0 })
+  const head = `<div class="deskHead"><h2>The change</h2>${total ? `<span class="sum">${count(total, 'file')} ${lines}</span>` : ''}</div>`
+  if (!facts) return head + (error ? `<div class="trouble"><p>${esc(error)}</p>${retry}</div>` : '<p class="hush deskWait">Reading the change…</p>')
+  const { pull } = facts
+  const source = pull
+    ? `<p class="source">${link(pull.url, `PR #${pull.number}${pull.title ? ' · ' + name(pull.title) : ''}`)}</p>`
+    : facts.branch
+      ? `<p class="source">Branch <bdi>${name(facts.branch)}</bdi>${facts.base ? `, compared with ${name(facts.base)}` : ''}</p>`
+      : ''
+  const warnings = [
+    facts.shared && 'This session worked in your own checkout, so your changes are listed with it.',
+    facts.loose && !facts.shared && `${count(facts.loose, 'file has', 'files have')} changes that aren’t committed yet.`,
+  ].filter(Boolean)
+  const problem = facts.problems?.files
+  return `${head}${source}${warnings.map((text) => `<p class="caution">${esc(text)}</p>`).join('')}
+    ${problem ? `<div class="trouble"><p>${esc(problem)}</p>${retry}</div>` : facts.files?.length ? filesView(facts, opened, notable) : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}
+    ${facts.notes?.length ? `<p class="hush">${esc(facts.notes.join(' '))}</p>` : ''}`
+}
+
+export function finishView(t, { scout = false, proposed } = {}) {
+  const own = t.checklist || []
+  if (scout && !own.length) {
+    const body = !proposed
+      ? '<p class="hush">Waiting for the report…</p>'
+      : proposed.length
+        ? `<ul class="proposed">${proposed.map((text) => `<li>${inline(text)}</li>`).join('')}</ul>`
+        : '<p>The scout didn’t propose one. You can still build from its report.</p>'
+    return `<div class="deskHead"><h2>Proposed finish line</h2></div>${body}`
+  }
+  const head = `<div class="deskHead"><h2>Finish line</h2>${own.length ? '<span class="tally" role="status"></span>' : ''}</div>`
+  if (t.source === 'errand') return `${head}<p>${esc(t.clears)} The next survey checks this for you.</p>`
+  if (own.length)
+    return `${head}<p class="hush">Tick each item once you have seen it work.</p><div class="checks">${own
+      .map((c, n) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-n="${n}" ${c.done ? 'checked' : ''}> <span>${inline(c.text)}</span></label>`)
+      .join('')}</div>`
+  return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
+}
+
+export function clearDesk({ out, finished, ready }) {
+  return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
+    <h2>The desk is clear</h2>
+    <p>You have judged everything that came back.${finished ? ` ${count(finished, 'task')} finished today.` : ''}</p>
+    ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
+    <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
+}
+
+// Show one returned task. The finish line is there at once. The report and the
+// change fill in as T3 and GitHub answer.
+export function openDesk({ page, e, queue, title, project, crest, stacked, sent, second, build }) {
+  // Ticks made here change this copy, so a message to the agent never lists a
+  // point the player has just confirmed.
+  const t = { ...e.task, checklist: (e.task.checklist || []).map((c) => ({ ...c })) }
+  const scout = e.mode === 'scout'
+  const kept = shelf.get(e.thread) || { opened: new Set(), notes: '' }
+  shelf.set(e.thread, kept)
+  const touch = matchMedia('(pointer: coarse)').matches
+  const stop = new AbortController()
+  let closed = false,
+    serial = 0,
+    busy = false,
+    composing = false,
+    posting = false
+
+  const place = queue.findIndex((x) => x.id === e.id)
+  const next = queue[(place + 1) % queue.length]
+  const pager =
+    next && next.id !== e.id
+      ? `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
+      : ''
+  const status = e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
+  page(
+    title,
+    `<div class="deskBody" tabindex="-1">
+      <section class="deskFinish" aria-label="Finish line"></section>
+      <div class="deskRail"><section class="deskChecks" aria-label="Checks"></section>
+      ${choices(e).includes('back') ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
+      <section class="deskReport" aria-label="The agent’s report"></section>
+      <section class="deskChange" aria-label="The change"></section>
+    </div><div class="deskFoot"></div>`,
+    'desk' + (scout ? ' scouting' : ''),
+    '',
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+  )
+  const root = document.querySelector('.deskBody').parentElement
+  const $ = (selector) => root.querySelector(selector)
+  const facts = () => kept.facts?.value
+  const report = () => kept.report?.value
+  const notes = $('.deskNotes textarea')
+
+  function tally() {
+    const box = $('.tally')
+    if (!box) return
+    const all = root.querySelectorAll('.checks input').length
+    const done = root.querySelectorAll('.checks input:checked').length
+    box.classList.toggle('all', done === all)
+    box.innerHTML = done === all ? `${i('check', 15)}${all === 1 ? 'Verified' : `All ${all} verified`}` : `${done} of ${all} verified`
+  }
+
+  function paintFinish() {
+    $('.deskFinish').innerHTML =
+      finishView(t, { scout, proposed: report() ? finishLine(report().text) : kept.report?.error ? [] : undefined }) +
+      button('task', 'Open task', 'text', t.id)
+    tally()
+  }
+
+  function paintReport() {
+    const { value, error } = kept.report || {}
+    const text = value?.text
+    const description = !scout && facts()?.pull?.body
+    morphChildren(
+      $('.deskReport'),
+      `<div class="deskHead"><h2>${e.phase === 'asking' ? 'What the agent last said' : scout ? 'The scout’s report' : 'The agent’s report'}</h2>${e.phase === 'lost' || choices(e, facts()).some((key) => key === 'session' || key === 'answer') ? '' : button('envoy', 'Open session', 'text', e.id)}</div>
+      ${value?.error ? `<p class="caution">${plain(value.error)}</p>` : ''}
+      ${
+        text
+          ? `<div class="prose ${kept.whole || scout ? 'whole' : ''}">${prose(text)}</div><button type="button" class="text" data-desk="whole" aria-expanded="${!!kept.whole}" hidden>${kept.whole ? 'Show less' : 'Show all'}</button>`
+          : value
+            ? '<p class="hush">The agent left no closing message.</p>'
+            : error
+              ? `<div class="trouble"><p>${esc(error)}</p>${e.phase === 'lost' ? '' : retry}</div>`
+              : '<p class="hush deskWait">Reading the report…</p>'
+      }
+      ${description ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(description)}</div></details>` : ''}`,
+    )
+    const box = $('.deskReport > .prose')
+    const more = $('[data-desk="whole"]')
+    if (more) more.hidden = scout || (!kept.whole && box.scrollHeight <= box.clientHeight + 4)
+  }
+
+  function paintChange() {
+    if (scout) return
+    const { error } = kept.facts || {}
+    morphChildren($('.deskChecks'), checksView({ facts: facts(), error, busy }))
+    morphChildren($('.deskChange'), changeView({ facts: facts(), error, opened: kept.opened, notable: !!notes }))
+  }
+
+  function paintFoot() {
+    const box = $('.deskFoot')
+    box.classList.toggle('composing', composing)
+    root.classList.toggle('writing', composing)
+    if (composing) {
+      box.innerHTML = `<label>Message to the same session<textarea rows="9" maxlength="32000"></textarea></label>
+        <div class="sendLine"><span role="status">T3 queues it if the agent is busy.</span><button type="button" class="secondary" data-desk="cancel">Cancel</button><button type="button" class="gold" data-desk="send" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Send</button></div>`
+      const text = box.querySelector('textarea')
+      text.value = kept.draft ?? sendBack({ task: t, notes: notes?.value, facts: facts(), scout })
+      if (!touch) {
+        text.focus()
+        text.setSelectionRange(text.value.length, text.value.length)
+      }
+      text.scrollTop = 0
+      return
+    }
+    const pull = facts()?.pull || e.pull
+    const checks = scout && report() ? finishLine(report().text).length : 0
+    const list = choices(e, facts())
+    const made = {
+      aside: button('aside', 'Set aside', 'text', e.id, 'Set aside. The session stays in T3.'),
+      // The brief names the branch, so wait until something has said which.
+      second: `<button type="button" class="secondary" data-desk="second" ${report() || facts() ? '' : 'disabled'}>Second opinion</button>`,
+      back: `<button type="button" class="secondary" data-desk="back">${scout ? 'Ask for more' : 'Send back'}</button>`,
+      session: button('envoy', 'Open session', 'gold', e.id),
+      answer: button('envoy', 'Answer in the session', 'gold', e.id),
+      build: `<button type="button" class="gold" data-desk="build" ${report()?.text ? '' : 'disabled'}>Build from this${checks ? ' · ' + count(checks, 'check') : ''}</button>`,
+      pull: pull && githubLink(pull.url) ? link(pull.url, 'Open pull request', 'gold') : '',
+    }
+    morphChildren(box, list.map((key) => made[key]).join(''))
+  }
+
+  const paint = () => {
+    const within = root.contains(document.activeElement)
+    if (scout) paintFinish()
+    paintReport()
+    paintChange()
+    if (!composing) paintFoot()
+    // "Try again" goes away once it works. Keep the keyboard on the page.
+    if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
+  }
+
+  async function load() {
+    if (e.phase === 'lost') {
+      const error = 'T3 no longer lists this session.'
+      kept.report ||= { error }
+      kept.facts ||= { error }
+      return paint()
+    }
+    const turn = ++serial
+    busy = true
+    const fill = async (key, work) => {
+      const was = kept[key]?.value
+      let result
+      try {
+        result = { value: await work() }
+      } catch (err) {
+        if (closed) return
+        result = { value: was, error: err.message }
+      }
+      if (closed || turn !== serial) return
+      kept[key] = result
+      paint()
+    }
+    await Promise.all([
+      fill('report', async () => {
+        const { thread, messages, error } = await request('show', { project: e.project, thread: e.thread })
+        return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch }
+      }),
+      scout || fill('facts', () => read(e, stop.signal)),
+    ])
+    if (closed || turn !== serial) return
+    busy = false
+    kept.at = Date.now()
+    paintChange()
+  }
+
+  function say(text, bad = false) {
+    const line = $('.deskFoot .sendLine span')
+    line.textContent = text
+    line.classList.toggle('due', bad)
+  }
+
+  async function post() {
+    if (posting) return
+    const box = $('.deskFoot textarea')
+    const message = box.value.trim()
+    const error = message ? draftError({ message }) : 'Write a message first.'
+    if (error) return say(error, true)
+    posting = true
+    root.querySelectorAll('.deskFoot :is(button, textarea)').forEach((el) => (el.disabled = true))
+    say('Sending to T3 Code…')
+    try {
+      const { delivery } = await request('send', { project: e.project, thread: e.thread, message })
+      shelf.delete(e.thread)
+      sent(delivery)
+    } catch (err) {
+      posting = false
+      if (closed) return
+      root.querySelectorAll('.deskFoot :is(button, textarea)').forEach((el) => (el.disabled = false))
+      say(err.message + ' Check T3 before you try again.', true)
+      box.focus()
+    }
+  }
+
+  function compose(open) {
+    if (posting) return
+    composing = open
+    paintFoot()
+    if (!open) $('[data-desk="back"]')?.focus()
+  }
+
+  root.onclick = (event) => {
+    const el = event.target.closest('[data-desk]')
+    if (!el || el.disabled) return
+    const act = el.dataset.desk
+    if (act === 'again') load()
+    else if (act === 'whole') {
+      kept.whole = !kept.whole
+      paintReport()
+      if (!kept.whole) $('.deskReport').scrollIntoView({ block: 'nearest' })
+    } else if (act === 'back') compose(true)
+    else if (act === 'cancel') compose(false)
+    else if (act === 'send') post()
+    else if (act === 'build') build(finishLine(report().text), report().text)
+    else if (act === 'second') second({ branch: report()?.branch || facts()?.pull?.branch || facts()?.branch })
+    else if (act === 'note') {
+      const f = facts().files[+el.closest('[data-file]').dataset.file]
+      const before = notes.value.trimEnd()
+      notes.value = kept.notes = (before ? before + '\n' : '') + said(f.path) + ': '
+      notes.focus()
+      notes.setSelectionRange(notes.value.length, notes.value.length)
+      notes.scrollTop = notes.scrollHeight
+    }
+  }
+  root.oninput = (event) => {
+    if (event.target === notes) kept.notes = notes.value
+    else if (event.target.matches('.deskFoot textarea')) kept.draft = event.target.value
+  }
+  // The game saves the tick. This only keeps the count beside it honest.
+  root.onchange = (event) => {
+    const { task, n } = event.target.dataset
+    if (!task) return
+    t.checklist[+n].done = event.target.checked
+    tally()
+  }
+  root.onkeydown = (event) => {
+    if (!event.target.matches('.deskFoot textarea') || event.isComposing) return
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.repeat) {
+      event.preventDefault()
+      post()
+    } else if (event.key === 'Escape') {
+      // Close the draft, not the desk behind it.
+      event.preventDefault()
+      event.stopPropagation()
+      compose(false)
+    }
+  }
+  const toggled = (event) => {
+    const el = event.target
+    const f = facts()?.files?.[+el.dataset.file]
+    const key = el.dataset.fold || f?.path
+    if (!key) return
+    kept.opened[el.open ? 'add' : 'delete'](key)
+    const box = f && el.querySelector('.patch')
+    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), !!notes)
+  }
+  root.addEventListener('toggle', toggled, true)
+  // Coming back from GitHub or T3 is when the facts are most likely to be old.
+  const returned = () => {
+    if (!busy && Date.now() - (kept.at || 0) > 15000) load()
+  }
+  window.addEventListener('focus', returned)
+
+  if (notes) notes.value = kept.notes
+  paintFinish()
+  paint()
+  $('.deskBody').scrollTop = kept.scroll || 0
+  load()
+  return () => {
+    closed = true
+    kept.scroll = $('.deskBody')?.scrollTop
+    stop.abort()
+    window.removeEventListener('focus', returned)
+    root.removeEventListener('toggle', toggled, true)
+    root.onclick = root.oninput = root.onchange = root.onkeydown = null
+  }
+}

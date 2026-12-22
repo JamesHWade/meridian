@@ -496,33 +496,6 @@ nav .active::before {
   color: var(--gold);
   font: 700 13px Source;
 }
-.sprite {
-  display: block;
-  aspect-ratio: 1/1;
-  width: 100%;
-  background: url(art/wonders.webp) no-repeat 0 center/300% auto;
-}
-.sprite.region1 {
-  background-image: url(art/wonders-reach.webp);
-}
-.sprite.region2 {
-  background-image: url(art/wonders-coast.webp);
-}
-.sprite1 {
-  background-position: 50% center;
-}
-.sprite2 {
-  background-position: 100% center;
-}
-.built {
-  position: absolute;
-  transform: translate(-50%, -90%);
-  width: 8%;
-  filter: drop-shadow(1px 5px 4px #071914aa);
-}
-.built:hover {
-  filter: drop-shadow(0 0 7px #fff899);
-}
 .frame {
   background: var(--panel);
   border: 1px solid #d6ae68;
@@ -601,11 +574,6 @@ nav .active::before {
   color: var(--bright);
   font-weight: 600;
 }
-.craft .sprite {
-  width: 58px;
-  margin: -12px -6px -8px -10px;
-  filter: drop-shadow(1px 2px 2px #0009);
-}
 .milestone {
   display: grid;
   text-align: left;
@@ -625,7 +593,6 @@ nav .active::before {
   filter: drop-shadow(0 0 5px #6dedc7);
 }
 @media (max-width: 1000px) {
-  .craft .sprite,
   .craft .milestone {
     display: none;
   }
@@ -772,11 +739,7 @@ nav .active::before {
 }
 .fold strong {
   color: var(--bright);
-}
-.fold small {
-  font-size: 15px;
-  color: #bebfb9;
-  font-weight: 600;
+  white-space: nowrap;
 }
 .fold svg:last-child {
   margin-left: auto;
@@ -1138,8 +1101,7 @@ h3 {
 }
 .content > p,
 .notes,
-.event p,
-.buildgrid p {
+.event p {
   color: #d0dbdf;
   font-size: 16px;
   line-height: 1.45;
@@ -1520,10 +1482,20 @@ input[type='checkbox'] {
   gap: 16px;
   padding-right: 15px;
 }
-.regioncard img {
-  width: 110px;
+.regioncard > .atlasView {
+  position: relative;
+  flex: none;
+  width: 132px;
   aspect-ratio: 1.6;
-  object-fit: cover;
+  overflow: hidden;
+}
+.atlasView > span {
+  position: absolute;
+  height: 100%;
+  aspect-ratio: 1619 / 971;
+  left: 50%;
+  transform: translateX(-50%);
+  background-size: 100% 100%;
 }
 .regioncard > span {
   flex: 1;
@@ -1539,30 +1511,6 @@ input[type='checkbox'] {
 }
 .pinlist button {
   overflow-wrap: anywhere;
-}
-.buildgrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-.buildgrid article {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 11px;
-  background: radial-gradient(ellipse at 50% 20%, #3e596f, #142736 65%);
-  border: 1px solid #e6c77c47;
-  border-radius: 8px;
-  padding: 18px 15px;
-}
-.buildgrid .sprite {
-  width: min(150px, 100%);
-  filter: drop-shadow(0 5px 4px #07162380);
-}
-.buildgrid p {
-  flex: 1;
-  font-size: 15px;
 }
 #focusbar {
   position: fixed;
@@ -1995,10 +1943,6 @@ input[type='checkbox'] {
   .fold strong {
     font-size: 15px;
   }
-  .folded .fold small {
-    white-space: nowrap;
-    font-size: 14px;
-  }
   .turnDock {
     right: 13px;
     bottom: 15px;
@@ -2068,25 +2012,6 @@ input[type='checkbox'] {
   .taskrow {
     gap: 10px;
   }
-  .buildgrid {
-    grid-template-columns: 1fr;
-  }
-  .buildgrid article {
-    display: grid;
-    grid-template-columns: 95px 1fr;
-    gap: 6px;
-    text-align: left;
-    padding: 12px;
-  }
-  .buildgrid .sprite {
-    grid-row: span 3;
-  }
-  .buildgrid h2 {
-    font-size: 17px;
-  }
-  .buildgrid p {
-    font-size: 14px;
-  }
   #notice:has(button) {
     bottom: 47%;
     gap: 7px;
@@ -2146,6 +2071,38 @@ input[type='checkbox'] {
 }
 .extras > * + * {
   margin-top: 14px;
+}
+.backlog {
+  width: 100%;
+  border-collapse: collapse;
+}
+.backlog th,
+.backlog td {
+  padding: 8px 0 8px 12px;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  text-align: right;
+  vertical-align: top;
+  font-weight: 400;
+}
+.backlog th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.backlog thead th {
+  border: 0;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+.backlog small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.backlog td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .extras summary,
 .unlocks summary {
@@ -2225,10 +2182,6 @@ dialog #save-error:not(:empty) {
   .plan:not(.folded) .fold strong {
     font-size: 14px;
   }
-  .plan .fold small,
-  .plan .fold strong {
-    white-space: nowrap;
-  }
   .plan .quick button {
     font-size: 14px;
     gap: 4px;
@@ -2247,9 +2200,6 @@ dialog #save-error:not(:empty) {
     padding-left: 0;
   }
   .plan.folded .fold img {
-    display: none;
-  }
-  .plan.folded .fold small {
     display: none;
   }
   nav button {

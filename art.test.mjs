@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import * as G from './public/game.mjs'
 import { sea as seaData } from './public/world.mjs'
-import { site, buildings } from './public/cities.mjs'
+import { site, buildings, land, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
 import { goods, wareCell, speakerCell } from './public/town.mjs'
 import { islandPanel } from './public/sea.mjs'
@@ -36,6 +36,10 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   // Dynamic asset families resolved at runtime:
   const dynamicUsed = new Set([
     ...G.maps.map((m) => `${m.art}.webp`),
+    ...G.maps.map((m, region) => `${land(region)}.webp`),
+    ...G.maps
+      .flatMap((m) => m.cities)
+      .map((id) => sheetOf(site({ pins: G.maps.map((m) => m.cities) }, id))?.slice(4)),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
     ...islands.map((_, n) => `isle-${n}.webp`),
@@ -51,6 +55,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     'wonders.webp',
     'wonders-reach.webp',
     'wonders-coast.webp',
+    'works.webp',
     'warden.webp',
     'architect.webp',
     'courier.webp',
@@ -75,9 +80,8 @@ test('all six Crownlands cities use distinct town squares and regional growth sh
   for (const id of game.pins.flat()) {
     const place = site(game, id)
     assert.ok(['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].includes(scenery(place)))
-    assert.match(buildings(place, 1), /cottages/)
-    assert.match(buildings(place, 18), /terraces/)
-    assert.match(buildings(place, 24), /towers/)
+    const own = `art/${G.maps[place.region].art}-${place.slot}.webp`
+    for (const n of [1, 3, 12, 24]) assert.ok(buildings(place, n).includes(own), `${id} at ${n}`)
 
     const early = plots(place, 2)
     assert.equal(early[0].sheet, 'cottages')
@@ -150,6 +154,7 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
   assert.ok(!reachBuild.includes('art/golden-age.webp'))
 
   game.built = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  G.record(game, 'age', 'The Golden Age began', { age: 2 })
   const [, goldenBuild] = P.buildPanel({ game })
   assert.ok(goldenBuild.includes('art/golden-age.webp'))
 })

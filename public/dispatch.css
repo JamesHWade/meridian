@@ -1,0 +1,178 @@
+/* The morning dispatch: one short list, one approval. */
+dialog.morning { width: min(660px, 96vw); }
+.morning .content { display: flex; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+#morning { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.morningBody {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 24px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #776952 #0e1e2b;
+  scrollbar-width: thin;
+}
+.morningBody .advisorBar { padding: 7px 14px; }
+.morningBody .advisorBar img { width: 56px; height: 56px; }
+.morningLane { margin-top: 15px; }
+.morningLane h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 17px;
+}
+.morningLane.to-send h2 { color: #9fe0d6; }
+.morningLane.to-scout h2 { color: #ffd98f; }
+.morningLane.to-self h2 { color: #d9c9ef; }
+.morningLane h2 small {
+  color: var(--muted);
+  font: 400 14px Source, system-ui, sans-serif;
+}
+.morningRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  padding: 6px 0;
+}
+.morningRow + .morningRow { border-top: 1px solid #9babb426; }
+.morningRow .crest { width: 30px; height: 35px; }
+.morningTask {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  text-align: left;
+}
+.morningTask strong, .morningTask small { display: block; overflow-wrap: anywhere; }
+.morningTask strong { font-size: 16px; line-height: 1.3; }
+.morningTask small { margin-top: 2px; color: var(--muted); font-size: 14px; line-height: 1.35; }
+.morningTask small:has(u) { display: flex; flex-wrap: wrap; column-gap: 12px; }
+.morningTask u { color: var(--gold); text-decoration: none; white-space: nowrap; }
+button.morningTask:hover u { text-decoration: underline; text-underline-offset: 3px; }
+.rowTools { display: flex; flex: none; margin-right: -7px; }
+.rowTools .bare { width: 36px; height: 40px; color: var(--muted); }
+.rowTools .bare:hover { color: var(--bright); }
+.rowState { flex: none; display: inline-flex; align-items: center; gap: 6px; color: #ffdf9c; font-size: 15px; font-weight: 600; }
+.rowState.gone { color: #8eefd0; }
+.morningRow.is-starting .crest { animation: morningPulse 0.9s ease-in-out infinite alternate; }
+.morningRow.is-sent .morningTask { opacity: 0.72; }
+.rowNote { flex: 1 0 100%; padding: 0 0 6px 42px; color: #ffd98f; font-size: 14px; line-height: 1.35; }
+.rowNote a { color: var(--gold); }
+#morning [aria-disabled] { opacity: 0.55; cursor: default; }
+.rowAsk { display: flex; gap: 8px; padding: 7px 0 3px; }
+.rowNote.bad, .morningSays.bad { color: #ffbd8c; }
+.morningBrief { margin: 2px 0 12px 42px; }
+.morningBrief pre {
+  max-height: 260px;
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid #95b3c333;
+  border-radius: 7px;
+  background: #07182499;
+  color: #d6e2e6;
+  font: 14px/1.5 Source, system-ui, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.morningSkill { display: flex; align-items: center; gap: 9px; padding: 4px 0 8px; color: #d6e2e6; font-size: 15px; line-height: 1.35; cursor: pointer; }
+.morningSkill input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
+.morningMore { padding: 10px 0 0; }
+.morningMore .text { min-height: 36px; }
+.morningFinder .row { margin-bottom: 4px; }
+.morningFinder .morningTask:hover strong { color: var(--bright); }
+.morningStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.morningFoot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  padding: 12px 24px 15px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, #14293a, #0c1c29);
+}
+.morningFoot small { color: var(--muted); font-size: 14px; }
+.morningSays { color: #d6e2e6; font-size: 15px; line-height: 1.4; }
+.morningGo { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.morningGo .gold { flex: 0 1 auto; min-width: 210px; min-height: 46px; font-size: 17px; }
+.morningGo .later { min-height: 46px; margin-right: auto; }
+.morningGo .gauge { flex: 1; }
+.morningGo .gauge b { transition: width 0.4s; }
+.morningAgent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.morningAgent small { margin-left: auto; }
+.morningAgent select {
+  flex: 0 1 auto;
+  height: 34px;
+  padding: 4px 8px;
+  border-color: #4a5b6680;
+  background: #091b2999;
+  color: #d6e2e6;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+@keyframes morningPulse { from { filter: brightness(1); } to { filter: brightness(1.45) drop-shadow(0 0 5px #ffc95c); } }
+
+/* One line in the turn panel until today's list is dealt with. */
+.morningEntry {
+  width: calc(100% + 28px);
+  min-height: 34px;
+  margin: 0 -14px;
+  padding: 0 14px;
+  justify-content: flex-start;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.morningEntry svg, .morningEntry strong { color: var(--bright); }
+.morningEntry small { margin-left: auto; color: #9fe0d6; font-size: 13px; }
+.morningEntry:hover { background: #40607342; }
+
+.morningMini { position: relative; color: var(--bright); }
+.morningMini i { position: absolute; top: 6px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #9fe0d6; }
+
+/* One more button has to fit beside a full turn's heading. */
+.planhead:has(.morningMini) .fold { gap: 6px; padding-left: 80px; }
+.planhead:has(.morningMini) .turnPips { gap: 3px; }
+.planhead:has(.morningMini) .bare { width: 27px; }
+.morningDot { position: absolute; top: 5px; left: 5px; width: 9px; height: 9px; border-radius: 50%; background: #9fe0d6; box-shadow: 0 0 6px #9fe0d6aa; pointer-events: none; }
+
+.courierToken, .courierRing { position: absolute; pointer-events: none; }
+.courierToken {
+  width: 42px;
+  height: 42px;
+  border: 2px solid #f1c979;
+  border-radius: 50%;
+  background: #1c3a4c url(art/courier.webp) 50% 12% / 128% auto no-repeat;
+  box-shadow: 0 5px 12px #04121daa, 0 0 12px #ffd46466;
+}
+.courierRing {
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border: 2px solid #ffe494;
+  border-radius: 50%;
+  animation: fxRingOut 0.85s ease-out forwards;
+}
+
+@media (max-width: 680px) {
+  /* The title needs the room when a back arrow is there too. */
+  .heading .morningLink { flex: none; width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .heading .morningLink span { display: none; }
+  dialog.morning .inner { height: calc(94dvh - 12px); }
+  .morningBody { padding: 14px 13px 12px; }
+  .morningBody .advisorBar { padding: 7px 12px; gap: 11px; }
+  .morningTask strong { font-size: 15.5px; }
+  .morningRow { gap: 0 10px; }
+  .rowTools .bare { width: 36px; height: 44px; }
+  .rowNote { padding-left: 40px; }
+  .morningBrief { margin-left: 0; }
+  .morningFoot { padding: 11px 13px 13px; }
+  .morningGo .gold { flex: 1; min-width: 0; min-height: 50px; padding: 8px; }
+  .morningGo .later { min-height: 50px; }
+  .morningAgent { display: grid; grid-template-columns: minmax(0, 5fr) repeat(2, minmax(0, 7fr)); }
+  .morningAgent select { width: 100%; padding: 4px 2px 4px 6px; }
+  .morningAgent small { grid-column: 1 / -1; margin: 0; text-align: center; }
+}

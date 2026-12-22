@@ -258,3 +258,35 @@ test('merged evidence advances exact Markdown tickets, protects edits and pays o
   assert.equal(G.reward(game, task(inventory, game, snapshot.id)), 0)
   assert.equal(game.gold, 40)
 })
+
+test('a merge still counts when its ticket left the open list first', () => {
+  const { game, inventory } = setup()
+  const ticket = {
+    id: 'local:alpha/x/01',
+    project: 'alpha',
+    title: 'Verify the export',
+    ref: '.scratch/x/issues/01.md',
+    source: 'local',
+    status: 'todo',
+    blockedBy: [],
+    checklist: [{ text: 'Verify', done: false }],
+  }
+  const other = { ...ticket, id: 'local:alpha/x/02', ref: '.scratch/x/issues/02.md', title: 'Never opened here' }
+  inventory.tasks.push(ticket)
+  G.plan(game, ticket)
+  const before = game.gold
+  // A fetch brings the closed tickets before the watch sees the merge.
+  inventory.tasks.pop()
+  inventory.closed = [ticket, other].map(({ id, project, title, ref, source, status }) => ({ id, project, title, ref, source, status }))
+  assert.equal(task(inventory, game, ticket.id).status, 'done')
+  const seen = (t) => ({ id: t.id, project: 'alpha', repo, ref: t.ref, pr: 77, done: true, checklist: [{ text: 'Verify', done: true }] })
+  const merge = event({ kind: 'pr', number: 77 })
+  applyActivity(game, inventory, [merge], [seen(ticket), seen(other)])
+  assert.equal(game.gold, before + 15, 'the merge pays, with the bonus for planned work')
+  assert.deepEqual(G.earned(game)[0].links, [ticket.id, other.id])
+  assert.equal(task(inventory, game, other.id).status, 'done')
+  applyActivity(game, inventory, [merge], [seen(ticket), seen(other)])
+  assert.equal(game.gold, before + 15)
+  G.change(game, task(inventory, game, ticket.id), { status: 'todo' })
+  assert.equal(task(inventory, game, ticket.id).status, 'todo', 'reopening it here stands')
+})

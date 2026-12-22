@@ -111,6 +111,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now()) {
   const drop = (id) => {
     delete errands[id]
     delete game.changes[id]
+    delete game.envoys?.[id]
     game.plan = game.plan.filter((x) => x !== id)
     if (game.timer?.id === id) game.timer = null
     changed = true
@@ -133,6 +134,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now()) {
         game.gold += gold
         e.done = now
         delete game.changes[id]
+        delete game.envoys?.[id]
         if (game.timer?.id === id) game.timer = null
         G.record(game, 'complete', kinds[kind].done(e, now), {
           time: now,
@@ -174,6 +176,7 @@ export function waive(game, id) {
   ;(game.waived ||= {})[id] = true
   delete game.errands[id]
   delete game.changes[id]
+  delete game.envoys?.[id]
   game.plan = game.plan.filter((x) => x !== id)
   if (game.timer?.id === id) game.timer = null
   return true
