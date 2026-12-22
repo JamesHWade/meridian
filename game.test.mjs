@@ -101,7 +101,14 @@ test('a saved copy survives removal from a source, and checklist edits follow te
 test('bonuses stack by region, not by repeat completions', () => {
   const { game, list, task } = setup()
   game.gold = 1000
-  for (let n = 0; n < 9; n++) assert.ok(G.build(game, n))
+  assert.deepEqual([G.price(game, 0), G.price(game, 1), G.price(game, 2)], [40, 55, 75])
+  for (let n = 0; n < 6; n++) assert.ok(G.build(game, n))
+  // Each wonder raises the price of the next, so gold keeps its meaning.
+  assert.equal(game.gold, 195)
+  assert.equal(G.price(game, 8), 300)
+  assert.equal(G.build(game, 8), false)
+  game.gold = 1000
+  for (let n = 6; n < 9; n++) assert.ok(G.build(game, n))
   assert.equal(G.reward(game, task('alpha')), 25)
   for (const id of ['alpha', 'beta', 'gamma']) {
     G.plan(game, task(id))
@@ -271,4 +278,40 @@ test('suggestions skip a planned item that disappeared from its tracker', () => 
   assert.equal(G.nextMove(game, list()).id, 'beta')
   game.plan = []
   assert.ok(!G.suggest(game, list(), 10).some((t) => t.id === 'alpha'))
+})
+
+test('migrate upgrades older or partial saves without dropping progress', () => {
+  const legacy = {
+    turn: 4,
+    gold: 88,
+    region: 1,
+    history: [{ kind: 'complete', project: 'parallax', task: 'a', gold: 15, turn: 1, time: 1 }],
+    built: [0, 0, 99, 2],
+    pins: [['parallax']],
+  }
+  const migrated = G.migrate(legacy)
+  assert.equal(migrated.schema, G.SCHEMA_VERSION)
+  assert.equal(migrated.turn, 4)
+  assert.equal(migrated.gold, 88)
+  assert.equal(migrated.region, 1)
+  assert.deepEqual(migrated.built, [0, 2])
+  assert.equal(migrated.pins.length, G.maps.length)
+  assert.equal(migrated.pins[0].length, 6)
+  assert.equal(migrated.pins[0][0], 'parallax')
+  assert.equal(migrated.pins[0][1], null)
+  assert.deepEqual(migrated.custom, [])
+  assert.deepEqual(migrated.changes, {})
+  assert.deepEqual(migrated.copies, {})
+  assert.deepEqual(migrated.plan, [])
+  assert.equal(migrated.sound, false)
+  assert.equal(migrated.ambience, true)
+  assert.equal(migrated.music, true)
+  // Explicit opt-outs of ambience and music are respected.
+  assert.equal(G.migrate({ ...legacy, ambience: false, music: false }).ambience, false)
+  assert.equal(G.migrate({ ...legacy, ambience: false, music: false }).music, false)
+  // Null or corrupt save falls back to a fresh game.
+  const fresh = G.migrate(null, { projects: [{ id: 'parallax', name: 'Parallax' }], tasks: [] })
+  assert.equal(fresh.turn, 1)
+  assert.equal(fresh.gold, 25)
+  assert.equal(fresh.schema, G.SCHEMA_VERSION)
 })

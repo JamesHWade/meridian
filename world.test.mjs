@@ -1,0 +1,78 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { world, validateWorld, compileWorld } from './public/world.mjs'
+
+test('public/world.json passes schema validation and references real map art', () => {
+  assert.deepEqual(validateWorld(world.raw), [])
+  assert.equal(world.maps.length, 3)
+  assert.equal(world.wonders.length, 3)
+  assert.equal(world.seasons.length, 4)
+  assert.equal(world.islands.length, 7)
+
+  const artDir = path.resolve('public/art')
+  for (const region of world.maps) {
+    assert.ok(fs.existsSync(path.join(artDir, `${region.art}.webp`)), `Missing ${region.art}.webp`)
+    assert.ok(
+      fs.existsSync(path.join(artDir, `${region.wonderSheet}.webp`)),
+      `Missing ${region.wonderSheet}.webp`,
+    )
+    assert.equal(region.slots.length, 6)
+    assert.equal(region.plots.length, 3)
+    for (const slot of region.slots) {
+      assert.ok(
+        fs.existsSync(path.join(artDir, `${slot.scenery}.webp`)),
+        `Missing scenery ${slot.scenery}.webp`,
+      )
+    }
+  }
+  assert.ok(fs.existsSync(path.join(artDir, `${world.sea.art}.webp`)))
+  const publicDir = path.resolve('public')
+  for (const [theme, list] of Object.entries(world.musicTracks)) {
+    assert.ok(list.length >= 1, `Theme ${theme} should list at least one track`)
+    for (const rel of list) {
+      assert.ok(fs.existsSync(path.join(publicDir, rel)), `Missing music track ${rel}`)
+    }
+  }
+})
+
+test('compileWorld supports adding a fourth region dynamically', () => {
+  const extended = structuredClone(world.raw)
+  const extra = structuredClone(extended.regions[0])
+  extra.id = 'emberlands'
+  extra.name = 'The Emberlands'
+  extra.music = 'coast'
+  extended.regions.push(extra)
+
+  assert.deepEqual(validateWorld(extended), [])
+  const compiled = compileWorld(extended)
+  assert.equal(compiled.maps.length, 4)
+  assert.equal(compiled.maps[3].name, 'The Emberlands')
+  assert.equal(compiled.atmosphereFor(3), extra.atmosphere)
+  assert.equal(compiled.atmosphereFor('sea'), extended.sea.atmosphere)
+})
+
+test('validateWorld catches malformed regions, out-of-range coordinates, cyclic sea charts, and unsafe music paths', () => {
+  const broken = structuredClone(world.raw)
+  broken.regions[0].plots.pop()
+  broken.regions[0].slots[0].site = [120, 50]
+  broken.sea.islands[2].from = 5
+  broken.music = { crownlands: '../secret.mp3' }
+  const errors = validateWorld(broken)
+  assert.ok(errors.some((e) => e.includes('3 valid wonder plots')))
+  assert.ok(errors.some((e) => e.includes('invalid site coordinates')))
+  assert.ok(errors.some((e) => e.includes('acyclic chart')))
+  assert.ok(errors.some((e) => e.includes('safe relative path')))
+  assert.equal(world.musicTracks.crownlands[0], 'audio/crownlands.mp3')
+  assert.equal(world.musicTracks.crownlands.length, 3)
+
+  // Multi-variant arrays are accepted and preserved.
+  const multi = structuredClone(world.raw)
+  multi.music.crownlands = ['audio/crownlands.mp3', 'audio/crownlands-2.mp3']
+  assert.deepEqual(validateWorld(multi), [])
+  assert.deepEqual(compileWorld(multi).musicTracks.crownlands, [
+    'audio/crownlands.mp3',
+    'audio/crownlands-2.mp3',
+  ])
+})

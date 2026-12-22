@@ -1,4 +1,5 @@
 const paths = {
+  sessions: 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 4 3 3-3 3m6-1h4',
   map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3Zm7-3v17m6-14v17',
   cities:
     'M2 21h20M4 20V10h5V3l3-2 3 2v7h5v10M2 7v3h2m3-3v3m10-3v3m5-3v3h-2m-10 11v-5a2 2 0 0 1 4 0v5m-2-15v3',
@@ -46,6 +47,12 @@ const paths = {
     'M5 7v10m14-10v1q0 5-7 5t-7 4M8 4a3 3 0 1 0-6 0 3 3 0 1 0 6 0m14 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0M8 20a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
   flask: 'M8 2h8m-6 0v8L4 19q-1 3 2 3h12q3 0 2-3l-6-9V2M8 14h8',
   anchor: 'M15 5a3 3 0 1 0-6 0 3 3 0 1 0 6 0m-3 3v14m-4-11h8m-14 3q2 8 10 8t10-8M2 18v-4l4 2m12 0 4-2v4',
+  lantern: 'M10 3a2 2 0 0 1 4 0M7 6h10l1 12H6Zm-1 12h12v3H6Zm6-9q-3 3 0 6 3-3 0-6',
+  crate: 'm3 7 9-4 9 4v10l-9 4-9-4Zm0 0 9 4 9-4m-9 4v10',
+  letter: 'M3 5h18v14H3Zm0 1 9 8 9-8',
+  beacon: 'm8 21 2-12h4l2 12ZM9 9h6M10 9V5h4v4M5 21h14M6 4 3 3m3 4-3 1m15-4 3-1m-3 4 3 1',
+  scaffold: 'M5 22V4m14 18V4M3 8h18M3 15h18M5 8l14 7M5 15l14 7',
+  mist: 'M3 8q3-3 6 0t6 0 6 0M3 13q3-3 6 0t6 0 6 0M3 18q3-3 6 0t6 0 6 0',
   crown: 'M3 7l5 4 4-8 4 8 5-4-3 10H6ZM7 21h10',
 }
 export function icon(name, size = 20) {

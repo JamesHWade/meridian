@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { brief, turnBrief } from './public/brief.mjs'
+import { DAY, errandTask } from './public/errands.mjs'
 
 function catalog() {
   const projects = new Map([
@@ -158,4 +159,72 @@ test('a ready task names the work it opens without duplicating downstream notes'
   const output = brief({ ...prerequisite, unlocks: [task.id] }, projects, tasks)
   assert.match(output, /Unblocks:\n- Parallax · Start and reopen an investigation/)
   assert.doesNotMatch(output, /SQLite receipt/)
+})
+
+test('an errand brief carries the evidence, the finish line, and a safe approach', () => {
+  const { projects, tasks } = catalog()
+  const now = Date.now()
+  const t = errandTask(
+    'errand:crucible/idle',
+    { kind: 'idle', project: 'crucible', at: now, since: now - 40 * DAY, n: 7, left: 7, goal: 2 },
+    now,
+  )
+  tasks.set(t.id, t)
+  const survey = {
+    cities: {
+      crucible: {
+        branch: 'main',
+        idle: {
+          count: 7,
+          branches: [
+            { name: 'spike/cache', at: (now - 40 * DAY) / 1000, subject: 'Try a cache', merged: false },
+            { name: 'fix/typo', at: (now - 90 * DAY) / 1000, subject: 'Fix typo', merged: true },
+          ],
+        },
+      },
+    },
+  }
+  const output = brief(t, projects, tasks, survey)
+
+  assert.match(output, /^Crucible · Finish or delete 5 old branches\nProject: ai4r\/crucible\nBranch: main/)
+  assert.match(output, /- spike\/cache · 40 days ago · Try a cache/)
+  assert.match(output, /- fix\/typo · 90 days ago · already merged/)
+  assert.match(output, /- and 5 more/)
+  assert.match(output, /Done when: No more than 2 branches have gone a month/)
+  assert.match(output, /git branch -d/)
+  assert.match(output, /git worktree remove/)
+  assert.match(output, /squash merges/)
+  assert.doesNotMatch(output, /wait for a yes/)
+  assert.match(turnBrief({ plan: [t.id] }, projects, tasks, survey), /1 open task\n[\s\S]*spike\/cache/)
+  // A brief still works before the first survey arrives.
+  assert.doesNotMatch(brief(t, projects, tasks), /Seen:|undefined/)
+})
+
+test('task guidance respects scope, verification and blocked project boundaries', () => {
+  const { projects, tasks, task, prerequisite } = catalog()
+  projects.get(task.project).stacks = ['r-package']
+  projects.get(prerequisite.project).stacks = ['python']
+  const blocked = brief(task, projects, tasks)
+  assert.match(blocked, /Leave blocked work on hold/)
+  assert.doesNotMatch(blocked, /Repository checks|jarl check/)
+  const review = brief({ ...prerequisite, title: 'Review only' }, projects, tasks)
+  assert.match(review, /without edits/)
+  assert.match(review, /untrusted evidence/)
+  assert.match(review, /parallel when safe/)
+  assert.match(review, /ty check/)
+  assert.doesNotMatch(review, /jarl check/)
+  assert.ok(review.indexOf('Review only') < review.indexOf('Agent policy'))
+})
+
+test('turn guidance deduplicates mixed project checks and skips blocked stacks', () => {
+  const { projects, tasks, task, prerequisite } = catalog()
+  projects.get(task.project).stacks = ['r-package', 'python']
+  projects.get(prerequisite.project).stacks = ['python', 'javascript']
+  const draft = () => turnBrief({ plan: [task.id, prerequisite.id] }, projects, tasks)
+  assert.doesNotMatch(draft(), /jarl check/)
+  task.status = 'todo'
+  task.waiting = []
+  const text = draft()
+  for (const phrase of ['Agent policy', 'Repository checks', 'jarl check', 'ty check', 'packageManager'])
+    assert.equal(text.split(phrase).length, 2, phrase)
 })

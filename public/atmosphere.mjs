@@ -1,69 +1,6 @@
-const TAU = Math.PI * 2
+import { atmosphereFor, seasonPalettes, maps } from './world.mjs'
 
-const WATER = [
-  [
-    [0.67, 0.82, 0.31, 0.17],
-    [0.49, 0.73, 0.17, 0.18],
-    [0.49, 0.53, 0.045, 0.19],
-    [0.72, 0.56, 0.05, 0.19],
-  ],
-  [
-    [0.6, 0.26, 0.24, 0.15],
-    [0.39, 0.5, 0.14, 0.18],
-    [0.63, 0.68, 0.22, 0.17],
-    [0.73, 0.88, 0.22, 0.12],
-    [0.18, 0.28, 0.12, 0.17],
-  ],
-  [
-    [0.18, 0.19, 0.18, 0.13],
-    [0.75, 0.19, 0.2, 0.17],
-    [0.5, 0.48, 0.29, 0.29],
-    [0.78, 0.73, 0.19, 0.17],
-    [0.28, 0.86, 0.23, 0.12],
-    [0.06, 0.56, 0.12, 0.2],
-  ],
-  [
-    [0.5, 0.4, 0.45, 0.06],
-    [0.52, 0.91, 0.48, 0.06],
-    [0.08, 0.17, 0.08, 0.08],
-    [0.43, 0.68, 0.05, 0.18],
-  ],
-]
-const SITES = [
-  [
-    [0.5, 0.44],
-    [0.22, 0.27],
-    [0.75, 0.25],
-    [0.85, 0.55],
-    [0.59, 0.76],
-  ],
-  [
-    [0.5, 0.43],
-    [0.2, 0.23],
-    [0.78, 0.23],
-    [0.86, 0.55],
-    [0.57, 0.78],
-  ],
-  [
-    [0.5, 0.45],
-    [0.2, 0.23],
-    [0.78, 0.23],
-    [0.86, 0.55],
-    [0.57, 0.78],
-  ],
-  [
-    [0.1, 0.42],
-    [0.3, 0.31],
-    [0.55, 0.32],
-    [0.82, 0.28],
-  ],
-]
-const SEASONS = [
-  { mote: '#fff2be', glint: '#d9fbf5' },
-  { mote: '#ffe5a1', glint: '#e8fff8' },
-  { mote: '#f1a45e', glint: '#d5f5e9' },
-  { mote: '#eaf7ff', glint: '#efffff' },
-]
+const TAU = Math.PI * 2
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value))
 const randomizer = (seed) => {
@@ -75,17 +12,19 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
   if (!canvas || typeof canvas.getContext !== 'function') return () => {}
   const context = canvas.getContext('2d')
   if (!context) return () => {}
-  const region = clamp(Number(regionIndex) || 0, 0, 3) | 0
-  const season = clamp(Number(seasonIndex) || 0, 0, 3) | 0
+  const isSea = regionIndex === 'sea' || Number(regionIndex) >= maps.length
+  const region = isSea ? maps.length : clamp(Number(regionIndex) || 0, 0, maps.length - 1) | 0
+  const season = clamp(Number(seasonIndex) || 0, 0, seasonPalettes.length - 1) | 0
+  const atmo = atmosphereFor(isSea ? 'sea' : region)
   const random = randomizer((region + 1) * 7919 + (season + 1) * 104729)
-  const palette = SEASONS[season]
+  const palette = seasonPalettes[season]
   const [glints, motes, sparkles, flocks] = [[], [], [], []]
   let [width, height, unit, elapsed, last, frame] = [1, 1, 1, 0, 0, null]
   let [disposed, paused] = [false, false]
 
-  WATER[region].forEach((zone) => {
-    const count = region === 2 ? 5 : 4
-    for (let i = 0; i < count; i++) {
+  const glintsPerZone = atmo.glintsPerZone || 4
+  atmo.water.forEach((zone) => {
+    for (let i = 0; i < glintsPerZone; i++) {
       const a = random() * TAU
       const radius = Math.sqrt(random())
       glints.push({
@@ -109,7 +48,7 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
       size: 0.0018 + random() * 0.0035,
     })
   }
-  SITES[region].forEach(([x, y], i) =>
+  atmo.sparkles.forEach(([x, y], i) =>
     sparkles.push({
       x: x + (random() - 0.5) * 0.025,
       y: y + (random() - 0.5) * 0.025,
@@ -118,7 +57,7 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
       size: 0.002 + (i % 2) * 0.001,
     }),
   )
-  const flockCount = season === 3 ? 1 : region === 2 ? 3 : 2
+  const flockCount = season === 3 ? 1 : atmo.flocks || 2
   for (let i = 0; i < flockCount; i++)
     flocks.push({
       x: random(),
