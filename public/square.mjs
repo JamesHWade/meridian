@@ -26,6 +26,9 @@ export function plots(place, n) {
       : [6, 'wards', style === 4 ? 4 : 3, 1226, 391, 318, true],
   ]
   const names = new Map(milestones(place))
+  // The great landmark goes up over the town years, as it does on the map.
+  names.set(12, names.get(24)).set(24, 'Guild towers')
+  const raised = n < 24 ? 0.42 + (n - 12) * 0.035 : 1
   return land
     .filter(([at]) => n >= at)
     .map(([at, sheet, tile, x, y, size, mirror]) => ({
@@ -36,6 +39,7 @@ export function plots(place, n) {
       y,
       size: size * (0.84 + 0.16 * clamp((n - at) / 8)),
       mirror,
+      raised: at === 12 ? raised : 1,
       name: names.get(at) || 'East cottages',
     }))
 }
@@ -428,7 +432,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     if (a < 0) continue
     line(ctx, x, y, x + 19 * a, y + 1, 'rgba(212,255,255,' + a * 0.59 + ')', 2)
   }
-  for (const b of land) build(ctx, images, b, b.at === plot?.at ? progress : 1, time)
+  for (const b of land) build(ctx, images, b, (b.at === plot?.at ? progress : 1) * b.raised, time)
   if (!n) {
     sprite(ctx, images, 'cargo', 2, 460, 377, 79)
     person(ctx, { x: 407, y: 382, height: 35, facing: 1, time, variant: 7, action: 'hammer' })

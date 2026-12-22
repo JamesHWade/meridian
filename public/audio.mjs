@@ -478,6 +478,61 @@ export function createAudio({
         )
         return true
       }
+      // Building a wonder: stones, hammers and a crane, then the unveiling.
+      case 'stone': {
+        const n = opts.step || 0
+        thud({ gain: opts.last ? 0.17 : 0.1 + (n % 3) * 0.012, pitch: opts.last ? 58 : 92 - n * 3, duration: 0.3, pan: opts.pan || 0 })
+        noiseBurst({ delay: 0.012, duration: 0.11, gain: 0.034, fromHz: 2300, toHz: 900, q: 0.9, pan: opts.pan || 0 })
+        return true
+      }
+      case 'flag': {
+        for (const [k, delay] of [0, 0.13, 0.24, 0.4].entries())
+          noiseBurst({ delay, duration: 0.1, gain: 0.036 - k * 0.006, fromHz: 700, toHz: 1900, q: 0.8, attack: 0.02 })
+        pluck(587.33, { delay: 0.1, gain: 0.05, duration: 0.34, pan: -0.1 })
+        pluck(880, { delay: 0.22, gain: 0.05, duration: 0.42, pan: 0.12 })
+        return true
+      }
+      case 'hammer': {
+        const n = opts.step || 0
+        woodTap({ gain: 0.05, brightness: 0.82 + (n % 3) * 0.14, pan: opts.pan || 0 })
+        bell(1568 + (n % 2) * 190, { delay: 0.004, duration: 0.09, gain: 0.012, pan: opts.pan || 0, wet: 0.2 })
+        return true
+      }
+      case 'crane': {
+        // Rope over a wooden wheel.
+        for (let k = 0; k < 6; k++)
+          noiseBurst({ delay: k * 0.17, duration: 0.13, gain: 0.014, fromHz: 420 + (k % 2) * 90, toHz: 560, q: 7, attack: 0.05, pan: 0.2 })
+        return true
+      }
+      case 'hush': {
+        // The score steps back for the whole unveiling.
+        music.duck(6.6, 0.2)
+        noiseBurst({ duration: 1.5, gain: 0.02, type: 'lowpass', fromHz: 260, toHz: 900, q: 0.7, attack: 1.1 })
+        return true
+      }
+      case 'ropes': {
+        for (const [delay, pan] of [[0, -0.3], [0.2, 0.3]]) {
+          noiseBurst({ delay, duration: 0.06, gain: 0.07, fromHz: 2600, toHz: 900, attack: 0.001, pan })
+          pluck(196, { delay, duration: 0.12, gain: 0.04, pan })
+        }
+        return true
+      }
+      case 'canvas': {
+        noiseBurst({ duration: 0.75, gain: 0.075, fromHz: 1500, toHz: 320, q: 0.6, attack: 0.09, pan: 0.15 })
+        thud({ delay: 0.62, gain: 0.09, pitch: 60, duration: 0.4, pan: 0.25 })
+        return true
+      }
+      case 'unveil': {
+        thud({ gain: 0.15, pitch: 56, duration: 0.7 })
+        ;[293.66, 440, 587.33, 739.99, 880, 1174.66, 1479.98].forEach((hz, k) =>
+          bell(hz, { delay: 0.06 + k * 0.12, duration: 2.1, gain: 0.07 - k * 0.003, pan: -0.42 + k * 0.14, wet: 0.42 }),
+        )
+        // A held chord lets the birds go.
+        ;[293.66, 369.99, 440, 587.33].forEach((hz, k) =>
+          bell(hz, { delay: 1.35 + k * 0.03, duration: 3, gain: 0.05, pan: -0.24 + k * 0.16, wet: 0.45 }),
+        )
+        return true
+      }
       case 'mistLift': {
         noiseBurst({ delay: 0, duration: 0.5, gain: 0.042, fromHz: 420, toHz: 1750, attack: 0.14 })
         ;[329.63, 392, 493.88, 659.25, 783.99, 987.77].forEach((hz, k) =>

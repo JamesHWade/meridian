@@ -40,8 +40,8 @@ test('building sites follow unique receipts, not linked tickets, duplicates or o
   const model = townModel(saved, new Map(), projects, 'heron')
   assert.equal(model.n, 12)
   assert.deepEqual(model.events, receipts)
-  assert.deepEqual(model.current, [12, 'Celestial Palace'])
-  assert.deepEqual(model.next, [18, 'Garden terraces'])
+  assert.deepEqual(model.current, [12, 'Market town'])
+  assert.deepEqual(model.next, [18, 'Jade Quarter'])
   assert.equal(model.land.find((b) => b.at === 12).name, 'Celestial Palace')
   assert.deepEqual(saved, prior)
 })
@@ -69,6 +69,10 @@ test('construction shows earlier cottages, then replaces them on the same plot',
   assert.equal(all[0].x, all[1].x)
   assert.equal(all[2].x, all[3].x)
   assert.equal(all.at(-1).name, 'Guild towers')
+  // The landmark stands half built until the map finishes it too.
+  const raised = (n) => plots(place, n).find((b) => b.at === 12).raised
+  assert.ok(raised(12) > 0.3 && raised(12) < raised(23) && raised(23) < 0.86)
+  assert.equal(raised(24), 1)
   for (const id of game.pins.flat()) {
     const land = plots(site(game, id), 52)
     assert.equal(land.length, 5)

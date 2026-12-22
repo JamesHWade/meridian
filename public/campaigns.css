@@ -1,0 +1,602 @@
+/* Campaigns: an old map of the road ahead, the ribbon and the pennants. */
+.flag {
+  flex: none;
+  overflow: visible;
+}
+.flag .cloth {
+  fill: var(--tint);
+  stroke: #ffe7a6;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.flag .hem {
+  stroke: #ffe7a688;
+  stroke-width: 1;
+}
+.flag .pole {
+  stroke: #d9b169;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.flag .knob {
+  fill: #ffe9b0;
+}
+.meter {
+  display: block;
+  height: 5px;
+  border-radius: 5px;
+  background: #06121c99;
+  box-shadow: inset 0 0 0 1px #d6ae6833;
+  overflow: hidden;
+}
+.meter b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d79f4a, #ffe29b);
+}
+
+/* The list */
+.efforts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.effort,
+.flown {
+  align-items: flex-start;
+}
+.effort > div {
+  display: grid;
+  gap: 6px;
+}
+.effort h3,
+.flown h3 {
+  margin: 0;
+}
+.score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.score .meter {
+  flex: 0 1 130px;
+}
+.effort .nextUp {
+  color: #d6e2e6;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.nextUp b {
+  color: #99e4d4;
+}
+.card.followed {
+  grid-column: 1 / -1;
+  border-color: #d6ae68aa;
+}
+
+/* One campaign */
+dialog.campaign {
+  width: min(1180px, 96vw);
+}
+dialog.campaign.far {
+  width: min(1400px, 96vw);
+}
+.aim {
+  max-width: 75ch;
+  color: #e6ddc6 !important;
+  font: italic 17px/1.5 Georgia, serif !important;
+}
+.campaign .progress {
+  display: flex;
+  align-items: center;
+  gap: 9px 14px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.campaign .progress .meter {
+  flex: 0 1 240px;
+  height: 7px;
+}
+.campaign .tally {
+  flex: 1 1 200px;
+}
+.campaign .tally b {
+  color: #ffe9bd;
+}
+.campaign .following {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bright);
+  font-weight: 600;
+}
+.campaign .nextStep {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 13px 17px;
+  border-radius: 9px;
+  border: 1px solid #d6ae6866;
+  border-left: 3px solid var(--gold);
+  background: linear-gradient(105deg, #3a546480, #13283866);
+}
+.campaign .nextStep:not(.ready) {
+  border-left-color: #8fa3b1;
+}
+.campaign .nextStep > div:first-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.campaign .nextStep strong {
+  font-size: 18px;
+  line-height: 1.3;
+  color: #fff6da;
+  overflow-wrap: anywhere;
+}
+.campaign .nextStep span {
+  font-size: 15px;
+  color: #c6d4da;
+}
+.campaign .nextStep .label {
+  font: 600 13px var(--serif);
+  letter-spacing: 0.05em;
+  color: var(--gold);
+}
+.campaign .nextStep .row {
+  flex: none;
+  max-width: 100%;
+}
+.campaign .past {
+  margin: 10px 0 0;
+  padding: 0 0 0 18px;
+  columns: 2 300px;
+  column-gap: 34px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #d0dbdf;
+}
+.campaign .past li {
+  break-inside: avoid;
+  padding-bottom: 6px;
+}
+
+/* The road across the map. Ink on parchment, with the realm showing through. */
+.trek {
+  --ink: #3a2714;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 7px;
+  padding: 20px 16px;
+  color: var(--ink);
+  background: #e7d3a7;
+  border: 1px solid #6e4f2a;
+  box-shadow:
+    0 0 0 3px #17120c,
+    0 0 0 4px #b18a4e,
+    0 8px 26px #0009;
+}
+.trek .land {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.3;
+  filter: sepia(1) saturate(0.75) contrast(0.95);
+}
+.trek::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at center, #f3e3bdb8 30%, #e4cc9966 75%, #a87d4277 100%),
+    linear-gradient(90deg, transparent 49.8%, #7d5a2c1f 50%, #fff3 50.2%, transparent 50.6%);
+  box-shadow: inset 0 0 46px #7b532475;
+}
+.trek .roads {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.trek .roads path {
+  fill: none;
+  stroke: #6b4a2799;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 1 7;
+  transition: stroke 0.15s;
+}
+.trek .roads .walked {
+  stroke: #8a5a20;
+  stroke-dasharray: none;
+  stroke-width: 2.6;
+}
+.trek .roads .live {
+  stroke: #a5301d;
+  stroke-width: 3.2;
+  stroke-dasharray: 9 7;
+}
+.trek .roads .lit {
+  stroke: #a5301d;
+  stroke-width: 3.6;
+}
+.trek ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.trek h4 {
+  margin: 0 0 9px;
+  font: 600 13px var(--serif);
+  letter-spacing: 0.04em;
+  color: #6d4a1e;
+}
+.trek .camp,
+.trek .finish {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.trek .camp .name,
+.trek .finish .name {
+  font: 700 15px/1.25 Georgia, serif;
+  color: var(--ink);
+}
+.trek .finish .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+.trek .finish .end {
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 11px;
+  color: var(--ink);
+  border-radius: 7px;
+}
+.trek .finish small {
+  font-size: 13px;
+  color: #6b5030;
+}
+.trek .finish .cloth {
+  stroke: #fff3c9;
+}
+.trek .finish .pole {
+  stroke: #6d4a1e;
+}
+.trek .finish .knob {
+  fill: #8a5a20;
+}
+.trek .finish .flag {
+  filter: drop-shadow(1px 3px 2px #4a2e1166);
+}
+.trek .finish .end:is(button):hover .name {
+  text-decoration: underline;
+}
+.trek .leg ol,
+.trek .loose ol {
+  display: grid;
+  gap: 10px;
+}
+.trek .stop {
+  position: relative;
+  min-width: 0;
+}
+.trek .tag {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 1px 9px;
+  align-items: start;
+  justify-content: stretch;
+  width: 100%;
+  padding: 8px 11px 8px 9px;
+  text-align: left;
+  white-space: normal;
+  color: var(--ink);
+  border-radius: 6px;
+  border: 1px solid #8d6a3c66;
+  background: #fbf0d3d9;
+  box-shadow: 0 1px 3px #4a2e1140;
+}
+.trek button.tag:hover {
+  color: #1f1206;
+  background: #fffaea;
+  border-color: #8a5a20;
+}
+.trek .tag .mark {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid #8d6a3c;
+  color: #6d4a1e;
+  background: #f4e5c1;
+}
+.trek .tag .name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.trek .tag small {
+  font-size: 13px;
+  line-height: 1.3;
+  color: #6b5030;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.trek .ready .mark {
+  border-color: #8a5a20;
+  background: radial-gradient(circle at 35% 30%, #ffefb8, #d79a35);
+}
+.trek .ready small > span {
+  color: #7a4a06;
+  font-weight: 700;
+}
+.trek .done .mark {
+  color: #fff6da;
+  border-color: #2c6b4f;
+  background: #2f7d5b;
+}
+.trek .away .mark {
+  color: #fff6da;
+  border-color: #1f5b70;
+  background: #2c7089;
+}
+.trek .stop:is(.waits, .needs, .lost) .tag {
+  background: #f0e0bbf2;
+  border-style: dashed;
+  box-shadow: none;
+}
+.trek .stop.next .tag {
+  padding-right: 50px;
+  border: 2px solid #a5301d;
+  background: #fffaea;
+  box-shadow: 0 0 0 3px #a5301d24, 0 3px 9px #4a2e1166;
+}
+.trek .pathfinder {
+  position: absolute;
+  z-index: 1;
+  right: 7px;
+  bottom: 4px;
+  width: 40px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #4a2e1188);
+}
+.trek .text {
+  color: #8c2a18;
+  padding: 4px 0 0 32px;
+  font-size: 14px;
+}
+.trek :focus-visible {
+  outline: 3px solid #1d5f8a;
+  outline-offset: 2px;
+}
+
+/* A narrow map runs down the page along one trunk road. */
+.trek:not(.broad) .route {
+  display: grid;
+  gap: 18px;
+}
+.trek:not(.broad) :is(.leg, .loose) {
+  padding-left: 38px;
+}
+.trek:not(.broad) :is(.leg, .loose) ol {
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  align-items: start;
+}
+.trek:not(.broad) .finish {
+  padding-left: 9px;
+}
+.trek.broad {
+  padding: 26px 24px 28px;
+}
+.trek.broad .route {
+  display: grid;
+  grid-template-columns: 78px repeat(var(--legs), minmax(0, 1fr)) 104px;
+  gap: 30px 38px;
+  align-items: center;
+}
+.trek.broad .camp,
+.trek.broad .finish,
+.trek.broad .finish .end {
+  flex-direction: column;
+  text-align: center;
+  gap: 7px;
+}
+.trek.broad .camp {
+  grid-column: 1;
+  grid-row: 1;
+}
+.trek.broad .finish {
+  grid-column: -2;
+  grid-row: 1;
+}
+.trek.broad .leg {
+  grid-row: 1;
+}
+.trek.broad .loose {
+  grid-column: 2 / -2;
+  padding: 14px 16px 17px;
+  border: 1.5px dashed #8d6a3c88;
+  border-radius: 10px;
+  background: #f3e3bd99;
+}
+.trek.broad .loose ol {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  align-items: start;
+}
+
+/* The ribbon hangs below the region's name. */
+.wayRibbon {
+  position: absolute;
+  left: var(--pad);
+  top: 72px;
+  width: 276px;
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 11px;
+  padding: 8px 12px 9px;
+  text-align: left;
+}
+.wayRibbon:hover {
+  filter: brightness(1.15);
+}
+.wayRibbon span {
+  min-width: 0;
+}
+.wayRibbon strong,
+.wayRibbon span small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wayRibbon strong {
+  font: 700 15px/1.3 Georgia, serif;
+  color: #fff1cf;
+}
+.wayRibbon span small {
+  font-size: 13px;
+  color: #a9ddd2;
+}
+.wayRibbon > b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.wayRibbon > b small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.wayRibbon .meter {
+  grid-column: 1 / -1;
+  height: 3px;
+}
+.pennants {
+  position: absolute;
+  right: 1px;
+  bottom: calc(100% - 3px);
+  gap: 0;
+  padding: 9px 7px 0;
+  align-items: flex-end;
+}
+.pennants .flag + .flag {
+  margin-left: -9px;
+}
+.pennants:hover {
+  filter: brightness(1.2);
+}
+
+.pennants .flag {
+  animation: unfurl 0.8s ease-out both;
+}
+@keyframes unfurl {
+  from {
+    transform: translateY(9px) scaleY(0.4);
+    opacity: 0;
+  }
+}
+.belongs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.belongs .text {
+  text-align: left;
+}
+
+/* The end of a campaign */
+.triumph {
+  height: clamp(190px, 34vh, 270px) !important;
+}
+.triumph .vista {
+  height: 100%;
+  aspect-ratio: auto;
+}
+.standard {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 14px;
+  margin-left: -20px;
+  transform-origin: 16% 100%;
+  filter: drop-shadow(0 5px 7px #04111cb0);
+  animation: raise 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+.standard .crest {
+  position: absolute;
+  left: 33px;
+  top: 14px;
+  width: 34px;
+  height: 40px;
+}
+@keyframes raise {
+  from {
+    opacity: 0;
+    transform: translateY(70px) rotate(-7deg);
+  }
+}
+
+@media (max-height: 740px) {
+  .wayRibbon {
+    top: 64px;
+  }
+}
+@media (max-width: 680px) {
+  .efforts {
+    grid-template-columns: 1fr;
+  }
+  dialog.campaign {
+    width: 96vw;
+  }
+  .trek {
+    padding: 16px 11px;
+  }
+  .campaign .progress {
+    flex-wrap: wrap;
+  }
+  .campaign .progress .meter {
+    flex: 1 0 100%;
+  }
+  .campaign .nextStep {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wayRibbon {
+    top: 56px;
+    width: calc(100vw - 71px);
+    padding: 6px 10px 7px;
+    gap: 4px 9px;
+  }
+  .wayRibbon ~ .growthLink {
+    top: 124px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .standard,
+  .pennants .flag {
+    animation: none;
+  }
+}

@@ -4,73 +4,414 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  isolation: isolate;
 }
-.addition {
-  display: block;
+#growth {
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+#growth.ready {
+  opacity: 1;
+}
+/* The map is drawn a little softer than its painting. Match it. */
+#growth .district {
+  filter: saturate(0.92);
+}
+.district,
+.life,
+.smoke,
+.works,
+.flotilla {
   position: absolute;
-  transform: translate(-50%, -94%);
+  display: block;
   pointer-events: none;
 }
-.addition::before {
+.district.rising {
+  mask: linear-gradient(#0000 34%, #000 41%) 0 0 / 100% 300% no-repeat;
+  animation:
+    raiseWalls 2s calc(var(--delay) + 0.25s) linear both,
+    settle 0.5s calc(var(--delay) + 1.55s) ease-out;
+  transform-origin: 50% 92%;
+}
+/* Canvas goes up all at once, with a snap. */
+.district.tents.rising {
+  mask: none;
+  animation: pitchTent 0.72s calc(var(--delay) + 0.75s) cubic-bezier(0.25, 0.9, 0.35, 1) both;
+}
+@keyframes raiseWalls {
+  0% {
+    mask-position: 0 0;
+  }
+  100% {
+    mask-position: 0 100%;
+  }
+}
+@keyframes settle {
+  0% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(1.2%) scaleY(0.982);
+  }
+  65% {
+    transform: scaleY(1.008);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pitchTent {
+  0% {
+    opacity: 0;
+    transform: scale(0.7, 0.05);
+  }
+  25% {
+    opacity: 1;
+  }
+  55% {
+    transform: scale(0.98, 1.16);
+  }
+  75% {
+    transform: scale(1.01, 0.95);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* The crew. They stay about two seconds, then make way for the residents. */
+.works {
+  z-index: 160;
+  height: 0;
+  transform: translateX(-50%);
+}
+.works b {
+  position: absolute;
+  bottom: 0;
+  width: var(--u);
+  margin-left: calc(var(--u) * -0.5);
+  animation: crew 2.3s var(--delay) both;
+}
+.works b.left {
+  scale: -1 1;
+}
+.mason {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.mason .arm {
+  transform-origin: 15px 15px;
+  animation: hammer 0.34s calc(var(--delay) + var(--n) * 0.05s) ease-in infinite alternate;
+}
+@keyframes hammer {
+  from {
+    transform: rotate(-52deg);
+  }
+  70%,
+  to {
+    transform: rotate(38deg);
+  }
+}
+@keyframes crew {
+  0% {
+    opacity: 0;
+    transform: translateY(-60%) scale(0.6);
+  }
+  10% {
+    opacity: 1;
+    transform: none;
+  }
+  74% {
+    transform: none;
+  }
+  82% {
+    transform: translateY(-42%);
+  }
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.works i {
+  position: absolute;
+  bottom: 0;
+  width: calc(var(--u) * 1.6);
+  aspect-ratio: 1;
+  margin: 0 0 calc(var(--u) * -0.35) calc(var(--u) * -0.8);
+  border-radius: 50%;
+  background: radial-gradient(#f7e6c2e8 8%, #e6cfa1a8 42%, #d9bd8800 70%);
+  animation: dust 0.95s calc(var(--delay) + 0.2s + var(--n) * 0.12s) ease-out both;
+}
+@keyframes dust {
+  0% {
+    opacity: 0;
+    transform: translateY(20%) scale(0.35);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift), -75%) scale(1.75);
+  }
+}
+.works em {
+  position: absolute;
+  left: 50%;
+  width: 104%;
+  aspect-ratio: 3.4;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #fff3cf00 52%, #fbe7bdcc 78%, #f3d9a200);
+  animation: thud 0.75s calc(var(--delay) + 1.55s) ease-out both;
+}
+@keyframes thud {
+  0% {
+    opacity: 0;
+    scale: 0.55;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.25;
+  }
+}
+.works.first em {
+  background: radial-gradient(closest-side, #ffd67a99 0%, #ffbe5a55 45%, #ffb24a00);
+  animation: firstFire 2.4s calc(var(--delay) + 0.9s) ease-out both;
+}
+@keyframes firstFire {
+  0% {
+    opacity: 0;
+    scale: 0.4;
+  }
+  30% {
+    opacity: 1;
+    scale: 1.5;
+  }
+  100% {
+    opacity: 0;
+    scale: 2;
+  }
+}
+
+/* Signs of life */
+.life {
+  z-index: 150;
+}
+.life.rising {
+  animation: arrive 0.7s calc(var(--delay) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    scale: 0.2;
+  }
+}
+.cart {
+  width: 2.1%;
+  aspect-ratio: 1;
+  offset-rotate: 0deg;
+  offset-anchor: 50% 88%;
+  animation: journey var(--trip) linear infinite;
+}
+.cart.rising {
+  animation:
+    journey var(--trip) linear infinite,
+    arrive 0.7s calc(var(--delay) + 0.2s) backwards;
+}
+.cart b {
+  position: absolute;
+  inset: 0;
+  background: url(art/cargo.webp) 0 0 / 300% 200%;
+  filter: drop-shadow(0 1px 1px #1c261788);
+  animation: homeward var(--trip) steps(1) infinite;
+}
+.cart.afloat {
+  width: 3%;
+}
+.cart.afloat b {
+  background-position: 0 100%;
+}
+@keyframes journey {
+  0% {
+    offset-distance: 0%;
+  }
+  46%,
+  50% {
+    offset-distance: 50%;
+  }
+  96%,
+  100% {
+    offset-distance: 100%;
+  }
+}
+@keyframes homeward {
+  0% {
+    transform: none;
+  }
+  48% {
+    transform: scaleX(-1);
+  }
+  98% {
+    transform: none;
+  }
+}
+.banner {
+  width: 1.3%;
+  transform: translate(-18%, -96%);
+}
+.banner svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.banner g {
+  transform-origin: 5px 10px;
+  animation: flutter 1.9s var(--start) ease-in-out infinite alternate;
+}
+@keyframes flutter {
+  from {
+    transform: skewY(-7deg) scaleX(0.94);
+  }
+  to {
+    transform: skewY(6deg) scaleX(1.05);
+  }
+}
+.streetlamp {
+  width: 1.5%;
+  aspect-ratio: 1;
+  margin: -0.75% 0 0 -0.75%;
+  border-radius: 50%;
+  background: radial-gradient(#fffbe0 0 9%, #ffdf82f2 18%, #ffb7376b 40%, #ff9b1f00 68%);
+  animation: glimmer 3.4s var(--start) ease-in-out infinite alternate;
+}
+.streetlamp.rising {
+  animation:
+    arrive 0.8s calc(var(--delay) + 0.2s) backwards,
+    glimmer 3.4s var(--start) ease-in-out infinite alternate;
+}
+@keyframes glimmer {
+  0%,
+  40% {
+    opacity: 0.95;
+  }
+  70% {
+    opacity: 0.62;
+  }
+  100% {
+    opacity: 0.85;
+  }
+}
+.doves {
+  aspect-ratio: 2;
+  translate: -50% -50%;
+}
+.doves i {
+  position: absolute;
+  inset: 0;
+  animation: circle 15s linear infinite;
+  offset-path: ellipse(50% 46% at 50% 50%);
+  offset-rotate: 0deg;
+  inset: auto;
+  width: 9%;
+  aspect-ratio: 2;
+}
+.doves i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fffef2;
+  clip-path: polygon(0 20%, 24% 0, 50% 58%, 76% 0, 100% 20%, 60% 74%, 50% 100%, 40% 74%);
+  animation: wings 0.42s ease-in-out infinite alternate;
+}
+.doves i:nth-child(2) {
+  animation-delay: -1.1s;
+  width: 7.6%;
+}
+.doves i:nth-child(3) {
+  animation-delay: -1.9s;
+  width: 8.2%;
+}
+@keyframes circle {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@keyframes wings {
+  to {
+    transform: scaleY(0.3);
+  }
+}
+.smoke {
+  z-index: 152;
+  width: 0.9%;
+  aspect-ratio: 1;
+  margin: -0.9% 0 0 -0.45%;
+}
+.smoke i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(#fffd 5%, #f3f1eb90 40%, #eceae200 70%);
+  animation: puff 4.6s calc(var(--start) + 0s) ease-out infinite;
+}
+.smoke i:nth-child(2) {
+  animation-delay: calc(var(--start) - 1.5s);
+}
+.smoke i:nth-child(3) {
+  animation-delay: calc(var(--start) - 3.1s);
+}
+@keyframes puff {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(70%, -290%) scale(1.75);
+  }
+}
+
+/* Ships and festival craft */
+.flotilla {
+  z-index: 170;
+  transform: translate(-50%, -94%);
+}
+.flotilla b {
+  position: absolute;
+  inset: 0;
+  background: url(art/guild.webp) 0 0 / 300% 200% no-repeat;
+}
+.flotilla.flies b {
+  filter: drop-shadow(2px 8px 4px #0824337d);
+  animation: flight 12s ease-in-out infinite alternate;
+}
+.flotilla.sails b {
+  animation: crossing 10s ease-in-out infinite alternate;
+}
+.flotilla.sails::before {
   content: '';
   position: absolute;
   inset: 76% 0 -2%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, #192317bb, transparent 69%);
-}
-.addition b {
-  position: absolute;
-  inset: 0;
-  display: block;
-  background-size: 300% 200%;
-  background-repeat: no-repeat;
-  filter: drop-shadow(1px 3px 2px #061c277d);
-}
-.addition .spires {
-  background-image: url(art/spires.webp);
-  background-size: 300% 206%;
-}
-.addition .wards {
-  background-image: url(art/wards.webp);
-}
-.addition .cottages {
-  background-image: url(art/cottages.webp);
-}
-.addition .terraces {
-  background-image: url(art/terraces.webp);
-}
-.addition .towers {
-  background-image: url(art/towers.webp);
-}
-.addition .guild {
-  background-image: url(art/guild.webp);
-}
-.addition .guild.piece2 {
-  clip-path: inset(0 0 9% 0);
-}
-.addition .guild.piece5 {
-  background-size: 300% 188%;
-  clip-path: polygon(0 15%, 37% 15%, 37% 0, 54% 0, 54% 14%, 100% 14%, 100% 100%, 0 100%);
-}
-.addition.mirrored b {
-  scale: -1 1;
-}
-.addition.rising {
-  animation: raiseTown 0.77s var(--delay) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
-  transform-origin: 50% 96%;
-}
-.addition.flies::before {
-  display: none;
-}
-.addition.flies b {
-  filter: drop-shadow(2px 8px 4px #0824337d);
-  animation: flight 12s ease-in-out infinite alternate;
-}
-.addition.sails b {
-  animation: crossing 10s ease-in-out infinite alternate;
-}
-.addition.sails:before {
   background: radial-gradient(ellipse, #102633 2%, #8ae9d5 32%, #fff9 45%, transparent 69%);
+}
+.flotilla.rising {
+  animation: arrive 0.9s calc(var(--delay, 0s) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
 }
 @keyframes flight {
   0% {
@@ -91,29 +432,30 @@
     transform: translateX(-12%) rotate(3deg);
   }
 }
-@keyframes raiseTown {
-  0% {
-    opacity: 0;
-    scale: 0.64;
-    filter: brightness(2.7);
-  }
-  45% {
-    opacity: 1;
-    filter: brightness(1.45);
-  }
+
+/* The next district, imagined on the ground where it will stand. */
+.daydream {
+  animation: daydream 5s ease-in-out infinite;
+}
+@keyframes daydream {
+  0%,
+  22%,
   100% {
-    opacity: 1;
-    scale: 1;
-    filter: brightness(1);
+    opacity: 0;
+  }
+  50%,
+  82% {
+    opacity: 0.9;
   }
 }
 .skyLight {
   position: absolute;
-  width: 0.67%;
-  height: 1.58%;
-  border: 1px solid #8d4230aa;
-  background: radial-gradient(#fffbc2 15%, #ffae32 50%, #dc3e19);
-  border-radius: 40% 40% 35% 35%;
+  z-index: 180;
+  width: 0.72%;
+  height: 1.62%;
+  border: 1px solid #8d423088;
+  background: radial-gradient(ellipse at 50% 58%, #fffbc2 14%, #ffae32 52%, #dc3e19);
+  border-radius: 48% / 40%;
   box-shadow:
     0 0 5px 1px #ffdf67,
     0 0 15px #f90;
@@ -137,6 +479,8 @@
   position: absolute;
   display: block;
   top: 50%;
+  left: 50%;
+  transform-origin: 0 0;
   aspect-ratio: 5/3;
   background-size: 100% 100%;
 }
@@ -175,7 +519,7 @@
 .portrait {
   position: relative;
   width: 100%;
-  height: 125px;
+  height: 156px;
   border-radius: 7px;
   border: 1px solid var(--bronze);
   overflow: hidden;
@@ -243,6 +587,22 @@ dialog.film {
 .screen {
   position: relative;
   overflow: hidden;
+}
+.film .panorama {
+  transition: transform 1.7s cubic-bezier(0.45, 0.05, 0.25, 1);
+  will-change: transform;
+}
+.film .structures::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 148;
+  background: linear-gradient(#141b5ccc, #2a1f5fa8 60%, #16245cb8);
+  opacity: 0;
+  transition: opacity 2.2s;
+}
+.evening .structures::after {
+  opacity: 0.82;
 }
 .screen:after {
   background:
@@ -514,28 +874,15 @@ dialog.film {
     display: none;
   }
   .portrait {
-    height: 110px;
+    height: 140px;
   }
 }
 
-.addition:not(.flies, .sails) b {
-  mask-image: linear-gradient(#000 78%, #000c 86%, transparent 97%);
-}
-.addition:not(.flies, .sails):before {
-  inset: 68% 1% -1%;
-  background: radial-gradient(ellipse, #283e25ee 16%, #29341180 53%, transparent 72%);
-}
-.addition.tower b {
-  mask-image: linear-gradient(#000 81%, #000d 87%, transparent 98%);
-}
-.addition:not(.flies, .sails) b {
-  filter: drop-shadow(1px 2px 1px #291f1360);
-}
 .lamplight {
   position: absolute;
+  z-index: 149;
   transform: translate(-50%, -95%);
   background: radial-gradient(ellipse, #ffef712b 10%, #ff971d1e 43%, transparent 71%);
-  mix-blend-mode: screen;
   pointer-events: none;
 }
 .skyLight:before,
@@ -556,9 +903,20 @@ dialog.film {
   background: #d66010;
 }
 .skyLight.starLight {
-  clip-path: polygon(0 50%, 39% 40%, 50% 0, 61% 40%, 100% 50%, 61% 60%, 50% 100%, 39% 60%);
-  background: white;
-  scale: 1.5;
+  border: 0;
+  background: radial-gradient(#fff3c2dd, #ffe9a800 66%);
+  box-shadow: none;
+  scale: 2;
+}
+.skyLight.starLight:before {
+  inset: 14%;
+  width: auto;
+  height: auto;
+  clip-path: polygon(0 50%, 42% 43%, 50% 0, 58% 43%, 100% 50%, 58% 57%, 50% 100%, 42% 57%);
+  background: #fffdf2;
+}
+.skyLight.starLight:after {
+  display: none;
 }
 .film .citation div {
   display: -webkit-box;
@@ -595,9 +953,46 @@ dialog.film {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rising,
-  .addition b,
-  .skyLight {
+  #growth *,
+  .structures * {
     animation: none !important;
   }
+  .works,
+  .doves,
+  .smoke {
+    display: none;
+  }
+  .district.rising {
+    mask: none;
+  }
+  .daydream {
+    opacity: 0;
+  }
+  .open .daydream {
+    opacity: 0.72;
+  }
+  .film .panorama,
+  .film .structures::after,
+  #growth {
+    transition: none;
+  }
+}
+/* On a phone the city's story is offered above the map's nameplates. */
+@media (max-width: 680px) {
+  #notice:has([data-act='growth']) {
+    top: 118px;
+    bottom: auto;
+    left: 12px;
+    max-width: calc(100vw - 72px);
+    transform: none;
+  }
+  /* The harbour cities sit low, so keep their names above the season tag. */
+  .site.low {
+    translate: 0 -12px;
+  }
+}
+/* Open land has more to say, and the ship button is moored just below. */
+.slot4 .peek {
+  top: auto;
+  bottom: calc(100% + 12px);
 }

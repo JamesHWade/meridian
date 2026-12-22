@@ -1,5 +1,15 @@
 import { icon as i, coin } from './icons.mjs'
-import { voyage, islands, fare } from './voyage.mjs'
+import { count } from './errands.mjs'
+import { voyage, islands } from './voyage.mjs'
+
+const total = islands.length - 1
+const leagues = (n) => count(n, 'league')
+export const lapName = (lap) => (lap > 1 ? 'Voyage ' + lap : 'First voyage')
+// What moves the ship. Later voyages follow attention instead of volume.
+const pace = (lap) =>
+  lap > 1
+    ? 'Each city you finish something in brings you one league closer, once a day.'
+    : 'Each merged PR, closed issue or completed task takes you one league closer.'
 
 // The art is a 16:9 chart. Routes and the moving ship use the same coordinates.
 function leg(n) {
@@ -56,29 +66,38 @@ export function ocean(game, button, reveal = []) {
 }
 
 export function seaControls(game, button, ib) {
-  const { log, target, miles, missing } = voyage(game),
+  const { lap, log, target, miles, missing } = voyage(game),
     dest = islands[target]
   return `<div data-key="sea-head" class="seaHeader">
   ${button('world', i('left', 17) + 'Cities', 'frame return')}
-  ${button('chart', i('compass', 19) + '<strong>The Veiled Sea</strong> <small>' + log.length + ' / 6</small>', 'frame chartTitle')}
+  ${button('chart', i('compass', 19) + '<strong>The Veiled Sea</strong> <small>' + log.length + ' / ' + total + '</small>', 'frame chartTitle')}
   ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
  </div>
  <div data-key="sea-journey" class="frame journey">
   <img alt="" src="art/guide.webp" draggable="false">
   <div class="course">
-   <small>${dest ? 'Sailing to ' + dest.hint.toLowerCase() : 'All six islands discovered'}</small>
-   <strong>${dest ? missing + ' league' + (missing === 1 ? '' : 's') + ' to landfall' : 'Master of the Veiled Sea'}</strong>
+   <small>${dest ? 'Sailing to ' + dest.hint.toLowerCase() : lapName(lap) + ' complete'}</small>
+   <strong>${dest ? leagues(missing) + ' to landfall' : 'Master of the Veiled Sea'}</strong>
    <div class="gauge"><b style="width:${dest ? (miles / dest.miles) * 100 : 100}%"></b></div>
   </div>
   ${button('chart', i('compass', 17) + (dest ? 'Set course' : 'Atlas'), 'secondary')}
-  ${dest ? button('island', i('anchor', 16) + 'Charter', 'gold', target, 'Charter passage') : button('world', 'Return home', 'gold')}
+  ${dest ? button('island', i('anchor', 16) + 'Charter', 'gold', target, 'Charter passage') : button('embark', i('anchor', 16) + 'Sail again', 'gold', '', 'Set out on voyage ' + (lap + 1))}
  </div>
  <div data-key="sea-zoom" class="seaZoom frame">${ib('zoomIn', 'plus', 'Zoom in')}${ib('home', 'target', 'Find the ship')}${ib('zoomOut', 'minus', 'Zoom out')}</div>`
 }
 
+function again(lap, button) {
+  return `<p>Every shore is charted. Set out again and the mist closes behind you. Voyage ${lap + 1} counts city-days: a city where you finish something brings one league a day, however much you finish there. ${lap > 1 ? 'The islands hold more treasure each time.' : 'The islands hold ten times the treasure.'}</p>
+ <div class="row">${button('embark', i('anchor', 16) + 'Set out on voyage ' + (lap + 1), 'gold')}</div>`
+}
+
 export function chartPanel(game, button) {
-  const { ports, available, target, miles } = voyage(game)
-  return `<p>Earn one league when a PR you authored merges, you merge a PR, close an issue or finish a task. Your ship sails automatically. Steer toward another shore at any time and keep your distance.</p>
+  const { lap, ports, available, target, miles, loot } = voyage(game)
+  const rule =
+    lap > 1
+      ? 'You know these waters now, so the ship follows your attention. A city where you finish something brings one league a day, however much you finish there. Treasure is richer on every voyage.'
+      : 'Earn one league when a PR you authored merges, you merge a PR, close an issue or finish a task. Your ship sails automatically. Steer toward another shore at any time and keep your distance.'
+  return `${target ? `<p>${rule}</p>` : again(lap, button)}
  <div class="seaList">${[
    ...available,
    ...islands.map((_, i) => i).filter((n) => n && !available.includes(n)),
@@ -91,8 +110,8 @@ export function chartPanel(game, button) {
      const hint = known
        ? 'Discovered'
        : reach
-         ? `${n === target ? 'On course · ' : ''}${left} league${left === 1 ? '' : 's'} left · ${p.loot} gold`
-         : 'Explore the nearer island first'
+         ? `${n === target ? 'On course · ' : ''}${leagues(left)} left · ${loot(n)} gold`
+         : `${loot(n)} gold · Explore the nearer island first`
      return button(
        'island',
        i(known ? 'flag' : reach ? 'compass' : 'lock') +
@@ -106,7 +125,7 @@ export function chartPanel(game, button) {
 }
 
 export function islandPanel(game, n, button) {
-  const { ports, target, available, miles, log } = voyage(game)
+  const { lap, ports, target, available, miles, price, loot, log } = voyage(game)
   const p = islands[n],
     known = ports.has(n)
   const entry = log.find((e) => e.island === n)
@@ -114,7 +133,7 @@ export function islandPanel(game, n, button) {
     return [
       p.name,
       `<div class="postcard"><img src="art/isle-${n}.webp" alt="${p.name}" draggable="false"></div>
-  <p>${p.text}</p>${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${entry.sailed} leagues sailed · ${coin} ${p.loot} found</p>` : ''}
+  <p>${p.text}</p>${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${leagues(entry.sailed)} sailed · ${coin} ${loot(n)} found</p>` : ''}
   <div class="row">${button('close', 'Back to sea', 'gold')}${button('chart', 'View atlas', 'text')}</div>`,
       'Port of call',
     ]
@@ -124,13 +143,12 @@ export function islandPanel(game, n, button) {
       `<p>The mist is too thick to pass. First follow the trail to ${islands[p.from].hint.toLowerCase()}.</p>${button('chart', 'View routes', 'gold')}`,
       'Beyond the mist',
     ]
-  const left = Math.max(0, p.miles - miles),
-    price = fare * left
+  const left = Math.max(0, p.miles - miles)
   const active = n === target
   return [
     p.hint,
-    `<div class="sailView"><img alt="" src="art/caravel.webp"><div><h3>${miles} / ${p.miles} leagues</h3><p>${coin} ${p.loot} gold at landfall</p></div></div>
- <p>${!left ? 'The winds are with you. This island is within reach.' : `${active ? 'Your crew is already on course.' : 'Changing course keeps the distance you’ve sailed.'} Each merged PR, closed issue or completed task takes you one league closer.`}</p>
+    `<div class="sailView"><img alt="" src="art/caravel.webp"><div><h3>${miles} / ${p.miles} leagues</h3><p>${coin} ${loot(n)} gold at landfall</p></div></div>
+ <p>${!left ? 'The winds are with you. This island is within reach.' : `${active ? 'Your crew is already on course.' : 'Changing course keeps the distance you’ve sailed.'} ${pace(lap)}`}</p>
  ${active ? `<p>You have ${game.gold} gold. Charter a faster ship for ${price} gold to land now.</p>` : ''}
  <div class="row">${active ? button('charter', 'Charter · ' + price + ' ' + coin, 'gold', n, '', game.gold < price ? 'disabled' : '') : button('steer', i('compass', 18) + (left ? 'Set course' : 'Make landfall'), 'gold', n)}
  ${button('close', active ? 'Keep sailing' : 'Cancel', 'text')}</div>`,

@@ -6,6 +6,7 @@ import {
   agentSelection,
   dispatchable,
   draftError,
+  effortLevels,
   SessionDrafts,
   sessionBrief,
   sessionStatus,
@@ -90,6 +91,16 @@ test('new sessions use the project default or a matching provider and model', ()
   assert.equal(agentSelection({}, false).model, '')
   const saved = { provider: 'local', model: 'my-model' }
   assert.deepEqual(agentSelection(models, true, saved), { ...saved, choices: [] })
+})
+
+test('effort follows the model, with the provider’s usual levels for a typed ID', () => {
+  const efforts = { antigravity: { '': [], neon: ['low', 'xhigh'], planner: [] }, codex: { '': ['low'] } }
+  assert.deepEqual(effortLevels(efforts, 'antigravity', 'neon'), ['low', 'xhigh'])
+  assert.deepEqual(effortLevels(efforts, 'antigravity', 'planner'), [])
+  assert.deepEqual(effortLevels(efforts, 'codex', 'typed'), ['low'])
+  assert.deepEqual(effortLevels(efforts, 'cursor', 'auto'), [])
+  // A server from before this change sends one list per provider.
+  assert.deepEqual(effortLevels({ codex: ['low'] }, 'codex', 'astra'), [])
 })
 
 test('cleanup asks for substantial verified work even without recognized tooling', () => {

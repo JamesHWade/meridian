@@ -111,11 +111,13 @@ dialog.sessions { width: min(1060px, 96vw); }
 .sessionComposer:not(:empty) { gap: 16px; flex: 1 0 326px; }
 .conversation:not(:empty) + .sessionComposer:not(:empty) { margin-top: 12px; flex: 0 0 auto; }
 .sessionOptions {
-  display: grid;
-  grid-template-columns: 0.85fr 1.15fr 1.1fr;
+  display: flex;
   gap: 12px;
 }
 .sessionOptions label { min-width: 0; }
+.sessionOptions > * { flex: 1; }
+.sessionOptions > .modelPicker, .sessionOptions > label { flex: 1.4; }
+.sessionOptions > div:empty { display: none; }
 .sessionMessage, #sessions textarea { flex: 1; }
 #sessions textarea {
   resize: none;
@@ -140,8 +142,8 @@ dialog.sessions { width: min(1060px, 96vw); }
   .threadList { display: flex; flex: auto; overflow: auto; max-height: 96px; }
   .threadList p { padding: 0; }
   .threadList button { flex: 0 0 185px; padding: 8px 10px; }
-  .sessionOptions { grid-template-columns: 1fr 1.2fr; gap: 9px; }
-  .sessionOptions label:last-child { grid-column: 1 / -1; }
+  .sessionOptions { display: grid; grid-template-columns: 1fr 1.2fr; gap: 9px; }
+  .sessionOptions .effortPicker:empty + label { grid-column: 1 / -1; }
   .sessionComposer:not(:empty) { flex-basis: auto; }
   #sessions textarea { flex: auto; max-height: 32dvh; }
   .conversation:not(:empty) { flex-basis: auto; max-height: 43dvh; }
@@ -169,6 +171,81 @@ dialog.sessions { width: min(1060px, 96vw); }
 .dispatchHint { color: var(--muted); }
 @media (max-width: 700px) { .dispatchHint { display: none; } }
 
+.handoff > span { flex: 1 1 260px; }
+.handoff em { display: block; font-style: normal; color: #9fe0d6; }
+.handoff .crowd { flex-basis: 100%; color: #ffbd8c; }
+.modes { display: flex; align-self: start; border: 1px solid #d6ae6866; border-radius: 6px; overflow: hidden; }
+.modes button { padding: 6px 14px; color: var(--muted); font-weight: 600; }
+.modes button[aria-pressed="true"] { color: #2b1c07; background: var(--gild); }
+.threadHead { flex-wrap: wrap; }
+.threadHead > div:first-child { flex: 1 1 240px; }
+.envoyBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: 1 0 100%;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid #95b3c340;
+  background: #2e4c5e40;
+  font-size: 15px;
+}
+.envoyBar.yours { border-color: #e4bd6d99; background: #6b51264d; }
+.envoyBar > span { flex: 1 1 220px; min-width: 0; }
+
+/* Work that is out with an agent, above the work still to begin. */
+.envoys { margin: 0 -14px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+.envoys button { display: flex; align-items: center; width: 100%; gap: 9px; text-align: left; }
+.envoyHead { padding: 6px 14px 4px; color: var(--bright); font-size: 14px; }
+.envoyHead small { margin-left: auto; color: var(--muted); font-size: 13px; }
+/* Work waiting for you should catch the eye, even when the panel has room for only a count. */
+.envoyHead.waits small { color: #ffdf9c; font-weight: 600; }
+.envoys .envoy { padding: 5px 14px; font-size: 15px; }
+.envoys .envoy:hover { background: #40607342; }
+.envoy::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #7fa6b8;
+}
+.envoy.working::before { background: #7fd6c6; animation: atWork 2s ease-in-out infinite alternate; }
+.envoy.yours::before { background: #ffcf77; box-shadow: 0 0 7px #ffb947; }
+.envoy.failed::before, .envoy.lost::before { background: #ff9d76; box-shadow: none; }
+.envoy span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envoy small { flex: none; color: var(--muted); font-size: 13px; }
+.envoy.yours small { color: #ffdf9c; }
+.envoys p { padding: 2px 14px 4px; color: var(--muted); font-size: 13px; }
+.order.sent { opacity: 0.72; }
+/* With sessions above, the turn takes less room and leaves the city behind it in view. */
+.plan .envoys ~ .orders .lead .listed span:first-child { -webkit-line-clamp: 1; }
+.envoys ~ .orders .order:not(.lead .order) { height: 38px; }
+.envoys:not(:has(.envoy)) { padding: 2px 0 4px; }
+@keyframes atWork { from { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .envoy.working::before { animation: none; } }
+
+/* Who should take a task next. */
+.lane.send, .lane.away { color: #9fe0d6; }
+.lane.scout { color: #ffd98f; }
+.lane.self { color: #cdbbe6; }
+.handoffNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-left: 3px solid #7fd6c6;
+  border-radius: 0 7px 7px 0;
+  background: #2e4c5e4d;
+  font-size: 15px;
+}
+.handoffNote > div { flex: 1 1 240px; display: grid; gap: 2px; }
+.handoffNote span { color: var(--muted); }
+.handoffNote.scout { border-color: #ffcf77; }
+.handoffNote.self { border-color: #b69ad8; }
+
 @media (max-width: 800px) {
   .sessionMain { overflow: visible; }
   .sessionComposer:not(:empty) { gap: 10px; }
@@ -181,6 +258,4 @@ dialog.sessions { width: min(1060px, 96vw); }
     flex-wrap: nowrap;
   }
   .sendLine kbd { display: none; }
-  .sessionOptions label:last-child { display: flex; align-items: center; gap: 8px; }
-  .sessionOptions label:last-child select { margin-top: 0; flex: 1; }
 }

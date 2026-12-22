@@ -42,7 +42,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
       if (game.timer?.id === t.id) game.timer = null
     }
     if (e.personal && !receipts.has(id)) {
-      const gold = G.reward(game, t || { id, project: e.project })
+      const gold = G.reward(game, t || { id, project: e.project }, time)
       game.gold += gold
       const title = `${e.kind === 'pr' ? 'Merged' : 'Closed'} #${e.number} · ${e.title}`
       G.record(game, 'complete', title, {
@@ -53,6 +53,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
         url: e.url,
         origin: e.kind,
         eventKey: key,
+        ...(t?.unlocks.length ? { opened: t.unlocks.length } : {}),
       })
       receipts.set(id, game.history[0])
       awarded.push(game.history[0])
@@ -60,8 +61,10 @@ export function applyActivity(game, inventory, events, tickets = []) {
     game.arrivals ||= {}
     game.arrivals[key] = t?.id || seen || true
   }
+  // A ticket can leave the open list before its merge is noticed.
+  const closed = new Map(inventory.closed?.map((t) => [t.id, t]))
   for (const s of tickets) {
-    const t = tasks.get(s.id)
+    const t = tasks.get(s.id) || closed.get(s.id)
     const receipt = receipts.get('gh:' + lower(s.repo) + '#' + s.pr)
     if (
       !t ||
@@ -78,8 +81,10 @@ export function applyActivity(game, inventory, events, tickets = []) {
     const ticked = new Map((t.ticks || []).map((c) => [c.text, c]))
     for (const c of s.checklist) if (c.done && !ticked.has(c.text)) ticked.set(c.text, c)
     const change = { ticks: [...ticked.values()], mergedPR: s.pr }
+    // A closed ticket already reads as done. Only a saved finish has been paid.
+    const finished = game.changes[t.id]?.status === 'done'
     if (s.done) {
-      if (t.status !== 'done') Object.assign(change, { status: 'done', finished: receipt.time })
+      if (!finished) Object.assign(change, { status: 'done', finished: receipt.time })
       if (game.timer?.id === t.id) game.timer = null
       receipt.links ||= []
       // One PR can finish multiple tickets. It pays the planned bonus once.
@@ -87,7 +92,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
         !receipt.planned &&
         game.plan.includes(t.id) &&
         receipt.turn === game.turn &&
-        t.status !== 'done'
+        !finished
       ) {
         receipt.planned = true
         receipt.gold += 5

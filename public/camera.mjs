@@ -2,7 +2,9 @@ let stage,
   viewport,
   scale = 1,
   x = 0,
-  y = 0
+  y = 0,
+  flight = 0,
+  rest = 0
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 
 function paint() {
@@ -12,19 +14,62 @@ function paint() {
   y = clamp(y, -dy, dy)
   stage.style.transform = 'translate(-50%,-50%) translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'
   stage.style.setProperty('--counter', 1 / scale)
+  // Moving reuses the last drawing. At rest the map is drawn again, sharply.
+  stage.style.willChange = 'transform'
+  clearTimeout(rest)
+  rest = setTimeout(() => (stage.style.willChange = 'auto'), 140)
+}
+// Any deliberate move takes the camera back from a glide.
+const land = () => cancelAnimationFrame(flight)
+export const view = () => ({ x, y, scale })
+// Move smoothly to an earlier view, or to a spot given in percent. `lift`
+// leaves the spot that share of the viewport below the middle.
+export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
+  land()
+  const from = view()
+  const goal = Array.isArray(to)
+    ? {
+        scale: near,
+        x: (0.5 - to[0] / 100) * stage.offsetWidth * near,
+        y: (0.5 - to[1] / 100) * stage.offsetHeight * near + lift * viewport.clientHeight,
+      }
+    : { ...to }
+  const dx = (stage.offsetWidth * goal.scale - viewport.clientWidth) / 2
+  const dy = (stage.offsetHeight * goal.scale - viewport.clientHeight) / 2
+  goal.x = clamp(goal.x, -dx, dx)
+  goal.y = clamp(goal.y, -dy, dy)
+  let start
+  const step = (now) => {
+    start ??= now
+    const t = Math.min(1, (now - start) / Math.max(1, ms))
+    const ease = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
+    scale = from.scale + (goal.scale - from.scale) * ease
+    x = from.x + (goal.x - from.x) * ease
+    y = from.y + (goal.y - from.y) * ease
+    paint()
+    if (t < 1) flight = requestAnimationFrame(step)
+  }
+  if (ms) flight = requestAnimationFrame(step)
+  else {
+    ;({ x, y, scale } = goal)
+    paint()
+  }
 }
 export function home() {
+  land()
   x = y = 0
   scale = 1
   paint()
 }
 export function center([percent]) {
+  land()
   scale = 1
   y = 0
   x = (0.5 - percent / 100) * stage.offsetWidth
   paint()
 }
 export function zoom(factor, px = 0, py = 0) {
+  land()
   const before = scale
   scale = clamp(scale * factor, 1, 2.7)
   x = px - ((px - x) * scale) / before
@@ -53,6 +98,7 @@ export function camera(node) {
   )
   stage.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
+    land()
     if (!touches.size) {
       moved = false
       start = { x: e.clientX, y: e.clientY }

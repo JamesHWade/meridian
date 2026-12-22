@@ -6,6 +6,7 @@ import manifest from './world.json' with { type: 'json' }
 const pct = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100
 const unit = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
 const point = (p) => Array.isArray(p) && p.length === 2 && pct(p[0]) && pct(p[1])
+const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isInteger(g.suits)
 const box = (b) => Array.isArray(b) && b.length === 3 && pct(b[0]) && pct(b[1]) && b[2] > 0 && b[2] <= 100
 
 export function validateWorld(data) {
@@ -28,8 +29,10 @@ export function validateWorld(data) {
         if (ids.has(region.id)) errors.push(`Duplicate region id: ${region.id}.`)
         ids.add(region.id)
       }
-      if (!Array.isArray(region?.plots) || region.plots.length !== 3 || !region.plots.every(point))
-        errors.push(`Region ${region?.id || r} must define 3 valid wonder plots.`)
+      const grounds = Array.isArray(region?.grounds) ? region.grounds : []
+      const suited = (data.wonders || []).every((_, n) => grounds.some((g) => g?.suits === n))
+      if (new Set(grounds.map((g) => g?.id)).size !== grounds.length || !suited || !grounds.every(ground))
+        errors.push(`Region ${region?.id || r} must define named grounds, with a favourite for each wonder.`)
       if (!Array.isArray(region?.slots) || region.slots.length !== 6) {
         errors.push(`Region ${region?.id || r} must define 6 city slots.`)
       } else {
@@ -92,7 +95,7 @@ export function compileWorld(data) {
     defaultScenery: region.defaultScenery || 'town',
     cities: region.slots.map((s) => s.city),
     sites: region.slots.map((s) => s.site),
-    plots: region.plots,
+    grounds: region.grounds,
     slots: region.slots,
     atmosphere: region.atmosphere,
   }))

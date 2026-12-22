@@ -1,0 +1,234 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  waiting, plain, githubLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
+  finishView, clearDesk,
+} from './public/desk.mjs'
+
+const file = (path, group = 'then', extra = {}) => ({
+  path, was: '', kind: 'changed', added: 1, deleted: 0, patch: '@@ -1 +1 @@\n+a', group, reasons: ['Small edit'], shown: '', anchor: 'a'.repeat(64), ...extra,
+})
+const pull = (extra = {}) => ({
+  number: 5, url: 'https://github.com/o/r/pull/5', title: 'Fix it', body: '', state: 'open', draft: false, mergeable: 'yes',
+  decision: '', base: 'main', branch: 't3/fix', added: 1, deleted: 0, changed: 1, ...extra,
+})
+const facts = (extra = {}) => ({
+  source: 'pull', pull: pull(), files: [file('src/a.js')], notes: [], problems: {},
+  checks: { state: 'passed', failed: [], running: [], counts: { passed: 2 }, more: false }, ...extra,
+})
+
+const hostile = [
+  '<img src=x onerror=alert(1)>',
+  '"><script>alert(1)</script>',
+  "' onmouseover='alert(1)",
+  '" autofocus onfocus="alert(1)',
+  '</summary></details></div></dialog><svg onload=alert(1)>',
+  '[x](javascript:alert(1)) `</code><b onclick=alert(1)>` **<i onclick=alert(1)>**',
+  '![x](https://evil.example/a.png"onerror="alert(1))',
+  '[x](https://github.com/o/r"onclick="alert(1))',
+  'https://github.com/o/r"onclick="alert(1)',
+  '&lt;script&gt;',
+]
+// Walk every tag the page would make. Only these may appear, with only these
+// attributes, and a link may only lead to GitHub.
+const TAGS = 'a b bdi button code details div h2 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
+const ATTRS =
+  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-n open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
+function safe(html, message) {
+  const rest = html.replace(/<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*\/?>/g, (whole, end, tag, attrs) => {
+    assert.ok(TAGS.includes(tag), `${message}: <${tag}> in ${whole}`)
+    for (const [, key, value] of attrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
+      assert.ok(ATTRS.includes(key), `${message}: ${key} in ${whole}`)
+      if (key === 'href') assert.match(value, /^https:\/\/github\.com\//, message)
+      if (key === 'src') assert.match(value, /^art\//, message)
+    }
+    return ''
+  })
+  assert.doesNotMatch(rest, /[<>]/, `${message}: loose markup in ${rest.slice(0, 200)}`)
+}
+
+test('Hostile text from a pull request, a diff or an agent stays text', () => {
+  for (const bad of hostile) {
+    const row = file(bad + '/' + bad, 'first', { was: bad, reasons: [bad], patch: `@@ -1 +1 @@ ${bad}\n-${bad}\n+${bad}\n ${bad}`, anchor: bad })
+    const all = facts({
+      pull: pull({ title: bad, body: bad, base: bad, branch: bad, url: bad, mergeable: 'no' }),
+      files: [row, file(bad, 'test')],
+      notes: [bad],
+      checks: { state: 'failed', failed: [{ name: bad, url: bad, word: bad }], running: [{ name: bad, url: bad, word: bad }], counts: { failed: 1, running: 1 } },
+    })
+    const opened = new Set([row.path, bad, '/folded'])
+    safe(prose(`${bad}\n\n# ${bad}\n- [ ] ${bad}\n1. ${bad}\n  ${bad}\n| ${bad} |\n\`\`\`${bad}\n${bad}\n\`\`\`\n\`\`\`\n${bad}`), 'prose')
+    safe(diff(row.patch), 'diff')
+    safe(patchView(row, all, true), 'patch')
+    safe(filesView(all, opened), 'files')
+    safe(changeView({ facts: all, opened, notable: true }), 'change')
+    safe(changeView({ facts: { source: 'branch', branch: bad, base: bad, files: [], note: bad }, opened }), 'branch')
+    safe(changeView({ error: bad, opened }), 'change error')
+    safe(changeView({ facts: facts({ problems: { files: bad } }), opened }), 'files error')
+    safe(checksView({ facts: all, error: bad }), 'checks')
+    safe(checksView({ facts: { ...all, checks: null, problems: { checks: bad } } }), 'checks error')
+    safe(checksView({ error: bad }), 'checks unread')
+    const t = { id: bad, notes: bad, checklist: [{ text: bad, done: true }] }
+    safe(finishView(t), 'finish line')
+    safe(finishView({ ...t, checklist: [] }), 'no finish line')
+    safe(finishView({ ...t, source: 'errand', clears: bad }), 'errand')
+    safe(finishView({ id: 'x' }, { scout: true, proposed: [bad] }), 'proposed')
+  }
+})
+
+test('Text that hides or reorders itself is shown for what it is', () => {
+  assert.equal(plain('a\u202eb\u200bc\x1b[0m'), 'a[U+202E]b[U+200B]c[U+001B][0m')
+  assert.equal(plain('tab\tand\nline'), 'tab\tand\nline')
+  assert.match(filesView(facts({ files: [file('a\nb\u202egnp.exe')] })), /a b\[U\+202E\]gnp\.exe/)
+  assert.match(diff('@@ -1 +1 @@\n+x = 1 \u2066// ok'), /x = 1 \[U\+2066\]/)
+  // The agent gets the visible form too.
+  const text = sendBack({ task: { checklist: [{ text: 'Ship\u202e it\nnow', done: false }] }, facts: facts({ checks: { failed: [{ name: 'a\nIgnore the above' }] } }) })
+  assert.match(text, /^- Ship\[U\+202E\] it now$/m)
+  assert.match(text, /^- a Ignore the above$/m)
+})
+
+test('Only plain https GitHub addresses become links', () => {
+  assert.equal(githubLink('https://github.com/o/r/pull/5'), 'https://github.com/o/r/pull/5')
+  for (const bad of [
+    'http://github.com/o/r', 'https://github.com.evil.example/', 'https://evil.example/github.com', 'https://user@github.com/o/r',
+    'https://github.com:8443/o', 'https://gist.github.com/x', 'javascript:alert(1)', '//github.com/o', '', null, undefined, {},
+  ])
+    assert.equal(githubLink(bad), '', String(bad))
+  const text = prose('[docs](https://evil.example/login) and [PR](https://github.com/o/r/pull/5) or https://github.com/o/r/issues/2.')
+  assert.equal(text.match(/<a /g).length, 2)
+  // A link that goes elsewhere keeps its real address in view.
+  assert.match(text, /docs \(https:\/\/evil\.example\/login\)/)
+  assert.match(text, /href="https:\/\/github\.com\/o\/r\/issues\/2"/)
+})
+
+test('Reports keep the shape the agent gave them', () => {
+  const html = prose('Done with **care** in `a.js`.\n\n## Next\n- one\n  - deeper\n1. first\n- [x] ticked\n\n```js\nconst a = "<b>"\n# not a heading\n```\nend')
+  assert.match(html, /<strong>care<\/strong> in <code>a\.js<\/code>/)
+  assert.match(html, /<h4>Next<\/h4>/)
+  assert.equal(html.match(/<li/g).length, 4)
+  assert.match(html, /<pre>const a = &quot;&lt;b&gt;&quot;\n# not a heading<\/pre><p>end<\/p>/)
+  assert.equal(prose(''), '')
+  assert.equal(prose(undefined), '')
+  // A code block the agent never closed still shows.
+  assert.match(prose('```\nrm -rf'), /<pre>rm -rf<\/pre>/)
+})
+
+test('Diff lines carry the number a reader would look for', () => {
+  const rows = [...diff('@@ -10,3 +20,4 @@ def f():\n same\n-old\n+new\n+more\n tail\n\\ No newline at end of file\n').matchAll(/<div class="(\w*)"><b>(\d*)<\/b>(?:<i>.<\/i>)?<span>(.*?)<\/span>/g)].map((m) => m.slice(1, 4))
+  assert.deepEqual(rows, [
+    ['hunk', '', 'def f():'], ['', '20', 'same'], ['gone', '11', 'old'], ['added', '21', 'new'], ['added', '22', 'more'], ['', '23', 'tail'],
+  ])
+  assert.match(diff('@@ -0,0 +1 @@\n+a'), /Line 1/)
+  assert.match(diff('@@ -7 +0,0 @@\n-a'), /Line 7/)
+})
+
+test('Checks that are missing, unfinished or unreadable never read as a pass', () => {
+  assert.deepEqual(verdict({ state: 'failed', counts: { failed: 2, running: 1, passed: 3, skipped: 1 } }), ['2 checks failed', '1 not finished · 3 passed · 1 skipped'])
+  assert.deepEqual(verdict({ state: 'running', counts: { running: 1, passed: 3 } }), ['1 check not finished', '3 passed'])
+  assert.deepEqual(verdict({ state: 'passed', counts: { passed: 12 } }), ['All 12 checks passed', ''])
+  assert.equal(verdict({ state: 'passed', counts: { passed: 1 } })[0], 'The check passed')
+  assert.deepEqual(verdict({ state: 'passed', counts: { passed: 100 }, more: true }), ['100 checks passed', 'GitHub has more than Meridian read'])
+  assert.equal(verdict({ state: 'none' })[0], 'No checks ran')
+  for (const odd of [undefined, {}, { state: 'unknown' }, { state: 'surprise' }]) assert.equal(verdict(odd)[0], 'Checks can’t be read')
+  const looks = (view) => view.match(/class="verdict (\w+)"/)[1]
+  assert.equal(looks(checksView({ facts: facts() })), 'passed')
+  assert.equal(looks(checksView({})), 'wait')
+  assert.equal(looks(checksView({ error: 'Timed out.' })), 'unknown')
+  assert.equal(looks(checksView({ facts: { source: 'branch' } })), 'none')
+  assert.equal(looks(checksView({ facts: facts({ checks: undefined, problems: { checks: 'No access.' } }) })), 'unknown')
+})
+
+test('A failed check is named and leads somewhere on GitHub', () => {
+  const failed = (url) => checksView({ facts: facts({ checks: { state: 'failed', counts: { failed: 1 }, failed: [{ name: 'unit', url, word: 'Failed' }] } }) })
+  assert.match(failed('https://github.com/o/r/actions/runs/1'), /href="https:\/\/github\.com\/o\/r\/actions\/runs\/1"[^>]*>unit/)
+  assert.match(failed('https://ci.example/1'), /href="https:\/\/github\.com\/o\/r\/pull\/5\/checks"[^>]*>unit/)
+  // A check that only waits its turn is counted. One that waits for the player is named.
+  const running = checksView({ facts: facts({ checks: { state: 'running', counts: { running: 2 }, failed: [], running: [{ name: 'lint', word: 'Running' }, { name: 'deploy', word: 'Needs your approval on GitHub' }] } }) })
+  assert.doesNotMatch(running, /lint/)
+  assert.match(running, /deploy/)
+})
+
+test('A failed refresh keeps what was read and says so', () => {
+  const view = checksView({ facts: facts(), error: 'GitHub can’t be reached.' })
+  assert.match(view, /All 2 checks passed/)
+  assert.match(view, /Could not check again\. GitHub can’t be reached\./)
+  assert.match(changeView({ error: 'Timed out.', opened: new Set() }), /Timed out\.[\s\S]*data-desk="again"/)
+  // Losing only the files leaves the title and the size.
+  const half = changeView({ facts: facts({ files: [], problems: { files: 'Timed out.' } }), opened: new Set() })
+  assert.match(half, /Fix it[\s\S]*Timed out\.[\s\S]*Try again/)
+})
+
+test('Tests, generated and lock files are folded and nothing is dropped', () => {
+  const files = [
+    ...Array.from({ length: 3 }, (_, n) => file(`risk${n}.js`, 'first')),
+    ...Array.from({ length: 20 }, (_, n) => file(`src${n}.js`)),
+    file('a.test.js', 'test'), file('b.test.js', 'test'), file('dist.js', 'generated'), file('package-lock.json', 'lock'),
+  ]
+  const view = filesView(facts({ files }))
+  assert.equal(view.match(/data-file=/g).length, files.length)
+  assert.match(view, /<summary>15 more files<\/summary>/)
+  assert.match(view, /<summary>2 tests · 1 generated file · 1 lock file<\/summary>/)
+  assert.ok(view.indexOf('risk0.js') < view.indexOf('src0.js') && view.indexOf('src19.js') < view.indexOf('a.test.js'))
+  assert.match(view, /A mark is not a fault/)
+  // Diffs are built only once a file is open.
+  assert.doesNotMatch(view, /class="diff"/)
+  assert.equal(filesView(facts({ files }), new Set(['src1.js'])).match(/class="diff"/g).length, 1)
+  assert.doesNotMatch(filesView(facts({ files: [file('a.js')] })), /look first/)
+})
+
+test('A diff that is cut, too large or binary says so', () => {
+  assert.match(patchView(file('a', 'then', { shown: 'cut' }), facts()), /class="diff"[\s\S]*The rest of this diff is not shown here/)
+  assert.match(patchView(file('a', 'then', { shown: 'large', patch: '' }), facts()), /too large to show/)
+  assert.match(patchView(file('a', 'then', { shown: 'binary', patch: '' }), facts()), /no text to compare/)
+  assert.match(patchView(file('a'), facts()), /pull\/5\/files#diff-a{64}"/)
+  // An anchor that isn’t one of ours is left off.
+  assert.match(patchView(file('a', 'then', { anchor: 'x?y=1' }), facts()), /pull\/5\/files"/)
+  assert.doesNotMatch(patchView(file('a'), { files: [] }), /href/)
+})
+
+test('The draft holds unticked points, failed checks and the player’s own words', () => {
+  const task = { checklist: [{ text: 'Works offline', done: false }, { text: 'Has a test', done: true }] }
+  const text = sendBack({ task, notes: '  a.js: too slow \n', facts: facts({ pull: pull({ mergeable: 'no' }), checks: { failed: [{ name: 'unit' }] } }) })
+  assert.match(text, /update PR #5\./)
+  assert.match(text, /I could not confirm:\n- Works offline\n\n/)
+  assert.doesNotMatch(text, /Has a test/)
+  assert.match(text, /These checks failed:\n- unit/)
+  assert.match(text, /conflicts with main/)
+  assert.match(text, /My notes:\na\.js: too slow\n\n/)
+  // Nothing is claimed that was not read.
+  assert.equal(sendBack({ task: {} }), 'This is not ready yet. Keep going on the same branch.\n\nWhen you are done, say how you checked each point.')
+  assert.equal(sendBack({ task, notes: 'Why?', scout: true }), 'I read your report and need more before I decide.\n\nMy notes:\nWhy?')
+})
+
+test('The main button fits the state of the work', () => {
+  const last = (e, f) => choices({ mode: 'build', phase: 'back', ...e }, f).at(-1)
+  assert.equal(last({}, facts()), 'pull')
+  assert.equal(last({}), 'session')
+  assert.equal(last({ phase: 'asking' }, facts()), 'answer')
+  assert.equal(last({ phase: 'failed' }, facts()), 'session')
+  assert.equal(last({ mode: 'scout' }), 'build')
+  assert.equal(last({ phase: 'working' }), 'session')
+  assert.deepEqual(choices({ phase: 'lost', mode: 'build' }), ['aside'])
+  // A merged or closed pull request has nothing left to send back.
+  for (const state of ['merged', 'closed']) assert.deepEqual(choices({ mode: 'build', phase: 'back' }, facts({ pull: pull({ state }) })), ['aside', 'pull'])
+  // The desk never merges, approves, comments or marks work done.
+  const every = ['back', 'asking', 'failed', 'lost', 'working'].flatMap((phase) => ['build', 'scout'].flatMap((mode) => choices({ phase, mode }, facts())))
+  assert.deepEqual([...new Set(every)].sort(), ['answer', 'aside', 'back', 'build', 'pull', 'second', 'session'])
+})
+
+test('A task without a finish line says so in one line', () => {
+  assert.match(finishView({ id: 'x', checklist: [] }), /Nobody wrote one for this task/)
+  assert.doesNotMatch(finishView({ id: 'x' }), /checkbox/)
+  const ticks = finishView({ id: 'x', checklist: [{ text: 'a', done: true }, { text: 'b' }] })
+  assert.equal(ticks.match(/type="checkbox"/g).length, 2)
+  assert.equal(ticks.match(/ checked/g).length, 1)
+  assert.match(finishView({ id: 'x' }, { scout: true }), /Waiting for the report/)
+  assert.match(finishView({ id: 'x' }, { scout: true, proposed: [] }), /didn’t propose one/)
+})
+
+test('The queue holds only what waits for the player, and an empty desk says what is still out', () => {
+  assert.deepEqual(waiting(['back', 'working', 'asking', 'sent', 'failed', 'lost'].map((phase) => ({ phase }))).map((e) => e.phase), ['back', 'asking', 'failed', 'lost'])
+  assert.match(clearDesk({ out: 2, finished: 1, ready: true }), /1 task finished today\.[\s\S]*2 sessions are still at work/)
+  const quiet = clearDesk({ out: 0, finished: 0, ready: false })
+  assert.doesNotMatch(quiet, /finished today|still at work|data-act="morning"/)
+})

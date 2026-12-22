@@ -1,8 +1,11 @@
 import { icon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
+import { finishLine, lanes, phases } from './handoff.mjs'
+import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
+import { button as gameButton } from './dom.mjs'
 
-const providerNames = new Map([
+export const providerNames = new Map([
   ['codex', 'Codex'],
   ['claudeAgent', 'Claude Code'],
   ['antigravity', 'Antigravity'],
@@ -19,6 +22,10 @@ export function agentSelection(models, hasDefault, saved = {}) {
   return { provider, choices, model: saved.model ?? choices[0] ?? '' }
 }
 
+// Levels vary by model. An ID typed by hand gets the provider's usual ones.
+export const effortLevels = (efforts, provider, model) =>
+  efforts?.[provider]?.[model] ?? efforts?.[provider]?.[''] ?? []
+
 export function dispatchable(task, projects) {
   return (
     !!task &&
@@ -31,8 +38,27 @@ export function dispatchable(task, projects) {
 }
 
 // Private notes are useful in a copied brief, but stay out of dispatch drafts.
-export function sessionBrief(task, projects, tasks, survey) {
-  return brief({ ...task, memo: '' }, projects, tasks, survey)
+export function sessionBrief(task, projects, tasks, survey, options) {
+  return brief({ ...task, memo: '' }, projects, tasks, survey, options)
+}
+
+// A scout's report is long and T3 keeps it. The builder needs what it settled.
+export function buildFrom(draft, report) {
+  const room = 31000 - draft.length
+  const text = report.trim()
+  return room < 500
+    ? draft
+    : draft +
+        '\n\nScout report\nAn earlier session wrote this. I accept its recommendations unless this brief says otherwise. Check its claims against the code as you go.\n\n' +
+        (text.length > room ? text.slice(0, room) + '…' : text)
+}
+
+export const efforts = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum' }
+const modes = { build: 'Build', scout: 'Scout', review: 'Second opinion' }
+const modeHints = {
+  build: 'Do the work and bring back something to review.',
+  scout: 'Read only. Bring back the size, the open decisions and a finish line.',
+  review: 'Read only. A fresh session checks the work against its finish line.',
 }
 
 export function withRepoChecks(message, project) {
@@ -64,7 +90,7 @@ export function draftError({ message, provider, model }, hasDefault) {
   return ''
 }
 
-async function request(action, fields = {}) {
+export async function request(action, fields = {}) {
   const response = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
@@ -111,29 +137,55 @@ export class SessionDrafts {
 
 // Tab-local routing hints only. Never persist prompts or transcripts.
 const agents = new Map()
+const LAST = 'meridian.agent'
+// The last agent that took work is a convenience, so it outlives the tab.
+export function lastAgent() {
+  try {
+    return JSON.parse(localStorage.getItem(LAST)) || {}
+  } catch {
+    return {}
+  }
+}
+export function keepAgent(key, { provider, model, effort }) {
+  agents.set(key, { provider, model, effort })
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ provider, model, effort }))
+  } catch {
+    // Without storage, the choice lasts for this tab.
+  }
+}
 const deliveries = new Map()
 let lastProject = ''
 let lastThread = ''
 
-export function openSessions(root, { projects, project, suggested, draft, taskId, worktree, esc, crest }) {
+// `handoff` ties a session to its task. It holds the task, the brief for each
+// mode and what to do when a session starts, returns or is set aside.
+export function openSessions(root, { projects, project, thread, suggested, draft, handoff, esc, crest }) {
   const $ = (selector) => root.querySelector(selector)
   const choices = projects.filter((p) => p.path).sort((a, b) => a.name.localeCompare(b.name))
   const pick = (...ids) => ids.map((id) => choices.find((p) => p.id === id)).find(Boolean)
   const drafts = new SessionDrafts()
   let current = pick(project, lastProject, suggested) || choices[0]
-  let selected = !draft && lastProject === current?.id ? lastThread : ''
+  let selected = thread || (!draft && !handoff?.job && lastProject === current?.id ? lastThread : '')
+  // The task in the new-session slot. Each mode keeps its own edits.
+  let job = handoff?.job
   let host, detail
+  let actions = null
+  let skillLine = null
   let closed = false,
     posting = false,
     reading = false,
     revision = 0
   const handingOff = () => drafts.get(current.id, selected).task
+  const readOnly = () => routed() && job.mode !== 'build'
   const agentKey = () => JSON.stringify([host.environment, current.path])
-  const route = () => taskId && project === current.id
-    ? JSON.stringify([host.environment, current.path, taskId]) : null
-  if (draft && current?.id === project) {
-    drafts.save(project, '', { task: true, message: draft, worktree })
-  }
+  const routed = () => !!job && job.project === current.id
+  const route = () => routed() && job.mode !== 'review'
+    ? JSON.stringify([host.environment, current.path, job.id]) : null
+  if (job && current?.id === job.project)
+    drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
+  else if (draft && current?.id === project)
+    drafts.save(project, '', { task: true, message: draft })
   const button = (name, label, cls = 'secondary') =>
     `<button type="button" class="${cls}" data-session="${name}">${label}</button>`
   const link = (id) =>
@@ -215,15 +267,32 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
       result.messages
         .map(
           (m) =>
-            `<article><strong>${esc({ assistant: t.provider || 'Agent', user: 'You', system: 'T3 Code' }[m.role])}</strong><p>${esc(m.text)}</p></article>`,
+            `<article><strong>${esc({ assistant: providerNames.get(t.provider) || t.provider || 'Agent', user: 'You', system: 'T3 Code' }[m.role])}</strong><p>${esc(m.text)}</p></article>`,
         )
         .join('') || '<p>Waiting for the first message…</p>'
     if (result.error) box.innerHTML += `<p class="warning">${esc(result.error)}</p>`
     if (t.waiting)
       box.innerHTML +=
         '<p class="warning">T3 is waiting for input. Review the request in T3 before replying.</p>'
+    handoff?.seen(t)
+    const envoy = !handingOff() && handoff?.envoy(t.id)
+    if (envoy) {
+      const report = result.messages.findLast((m) => m.role === 'assistant')?.text || ''
+      const checks = envoy.mode === 'scout' ? finishLine(report) : []
+      const back = envoy.phase === 'back'
+      $('.threadHead').insertAdjacentHTML(
+        'beforeend',
+        `<div class="envoyBar ${phases[envoy.phase].yours ? 'yours' : ''}"><span><strong>${phases[envoy.phase].name}</strong> · ${esc(modes[envoy.mode] || modes.build)} · ${esc(envoy.title)}</span>
+        ${envoy.pull ? `<a href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${icon('out', 14)}</a>` : ''}
+        ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
+        ${back && envoy.mode === 'scout' ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
+        ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
+        ${button('aside', 'Set aside', 'text')}</div>`,
+      )
+      actions = { envoy, report, checks, thread: t }
+    }
     if (handingOff()) {
-      if (worktree === false && project === current.id && t.worktree)
+      if (routed() && job.worktree === false && t.worktree)
         box.innerHTML += '<p class="warning">This worktree may not contain the changes in the surveyed checkout. Choose New session to work there.</p>'
       $('[data-session="send"]').textContent =
         !t.waiting && t.status === 'running' ? 'Queue task' : 'Send task'
@@ -240,6 +309,14 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     const remembered = Array.isArray(catalog) && catalog.includes(preference.model)
     const saved = { ...(remembered ? preference : {}), ...drafts.get(current.id, selected) }
     const { provider, model, choices } = agentSelection(host.models, hasDefault, saved)
+    const effortPicker = (provider, model, value) => {
+      const levels = effortLevels(host.efforts, provider, model)
+      return levels.length
+        ? `<label>Effort<select data-field="effort"><option value="">Default</option>${levels
+            .map((id) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(efforts[id] || id)}</option>`)
+            .join('')}</select></label>`
+        : ''
+    }
     const select = (name, items, value, allowDefault) => {
       const custom = !items.includes(value) && !(allowDefault && !value)
       const label = name === 'provider' ? 'Provider' : 'Model'
@@ -256,20 +333,26 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     }
     const fresh = !selected
     const task = handingOff()
-    const previous = task && deliveries.get(route())
+    const mode = task && routed() ? job.mode : ''
+    const subject = mode ? job.task : null
+    const previous = mode && mode !== 'review' && (deliveries.get(route())?.id || handoff.last(job.id))
+    const crowd = fresh && mode === 'build' ? handoff.crowd() : 0
     form.innerHTML = `${task ? `<div class="handoff">
-      <strong>${fresh ? 'Start fresh or choose a session from the list' : 'Send this task to the selected session'}</strong>
-      ${previous?.id ? `<span>Previously sent · ${link(previous.id)}</span>` : ''}
+      ${mode && mode !== 'review' ? `<div class="modes" role="group" aria-label="What to ask for">${['build', 'scout'].map((id) => `<button type="button" data-session="mode" data-mode="${id}" aria-pressed="${id === mode}">${modes[id]}</button>`).join('')}</div>` : ''}
+      <span>${mode ? `${fresh ? '' : 'Goes to the selected session. '}${modeHints[mode]}${mode !== 'review' ? ` <em>${esc(lanes[job.lane])} · ${esc(job.why)}</em>` : ''}` : fresh ? 'Start fresh or choose a session from the list' : 'Send this to the selected session'}</span>
+      ${previous ? `<span>Previously sent · ${link(previous)}</span>` : ''}
+      ${crowd ? `<span class="crowd">${crowd} sessions are waiting for you. Reviewing one first will finish more than starting another.</span>` : ''}
     </div>` : ''}${
       fresh
         ? `<div class="sessionOptions">
       <div>${select('provider', Object.keys(host.models), provider, hasDefault)}</div>
       <div class="modelPicker">${select('model', choices, model, hasDefault && !provider)}</div>
-      <label>Workspace<select data-field="workspace"><option value="tree">New worktree (HEAD)</option>
+      <div class="effortPicker">${effortPicker(provider, model, saved.effort)}</div>
+      <label>Workspace<select data-field="workspace"><option value="tree">Worktree from ${esc(current.branch || 'HEAD')}</option>
       <option value="root" ${saved.worktree === false ? 'selected' : ''}>Current checkout</option></select></label>
       </div>`
         : ''
-    }
+    }${fresh ? '<div class="skills"></div>' : ''}
       <label class="sessionMessage">${task ? 'Task brief' : fresh ? 'Instructions' : 'Reply'}
         <textarea data-field="message" rows="${fresh ? 8 : task ? 6 : 3}" placeholder="${fresh ? 'What should the agent do?' : 'Send a follow-up…'}"></textarea>
       </label>
@@ -283,6 +366,15 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
       ${button('send', fresh ? 'Start session' : task ? 'Send task' : 'Send reply', 'gold')}</div>`
     if (fresh) $('[data-field="model"]').disabled = !$('[data-field="provider"]').value
     $('textarea').value = saved.message || ''
+    skillLine = fresh
+      ? mountSkills($('.skills'), {
+          textarea: $('textarea'),
+          ask: (provider) => request('skills', { project: current.id, provider }),
+          suggest: (installed) => suggestSkill(subject, installed, { mode, stacks: current.stacks }),
+          readOnly: readOnly(),
+        })
+      : null
+    skillLine?.sync(agentField('provider'), fields().worktree)
     form.oninput = (event) => {
       const field = event.target.dataset.field
       if (field === 'provider' || field === 'model') {
@@ -293,8 +385,14 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
           $('.modelPicker').innerHTML = select('model', next.choices, next.model, !id)
           $('[data-field="model"]').disabled = !id
         }
+        $('.effortPicker').innerHTML = effortPicker(
+          $('[data-field="provider"]').value,
+          $('[data-field="model"]').value,
+          $('[data-field="effort"]')?.value,
+        )
       }
       drafts.save(current.id, selected, fields())
+      skillLine?.sync(agentField('provider'), fields().worktree)
       updateSend()
     }
     const send = $('[data-session="send"]')
@@ -318,7 +416,9 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
           message,
           provider: agentField('provider'),
           model: agentField('model'),
+          effort: $('[data-field="effort"]')?.value || '',
           worktree: $('[data-field="workspace"]').value === 'tree',
+          skills: chosenIn(message),
         }
   }
 
@@ -333,7 +433,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
       : draftError(draft, useDefault)
     const cleanup = $('[data-session="cleanup"]')
     if (cleanup) {
-      cleanup.hidden = !!draft.message.trim()
+      cleanup.hidden = !!withoutSkills(draft.message).trim()
       $('[data-session="guidance"]').hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
     }
     send.disabled = posting || !draft.message.trim() || !!error || (!!selected && !detail)
@@ -344,7 +444,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
 
   function render() {
     picker()
-    detail = null
+    detail = actions = null
     $('.threadHead').innerHTML = ''
     $('.sessionComposer').replaceChildren()
     $('.threadList').replaceChildren()
@@ -421,21 +521,46 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     refresh()
   }
 
-  async function act(action, thread) {
+  async function act(action, thread, mode) {
     if (posting) return
     report('')
     if (action === 'cleanup' || action === 'guidance') {
       if (selected) return
       const message = $('textarea')
-      if (action === 'cleanup' && message.value.trim()) return
+      // The skill line stays last, below anything these add.
+      const body = withoutSkills(message.value)
+      const names = chosenIn(message.value)
+      if (action === 'cleanup' && body.trim()) return
       if (action === 'cleanup') {
-        drafts.save(current.id, '', { task: true, ...fields(), message: cleanupBrief(current) })
+        job = null
+        drafts.save(current.id, '', { task: true, ...fields(), message: withSkills(cleanupBrief(current), names) })
         return change()
       }
-      message.value = withRepoChecks(message.value, current)
+      message.value = withSkills(withRepoChecks(body, current), names, readOnly())
       message.dispatchEvent(new Event('input', { bubbles: true }))
       message.focus()
       return
+    }
+    if (action === 'mode') {
+      if (!routed() || job.mode === mode) return
+      job.briefs[job.mode] = $('textarea').value
+      job.mode = mode
+      drafts.save(current.id, selected, { ...fields(), message: job.briefs[mode] })
+      return change()
+    }
+    if (action === 'aside' && actions) {
+      handoff.aside(actions.envoy.id)
+      report('Set aside. The session stays in T3.')
+      return change()
+    }
+    if ((action === 'build' || action === 'second') && actions) {
+      job =
+        action === 'build'
+          ? handoff.build(actions.envoy.id, actions.checks, actions.report)
+          : handoff.review(actions.envoy.id, actions.thread)
+      drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
+      selected = ''
+      return change()
     }
     if (action === 'new' || action === 'view') {
       selected = thread || ''
@@ -459,16 +584,29 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
         if (id) deliveries.set(id, { ...previous, pending: true })
         let result
         try {
-          result = await request(dispatch, { project: current.id, thread: destination, ...payload })
+          // The task lets the server recognize a repeat. A second try after a
+          // start with no clear answer looks for that session before it begins.
+          const start = id && !destination && { task: job.id, mode: job.mode, again: !!previous?.unsure }
+          result = await request(dispatch, { project: current.id, thread: destination, ...payload, ...start })
+          if (!result.id) {
+            deliveries.set(id, { unsure: true })
+            throw Object.assign(new Error(result.unsure || 'T3 did not say whether it started.'), { unsure: true })
+          }
         } catch (error) {
-          if (id) deliveries.set(id, previous)
+          if (id && !error.unsure) deliveries.set(id, previous)
           throw error
         }
         if (id) deliveries.set(id, { id: result.id })
         if (!destination) {
-          const { provider, model } = payload
-          agents.set(agentKey(), { provider, model })
+          const { provider, model, effort } = payload
+          keepAgent(agentKey(), { provider, model, effort })
+          skillLine?.used(payload.skills)
         }
+        if (id) {
+          handoff.sent(job.id, result.id, job.mode)
+          handoff.file(job.id, result.id)
+        }
+        if (task && routed()) job = null
         if (closed) return
         drafts.sent(current.id, destination)
         selected = result.id
@@ -493,7 +631,12 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     } catch (err) {
       if (closed) return
       if (!host) $('.conversation').textContent = 'Use Refresh sessions to try again.'
-      report(action === 'send' ? err.message + ' Check T3 before retrying.' : err.message, true)
+      report(
+        err.unsure
+          ? err.message + ' Look in T3 first. If you start it again, Meridian searches for this session before it sends.'
+          : action === 'send' ? err.message + ' Check T3 before retrying.' : err.message,
+        true,
+      )
       return
     } finally {
       posting = false
@@ -510,7 +653,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
   }
   root.onclick = (event) => {
     const el = event.target.closest('[data-session]')
-    if (el && !el.disabled) act(el.dataset.session, el.dataset.thread)
+    if (el && !el.disabled) act(el.dataset.session, el.dataset.thread, el.dataset.mode)
   }
   root.onchange = (event) => {
     event.stopPropagation()

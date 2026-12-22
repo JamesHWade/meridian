@@ -1,0 +1,74 @@
+// Say where each project's open work was read from, and what was left out.
+import { esc } from './dom.mjs'
+
+const plural = (n, word) => (n || 'no') + ' ' + word + (n === 1 ? '' : 's')
+const open = (t) => !t.archived && !t.missing && t.status !== 'done'
+
+export const owned = (p, viewer) =>
+  !!viewer && !!p.repo && p.repo.toLowerCase().startsWith(viewer.toLowerCase() + '/')
+
+// Your own repositories join by themselves. Someone else's can hold hundreds of
+// issues that were never yours, so those wait until you ask.
+export function overdue(p, inventory, viewer, now = Date.now()) {
+  if (!p?.repo) return false
+  const read = Date.parse(inventory.synced[p.id])
+  return read ? now - read > 60 * 60000 : owned(p, viewer)
+}
+
+export function backlog(p, tasks, inventory, viewer) {
+  const list = [...tasks.values()].filter((t) => t.project === p.id && open(t))
+  const tickets = list.filter((t) => t.source === 'local')
+  const issues = list.filter((t) => t.source === 'github').length
+  const from = inventory.sources?.[p.id]
+  const read = inventory.synced[p.id]
+  const notes = []
+  if (from?.branch)
+    notes.push(
+      from.behind
+        ? `Tickets come from ${from.branch}, which is ${plural(from.behind, 'commit')} ahead of this folder.`
+        : `Some tickets come from ${from.branch}.`,
+    )
+  const branches = new Map()
+  for (const { awaiting } of tickets) if (awaiting) branches.set(awaiting, (branches.get(awaiting) || 0) + 1)
+  for (const [branch, n] of branches)
+    notes.push(`${plural(n, 'ticket')} ${n === 1 ? 'is' : 'are'} already closed on ${branch}, which has not merged.`)
+  const { questions, unnumbered } = from?.aside || {}
+  if (questions) notes.push(`${plural(questions, 'open question')} in .scratch ${questions === 1 ? 'is' : 'are'} not counted as work.`)
+  if (unnumbered) notes.push(`${plural(unnumbered, 'ticket')} in .scratch ${unnumbered === 1 ? 'has' : 'have'} no number in the file name, so ${unnumbered === 1 ? 'it is' : 'they are'} not counted.`)
+  if (p.repo && !read)
+    notes.push(
+      owned(p, viewer)
+        ? 'GitHub issues have not been read yet.'
+        : `GitHub issues are not read by themselves, because ${p.repo.split('/')[0]} owns this repository. Refresh issues to bring them in.`,
+    )
+  if (inventory.truncated.includes(p.id)) notes.push('Only the newest 100 GitHub issues are read.')
+  return { tickets: tickets.length, issues, read, notes, error: inventory.errors[p.id] }
+}
+
+export function summary({ tickets, issues, read }, p) {
+  const github = p.repo ? (read ? plural(issues, 'GitHub issue') : 'GitHub not read') : ''
+  const said = [plural(tickets, 'ticket'), github].filter(Boolean).join(' · ')
+  return said[0].toUpperCase() + said.slice(1)
+}
+
+export const notesView = ({ notes, read, error }) =>
+  [
+    ...notes.map(esc),
+    read && 'GitHub read ' + esc(new Date(read).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) + '.',
+    error && `<span class="due">${esc(error)}</span>`,
+  ]
+    .filter(Boolean)
+    .map((line) => `<p class="subtle">${line}</p>`)
+    .join('')
+
+// One line for each project with open work, mapped projects first.
+export function backlogTable({ projects, tasks, inventory, viewer, mapped }) {
+  const place = (p) => (mapped.includes(p.id) ? mapped.indexOf(p.id) : mapped.length)
+  const rows = [...projects.values()]
+    .map((p) => ({ p, b: backlog(p, tasks, inventory, viewer) }))
+    .filter(({ p, b }) => mapped.includes(p.id) || b.tickets || b.issues)
+    .sort((a, b) => place(a.p) - place(b.p) || a.p.name.localeCompare(b.p.name))
+  const github = ({ p, b }) => (!p.repo ? '—' : b.read ? b.issues : 'Not read')
+  return `<table class="backlog"><thead><tr><th scope="col">Project</th><th scope="col">.scratch</th><th scope="col">GitHub</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><th scope="row">${esc(r.p.name)}${r.b.notes.map((n) => `<small>${esc(n)}</small>`).join('')}</th><td>${r.b.tickets}</td><td>${github(r)}</td></tr>`).join('')}</tbody></table>`
+}

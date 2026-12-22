@@ -22,6 +22,13 @@ function setup() {
   return { game, inventory, list, task }
 }
 
+// Break ground, then finish the work that raises the wonder.
+function raise(game, index) {
+  if (!G.build(game, index)) return false
+  for (let k = 0; k < G.COURSES; k++) G.record(game, 'complete', 'Stone', { project: 'quarry', turn: 0, time: 0 })
+  return G.settle(game).length === 1
+}
+
 test('the three-task plan pays a single bonus, with no gold for reopening', () => {
   const { game, list, task } = setup()
   for (const id of ['alpha', 'beta', 'gamma']) assert.ok(G.plan(game, task(id)))
@@ -42,8 +49,12 @@ test('the three-task plan pays a single bonus, with no gold for reopening', () =
   G.complete(game, task('alpha'))
   assert.equal(game.gold, 45)
   assert.equal(G.earned(game).length, 3)
+  // The Observatory is still in its scaffolding, so the first task of this
+  // turn earns only its wage. This is the third since ground was broken.
   G.complete(game, task('delta'))
-  assert.equal(game.gold, 60)
+  assert.equal(game.gold, 55)
+  assert.equal(G.settle(game).length, 1)
+  assert.equal(G.reward({ ...game, turn: 3 }, { id: 'later', project: 'elsewhere' }), 15)
 })
 test('turns carry only unfinished actionable tasks through a season change', () => {
   const { game, list, task } = setup()
@@ -102,13 +113,13 @@ test('bonuses stack by region, not by repeat completions', () => {
   const { game, list, task } = setup()
   game.gold = 1000
   assert.deepEqual([G.price(game, 0), G.price(game, 1), G.price(game, 2)], [40, 55, 75])
-  for (let n = 0; n < 6; n++) assert.ok(G.build(game, n))
+  for (let n = 0; n < 6; n++) assert.ok(raise(game, n))
   // Each wonder raises the price of the next, so gold keeps its meaning.
   assert.equal(game.gold, 195)
   assert.equal(G.price(game, 8), 300)
   assert.equal(G.build(game, 8), false)
   game.gold = 1000
-  for (let n = 6; n < 9; n++) assert.ok(G.build(game, n))
+  for (let n = 6; n < 9; n++) assert.ok(raise(game, n))
   assert.equal(G.reward(game, task('alpha')), 25)
   for (const id of ['alpha', 'beta', 'gamma']) {
     G.plan(game, task(id))
@@ -241,7 +252,7 @@ test('reason explains compact signals and nextMove stays in plan order', () => {
   assert.equal(G.nextMove(game, tasks).id, 'focused')
   assert.equal(G.reason({ unlocks: ['a', 'b', 'c'] }), 'Unlocks 3 tasks')
   assert.equal(G.reason({ status: 'doing' }), 'In progress')
-  assert.equal(G.reason({ role: 'ready-for-agent' }), 'Ready for an agent')
+  assert.equal(G.reason({ role: 'ready-for-agent' }), 'Marked ready for an agent')
   game.timer = null
   assert.equal(G.nextMove(game, tasks).id, 'first')
 })
@@ -255,7 +266,7 @@ test('fresh unlocks last through the next turn, including personal cross-project
   assert.equal(G.suggest(game, list(), 1)[0].id, 'beta')
   assert.equal(G.reason(task('beta'), game), 'Newly unlocked')
   G.endTurn(game, list())
-  assert.equal(G.reason(task('beta'), game), 'Ready to start')
+  assert.equal(G.reason(task('beta'), game), 'No finish line yet')
 })
 
 test('a second deadline beats project variety and suggestions never commit to the plan', () => {

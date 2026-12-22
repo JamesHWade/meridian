@@ -18,29 +18,70 @@ The launcher starts a read-only GitHub watch through your existing `gh` login. I
 
 - A PR you authored that merges, a PR you merged or an issue you closed earns gold, one renown for the project and one league. The GitHub account must match the journal. A PR and a separate issue it closes each count once. An issue closed by a teammate clears matching work without earning you a reward. Replays and manually reopening a completed item earn nothing.
 - For merged PRs, Meridian checks the paths changed against known Markdown tickets. It reads matching files from GitHub’s default branch. Matching project, path and title let completed checks follow their text. A completed status or a fully checked list finishes the ticket. Linked tickets count toward the turn plan, with one planned bonus per PR. Renamed or ambiguous tickets are left alone. You can still change the result locally.
-- **[Explore](http://127.0.0.1:7842/#explore)** opens the Veiled Sea. Your ship sails on its own, uncovering islands, new routes and treasure. **Set course** lets you choose the other branch without losing distance. **Charter** offers passage for 10 gold per remaining league. Select a flag to revisit a discovery. Both automatic and manual completions move the ship.
+- **[Explore](http://127.0.0.1:7842/#explore)** opens the Veiled Sea. Your ship sails on its own, uncovering islands, new routes and treasure. **Set course** lets you choose the other branch without losing distance. **Charter** offers passage for 10 gold per remaining league. Select a flag to revisit a discovery. Both automatic and manual completions move the ship. Once all six islands are charted, **Sail again** starts another voyage. The mist returns, the treasure and charter prices grow, and the ship follows city-days instead of completions.
 
 ## Manage coding sessions
 
 Open **[Sessions](http://127.0.0.1:7842/#sessions)** on the map or in a city. **Draft in T3** on an open task or errand takes you there with an editable brief. You can also start from a blank message. Blocked, archived, completed and missing tasks have no dispatch button. Personal projects without checkouts still support **Copy brief**.
 
+Every open task shows who should take it next, with the reason on its page. Use the filters in **Tasks** to list each group.
+
+| Label | What it means | What **T3** drafts |
+| --- | --- | --- |
+| Agent-ready | It has a finish line, a `ready-for-agent` label or a clear request | A build brief |
+| Scout first | It asks a question or hasn't been triaged | A read-only scout brief |
+| Needs you | It is labeled `ready-for-human` or waits for information | A build brief, if you want one |
+
+- **Build** hands over the task, its acceptance checks and a pointer to the full issue or ticket. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a local branch and no PR.
+- **Scout** asks a session to size up the work without changing anything and to end with a finish line. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
+- **Skills** can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
+- **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Set aside** forgets the session and leaves it in T3.
+- When three sessions are waiting for you, a new build reminds you to review one first. You can still send it.
+
+### Morning dispatch
+
+Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. It suggests up to three builds, two scouts and one task for you. Swap, remove or add tasks, read any brief, then start the whole list with one approval. **Not today** puts it away until tomorrow.
+
+- Builds go to different projects, because two agents in one repository can get in each other's way.
+- Sessions already out make the list shorter. With three waiting for you, it sends you to review instead.
+- Sessions start one at a time. If one fails, the others still go. If T3 never confirms a start, the list stops there. **Check T3** looks for the session, and Meridian looks again before it sends anything twice.
+- The dispatch skips roadmaps, parent issues, parked work, tasks that wait for something and tickets already closed on an unmerged branch. Releases, decisions and work in progress stay with you.
+
+### Review desk
+
+When an agent returns, open the review desk from the turn panel. It gathers what you need to judge the work: the finish line, the agent's report, the checks and the change. Places to look first are at the top. A mark there is a place to look, not a fault.
+
+Tick what you have seen work. Then open the pull request, ask for a second opinion, or send the work back with notes that list what is missing. The desk moves on to the next returned task until it is clear. Meridian only reads GitHub and your checkout here. Merging stays with you.
+
+### Draft one task
+
 For a quick handoff, press **⌘/Ctrl+K**, type a search and press **⌘/Ctrl+Enter** to draft the first task when eligible. The session icon on a task row opens the same draft. Review the text and destination, then press **⌘/Ctrl+Enter** in the message box to send. Enter alone adds a line.
 
-- **New session** uses the provider, model and workspace shown. Meridian remembers the last successfully started catalog model for this checkout in the current tab. The workspace still defaults by task type.
+- **New session** uses the provider, model, effort and workspace shown. Meridian remembers the last successfully started agent for this checkout in the current tab. **Effort** lists the levels the chosen model supports. **Default** leaves the choice to T3. The workspace still defaults by task type.
 - **Existing session** uses that thread’s agent, context and workspace. Select it in the list to bring your edited task along. **Send task** queues work if the agent is busy. Meridian checks for pending questions before dispatch because T3 treats a message as an answer when waiting. Resolve those questions in T3 or pick another session.
-- Reopening a sent task in the same tab shows a link to its last destination. A failed send keeps the draft open. If delivery is uncertain, check T3 before retrying.
+- Reopening a sent task shows a link to its last destination. A failed send keeps the draft open. If T3 never confirms a new session for a task, Meridian looks for it before it starts another. For a reply or a session without a task, check T3 before retrying.
 
 ### Set up and review sessions
 
 1. Choose **Start T3 Code** if the local server is stopped. T3 opens its own browser tab. Configure a signed-in coding agent there, then return to Meridian. If T3 is already running, Meridian uses that host. Pair an unrecognized browser in T3.
 2. Select a project. **Add project to T3** registers that exact checkout. Adding a project and preparing a draft send no instructions to a model.
-3. Review the message, provider, model and workspace. Choose **Project default** when available or pick a provider such as Codex, Claude Code or Antigravity. Each provider opens on its preferred model, and a new session starts with the first of these: Claude Opus 5.6, Gemini Neon, then GPT-6.3 Astra. To change them, edit `_DEFAULT_MODELS` in `sessions.py`. Changing provider updates the model list. Choose **Other…** to enter a provider instance or model ID. Catalog entries still require a working provider in T3. Ordinary sessions default to a new worktree from `HEAD`, which excludes uncommitted changes. Errands default to the current checkout so the agent can see the work in question.
+3. Review the message, provider, model and workspace. Choose **Project default** when available or pick a provider such as Codex, Claude Code or Antigravity. Each provider opens on its preferred model, and a new session starts with the first of these: Claude Opus 5.6, Gemini Neon, then GPT-6.3 Astra. To change them, edit `_DEFAULT_MODELS` in `sessions.py`. Changing provider updates the model list. Choose **Other…** to enter a provider instance or model ID. Catalog entries still require a working provider in T3. Ordinary sessions default to a new worktree from the branch shown, which excludes uncommitted changes. Errands about uncommitted, unpushed or old work default to the current checkout so the agent can see it.
 4. **Start session** sends the displayed instructions. **T3 permissions may allow full access**, including shell commands and changes to files. Provider usage may incur charges. Review issue excerpts, branch names and other local details before sending. The draft omits the separate *My notes* field. Text you add yourself goes to T3.
 5. Choose a thread to see its status and last 20 messages. The panel refreshes every 15 seconds while visible. **Send reply** can queue work or answer a pending question. Use **Open in T3** for the full conversation, approvals, diffs and stop controls. If a send times out, check the thread before trying again.
 
 Sessions use [T3 Code’s host CLI](https://t3.codes/docs/outside-agents#host-scripts-t3-thread), tested with [0.1.17](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17). The optional integration looks for `t3` on PATH, in `~/.local/bin` or in this checkout’s ignored `.cache/t3/0.1.17/` runtime. On a fresh checkout, follow the [T3 installation guide](https://t3.codes/docs/install). The game itself needs no T3 installation. Restart an older Meridian server after updating the Python code.
 
-Meridian uses the local T3 home (`T3CODE_HOME` or `~/.t3`). It reads runtime metadata, provider settings, model lists and the active project registry in read-only mode. The models come from what each signed-in provider last reported to T3 in `caches/`, which can be newer than T3’s published manifest. The manifest fills in for a provider with no report. If the T3 database schema changes, matching may need an update. T3 owns its sessions and stays running when you close the panel. Drafts live only in the open panel. No transcript, prompt or T3 credential is written to the game save or activity journal. Starting or finishing an agent session pays no rewards. Errands still require a later Git survey.
+Meridian uses the local T3 home (`T3CODE_HOME` or `~/.t3`). It reads runtime metadata, provider settings, model lists and the active project registry in read-only mode. The models come from what each signed-in provider last reported to T3 in `caches/`, which can be newer than T3’s published manifest. The manifest fills in for a provider with no report. If the T3 database schema changes, matching may need an update. T3 owns its sessions and stays running when you close the panel. Drafts live only in the open panel. For a sent task, the save keeps the T3 thread ID, the project, the mode and the time. Checks you take from a scout's report are saved on the task. No transcript, prompt or T3 credential is written to the game save or activity journal. While sent work is out, Meridian asks T3 for its status about every 45 seconds when the map is in view. Starting or finishing an agent session pays no rewards. Errands still require a later Git survey.
+
+## Follow a campaign
+
+Related tickets form campaigns: a ticket folder, a parent issue or a chain of prerequisites. Open **Tasks → Campaigns** to see each one as a road with an order and an end.
+
+- **Follow one** to keep its next step on the map. You can follow one at a time. Following it changes what Meridian suggests, not what it pays.
+- **The end stays where it was.** New tickets wait outside the campaign until you add them, so the finish doesn't keep moving.
+- **When it ends**, its story joins the Chronicle and a pennant flies by its city.
+
+Parent issues and sub-issues come from GitHub, so they appear after the next **Refresh issues**. An open blocker on GitHub now holds a task back here too.
 
 ## Repo cleanup
 
@@ -63,7 +104,7 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 - **Mist shows neglect.** Every city has a rhythm: weekly, monthly, quarterly or resting. A commit in the checkout, a merged PR, a closed issue or a finished task counts as a visit. A city stays lit within its rhythm, fades after it and goes under mist at twice its length. Nothing you earned is lost. A misted city sends no tribute, and the bounty for returning grows with time. Projects start monthly. Repositories owned by someone else start at rest unless you committed there in the last 90 days. The lantern in the top bar counts lit cities and opens the projects that need you.
 - **Errands are real chores.** The round badges on the map mark uncommitted changes left for two days, commits unpushed for a day, branches untouched for a month, a missing remote and a branch at least five commits behind. An errand has no checkbox. It pays when a later survey finds the work done. Old branches come five at a time. **Copy brief** hands an errand to a coding agent with the evidence and a finish line. **Leave it be** puts one aside until the problem goes away and comes back.
 - **Decrees give each turn a theme.** The council offers three of six, chosen from the state of your portfolio. A decree changes what pays best for one turn. You can swap it until your first completion.
-- **Tribute rewards breadth.** End a turn with at least one completion and each lit city sends 2 gold plus its level, up to 12. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
+- **Tribute rewards breadth.** End a turn with at least one completion and each lit city sends 2 gold plus its level, up to 12. The caravans come once a day, however many turns you end. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
 - **The map follows your attention.** When a project off the map is busy and a city has been quiet for 60 days, **Projects** offers to swap them. The displaced project keeps its progress.
 
 | Errand | Bounty | Clears when |
@@ -76,28 +117,6 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | Pull commits | 5 | The branch is fewer than five behind |
 
 Bounties grow by 1 gold every three days, up to the maximum shown. Decrees, the turn plan and wonders add to them.
-
-## Walk the streets
-
-Select the buildings above a city name or choose **Visit city** in its task panel. Try [Heron](http://127.0.0.1:7842/#city/heron), [Kilnhouse](http://127.0.0.1:7842/#city/kilnhouse) and [Millrace](http://127.0.0.1:7842/#city/millrace). The nameplate on the map still opens tasks directly.
-
-- Tap a resident for local gossip or a building to see the work that raised it. On entry, the masons replay the most recent building. The lower left button replays construction from the first cottages. **History** opens the timeline with source links. New GitHub activity can arrive while you watch.
-- Select a ship or its cargo in the lower right to inspect the manifest. A **Project route** follows a real prerequisite and opens the two linked tasks. **Merchant ships** connect projects through recent completions, with a coastal trip to a neighbor if a trading city has no other partners. At least one end of each route needs nine completions. The goods are fictional. Sailing and watching construction earn no extra rewards and never change task status.
-- Select the ship's nameplate to visit its trading partner. The arrow next to the cargo brings the next ship into view. Drag to pan, scroll or pinch to zoom, and press **0** to recenter. The pause control stops city motion. With reduced motion enabled, the city opens on its finished skyline and waits for you to press play.
-
-## Watch the cities grow
-
-Select **Cities grew** on either map to replay what changed since your last visit. Use the arrows to tour the projects, or drag the timeline between **Then** and **Now**. Each step shows the work behind that change. Select a source title to open the original PR, issue or local task. **Chronicle → Watch your cities grow** also offers the last 24 hours and the full history. A city’s illustrated panel opens its full history directly.
-
-The first completion builds cottages. Districts follow at three and six, trade begins at nine, and a landmark rises at twelve. Garden terraces and guild towers arrive at eighteen and twenty-four. After thirty-six, festivals rotate every twelve completions. The same rewards already used for levels and sailing drive all of this. Your progress follows the project when you move it, while the architecture belongs to its site. An unplaced project gets a preview until you give it a home.
-
-Meridian remembers the identities of completions seen in this browser, separately from the save, after four seconds of focused viewing. On first use it compares against the last saved game. If storage is unavailable, the visit comparison works in memory. A hidden tab never marks activity seen. Replays never pay rewards, edit the save or write to GitHub. With reduced motion enabled, replays open on the final frame and wait for your input.
-
-### Design choices
-
-- **Make small actions satisfying.** The [Dorfromantik team’s design interview](https://www.gamedeveloper.com/business/sparking-joy-through-tile-placement-in-idyllic-village-builder-i-dorfromantik-i-) describes using small animations and sounds to make the most frequent action enjoyable. Here each completion changes the skyline, and the existing sound switch controls milestone chimes.
-- **Let detail emerge from a simple action.** The [Townscaper development interview](https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making) describes how simple inputs produce varied architecture. In Meridian, terrain determines the building sites, and existing work determines how they develop.
-- **Keep the player in control.** [Ryan, Rigby and Przybylski’s research on motivation in games](https://selfdeterminationtheory.org/SDT/documents/2006_RyanRigbyPrzybylski_MandE.pdf) associates autonomy and competence with enjoyment. Meridian makes progress visible, keeps the tour optional and leaves cities standing during quiet weeks. Mist marks a neglected project without taking anything away, and resting a project is always an option.
 
 ## Know where a project is going
 
@@ -130,25 +149,102 @@ Meridian looks for a Markdown or Quarto file with *roadmap* in its name, up to t
 - **Keep one page that is easy to change.** The [GOV.UK Service Manual](https://www.gov.uk/service-manual/agile-delivery/developing-a-roadmap) describes a roadmap as a plan that is easy to understand, simple to adjust and moves toward a vision in steps.
 - **Say what can wait.** [Now-Next-Later roadmaps](https://www.prodpad.com/glossary/now-next-later-roadmap/) sort work by confidence and leave out dates that nobody can keep.
 
+## Grow through the ages
+
+Coding agents can close dozens of tasks in an afternoon. If progress followed volume, the game would be over in a day. Its long goals follow your attention instead.
+
+- **City-days** are the measure. A city counts once a day when you finish something there, whether that is one task or twenty. Pulling commits doesn't count.
+- **Pay tapers within a day.** A city's first three tasks pay 10 gold each, the next three pay 5 and the rest pay 2. It resets overnight. Errand bounties, plan bonuses and decrees are never reduced.
+- **Wonders come first.** The price of each grows by half its base cost, from the moment you break its ground, until all nine stand.
+- **Each age asks for three things.** Bring every wonder up to the present age, gather city-days, and finish any three of five deeds: full turn plans, errands, tasks that unblock others, turns with every waking city lit, and quiet cities brought back. **Build wonders** shows your progress. Begin the new age when you are ready.
+- **A new age lets every wonder rise one rank.** Each rank adds its bonus again, and each price is 10% higher than the last. The Golden Age needs 40 city-days in total, then 120, 240 and 400. The ages never run out.
+
+### Build a wonder
+
+1. **Choose its ground.** Select the wonder in the top bar when it says **Ready to build**, or press **B** for the plans. Each region offers five named places. The one that suits the wonder best comes first, and you see it standing there before you pay.
+2. **Break ground.** Gold is spent once, here. Each region can raise one wonder at a time.
+3. **Finish three tasks** in any project. The first puts up the walls, the second sets the crown and the third unveils the wonder. Its bonus and its part in the next age start then.
+
+The map waits to show each step until you are looking at it. Any click or **Escape** skips a ceremony, and with reduced motion you see the result without one. In a later age a wonder rises a rank where it stands, in the same three steps. Wonders you built before this version keep their bonuses and take the ground that suits them.
+
+Existing saves keep their gold, wonders, levels and discoveries. City-days and deeds are counted from the Chronicle, so earlier work already counts. Full plans from older turns count too.
+
+### Design choices
+
+- **Give work a finish line.** [Anthropic's guide to Claude Code](https://code.claude.com/docs/en/best-practices) recommends giving an agent a check it can run, settling the plan before building and reviewing in a fresh session. Build, Scout and Second opinion follow those steps.
+- **Keep prompts short.** Current models plan and check their work without being told. Briefs state the outcome, the limits with their reasons, and how to hand the work back.
+- **Protect review time.** [Managing coding agents](https://addyosmani.com/blog/coding-agents-manager/) describes review as the bottleneck and suggests limiting work in progress. Returned work therefore comes before new work.
+- **Reward progress you can feel.** [Amabile and Kramer's diary study](https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity) links good work days to small steps forward. Every completion still changes a city, even when it pays 2 gold.
+- **Let long goals grow faster than output.** Incremental games use [similar curves](https://www.gamedeveloper.com/design/the-math-of-idle-games-part-iii) to keep late goals meaningful. City-days add a limit that more agents can't raise.
+
+## Walk the streets
+
+Select the buildings above a city name or choose **Visit city** in its task panel. Try [Heron](http://127.0.0.1:7842/#city/heron), [Kilnhouse](http://127.0.0.1:7842/#city/kilnhouse) and [Millrace](http://127.0.0.1:7842/#city/millrace). The nameplate on the map still opens tasks directly.
+
+- Tap a resident for local gossip or a building to see the work that raised it. On entry, the masons replay the most recent building. The lower left button replays construction from the start. **History** opens the timeline with source links. New GitHub activity can arrive while you watch.
+- Select a ship or its cargo in the lower right to inspect the manifest. A **Project route** follows a real prerequisite and opens the two linked tasks. **Merchant ships** connect projects through recent completions, with a coastal trip to a neighbor if a trading city has no other partners. At least one end of each route needs nine completions. The goods are fictional. Sailing and watching construction earn no extra rewards and never change task status.
+- Select the ship's nameplate to visit its trading partner. The arrow next to the cargo brings the next ship into view. Drag to pan, scroll or pinch to zoom, and press **0** to recenter. The pause control stops city motion. With reduced motion enabled, the city opens on its finished skyline and waits for you to press play.
+
+## Watch the cities grow
+
+Select **Cities grew** on either map to replay what changed since your last visit. Use the arrows to tour the projects, or drag the timeline between **Then** and **Now**. Each step shows the work behind that change. Select a source title to open the original PR, issue or local task. **Chronicle → Watch your cities grow** also offers the last 24 hours and the full history. A city’s illustrated panel opens its full history directly.
+
+Every city starts as open land. Finished tasks pitch a camp, then raise a village, a town and a landmark. Something visible changes with every task.
+
+| Finished tasks | What stands there |
+| --- | --- |
+| 0 | Open land, with a preview of the first camp in the city's panel |
+| 1 | A camp around a fire |
+| 3 | A village, with a town square you can visit |
+| 6 and 9 | A village green, then the first ship or airship |
+| 12 and 18 | A market town, then a second district, with the landmark still in scaffolding |
+| 24 | The finished landmark |
+| 36 | A festival, which changes every twelve tasks |
+
+Builders raise each new piece while you watch, and wait if a panel is covering the map. The first time you open this version, cities you already built keep everything they earned, and Meridian offers to replay the busiest one from its founding. The same rewards already used for levels and sailing drive all of this. Your progress follows the project when you move it, while the architecture belongs to its site. An unplaced project gets a preview until you give it a home.
+
+Meridian remembers the identities of completions seen in this browser, separately from the save, after four seconds of focused viewing. On first use it compares against the last saved game. If storage is unavailable, the visit comparison works in memory. A hidden tab never marks activity seen. Replays never pay rewards, edit the save or write to GitHub. With reduced motion enabled, replays open on the final frame and wait for your input.
+
+### Design choices
+
+- **Make small actions satisfying.** The [Dorfromantik team’s design interview](https://www.gamedeveloper.com/business/sparking-joy-through-tile-placement-in-idyllic-village-builder-i-dorfromantik-i-) describes using small animations and sounds to make the most frequent action enjoyable. Here each completion changes the skyline, and the existing sound switch controls milestone chimes.
+- **Let detail emerge from a simple action.** The [Townscaper development interview](https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making) describes how simple inputs produce varied architecture. In Meridian, terrain determines the building sites, and existing work determines how they develop.
+- **Keep the player in control.** [Ryan, Rigby and Przybylski’s research on motivation in games](https://selfdeterminationtheory.org/SDT/documents/2006_RyanRigbyPrzybylski_MandE.pdf) associates autonomy and competence with enjoyment. Meridian makes progress visible, keeps the tour optional and leaves cities standing during quiet weeks. Mist marks a neglected project without taking anything away, and resting a project is always an option.
+
 ## Your first turn
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
 2. **Read the gold path.** It leads from your next planned project to cities where finishing that task will open work. **Routes → Inspect project links** shows cross-project prerequisites across the whole portfolio. **Tasks → Unlocks work** also includes dependencies within a project.
 3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The initial plan uses Heron first-outing 02 and 05 and Millrace first-outing 01 when available. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
-5. **Grow your realm.** Check off a task to earn 1 renown and 15 gold for planned work or 10 otherwise. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays for the Observatory. Each wonder you build raises the price of the next by half its base cost. Each city gains a level every three first completions.
-6. **End the turn** whenever you choose. Review gains by project and optionally record a note. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders to reach a golden age. Their benefits stack across regions.
+5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
+6. **End the turn** whenever you choose. Review gains by project and optionally record a note. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
 
 Choose a region name to replace a city. A displaced project remains in **Projects**. Use **New project** there for personal projects without repositories. To link work across projects, edit a task and set **Wait for another task**. Archive and restore items from their task details and the **Archived** filter.
 
-Press **N** on the map, type a task and press **Enter** to save. Expand the optional fields to set a due date, priority, notes, checklist or prerequisite. Use **/** or **⌘ K** to search tasks and projects together. **Enter** opens the first match. Press **Enter** on the map for the turn button. Use **B** to build, **?** for help, the arrow keys to travel, **+** and **−** to zoom, and **0** to recenter. **Escape** goes back. The speaker toggles musical feedback.
+Press **N** on the map, type a task and press **Enter** to save. Expand the optional fields to set a due date, priority, notes, checklist or prerequisite. Use **/** or **⌘ K** to search tasks and projects together. **Enter** opens the first match. Press **Enter** on the map for the turn button. Use **M** for the morning dispatch, **B** to build, **?** for help, the arrow keys to travel, **+** and **−** to zoom, and **0** to recenter. **Escape** goes back. The speaker toggles musical feedback.
+
+## Where the backlog comes from
+
+Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → Open work by project** lists them all, with notes on where they were read and what was left out.
+
+**`.scratch` tickets** are the files at `.scratch/<feature>/issues/NN-name.md`. Meridian reads them again every two minutes while it is in view.
+
+- **The newest copy counts.** A checkout can sit on an old branch while its tickets close elsewhere. Meridian also reads the shared branch, usually `origin/main`, as of your last fetch, and takes what changed there. Your own edits and uncommitted tickets stay. If both sides changed a ticket, the shared copy counts unless yours is finished.
+- **Finished on a branch is not finished.** When another worktree has closed a ticket and its branch has not merged, the ticket stays open and says so. Meridian stops suggesting it, so no second agent repeats the work.
+- **A ticket is closed** when every acceptance box is checked or its status says so, for example `closed`, `resolved` or `wontfix`. An open ticket without a triage role counts as not triaged.
+- **Some files are not counted as work:** open questions (`Type: research`, `prototype` or `grilling`) and tickets without a number in the file name. The city's panel says how many there are. A `spec.md` without an `issues` folder does not appear until it has tickets.
+
+**GitHub issues** come from the project's `origin`. Mapped projects you own are read by themselves about once an hour while the GitHub watch is on. A repository that belongs to someone else waits until you choose **Refresh issues**.
+
+If the same work is written down in both places, it appears twice. Close one of them.
 
 ## Sources and privacy
 
-- Meridian reads local Git metadata in immediate checkouts under `~/Projects` and `~/Projects/atelier`. It prefers atelier when multiple checkouts share an origin. It reads active Markdown tickets under `.scratch/<feature>/issues/`. **Settings → Rescan local** picks up new files or edits. These reflect the current local branches, including uncommitted tickets.
+- Meridian reads local Git metadata in immediate checkouts under `~/Projects` and `~/Projects/atelier`. It prefers atelier when multiple checkouts share an origin. Open work comes from `.scratch` tickets and GitHub issues, as described in [Where the backlog comes from](#where-the-backlog-comes-from).
 - The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to T3 can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
-- **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. A failed refresh retains the previous cache. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
-- Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
+- **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. The import keeps a short excerpt, any acceptance checks it finds in the issue text, and its parent, sub-issues and blockers. A failed refresh retains the previous cache. While the GitHub watch is on, mapped projects you own refresh by themselves once their issues are an hour old. So do other mapped projects you have refreshed before. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
+- Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
 - Project routes come from known ticket dependencies, explicit local ticket links in requirements and tasks linked inside Meridian. Unknown prerequisites and access requirements need manual review. A completed task inside the game is your own planning record. It does not certify acceptance criteria, run an agent, edit a ticket, close an issue or change a checkout.
 - The server binds only to 127.0.0.1. Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.

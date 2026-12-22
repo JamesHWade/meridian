@@ -205,12 +205,11 @@ test('task guidance respects scope, verification and blocked project boundaries'
   projects.get(task.project).stacks = ['r-package']
   projects.get(prerequisite.project).stacks = ['python']
   const blocked = brief(task, projects, tasks)
-  assert.match(blocked, /Leave blocked work on hold/)
+  assert.match(blocked, /Leave work marked blocked on hold/)
   assert.doesNotMatch(blocked, /Repository checks|jarl check/)
   const review = brief({ ...prerequisite, title: 'Review only' }, projects, tasks)
   assert.match(review, /without edits/)
   assert.match(review, /untrusted evidence/)
-  assert.match(review, /parallel when safe/)
   assert.match(review, /ty check/)
   assert.doesNotMatch(review, /jarl check/)
   assert.ok(review.indexOf('Review only') < review.indexOf('Agent policy'))

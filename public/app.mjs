@@ -5,22 +5,30 @@ import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
 import { createFx } from './fx.mjs'
 import * as P from './panels.mjs'
-import { brief, turnBrief } from './brief.mjs'
+import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
+import { backlog, backlogTable, notesView, overdue, summary } from './backlog.mjs'
+import { envoys, handoff, lanes, phases, REVIEW_LIMIT, send, yours } from './handoff.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
-import { dispatchable, openSessions, sessionBrief } from './sessions.mjs'
-import { milestone, site } from './cities.mjs'
-import { homecoming, opening, cityPortrait, replaySet, playback } from './homecoming.mjs'
+import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
+import { hasSquare, land, milestone, site } from './cities.mjs'
+import { firstSight, homecoming, opening, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
+import { couriers, createMorning } from './dispatch.mjs'
+import { clearDesk, openDesk, waiting } from './desk.mjs'
 import { applyActivity } from './arrivals.mjs'
-import { sail, steer, islands, voyage } from './voyage.mjs'
-import { ocean, seaControls, chartPanel, islandPanel } from './sea.mjs'
+import { embark, sail, steer, islands, voyage } from './voyage.mjs'
+import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, frontier, lights, realmLight, waive } from './upkeep.mjs'
 import { count, evidence, kinds } from './errands.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
+import { advance, horizon, nearest } from './ages.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
 import * as R from './realm.mjs'
+import * as W from './wonders.mjs'
+import * as C from './campaigns.mjs'
+import * as J from './journey.mjs'
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
@@ -77,6 +85,7 @@ let inventory,
   version,
   tasks,
   projects,
+  campaign,
   sorted,
   scene,
   cleanup,
@@ -95,6 +104,7 @@ let survey,
   dawn = null
 const mistDrawn = new Map()
 const isErrand = (t) => t?.source === 'errand'
+const deeds = (id) => G.earned(game).filter((e) => e.project === id).length
 const errandsOf = (id) =>
   sorted.filter((t) => isErrand(t) && t.project === id && t.status !== 'done')
 const openWork = (id) => sorted.filter((t) => t.project === id && active(t) && !isErrand(t))
@@ -136,9 +146,9 @@ async function api(path, body) {
   return response.json()
 }
 function recalculate() {
-  ;({ tasks, projects } = G.catalog(inventory, game))
+  ;({ tasks, projects, campaign } = G.catalog(inventory, game))
   light = lights(game, survey, projects, watch.viewer)
-  const scores = new Map([...tasks].map(([id, t]) => [id, G.rank(t, game)]))
+  const scores = new Map([...tasks].map(([id, t]) => [id, G.urgency(t, game)]))
   sorted = [...tasks.values()].sort(
     (a, b) =>
       scores.get(a.id) - scores.get(b.id) ||
@@ -153,8 +163,15 @@ function recalculate() {
   )
 }
 function save() {
+  if (G.settle(game).length) marvels.herald()
   dismissNotice()
   recalculate()
+  C.conclude(game, tasks, inventory)
+  if (campaign && !game.campaign) recalculate()
+  store()
+}
+const saved = () => saving.then(() => !$('#save-error').textContent)
+function store() {
   const copy = structuredClone(game)
   saving = saving
     .then(async () => {
@@ -167,6 +184,43 @@ function save() {
       $('#save-error').innerHTML =
         `Unsaved changes. ${esc(err.message)} ${button('export', 'Download copy', 'small')} ${button(saveBlock ? 'reload' : 'retry', saveBlock ? 'Reload' : 'Retry', 'small')}`
     })
+}
+// Wonders keep their own staging. The map asks it to catch up when it shows.
+const marvels = W.createWonders({
+  stage,
+  sound,
+  game: () => game,
+  onMap: () => !!game && !dialog.open && !state.sea,
+  save,
+  store,
+  render: () => renderWorld(),
+  notify,
+  reach(region) {
+    if (state.sea || region !== game.region) travel(region)
+    else if (dialog.open) go('world')
+  },
+  turn(region) {
+    game.region = region
+    update()
+    dialog.querySelector('.ledger [aria-pressed="true"]')?.focus()
+  },
+  crowned,
+})
+function crowned() {
+  fx.cheerFox()
+  // The ceremony took most of the time an Undo gets, so start it again.
+  if (undoGame) {
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(dismissNotice, 6000)
+  }
+  beckon()
+}
+function beckon() {
+  const road = horizon(game)
+  if (!road.ready) return
+  // An Undo on screen keeps its place until it has had its time.
+  if (undoGame) setTimeout(beckon, 1500)
+  else notify('The realm is ready for the ' + road.next + '.', button('build', 'Begin it', 'small'))
 }
 function dismissNotice() {
   clearTimeout(noticeTimer)
@@ -221,6 +275,7 @@ function collect() {
   const newTickets = watch.tickets?.some((t) => game.changes[t.id]?.mergedPR !== t.pr)
   const earned = applyActivity(game, inventory, watch.events, watch.tickets)
   const found = sail(game)
+  if (G.settle(game).length) marvels.herald()
   pendingLandfalls.push(...found)
   return {
     earned,
@@ -326,6 +381,234 @@ async function catchUp() {
   recalculate()
 }
 
+// What T3 last said about each thread. The save only knows where tasks went.
+const reports = new Map()
+// When a session was last sent back. T3 can call it idle until it starts again.
+const resent = new Map()
+let nextHail,
+  hailing = false,
+  hailNote = ''
+const team = () => envoys(game, tasks, reports)
+const envoyOf = (id) => game.envoys?.[id] && team().find((e) => e.id === id)
+
+// Ask T3 how sent work is going, and say so when something comes back.
+async function hail() {
+  if (hailing) return
+  clearTimeout(nextHail)
+  const now = Date.now()
+  const before = team()
+  // A new thread can look idle for a moment before its first run starts.
+  const out = before.filter((e) => now - (resent.get(e.thread) || e.at) > 20000).slice(0, 40)
+  if (out.length && !document.hidden) {
+    hailing = true
+    try {
+      const { threads } = await request('states', {
+        threads: out.map(({ project, thread }) => ({ project, thread })),
+      })
+      for (const [id, state] of Object.entries(threads || {})) reports.set(id, state)
+      hailNote = ''
+    } catch (err) {
+      // T3 may be closed. Keep its last word until it answers again.
+      hailNote = /Unknown session action|Restart Meridian/.test(err.message)
+        ? 'Restart Meridian to follow your sessions.'
+        : ''
+    } finally {
+      hailing = false
+    }
+    const was = new Map(before.map((e) => [e.id, e.phase]))
+    const back = team().filter((e) => phases[e.phase].yours && was.get(e.id) === 'working')
+    if (!dialog.open) renderWorld()
+    else if (state.page === 'morning') morning.draw()
+    if (back.length && !undoGame) {
+      sound.play('landfall')
+      notify(
+        back.length === 1
+          ? short(back[0].task) + ' · ' + phases[back[0].phase].name
+          : count(back.length, 'session') + ' came back',
+        button('desk', 'Review', 'small', back[0].id),
+      )
+    }
+  }
+  if (Object.keys(game.envoys || {}).length)
+    nextHail = setTimeout(hail, team().some((e) => !phases[e.phase].yours) ? 45000 : 180000)
+}
+
+// The tie between a T3 session and the task it was given.
+function handoffFor(task) {
+  const guest = (t) => ({ guest: !!light.get(t.project)?.guest })
+  const jobOf = (t, mode, briefs) => {
+    const { lane, why } = handoff(t)
+    return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree: !isErrand(t) || t.kind === 'quiet' }
+  }
+  const build = (t) => sessionBrief(t, projects, tasks, survey, guest(t))
+  const scoutable = (t) => scoutBrief({ ...t, memo: '' }, projects, tasks, survey)
+  return {
+    job: task && jobOf(task, handoff(task).lane === 'scout' ? 'scout' : 'build', { build: build(task), scout: scoutable(task) }),
+    last: (id) => game.envoys?.[id]?.thread,
+    crowd: () => {
+      const n = yours(team())
+      return n >= REVIEW_LIMIT ? n : 0
+    },
+    envoy: (thread) => {
+      const e = team().find((e) => e.thread === thread)
+      return e && { ...e, title: short(e.task) }
+    },
+    seen: ({ id, status, waiting, branch }) => {
+      const e = team().find((e) => e.thread === id)
+      if (e && Date.now() - e.at > 20000) reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
+    },
+    sent(id, thread, mode) {
+      const t = tasks.get(id)
+      if (!t) return
+      G.remember(game, t)
+      send(game, t, { thread, mode })
+      reports.set(thread, { status: 'running' })
+      save()
+      renderWorld()
+      clearTimeout(nextHail)
+      nextHail = setTimeout(hail, 45000)
+    },
+    // Once the save has the session, the server can forget the start.
+    async file(id, thread) {
+      if (await saved()) request('filed', { task: id, thread }).catch(() => {})
+    },
+    aside(id) {
+      delete game.envoys?.[id]
+      save()
+      renderWorld()
+    },
+    // Hold the builder to the checks its scout proposed.
+    build(id, checks, report) {
+      if (checks.length && !tasks.get(id).checklist?.length) {
+        G.change(game, tasks.get(id), { checklist: checks.map((text) => ({ text, done: false })) })
+        save()
+      }
+      const t = tasks.get(id)
+      return jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) })
+    },
+    review(id, thread) {
+      const t = tasks.get(id)
+      return {
+        ...jobOf(t, 'review', { review: reviewBrief({ ...t, memo: '' }, projects, tasks, thread) }),
+        worktree: !!thread.branch,
+      }
+    },
+  }
+}
+
+// Returned work is judged one task at a time, until the desk is clear.
+let follow
+function deskPage() {
+  const queue = waiting(team())
+  const e = envoyOf(state.id) || queue[0]
+  state.id = e?.id || ''
+  if (!e) {
+    const finished = G.earned(game).filter((x) => G.dayOf(x.time) === G.today()).length
+    const ready = sorted.some((t) => active(t) && canDispatch(t) && !game.envoys?.[t.id] && handoff(t).lane === 'send')
+    return page('Review desk', clearDesk({ out: team().length, finished, ready }), 'desk cleared')
+  }
+  closeSessions = openDesk({
+    page, e, queue,
+    title: short(e.task),
+    project: projectName(e.project),
+    crest: crest(e.project, 22),
+    stacked: state.stack.length > 0,
+    sent(delivery) {
+      const next = nextOnDesk(e.id)
+      resent.set(e.thread, Date.now())
+      reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false })
+      clearTimeout(nextHail)
+      nextHail = setTimeout(hail, 45000)
+      renderWorld()
+      showDesk(next)
+      notify(delivery === 'queued' ? 'Queued for the agent' : 'Sent back to the agent')
+    },
+    second(thread) {
+      follow = handoffFor().review(e.id, thread)
+      go('follow', e.id)
+    },
+    build(checks, report) {
+      follow = handoffFor().build(e.id, checks, report)
+      go('follow', e.id)
+    },
+  })
+}
+function nextOnDesk(id) {
+  const ids = waiting(team()).map((e) => e.id)
+  const at = ids.indexOf(id)
+  return [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0))][0] || ''
+}
+function showDesk(id) {
+  state.id = id
+  show()
+  if (!waiting(team()).length) sound.play('focusDone')
+  $('.deskPager button, .deskClear .gold')?.focus()
+}
+
+// The morning dispatch borrows the game. Its page and its queue live apart.
+const morning = createMorning({
+  world: () => ({ game, tasks, projects, team: team(), day: G.today() }),
+  job: (id) => handoffFor(tasks.get(id)).job,
+  sent: (id, thread, mode) => handoffFor().sent(id, thread, mode),
+  request,
+  short,
+  projectName,
+  crest,
+  notify,
+  sound: (cue, options) => sound.play(cue, options),
+  plan(id) {
+    if (G.plan(game, tasks.get(id))) save()
+  },
+  mark(was) {
+    game.morning = { day: G.today(), was }
+    save()
+    renderWorld()
+  },
+  // Say why a new session could not be recorded, or nothing.
+  async current() {
+    await saving
+    if ($('#save-error').textContent) return 'Your last change is not saved. Fix that first, then send.'
+    const latest = await api('save').catch(() => null)
+    if (!latest) return 'Meridian’s server is not answering. Start it again, then retry.'
+    return latest.version === version ? '' : 'Another window saved a newer game. Reload to use it.'
+  },
+  saved,
+  leave: () => go('world'),
+  refresh: () => dialog.open || renderWorld(),
+  depart: (ids) =>
+    setTimeout(() => {
+      if (dialog.open || state.sea) return
+      const { sites } = G.maps[game.region]
+      couriers(stage, $('.plan'), ids.map((id) => sites[game.pins[game.region].indexOf(id)]))
+      fx.cheerFox()
+    }, 200),
+})
+
+// The backlog moves while you play. Read the tickets again on every round, and
+// ask GitHub about mapped projects no more than twice an hour.
+let asked = 0,
+  arrived
+async function freshen() {
+  if (!busy) {
+    const now = Date.now()
+    const ask = watch.enabled && !watch.paused && now - asked > 30 * 60000
+    const ids = ask ? slots().filter((id) => overdue(projects.get(id), inventory, watch.viewer, now)) : []
+    if (ids.length) asked = now
+    const before = inventory
+    const latest = await api('refresh', { ids }).catch(() => null)
+    // A refresh the player asked for in the meantime is newer than this one.
+    if (latest && inventory === before)
+      arrived = JSON.stringify(latest) === JSON.stringify(inventory) ? null : latest
+  }
+  if (!arrived || !settled()) return
+  inventory = arrived
+  arrived = null
+  collect()
+  recalculate()
+  renderWorld()
+  town?.refresh(tasks, projects)
+}
+
 let nextScout
 async function patrol() {
   clearTimeout(nextScout)
@@ -333,6 +616,9 @@ async function patrol() {
     await catchUp()
     await scout()
     reckon()
+    hail()
+    morning.recover()
+    freshen()
   }
   nextScout = setTimeout(patrol, 120000)
 }
@@ -369,7 +655,7 @@ async function poll(action) {
               : earned.length + ' GitHub completions'
           notify(
             text + ' · +' + totalGold + ' gold',
-            (landmark ? button('town', 'Visit city', 'small', earned[0].project) : '') +
+            (landmark && hasSquare(deeds(earned[0].project)) ? button('town', 'Visit city', 'small', earned[0].project) : '') +
               button('chronicle', 'View', 'small'),
           )
         }
@@ -494,7 +780,7 @@ function seaWorld() {
 
 function renderTop() {
   const current = state.sea && state.page === 'world' ? 'explore' : state.page
-  const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap'].includes(current) ? 'sessions' : current)) || tabs[0]
+  const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow'].includes(current) ? 'sessions' : current)) || tabs[0]
   if (!game.timer) document.title = 'Meridian · ' + tab[2]
   morphChildren(
     $('#top'),
@@ -546,13 +832,45 @@ function focusButton(t, cls = 'secondary') {
 }
 const copyButton = (t) => button('copy', i('copy', 16) + 'Copy brief', 'secondary', t.id)
 const canDispatch = (t) => dispatchable(t, projects)
+const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Scout in T3' : 'Draft in T3')
 const dispatchButton = (t) => canDispatch(t)
-  ? button('dispatch', i('sessions', 16) + 'Draft in T3', 'secondary', t.id)
+  ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id)
   : ''
+
+// Work that came back sits above work not yet begun. Review is what's scarce.
+// Sessions still at work stay in the count, so the panel never covers a city.
+function envoyStrip(room) {
+  const list = team()
+  if (!list.length) return ''
+  const shown = list.filter((e) => phases[e.phase].yours).slice(0, room)
+  const n = yours(list)
+  return `<div data-key="envoys" class="envoys">
+    ${button(n ? 'desk' : 'away', `${i('sessions', 15)}<strong>With agents</strong><small>${n ? n + ' waiting for you' : count(list.length, 'session') + ' out'}</small>`, 'envoyHead' + (n ? ' waits' : ''), '', n ? 'Open the review desk' : 'Tasks with an agent')}
+    ${shown
+      .map((e) =>
+        button(
+          phases[e.phase].yours ? 'desk' : 'envoy',
+          `<span>${esc(short(e.task))}</span><small>${phases[e.phase].name}${e.pull ? ' · PR #' + e.pull.number : ''}</small>`,
+          'envoy ' + e.phase + (phases[e.phase].yours ? ' yours' : ''),
+          e.id,
+          projectName(e.project) + ' · ' + e.task.title + ' · ' + phases[e.phase].name,
+          `data-key="envoy-${esc(e.id)}"`,
+        ),
+      )
+      .join('')}
+    ${hailNote ? `<p>${esc(hailNote)}</p>` : ''}
+  </div>`
+}
 
 function turnPanel(plan, next) {
   const done = plan.filter((t) => t.status === 'done').length
-  const ideas = G.suggest(game, tasks, 3 - plan.length)
+  // The dispatch has suggestions of its own, so it takes the last one's place.
+  const full = plan.length > 2 || (plan.length > 1 && !next)
+  const dispatch = morning.entry(state.folded ? 'dot' : full ? 'small' : 'line')
+  // Sessions take the room of the other suggestions.
+  const out = team().length ? 2 : 0
+  const spare = 3 - plan.length - (dispatch && !full ? 1 : 0)
+  const ideas = G.suggest(game, tasks, Math.max(next || !spare ? 0 : 1, spare - out))
   const lead = next || ideas[0]
   const rows = [...plan, ...ideas]
     .map((t) => {
@@ -562,7 +880,10 @@ function turnPanel(plan, next) {
       const name = projectName(t.project)
       const featured = t === lead
       const completedChecks = t.checklist?.filter((c) => c.done).length
-      const reason = completedChecks
+      const envoy = envoyOf(t.id)
+      const reason = envoy
+        ? 'With an agent · ' + phases[envoy.phase].name
+        : completedChecks
         ? completedChecks + ' / ' + t.checklist.length + ' checks'
         : G.reason(t, game)
       const errand = isErrand(t)
@@ -601,7 +922,7 @@ function turnPanel(plan, next) {
       )
       const payout = featured && !idea ? G.reward(game, t) : 0
       if (!featured)
-        return `<div data-key="order-${esc(t.id)}" class="order ${idea ? 'idea' : t.status}">${check}${title}</div>`
+        return `<div data-key="order-${esc(t.id)}" class="order ${idea ? 'idea' : t.status} ${envoy ? 'sent' : ''}">${check}${title}</div>`
       return `<div data-key="order-${esc(t.id)}" class="lead">
       <div class="why">${payout ? '<b>+' + payout + coin + '</b>' : ''}${idea ? 'Suggested · ' : ''}${esc(name)} <span>◆</span> ${esc(reason)}</div>
       <div class="order">${idea ? '' : check}${title}</div>
@@ -622,36 +943,19 @@ function turnPanel(plan, next) {
   }).join('')
   return `<aside data-key="hud-plan" class="plan frame ${state.folded ? 'folded' : ''}">
     <div class="planhead">
-      ${button('fold', '<img src="art/guide.webp" alt=""><strong>This turn</strong><span class="turnPips" aria-hidden="true">' + pips + '</span><small>' + done + ' / 3</small>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Toggle turn plan', 'aria-expanded="' + !state.folded + '"')}
+      ${button('fold', '<img src="art/guide.webp" alt=""><strong>This turn</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
+      ${full || state.folded ? dispatch : ''}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
     </div>
+    ${full || state.folded ? '' : dispatch}
     ${state.folded ? '' : R.edict(game, button, esc)}
+    ${state.folded ? '' : envoyStrip(plan.length < 3 ? 1 : 0)}
     <div class="orders">${rows}
     ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
     ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Review turn' + i('right', 15), 'victory') : ''}
     </div>
   </aside>`
-}
-
-function construction(region) {
-  const n = G.wonders.findIndex((_, k) => !game.built.includes(region * 3 + k))
-  const w = G.wonders[n]
-  if (!w)
-    return button('build', i('crown', 19) + '<span>Wonders</span>', 'resource craft', '', 'View wonders')
-  const left = G.price(game, region * 3 + n) - game.gold
-  const hint = left > 0 ? left + ' gold to go' : 'Ready to build'
-  const wonderStyle =
-    G.maps[region].wonderSheet && G.maps[region].wonderSheet !== 'wonders'
-      ? ` style="background-image:url(art/${esc(G.maps[region].wonderSheet)}.webp)"`
-      : ''
-  return button(
-    'build',
-    `<span class="sprite sprite${n} region${region}"${wonderStyle}></span> <span class="milestone">${w.name}<small>${hint}</small></span>${i('hammer', 18)}`,
-    'resource craft' + (left <= 0 ? ' affordable' : ''),
-    '',
-    'Build wonders · ' + w.name + ' · ' + hint,
-  )
 }
 
 function lanterns() {
@@ -701,9 +1005,22 @@ function councilPage() {
   page(...P.councilPanel({ game, dawn, survey, offers: offers(), crest, projectName }))
 }
 
+function drawCities() {
+  const layer = $('#growth')
+  if (!layer) return
+  visits.draw(layer, game, {
+    hold: dialog.open,
+    onBuild: ({ place, n }) => {
+      const pan = place.keep[0] / 50 - 1
+      for (let k = 0; k < 4; k++) setTimeout(() => sound.play('townHammer', { step: n + k, pan }), 450 + k * 270)
+    },
+  })
+}
+
 function renderWorld(remember = true) {
   renderTop()
   if (remember && !dialog.open) visits.remember(game)
+  marvels.refresh()
   $('#world').classList.toggle('atSea', !!state.sea)
   if (state.sea) return seaWorld()
   const region = game.region,
@@ -712,41 +1029,20 @@ function renderWorld(remember = true) {
   const key = region + ':' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `<img draggable="false" src="art/${map.art}.webp" alt=""><div id="growth" aria-hidden="true"></div><div class="light season${idx}"></div><div id="landmarks"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `<img draggable="false" src="art/${land(region)}.webp" alt=""><div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
     if (scene?.[0] !== key[0]) home()
     scene = key
   }
   const gains = visits.recent(game)
-  const art = visits.map(game)
-  if ($('#growth').innerHTML !== art) $('#growth').innerHTML = art
+  drawCities()
   const mist = survey ? R.mistLayer(game, light, mistDrawn) : ''
   if (mist !== $('#mist').dataset.drawn) {
     $('#mist').innerHTML = mist
     // A bank that has rolled in stays put when the map is drawn again.
     $('#mist').dataset.drawn = mist.replaceAll('rolling', '')
   }
-  const sheetStyle =
-    map.wonderSheet && map.wonderSheet !== 'wonders'
-      ? ` style="background-image:url(art/${esc(map.wonderSheet)}.webp)"`
-      : ''
-  morphChildren(
-    $('#landmarks'),
-    map.plots
-      .map(([x, y], s) =>
-        game.built.includes(region * G.wonders.length + s)
-          ? button(
-              'build',
-              `<span class="sprite sprite${s} region${region}"${sheetStyle}></span>`,
-              'built',
-              '',
-              G.wonders[s].name,
-              `data-key="wonder-${region * G.wonders.length + s}" style="left:${x}%;top:${y}%"`,
-            )
-          : '',
-      )
-      .join(''),
-  )
+  morphChildren($('#landmarks'), W.landmarks(game, region))
   const plan = taskList(),
     next = G.nextMove(game, tasks)
   morphChildren(
@@ -763,15 +1059,16 @@ function renderWorld(remember = true) {
           const lvl = G.level(game, id)
           const added = gains.find((r) => r.project === id)?.events.length || 0
           const available = open.filter((t) => t.status !== 'blocked' && !t.missing)
+          const bare = p && !deeds(id)
           const label = p
-            ? `${p.name} · ${open.length} open tasks · Level ${lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
+            ? `${p.name} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
             : 'Choose a project'
           const lead = next?.project === id
           const peek = p
-            ? `<span class="peek"><b>Level ${lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
+            ? `<span class="peek"><b>${bare ? 'Open land' : 'Level ' + lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${bare ? '<span>One finished task pitches a camp</span>' : ''}${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
             : ''
           return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;--tint:${colors[s]}">
-      ${p ? button('town', '<span>' + i('search', 15) + ' Visit city</span>', 'hit', id, 'Visit ' + p.name) : ''}
+      ${!p ? '' : hasSquare(deeds(id)) ? button('town', '<span>' + i('search', 15) + ' Visit city</span>', 'hit', id, 'Visit ' + p.name) : button('city', '<span>' + i('flag', 15) + (bare ? ' Open land' : ' Camp') + '</span>', 'hit', id, 'See the land at ' + p.name)}
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
@@ -782,15 +1079,13 @@ function renderWorld(remember = true) {
         '',
         'aria-label="' + esc(label) + '"',
       )}
-      ${R.pips(errands, button)}
+      ${R.pips(errands, button)}${p ? J.pennants(game, id, colors[s]) : ''}
     </div>`
         })
         .join(''),
   )
-  const { target, miles, missing, log } = voyage(game)
-  const signal = target
-    ? missing + ' league' + (missing === 1 ? '' : 's') + ' to landfall'
-    : 'Sea charted'
+  const { lap, target, miles, missing, log } = voyage(game)
+  const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'
   const voyagePct = target ? Math.min(100, (miles / islands[target].miles) * 100) : 100
   const renown = G.earned(game).length
   morphChildren(
@@ -799,11 +1094,12 @@ function renderWorld(remember = true) {
     <div data-key="hud-region" class="region frame">
       ${ib('prev', 'left', 'Previous region')}${button('regions', i('map', 18) + esc(map.name), 'mapTitle', '', 'Choose region · ' + map.name)}${ib('next', 'right', 'Next region')}
     </div>
+    ${J.ribbon(campaign, charts())}
     <div data-key="hud-economy" class="economy frame">
       ${button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')}
       ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
       ${lanterns()}
-      ${construction(region)}
+      ${W.craft(game, region)}
     </div>
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
@@ -811,7 +1107,7 @@ function renderWorld(remember = true) {
     </div>
     ${turnPanel(plan, next)}
     ${opening(gains, button) || watchLink()}
-    ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length ? 'Voyage · ' + log.length + '/6' : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
+    ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
       ${dock()}
@@ -848,6 +1144,59 @@ function showTime() {
   }
 }
 setInterval(showTime, 1000)
+
+// What the campaign pages borrow from the game.
+const charts = () => ({
+  game,
+  tasks,
+  projectName,
+  crest,
+  dispatchButton,
+  tint: (id) => colors[style(id)],
+  placed: (id) => slots().includes(id),
+  land: (id) => land(slots().includes(id) ? Math.floor(slots().indexOf(id) / 6) : game.region),
+})
+// The followed campaign, or any other that can still be found.
+const campaignOf = (id) =>
+  campaign?.id === id ? campaign : C.campaigns(game, tasks, inventory).find((c) => c.id === id)
+function campaignPages(key, id) {
+  const c = key === 'campaign' && campaignOf(id)
+  const story = !c && key !== 'campaigns' && game.pennants?.find((p) => p.id === id)
+  if (story) {
+    const fresh = !story.sung
+    if (fresh) {
+      story.sung = true
+      store()
+      renderWorld()
+      sound.play('milestone')
+    }
+    return page(...J.triumphPage(story, fresh, charts()))
+  }
+  if (!c) return page(...J.campaignsPage(C.campaigns(game, tasks, inventory), campaign, projects.has(id) ? id : '', charts()))
+  page(...J.campaignPage(c, c.followed ? C.recruits(game, tasks, inventory) : [], charts()))
+  closeSessions = J.mount(dialog, held)
+}
+// Come back to the same stop after opening its task or changing the plan.
+let held = null
+dialog.addEventListener('focusin', (e) => {
+  const el = state.page === 'campaign' && e.target.closest('.content [data-act]')
+  if (el) held = [el.dataset.act, el.dataset.id]
+})
+// An effort ends at a quiet moment on the map, never over something being typed.
+let stirred = Date.now()
+for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel'])
+  document.addEventListener(kind, () => (stirred = Date.now()), { capture: true, passive: true })
+function finale() {
+  if (!game || !(campaign?.over || C.unsung(game))) return
+  const away = dialog.open || state.page !== 'world' || state.sea || document.hidden || !document.hasFocus()
+  const occupied = undoGame || busy || saveBlock || game.timer || $('#notice.visible, .ceremony, .siting')
+  if (away || occupied || Date.now() - stirred < 4000) return
+  if (campaign?.over) save()
+  const story = C.unsung(game)
+  if (story) go('triumph', story.id)
+  else renderWorld()
+}
+setInterval(finale, 1000)
 
 function locationOf(id) {
   const idx = slots().indexOf(id)
@@ -907,6 +1256,12 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
+  // A square needs a village around it. Until then, show the land itself.
+  if (key === 'town' && projects.has(id) && !hasSquare(deeds(id))) {
+    key = 'city'
+    if (location.hash.startsWith('#city/'))
+      history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
+  }
   if (reset || key === 'world') state.stack = []
   else if (state.page !== 'world') {
     const { page, id, query, filter, scope, project } = state
@@ -939,6 +1294,7 @@ function back() {
 }
 let closeSessions
 function show() {
+  marvels.rest()
   closeSessions?.()
   closeSessions = null
   stopFilm?.()
@@ -995,12 +1351,16 @@ function show() {
       history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
+    // The notice that opened a page may be gone. Keep the keyboard on the map.
+    if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
     syncAudio()
+    if (!state.sea) drawCities()
     visits.remember(game)
     fx.syncCounters($('#hud'))
     fx.flush((item) => {
       if (item.kind === 'city') celebrate(item.pid, item.amount, item)
     })
+    marvels.refresh()
     if (watch.checked !== appliedCheck && !polling) poll()
     return
   }
@@ -1020,6 +1380,7 @@ function show() {
       projectName,
       tasks,
       chime,
+      sound,
     })
     return
   }
@@ -1039,31 +1400,43 @@ function show() {
       'The Veiled Sea',
       chartPanel(game, button),
       'detail',
-      'Expedition · ' + voyage(game).log.length + ' of 6 discovered',
+      lapName(voyage(game).lap) + ' · ' + voyage(game).log.length + ' of ' + (islands.length - 1) + ' reached',
     )
   if (key === 'island') {
     const [title, body, kicker] = islandPanel(game, +id, button)
     return page(title, body, '', kicker)
   }
   if (key === 'route-list') return routePage()
-  if (['sessions', 'dispatch', 'cleanup', 'roadmap'].includes(key)) {
+  if (key === 'morning') {
+    const day = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
+    page('Morning dispatch', '<div id="morning"></div>', 'morning', day)
+    closeSessions = morning.open($('#morning'))
+    hail()
+    return
+  }
+  if (key === 'desk') return deskPage()
+  if (['sessions', 'dispatch', 'cleanup', 'roadmap', 'envoy', 'follow'].includes(key)) {
+    if (key === 'follow' && !follow) return back()
     if (key === 'cleanup' && !inventory.projects.some((p) => p.id === id && p.path)) return back()
     if (key === 'roadmap' && !roads.get(id)) return back()
     const task = key === 'dispatch' ? tasks.get(id) : null
     if (key === 'dispatch' && (!task || !canDispatch(task))) return back()
+    const envoy = key === 'envoy' && game.envoys?.[id]
+    if (key === 'envoy' && !envoy) return back()
     page('Sessions', '<div id="sessions"></div>', 'sessions', 'T3 Code')
+    dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', button('morning', i('letter', 16) + '<span>Morning dispatch</span>', 'small morningLink', '', 'Morning dispatch'))
     closeSessions = openSessions($('#sessions'), {
       projects: inventory.projects,
-      project: task?.project || id,
-      taskId: task?.id,
+      project: envoy?.project || task?.project || (key === 'follow' ? follow.project : id),
+      thread: envoy?.thread,
       suggested: taskList().find(canDispatch)?.project,
       draft:
         key === 'cleanup'
           ? cleanupBrief(projects.get(id))
           : key === 'roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
-            : task && sessionBrief(task, projects, tasks, survey),
-      worktree: !isErrand(task),
+            : '',
+      handoff: key === 'follow' ? { ...handoffFor(), job: follow } : handoffFor(task),
       esc, crest,
     })
     return
@@ -1071,6 +1444,7 @@ function show() {
   if (key === 'projects' || key === 'choose') return projectPage(key)
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
+  if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
   if (key === 'edit' || key === 'new') return taskForm(key === 'edit' ? tasks.get(id) : null, id)
   if (key === 'regions' || key === 'pin') return regionPage(key, id)
   if (key === 'new-project')
@@ -1087,6 +1461,7 @@ function show() {
   if (key === 'chronicle') return chronicle()
   if (key === 'council') return councilPage()
   if (key === 'build') return buildPage()
+  if (key === 'age') return agePage()
   if (key === 'review') return turnPage()
   if (key === 'settings' || key === 'guide') return settings(key)
   if (key === 'edit-plan' || key === 'swap') return planPage(key, id)
@@ -1208,7 +1583,10 @@ function listPage(key, id) {
     doing: 'In progress',
     due: 'Due now',
     blocked: 'Blocked',
-    agent: 'Agent-ready',
+    send: lanes.send,
+    scout: lanes.scout,
+    self: lanes.self,
+    away: 'With an agent',
     ...(isCity ? {} : { errands: 'Errands' }),
     done: 'Completed',
     archive: 'Archived',
@@ -1223,7 +1601,7 @@ function listPage(key, id) {
   )
   const synopsis = isCity
     ? `${cityPortrait(game, id, button)}
-    ${button('town', i('search', 17) + ' Visit city ' + i('right', 15), 'visitCity', id, 'Visit ' + p.name)}
+    ${hasSquare(deeds(id)) ? button('town', i('search', 17) + ' Visit city ' + i('right', 15), 'visitCity', id, 'Visit ' + p.name) : ''}
     <div class="profile">
     ${crest(id, 27)}<div><strong>Level ${G.level(game, id)}</strong>
     <span>${3 - (G.earned(game).filter((e) => e.project === id).length % 3)} to next level · ${queued.length} open · ${queued.filter((t) => t.status === 'blocked').length} blocked</span></div>
@@ -1231,7 +1609,7 @@ function listPage(key, id) {
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
     ${upkeep(p)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
-    ${p.path || p.repo ? `<details class="extras"><summary>${esc(p.path || p.repo)} ${p.branch ? ' · ' + esc(p.branch) : ''}</summary><div class="subtle projectpath">${projectLink(p)}</div>${syncInfo(p)}</details>` : ''}
+    ${p.path || p.repo ? sourcesView(p) : ''}
     ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup in T3') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
     : ''
@@ -1285,6 +1663,7 @@ function matches(t) {
   if (state.filter === 'archive') return !!t.archived
   if (t.archived) return false
   const ready = s === 'todo' || s === 'doing'
+  const lane = ready && !game.envoys?.[t.id] && handoff(t).lane
   return {
     open: s !== 'done',
     ready,
@@ -1293,7 +1672,10 @@ function matches(t) {
     doing: s === 'doing',
     due: s !== 'done' && t.due && t.due <= G.today(),
     blocked: s === 'blocked',
-    agent: ready && t.role === 'ready-for-agent',
+    send: lane === 'send',
+    scout: lane === 'scout',
+    self: lane === 'self',
+    away: !!game.envoys?.[t.id] && s !== 'done',
     errands: isErrand(t) && s !== 'done',
     done: s === 'done',
   }[state.filter]
@@ -1320,9 +1702,31 @@ function results() {
     (cities ? '<div class="matches">' + cities + '</div>' : '') +
     `<div class="listhead">${list.length} ${list.length === 1 ? 'task' : 'tasks'}
     ${term && canDispatch(list[0]) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
+    ${state.page === 'pick' ? '' : button('campaigns', i('map', 14) + ' Campaigns', 'text', state.page === 'city' ? state.id : state.project)}
     ${button('edit-plan', i('flag', 14) + ' Turn plan · ' + game.plan.length + '/3', 'text')}</div>` +
     (list.map((t) => taskRow(t, state.page === 'pick')).join('') ||
       empty('No tasks here. Change the filters or add a task.'))
+}
+function laneTag(t) {
+  const envoy = envoyOf(t.id)
+  if (envoy) return `<span class="lane away">${phases[envoy.phase].name}</span>`
+  const { lane, why } = handoff(t)
+  return `<span class="lane ${lane}" title="${esc(why)}">${lanes[lane]}</span>`
+}
+// Say who should take a task next and why, so the advice can be judged.
+function handoffNote(t) {
+  const envoy = envoyOf(t.id)
+  if (envoy)
+    return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
+      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Set aside', 'text', t.id)}</div>`
+  if (!canDispatch(t)) return ''
+  const { lane, why } = handoff(t)
+  const next = {
+    send: t.checklist?.length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
+    scout: 'Send a scout to size it up before you pay for a build.',
+    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it in T3.',
+  }[lane]
+  return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
 function taskRow(t, picking = false) {
   const planned = game.plan.includes(t.id),
@@ -1353,12 +1757,12 @@ function taskRow(t, picking = false) {
       ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
       ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
-      ${t.role === 'ready-for-agent' && !locked && !done ? ' · Agent-ready' : ''}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
+      ${locked || done || t.archived ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
     </small>`,
       'tasktitle',
       t.id,
     )}
-    ${canDispatch(t) ? ib('dispatch', 'sessions', 'Draft in T3 · ' + t.title, t.id, 'slotbutton', 17) : ''}
+    ${game.envoys?.[t.id] ? ib('envoy', 'sessions', 'Open its session · ' + t.title, t.id, 'slotbutton chosen', 17) : canDispatch(t) ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', 17) : ''}
     ${done || locked || t.archived ? '' : button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16) + (picking && !planned ? ' Pick' : ''), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}
   </div>`
 }
@@ -1393,9 +1797,9 @@ function errandPage(t) {
     ${
       done
         ? '<p>Done. The city thanks you.</p>'
-        : `${row(
+        : `${envoyOf(t.id) ? handoffNote(t) : ''}${row(
             button('copy', i('copy', 16) + 'Copy brief', 'gold', t.id),
-            dispatchButton(t),
+            envoyOf(t.id) ? '' : dispatchButton(t),
             button('check', i('search', 16) + (scouting ? 'Looking…' : 'Check now'), 'secondary', t.id),
             button(planned ? 'unplan' : 'plan', i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'), 'secondary', t.id),
           )}
@@ -1450,7 +1854,9 @@ function taskPage(t) {
             button('edit', i('edit', 15) + 'Edit', 'secondary', t.id),
           )
     }
-    ${row(dispatchButton(t), copyButton(t), locked || done || t.archived ? '' : focusButton(t), button('city', 'Go to project', 'text', t.project))}
+    ${done || locked || t.archived ? '' : handoffNote(t)}
+    ${J.belongs(t, [campaign, ...C.campaigns(game, tasks, inventory)])}
+    ${row(envoyOf(t.id) ? '' : dispatchButton(t), copyButton(t), locked || done || t.archived ? '' : focusButton(t), button('city', 'Go to project', 'text', t.project))}
     ${t.unlocks.length ? `<details class="unlocks"><summary>Opens up ${t.unlocks.length} ${t.unlocks.length === 1 ? 'task' : 'tasks'}</summary>${t.unlocks.map((id) => button('task', esc(projectName(tasks.get(id).project) + ' · ' + tasks.get(id).title), 'text dependency', id)).join('')}</details>` : ''}
     ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
     ${t.memo ? `<h3>My notes</h3><p class="notes">${esc(t.memo)}</p>` : ''}
@@ -1529,6 +1935,9 @@ function chronicle() {
 function buildPage() {
   page(...P.buildPanel({ game }))
 }
+function agePage() {
+  page(...P.agePanel({ game }))
+}
 function turnPage() {
   page(
     ...P.turnPanelView({
@@ -1543,16 +1952,21 @@ function turnPage() {
     }),
   )
 }
-function syncInfo(p) {
-  const id = p.id,
-    date = inventory.synced[id]
-  return p.repo
-    ? `<div class="subtle">${date ? 'GitHub · ' + new Date(date).toLocaleString() : 'GitHub issues have not been imported.'}
-    ${inventory.truncated.includes(id) ? ' · Latest 100 only' : ''}${inventory.errors[id] ? `<span class="due">${esc(inventory.errors[id])}</span>` : ''}</div>`
-    : ''
+function sourcesView(p) {
+  const b = backlog(p, tasks, inventory, watch.viewer)
+  return `<details class="extras"><summary>${summary(b, p)}</summary>
+    <div class="subtle projectpath">${[p.path, p.branch].filter(Boolean).map(esc).join(' · ')} ${projectLink(p)}</div>${notesView(b)}</details>`
 }
 function settings(key) {
-  page(...P.settingsPanel({ key, game, inventory, busy, projectName, watchHtml: watchControls() }))
+  page(...P.settingsPanel({
+      key,
+      game,
+      inventory,
+      busy,
+      projectName,
+      watchHtml: watchControls(),
+      sources: backlogTable({ projects, tasks, inventory, viewer: watch.viewer, mapped: slots().filter(Boolean) }),
+    }))
 }
 
 function update(what = 'show') {
@@ -1591,7 +2005,8 @@ function celebrate(pid, amount, { label = '', grand = false } = {}) {
     return
   }
   const [x, y] = G.maps[game.region].sites[slot]
-  fx.cityBurst(stage, [x, y - 4], { amount, label, grand })
+  // Float the good news over the city, clear of the builders at its feet.
+  fx.cityBurst(stage, [x, y - 11], { amount, label, grand })
   fx.cheerFox()
 }
 function newLandmark(project) {
@@ -1649,7 +2064,7 @@ function toggle(t) {
       : ''
   const reveal = landed.length ? button('explore', 'Explore ' + islands[landed[0]].name, 'small') : ''
   const visit =
-    !was && (landmark || grew)
+    !was && (landmark || grew) && hasSquare(deeds(t.project))
       ? button('town', 'Visit city', 'small', t.project)
       : ''
   notify(result + reward, visit + reveal + opened + button('undo', 'Undo', 'text'), prior)
@@ -1657,6 +2072,7 @@ function toggle(t) {
 async function sync(ids) {
   if (busy) return
   busy = true
+  arrived = null
   show()
   try {
     inventory = await api('refresh', { ids })
@@ -1719,14 +2135,57 @@ function addPlan(t) {
   notify('Added to turn ' + game.turn)
 }
 async function handle(a, id) {
+  if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
     case 'needs':
       go('projects')
       state.scope = 'needs'
       return show()
+    case 'away':
+      go('tasks')
+      state.filter = 'away'
+      return show()
+    case 'desk':
+      return state.page === 'desk' ? showDesk(id) : go('desk', id)
+    case 'ready':
+      go('tasks')
+      state.filter = 'send'
+      return show()
+    case 'aside':
+      if (state.page === 'desk') state.id = nextOnDesk(id)
+      delete game.envoys?.[id]
+      update()
+      if (state.page === 'desk') showDesk(state.id)
+      return notify('Set aside. The session stays in T3.')
     case 'check':
       return inspect(t)
+    case 'campaign':
+      held = null
+      return go(a, id)
+    case 'campaign-follow':
+    case 'campaign-unfollow':
+    case 'campaign-enlist':
+    case 'campaign-leave': {
+      const prior = structuredClone(game)
+      const c = campaignOf(id)
+      const fresh = a === 'campaign-enlist' ? C.recruits(game, tasks, inventory) : []
+      if (a === 'campaign-follow') {
+        if (!c) return
+        C.follow(game, c)
+      } else if (a === 'campaign-unfollow') delete game.campaign
+      else if (a === 'campaign-enlist') C.enlist(game, fresh)
+      else if (!C.leave(game, id)) return
+      sound.play(a === 'campaign-unfollow' ? 'unplan' : 'plan')
+      update()
+      const said = {
+        'campaign-follow': 'Following ' + c?.title,
+        'campaign-unfollow': 'No longer following ' + prior.campaign?.title,
+        'campaign-enlist': count(fresh.length, 'ticket') + ' added to the campaign',
+        'campaign-leave': 'Left behind. The campaign goes on without it.',
+      }
+      return notify(said[a], button('undo', 'Undo', 'text'), prior)
+    }
     case 'waive':
       if (!waive(game, id)) return
       update('back')
@@ -1924,10 +2383,10 @@ async function handle(a, id) {
     case 'copy-plan': {
       const content =
         a === 'copy'
-          ? brief(t, projects, tasks, survey)
+          ? brief(t, projects, tasks, survey, { guest: !!light.get(t.project)?.guest })
           : a === 'copy-roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
-            : turnBrief(game, projects, tasks, survey)
+            : turnBrief(game, projects, tasks, survey, (id) => !!light.get(id)?.guest)
       const name = { copy: 'Task brief', 'copy-roadmap': 'Roadmap brief', 'copy-plan': 'Turn brief' }[a]
       try {
         await navigator.clipboard.writeText(content)
@@ -1951,23 +2410,19 @@ async function handle(a, id) {
     case 'stop':
       game.timer = null
       return update()
-    case 'buy':
-      if (G.build(game, +id)) {
-        state.sea = false
-        const goldenAge = game.built.length === G.totalWonders
-        sound.play('wonder', { goldenAge })
-        update('map')
-        const plot = G.maps[game.region].plots[+id % G.wonders.length]
-        fx.pulseLandedWonder(stage, +id)
-        fx.wonderBurst(stage, plot, G.wonders[+id % G.wonders.length].name, goldenAge)
-        fx.cheerFox()
-        notify(
-          goldenAge
-            ? `A golden age begins! All ${G.totalWonders} wonders stand.`
-            : G.wonders[+id % G.wonders.length].name + ' built in ' + G.maps[game.region].name,
-        )
-      }
-      return
+    case 'advance':
+      if (!advance(game)) return
+      sound.play('wonder', { goldenAge: true })
+      save()
+      renderWorld()
+      return go('age', '', true)
+    case 'embark':
+      if (!embark(game)) return
+      state.sea = true
+      sound.play('sea')
+      update('map')
+      shipCenter()
+      return notify(lapName(voyage(game).lap) + ' begins. The mist closes behind you.')
     case 'sync':
       return sync([id])
     case 'rescan':
@@ -1995,6 +2450,10 @@ document.addEventListener('click', (e) => {
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault()
   back()
+})
+// A second Escape can close the dialog without asking. Follow it to the map.
+dialog.addEventListener('close', () => {
+  if (!dialog.open && state.page !== 'world') go('world')
 })
 dialog.addEventListener('input', (e) => {
   if (e.target.id === 'search') {
@@ -2139,6 +2598,7 @@ document.addEventListener('keydown', (e) => {
     Escape: state.sea ? 'world' : '',
     '/': 'tasks',
     b: 'build',
+    m: 'morning',
     '?': 'guide',
     ArrowRight: state.sea ? 'chart' : 'next',
     ArrowLeft: state.sea ? 'chart' : 'prev',
@@ -2188,6 +2648,17 @@ async function start() {
     renderWorld(!city && location.hash !== '#sessions')
     if (city) go('town', city)
     else if (location.hash === '#sessions') go('sessions')
+    // Let other news finish first, but don't leave the open land unexplained.
+    const opened = Date.now()
+    const welcome = () => {
+      // The first survey usually brings news of its own.
+      const early = !survey && Date.now() - opened < 15000
+      if (early || dialog.open || state.sea || document.hidden || $('#notice.visible') || document.body.classList.contains('ceremony'))
+        return setTimeout(welcome, 2000)
+      const news = firstSight(game)
+      if (news) notify(news.text, button('growth', 'Watch ' + esc(projectName(news.id)) + ' rise', 'small', news.id))
+    }
+    setTimeout(welcome, 1500)
     nextPoll = setTimeout(() => poll(), watch.running ? 2500 : 20000)
     patrol()
     let away = null
