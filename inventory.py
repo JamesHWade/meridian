@@ -1,19 +1,26 @@
 """Read-only discovery of local projects and their Markdown work items.
 
 The module deliberately keeps the boundary small: :func:`scan` reads Git's
-local metadata and the local ``.scratch`` issue tracker, and returns plain
-Python dictionaries.  It never starts Git, contacts a remote, or writes to the
+local metadata and the ``.scratch`` issue tracker, and returns plain Python
+dictionaries.  :mod:`tickets` picks the current version of each ticket with Git
+commands that only read.  Nothing here contacts a remote or writes to the
 checkout.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 import os
 import re
 from typing import Any, Iterable
 from urllib.parse import urlsplit
+
+if __package__:
+    from . import tickets
+else:
+    import tickets
 
 
 _TRIAGE_ROLES = {
@@ -24,6 +31,20 @@ _TRIAGE_ROLES = {
     "wontfix",
 }
 _SKIP_TYPES = {"research", "prototype", "grilling"}
+_CLOSED = {
+    "wontfix",
+    "resolved",
+    "done",
+    "complete",
+    "completed",
+    "closed",
+    "cancelled",
+    "canceled",
+    "duplicate",
+    "superseded",
+}
+_DROPPED = {"wontfix", "cancelled", "canceled", "duplicate", "superseded"}
+_WORKERS = 8
 _FIELD_RE = re.compile(
     r"^\s*(?:\*\*)?(?P<field>status|blocked\s+by|requires|type)"
     r"(?:\*\*)?\s*:\s*(?P<value>.*?)\s*$",
@@ -36,7 +57,13 @@ _NUMBER_RE = re.compile(r"(?<!\d)(?P<number>\d{1,4})(?!\d)")
 _METADATA_RE = re.compile(
     r"^\s*(?:\*\*)?(?:tags?|labels?|ado|priority)(?:\*\*)?\s*:", re.IGNORECASE
 )
+_GOAL_RE = re.compile(
+    r"^(?:\*\*(?:goal|outcome):?\*\*:?|#+\s*(?:the )?(?:goal|destination|outcome)s?\s*$)"
+    r"\s*(?P<goal>.+?)(?=\n\s*\n|^#|\Z)",
+    re.I | re.M | re.S,
+)
 _MAX_NOTES_LENGTH = 280
+_MAX_PURPOSE_LENGTH = 180
 
 _DISPLAY_NAMES = {
     "heron": "Heron",
@@ -98,9 +125,38 @@ def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
 
     candidates = _project_candidates(base)
     projects = _select_projects(candidates, base)
-    tasks, ticket_catalog = _tasks_for_projects(base, projects)
+    with ThreadPoolExecutor(_WORKERS) as pool:
+        boards = list(
+            pool.map(lambda p: tickets.read(base / p["path"], _finished), projects)
+        )
+    tasks: list[dict[str, Any]] = []
+    ticket_catalog: dict[tuple[str, str, str], dict[str, Any]] = {}
+    sources: dict[str, dict[str, Any]] = {}
+    for project, board in zip(projects, boards):
+        found, records, aside = _tasks_for_project(base, project, board)
+        tasks.extend(found)
+        ticket_catalog.update(records)
+        if records or aside:
+            sources[project["id"]] = {
+                "tickets": len(found),
+                "aside": aside,
+                "branch": board.branch,
+                "behind": board.behind,
+            }
     _resolve_dependencies(tasks, ticket_catalog)
-    return {"projects": projects, "tasks": tasks}
+    specs = {
+        base / project["path"] / name: text
+        for project, board in zip(projects, boards)
+        for name, text in board.files.items()
+        if not tickets.is_ticket(name)
+    }
+    return {
+        "projects": projects,
+        "tasks": tasks,
+        "efforts": _efforts(ticket_catalog, specs),
+        "closed": _closed(ticket_catalog),
+        "sources": sources,
+    }
 
 
 def _project_candidates(base: Path) -> list[dict[str, Any]]:
@@ -433,112 +489,185 @@ def _reflog_date(log: Path) -> str:
     return ""
 
 
-def _tasks_for_projects(
-    base: Path, projects: list[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
-    tasks: list[dict[str, Any]] = []
-    catalog: dict[tuple[str, str, str], dict[str, Any]] = {}
-    for project in projects:
-        project_path = base / project["path"]
-        project_tasks, project_catalog = _tasks_for_project(project_path, project)
-        tasks.extend(project_tasks)
-        catalog.update(project_catalog)
-    return tasks, catalog
-
-
 def _tasks_for_project(
-    project_path: Path, project: dict[str, Any]
-) -> tuple[list[dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]]]:
-    scratch = project_path / ".scratch"
-    if scratch.is_symlink() or not scratch.is_dir():
-        return [], {}
+    base: Path, project: dict[str, Any], board: tickets.Board
+) -> tuple[
+    list[dict[str, Any]], dict[tuple[str, str, str], dict[str, Any]], dict[str, int]
+]:
+    """Return open tickets, every known ticket and what was set aside."""
+
     tasks: list[dict[str, Any]] = []
     catalog: dict[tuple[str, str, str], dict[str, Any]] = {}
-    try:
-        feature_dirs = sorted(scratch.iterdir(), key=lambda item: item.name.casefold())
-    except OSError:
-        return [], {}
-    for feature_dir in feature_dirs:
-        if feature_dir.is_symlink() or not feature_dir.is_dir():
+    aside = {"questions": 0, "unnumbered": 0}
+    for ref in sorted(board.files, key=str.casefold):
+        if not tickets.is_ticket(ref):
             continue
-        issues = feature_dir / "issues"
-        if issues.is_symlink() or not issues.is_dir():
+        path = base / project["path"] / ref
+        text = board.files[ref]
+        ticket = _read_ticket(path, text)
+        if ticket is None:
+            # An index beside the tickets has no status of its own.
+            aside["unnumbered"] += bool(_ticket_fields(text).get("status"))
             continue
-        try:
-            files = sorted(issues.iterdir(), key=lambda item: item.name.casefold())
-        except OSError:
+        aside["questions"] += ticket["state"] == "unknown"
+        feature = path.parent.parent.name.lower()
+        number = ticket["number"]
+        task_id = f"local:{project['id']}/{feature}/{number}"
+        catalog[project["id"], feature, number] = {
+            "id": task_id,
+            "file": path,
+            "ref": ref,
+            "project": project["id"],
+            "feature": feature,
+            "number": number,
+            "title": ticket["title"],
+            "state": ticket["state"],
+            "dropped": ticket["role"] in _DROPPED,
+        }
+        if ticket["state"] != "active":
             continue
-        for path in files:
-            if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".md":
-                continue
-            ticket = _read_ticket(path)
-            if ticket is None:
-                continue
-            feature = feature_dir.name.lower()
-            number = ticket["number"]
-            task_id = f"local:{project['id']}/{feature}/{number}"
-            key = (project["id"], feature, number)
-            catalog[key] = {
-                "id": task_id,
-                "file": path,
-                "project": project["id"],
-                "feature": feature,
-                "number": number,
-                "title": ticket["title"],
-                "state": ticket["state"],
+        task = {
+            "id": task_id,
+            "project": project["id"],
+            "title": ticket["title"],
+            "notes": ticket["notes"],
+            "source": "local",
+            "ref": ref,
+            "role": ticket["role"],
+            "blockedBy": ticket["blocked_tokens"],
+            "requires": ticket["requires"],
+            "status": "blocked"
+            if ticket["role"] == "needs-info" or ticket["requires"]
+            else "todo",
+            "checklist": ticket["checklist"],
+            "_feature": feature,
+            "_number": number,
+        }
+        if ref in board.shared:
+            task["branch"] = board.branch
+        if ref in board.awaiting:
+            task["awaiting"] = board.awaiting[ref]
+        tasks.append(task)
+    return tasks, catalog, {key: n for key, n in aside.items() if n}
+
+
+def _closed(
+    catalog: dict[tuple[str, str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Name finished tickets, so a merged pull request can still claim them."""
+
+    return [
+        {
+            "id": record["id"],
+            "project": record["project"],
+            "title": record["title"],
+            "source": "local",
+            "ref": record["ref"],
+            "status": "todo",
+        }
+        for record in catalog.values()
+        if record["state"] == "completed" and not record["dropped"]
+    ]
+
+
+def _efforts(
+    catalog: dict[tuple[str, str, str], dict[str, Any]], specs: dict[Path, str]
+) -> list[dict[str, Any]]:
+    """Name each ticket folder and list what it has finished."""
+
+    folders: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for (project, feature, _), record in catalog.items():
+        folders.setdefault((project, feature), []).append(record)
+    efforts: list[dict[str, Any]] = []
+    for (project, feature), records in folders.items():
+        folder = records[0]["file"].parent.parent
+        text = next(
+            (specs[folder / name] for name in tickets.SPECS if folder / name in specs),
+            "",
+        )
+        efforts.append(
+            {
+                "id": f"local:{project}/{feature}",
+                "project": project,
+                "title": _ticket_title(text, feature) if text else "",
+                "goal": purpose(text),
+                "finished": [
+                    {
+                        "id": record["id"],
+                        "title": record["title"],
+                        **({"dropped": True} if record["dropped"] else {}),
+                    }
+                    for record in records
+                    if record["state"] == "completed"
+                ],
             }
-            if ticket["state"] != "active":
-                continue
-            tasks.append(
-                {
-                    "id": task_id,
-                    "project": project["id"],
-                    "title": ticket["title"],
-                    "notes": ticket["notes"],
-                    "source": "local",
-                    "ref": path.relative_to(project_path).as_posix(),
-                    "role": ticket["role"],
-                    "blockedBy": ticket["blocked_tokens"],
-                    "requires": ticket["requires"],
-                    "status": "blocked"
-                    if ticket["role"] == "needs-info" or ticket["requires"]
-                    else "todo",
-                    "checklist": ticket["checklist"],
-                    "_feature": feature,
-                    "_number": number,
-                }
-            )
-    return tasks, catalog
+        )
+    return efforts
 
 
-def _read_ticket(path: Path) -> dict[str, Any] | None:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
+def purpose(text: Any) -> str:
+    """Say what an effort is for, in its own first sentence or two."""
+
+    if not isinstance(text, str):
+        return ""
+    text = re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", text.replace("\r\n", "\n"))
+    text = re.sub(r"(?m)^\s*\d+[.)]\s.*$", "", text)
+    for source in (*(match["goal"] for match in _GOAL_RE.finditer(text)), text):
+        # Provenance and links back to a tracker say nothing about the work.
+        kept = [
+            block
+            for block in re.split(r"\n\s*\n", source)
+            if not re.search(r"https?://|^\W*(?:part of|state\b|closed on)", block, re.I)
+        ]
+        said = _ticket_notes("\n\n".join(kept))
+        if said:
+            return _first_sentences(said)
+    return ""
+
+
+def _first_sentences(text: str) -> str:
+    result = ""
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9“\"])", text):
+        if result and len(result) + len(sentence) > _MAX_PURPOSE_LENGTH:
+            break
+        result = f"{result} {sentence}".strip()
+    return result
+
+
+def _finished(text: str) -> bool:
+    return _ticket_state(text)[0] == "completed"
+
+
+def _ticket_state(text: str) -> tuple[str, str]:
+    """Return whether a ticket is open, and its triage role or closing status."""
+
     fields = _ticket_fields(text)
     status = _normalise_role(fields.get("status", ""))
-    ticket_type = fields.get("type", "").strip().strip("\"'").lower()
+    checklist = _ticket_checklist(text)
+    if status in _CLOSED or (checklist and all(item["done"] for item in checklist)):
+        return "completed", status
+    if fields.get("type", "").strip().strip("\"'").lower() in _SKIP_TYPES:
+        return "unknown", status
+    # An open ticket in words of its own still counts. It only lacks a triage.
+    if status not in _TRIAGE_ROLES:
+        status = "needs-info" if status == "blocked" else "needs-triage"
+    return "active", status
+
+
+def _read_ticket(path: Path, text: str) -> dict[str, Any] | None:
     number = _ticket_number(path)
     if number is None:
         return None
+    fields = _ticket_fields(text)
+    state, role = _ticket_state(text)
     title = _ticket_title(text, path.stem)
     checklist = _ticket_checklist(text)
     notes = _ticket_notes(text)
-    complete = bool(checklist) and all(item["done"] for item in checklist)
-    explicitly_closed = status in {"wontfix", "resolved", "done", "completed", "closed"}
-    valid_role = status in _TRIAGE_ROLES and status != "wontfix"
-    if explicitly_closed or complete:
-        state = "completed"
-    elif valid_role and ticket_type not in _SKIP_TYPES:
-        state = "active"
-    else:
-        state = "unknown"
     return {
         "number": number,
         "title": title,
         "notes": notes,
-        "role": status,
+        "role": role,
         "requires": fields.get("requires", ""),
         "blocked_tokens": _dependency_tokens(fields.get("blocked by", "")),
         "checklist": checklist,

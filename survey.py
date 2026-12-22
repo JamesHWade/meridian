@@ -9,7 +9,6 @@ finding is worth. This module only reports what is on disk.
 from __future__ import annotations
 
 import os
-import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,51 +17,22 @@ from typing import Any, Mapping
 
 if __package__:
     from . import roadmap
+    from .gitread import GitError as SurveyError
+    from .gitread import git as _git
 else:
     import roadmap
+    from gitread import GitError as SurveyError
+    from gitread import git as _git
 
 DAY = 86400
 WEEKS = 12
 IDLE_DAYS = 30
 MAX_LISTED = 12
 MAX_STAT = 400
-TIMEOUT = 20
 WORKERS = 8
 
 # Tickets under .scratch already appear in the game as tasks.
 _IGNORED = (".scratch/", ".DS_Store")
-
-
-class SurveyError(Exception):
-    """A checkout that could not be read this time."""
-
-
-def _git(path: Path, *args: str) -> str:
-    env = {
-        **os.environ,
-        "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_NO_LAZY_FETCH": "1",
-        # A checkout must resolve to its own repository, never to one that
-        # surrounds it or one the caller happens to be running inside.
-        "GIT_CEILING_DIRECTORIES": str(path.parent),
-        "LC_ALL": "C",
-    }
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(name, None)
-    try:
-        done = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-C", str(path), *args],
-            capture_output=True,
-            timeout=TIMEOUT,
-            env=env,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise SurveyError("Git did not answer") from exc
-    if done.returncode:
-        raise SurveyError("Git could not read this checkout")
-    return done.stdout.decode("utf-8", "replace")
 
 
 def _config(path: Path) -> tuple[str, bool]:

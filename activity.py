@@ -115,6 +115,8 @@ class Watch:
             # need their issue closures for tasks already in this portfolio.
             game = self.state.load_save()["game"] or {}
             tasks = {
+                # A fetch can close a ticket here before its merge is noticed.
+                **{t["id"]: t for t in portfolio.get("closed", [])},
                 **game.get("copies", {}),
                 **{t["id"]: t for t in portfolio["tasks"]},
             }

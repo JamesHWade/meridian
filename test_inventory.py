@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from inventory import scan
+from inventory import purpose, scan
 
 
 def _git_project(
@@ -363,3 +363,79 @@ def test_cross_project_requirements_keep_human_approval(tmp_path):
     check = tasks["local:kilnhouse/shell/02"]
     assert check["blockedBy"] == show["blockedBy"]
     assert "approval" in check["requires"]
+
+
+def test_scan_names_each_ticket_folder_and_keeps_what_it_finished(tmp_path):
+    project = _git_project(tmp_path, "heron")
+    _ticket(project, "move", "01-pack.md", "# 01: Pack\nStatus: done\n")
+    _ticket(project, "move", "02-lift.md", "# 02: Lift\nStatus: wontfix\n")
+    _ticket(project, "move", "03-unpack.md", "# 03: Unpack\nStatus: ready-for-agent\n")
+    _ticket(project, "past", "01-old.md", "# 01: Old\nStatus: done\n")
+    (project / ".scratch/move/spec.md").write_text(
+        "# Move the lab\n\nPart of [#4](https://github.com/a/b/issues/4).\n\n"
+        "## Goal\nEvery bench is [ready](x.md) by spring. It stays tidy.\n",
+        encoding="utf-8",
+    )
+
+    efforts = {effort["id"]: effort for effort in scan(tmp_path)["efforts"]}
+
+    assert efforts["local:heron/move"] == {
+        "id": "local:heron/move",
+        "project": "heron",
+        "title": "Move the lab",
+        "goal": "Every bench is ready by spring. It stays tidy.",
+        "finished": [
+            {"id": "local:heron/move/01", "title": "01: Pack"},
+            {"id": "local:heron/move/02", "title": "02: Lift", "dropped": True},
+        ],
+    }
+    # The last ticket to close still leaves proof that it did.
+    past = efforts["local:heron/past"]
+    assert (past["title"], past["goal"], len(past["finished"])) == ("", "", 1)
+
+
+def test_purpose_prefers_a_stated_goal_and_stays_short():
+    assert purpose("Intro.\n\n**Goal:** Ship it.\n\nMore.") == "Ship it."
+    assert purpose("# T\n\nReaders wait too long.") == "Readers wait too long."
+    assert purpose("Part of #4\n\nhttps://example.com/x\n\nReal words.") == "Real words."
+    assert purpose("One sentence here. " * 30).count("One sentence") < 12
+    assert purpose(None) == purpose("") == ""
+
+
+def test_scan_counts_open_tickets_in_any_words_and_reports_the_rest(
+    tmp_path: Path,
+) -> None:
+    project = _git_project(tmp_path, "rill")
+    bodies = {
+        "01-open.md": "# Open\n\nStatus: open\n",
+        "02-plain.md": "# Plain\n\nNo status line.\n",
+        "03-stuck.md": "# Stuck\n\nStatus: blocked\n",
+        "04-question.md": "# Question\n\nType: grilling\nStatus: open\n",
+        "05-copy.md": "# Copy\n\nStatus: duplicate\n",
+        "06-done.md": "# Done\n\nStatus: closed\n",
+        "README.md": "# Index\n\nHow these tickets work.\n",
+        "unnumbered.md": "# Unnumbered\n\nStatus: open\n",
+    }
+    for name, body in bodies.items():
+        _ticket(project, "loop", name, body)
+
+    result = scan(tmp_path)
+
+    assert {task["title"]: task["role"] for task in result["tasks"]} == {
+        "Open": "needs-triage",
+        "Plain": "needs-triage",
+        "Stuck": "needs-info",
+    }
+    assert result["sources"] == {
+        "rill": {
+            "tickets": 3,
+            "aside": {"questions": 1, "unnumbered": 1},
+            "branch": "",
+            "behind": 0,
+        }
+    }
+    assert [ticket["title"] for ticket in result["closed"]] == ["Done"]
+    assert result["efforts"][0]["finished"] == [
+        {"id": "local:rill/loop/05", "title": "Copy", "dropped": True},
+        {"id": "local:rill/loop/06", "title": "Done"},
+    ]

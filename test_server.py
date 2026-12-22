@@ -22,6 +22,7 @@ class FakeInventory:
                 {"id": "local", "name": "Local", "repo": ""},
             ],
             "tasks": [{"id": "local:alpha/one", "title": "One"}],
+            "efforts": [{"id": "local:alpha/move", "project": "alpha"}],
         }
 
 
@@ -41,6 +42,7 @@ class FakeGitHub:
             }
         return {
             "tasks": [{"id": "gh-1", "title": "Issue", "project": "alpha"}],
+            "efforts": [{"id": "gh-9", "project": "alpha"}],
             "errors": {},
             "fetched": ["alpha"],
             "truncated": [],
@@ -99,6 +101,7 @@ def test_inventory_is_cached_and_refresh_merges_github_tasks(running_server):
     assert inventory.calls == 1
     assert first["projects"][0]["id"] == "alpha"
     assert [task["id"] for task in first["tasks"]] == ["local:alpha/one"]
+    assert [effort["id"] for effort in first["efforts"]] == ["local:alpha/move"]
     assert headers["Cache-Control"] == "no-store"
 
     status, refreshed, _ = request(
@@ -113,6 +116,7 @@ def test_inventory_is_cached_and_refresh_merges_github_tasks(running_server):
     assert [project["id"] for project in github.calls[0]] == ["alpha"]
     assert {task["id"] for task in refreshed["tasks"]} == {"local:alpha/one", "gh-1"}
     assert refreshed["tasks"][-1]["project"] == "alpha"
+    assert [e["id"] for e in refreshed["efforts"]] == ["local:alpha/move", "gh-9"]
     assert refreshed["synced"]["alpha"].endswith("Z")
     assert (server.state.data / "github.json").exists()
 
