@@ -9,15 +9,20 @@ import subprocess
 import threading
 import time
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID
 
 if __package__:
-    from .t3_cli import T3CLI, T3Error
-    from .t3_projects import checkout, linked_projects
+    from . import skills
+    from .starts import Starts
+    from .t3_cli import T3CLI, T3Error, fingerprint
+    from .t3_projects import checkout, default_provider, linked_projects
 else:
-    from t3_cli import T3CLI, T3Error
-    from t3_projects import checkout, linked_projects
+    import skills
+    from starts import Starts
+    from t3_cli import T3CLI, T3Error, fingerprint
+    from t3_projects import checkout, default_provider, linked_projects
 
 
 # The model each provider opens on, with the provider a new session starts from
@@ -27,6 +32,16 @@ _DEFAULT_MODELS = {
     "antigravity": "gemini-4-neon",
     "codex": "gpt-6.3-astra",
 }
+# The option T3 uses for reasoning effort, by provider driver, and the levels to
+# offer when T3 hasn't said what a model supports. The first level in the browser
+# is always the provider's own default, which sends no option.
+_EFFORT = {
+    "claudeAgent": ("effort", ("low", "medium", "high", "xhigh", "max")),
+    "codex": ("reasoningEffort", ("low", "medium", "high", "xhigh")),
+    "antigravity": ("thought_level", ()),
+}
+_LEVELS = ("low", "medium", "high", "xhigh", "max")
+_MAX_WATCHED = 40
 
 
 def executable() -> Path | None:
@@ -200,20 +215,45 @@ def _probes(home: Path) -> dict[str, list[Mapping]]:
     return found
 
 
+def _levels(option: str, model: Mapping) -> list[str]:
+    """The effort levels T3 lists for one model. Some models have none."""
+    capabilities = model.get("capabilities")
+    listed = (
+        capabilities.get("optionDescriptors")
+        if isinstance(capabilities, Mapping)
+        else None
+    )
+    for item in listed if isinstance(listed, list) else []:
+        if isinstance(item, Mapping) and option and item.get("id") == option:
+            choices = item.get("options")
+            offered = [
+                choice.get("id")
+                for choice in (choices if isinstance(choices, list) else [])
+                if isinstance(choice, Mapping)
+            ]
+            return [level for level in _LEVELS if level in offered]
+    return []
+
+
 def _agents(home: Path) -> dict[str, dict]:
     """Describe each configured provider and its models, defaults first."""
     catalog = _catalog_models(home)
     probes = _probes(home)
     agents = {}
     for instance, driver in _drivers(home, catalog).items():
+        option, usual = _EFFORT.get(driver, ("", ()))
         models = {
             item["slug"]: {
                 "name": item["name"]
                 if isinstance(item.get("name"), str) and item["name"]
                 else item["slug"],
+                "efforts": _levels(option, item),
             }
             for item in probes.get(instance, [])
-        } or {slug: {"name": slug} for slug in catalog.get(driver, [])}
+        } or {
+            slug: {"name": slug, "efforts": list(usual)}
+            for slug in catalog.get(driver, [])
+        }
         preferred = _DEFAULT_MODELS.get(driver)
         agents[instance] = {
             "driver": driver,
@@ -231,7 +271,7 @@ def _agents(home: Path) -> dict[str, dict]:
 
 
 def _choices(home: Path) -> dict[str, dict]:
-    """What the browser needs to offer a provider and a model."""
+    """What the browser needs to offer a provider, a model and an effort."""
     agents = _agents(home)
     return {
         "models": {key: list(agent["models"]) for key, agent in agents.items()},
@@ -240,7 +280,89 @@ def _choices(home: Path) -> dict[str, dict]:
             for agent in agents.values()
             for slug, model in agent["models"].items()
         },
+        # The empty model stands for an ID typed by hand.
+        "efforts": {
+            key: {
+                "": list(_EFFORT[agent["driver"]][1]),
+                **{slug: model["efforts"] for slug, model in agent["models"].items()},
+            }
+            for key, agent in agents.items()
+            if agent["driver"] in _EFFORT
+        },
     }
+
+
+def _effort_option(home: Path, provider: object, model: object, effort: object) -> str:
+    if not effort:
+        return ""
+    agent = _agents(home).get(provider, {})
+    option, usual = _EFFORT.get(agent.get("driver"), ("", ()))
+    known = agent.get("models", {}).get(model)
+    if effort not in (known["efforts"] if known else usual):
+        raise ValueError("Choose an effort level this model supports.")
+    return f"{option}={effort}"
+
+
+def _agent_home(home: Path, provider: object) -> str:
+    """A provider can keep its settings and skills in a folder of its own."""
+    config = dict(_provider_instances(home) or []).get(provider)
+    config = config.get("config") if isinstance(config, Mapping) else None
+    folder = config.get("homePath") if isinstance(config, Mapping) else None
+    return folder if isinstance(folder, str) else ""
+
+
+def _skills_off(home: Path, project_id: str) -> set[str]:
+    """Skills turned off in T3, for every project or for this one."""
+    settings = _read_json(home / "userdata/settings.json")
+    settings = settings if isinstance(settings, Mapping) else {}
+    everywhere = settings.get("disabledSkills")
+    names = everywhere if isinstance(everywhere, list) else []
+    off = {name.lower() for name in names if isinstance(name, str)}
+    for key in ("projectSettingsOverrides", project_id, "disabledSkills"):
+        settings = settings.get(key)
+        if not isinstance(settings, Mapping):
+            return off
+    for name, disabled in settings.items():
+        (off.add if disabled else off.discard)(name.lower())
+    return off
+
+
+def _states(
+    cli: T3CLI, links: Mapping[str, tuple[str, bool]], wanted: object
+) -> dict[str, dict]:
+    """Report on known threads. An unreadable project is left out, not guessed."""
+    if not isinstance(wanted, list) or len(wanted) > _MAX_WATCHED:
+        raise ValueError(f"Watch at most {_MAX_WATCHED} sessions.")
+    asked: dict[str, set[str]] = {}
+    for item in wanted:
+        project = item.get("project") if isinstance(item, Mapping) else None
+        thread = item.get("thread") if isinstance(item, Mapping) else None
+        if isinstance(project, str) and isinstance(thread, str) and project in links:
+            asked.setdefault(project, set()).add(thread)
+
+    def read(project: str) -> dict[str, dict]:
+        project_id = links[project][0]
+        try:
+            rows = cli.list_threads(project_id)
+        except T3Error:
+            return {}
+        found = {row["id"]: row for row in rows if row["projectId"] == project_id}
+        return {
+            thread: {
+                key: found[thread].get(key)
+                for key in ("status", "waiting", "updatedAt", "branch", "pull")
+            }
+            if thread in found
+            else {"missing": True}
+            for thread in asked[project]
+        }
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {
+            thread: state
+            for states in pool.map(read, asked)
+            for thread, state in states.items()
+        }
 
 
 class Sessions:
@@ -251,6 +373,8 @@ class Sessions:
         )
         self._launch_lock = threading.Lock()
         self._child = None
+        self.starts = Starts()
+        self._library = skills.Library()
 
     def _launch(self, program: Path) -> None:
         # T3 opens its own paired browser window. No pairing secrets pass through
@@ -292,8 +416,27 @@ class Sessions:
                 time.sleep(0.25)
             raise T3Error("T3 Code is not ready. Check T3, then refresh Sessions.")
 
+    def _skills(self, project_id: str, path: Path, provider: object) -> dict:
+        """What this provider can use here. No agent means T3 has no way in."""
+        provider = provider or default_provider(self.home, project_id)
+        drivers = _drivers(self.home, _catalog_models(self.home))
+        driver = drivers.get(provider) if isinstance(provider, str) else None
+        if driver not in skills.AGENTS:
+            return {"agent": "", "skills": []}
+        home, off = _agent_home(self.home, provider), _skills_off(self.home, project_id)
+        return {
+            "agent": driver,
+            "skills": self._library.skills(driver, path, home, off),
+        }
+
     def request(self, body: dict, projects: list[dict]) -> dict:
         action = body.get("action")
+        # These read Meridian's own record, so they work while T3 is closed.
+        if action == "started":
+            return {"starts": self.starts.waiting()}
+        if action == "filed":
+            self.starts.file(body.get("task"), body.get("thread"))
+            return {"filed": True}
         program = executable()
         if action == "launch" and program:
             self._launch(program)
@@ -311,6 +454,9 @@ class Sessions:
                 "defaults": [key for key, (_, has_model) in links.items() if has_model],
                 **_choices(self.home),
             }
+        if action == "states":
+            cli = T3CLI(program, self.home)
+            return {"threads": _states(cli, links, body.get("threads"))}
 
         project = body.get("project")
         path = checkout(self.root, projects, project)
@@ -322,13 +468,40 @@ class Sessions:
         if project not in links:
             raise ValueError("Add this checkout to T3 Code first.")
         project_id, _ = links[project]
+        if action == "skills":
+            return self._skills(project_id, path, body.get("provider"))
+        if action in ("start", "check"):
+            message = body.get("message")
+            brief = fingerprint(message)
+        if action == "check":
+            return self.starts.check(
+                body.get("task"),
+                body.get("since"),
+                lambda since: cli.find_start(project_id, brief, since),
+            )
         if action == "start":
-            return cli.start(
-                project_id,
-                body.get("message"),
-                body.get("worktree"),
-                body.get("provider", ""),
-                body.get("model", ""),
+            if chosen := body.get("skills"):
+                found = self._skills(project_id, path, body.get("provider"))["skills"]
+                skills.check(chosen, found, message, body.get("worktree"))
+            return self.starts.run(
+                body.get("task"),
+                body.get("mode"),
+                project,
+                lambda: cli.start(
+                    project_id,
+                    message,
+                    body.get("worktree"),
+                    body.get("provider", ""),
+                    body.get("model", ""),
+                    _effort_option(
+                        self.home,
+                        body.get("provider"),
+                        body.get("model"),
+                        body.get("effort"),
+                    ),
+                ),
+                lambda since: cli.find_start(project_id, brief, since),
+                body.get("again") is True,
             )
         if action not in ("list", "show", "send", "dispatch"):
             raise ValueError("Unknown session action.")

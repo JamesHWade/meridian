@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 
 class T3Error(RuntimeError):
     """A T3 failure suitable for showing in the browser."""
+
+
+class T3Timeout(T3Error):
+    """T3 did not answer in time. It may still do what was asked."""
 
 
 def _text(value) -> str:
@@ -21,6 +27,35 @@ def _id(value: str, name: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:%-]{0,127}", _text(value)):
         raise ValueError(f"Invalid T3 {name}.")
     return value
+
+
+def fingerprint(message: object) -> str:
+    """Recognize a brief later without keeping it."""
+    return hashlib.sha256(_text(message).strip().encode()).hexdigest()
+
+
+def _time(raw: dict) -> float:
+    try:
+        return datetime.fromisoformat(_text(raw.get("createdAt"))).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _pull(raw: dict) -> dict | None:
+    """The pull request to look at: the newest open one, or else the newest."""
+    rows = raw.get("pullRequests")
+    found = [
+        {"number": row["number"], "url": row["url"], "state": _text(row.get("state"))}
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and type(row.get("number")) is int
+        and re.fullmatch(
+            r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", _text(row.get("url"))
+        )
+    ]
+    return max(
+        found, key=lambda row: (row["state"] == "open", row["number"]), default=None
+    )
 
 
 def _thread(raw: dict) -> dict:
@@ -41,6 +76,7 @@ def _thread(raw: dict) -> dict:
         "mode": _text(raw.get("runtimeMode")),
         "branch": _text(raw.get("branch")),
         "worktree": _text(raw.get("worktreePath")),
+        "pull": _pull(raw),
     }
 
 
@@ -61,7 +97,7 @@ class T3CLI:
                 timeout=30,
             )
         except subprocess.TimeoutExpired as exc:
-            raise T3Error(f"{operation} timed out.") from exc
+            raise T3Timeout(f"{operation} timed out.") from exc
         except (OSError, UnicodeError) as exc:
             raise T3Error(f"Could not run {operation}.") from exc
         if result.returncode:
@@ -116,6 +152,7 @@ class T3CLI:
         worktree: bool,
         provider: str = "",
         model: str = "",
+        option: str = "",
     ) -> dict:
         if type(worktree) is not bool:
             raise ValueError("Choose a workspace for the session.")
@@ -131,6 +168,8 @@ class T3CLI:
                     _id(model, "model"),
                 ]
             )
+            if option:
+                args.extend(["--option", option])
         data = self._json("start", *args, message=message)
         if (
             not _text(data.get("threadId"))
@@ -138,6 +177,27 @@ class T3CLI:
         ):
             raise T3Error("T3 did not confirm the new session.")
         return {"id": data["threadId"], "delivery": "started"}
+
+    def find_start(self, project_id: str, brief: str, since: float) -> str | None:
+        """Find a session that began although T3 never confirmed the start.
+
+        `brief` is the fingerprint of its first message.
+        """
+        for row in self._json("list", "--project", _id(project_id, "project ID")):
+            thread = _thread(row)
+            if thread["projectId"] != project_id or _time(row) < since - 1:
+                continue
+            thread_id = _id(thread["id"], "thread ID")
+            said = self._json("show", thread_id, "--messages", "20")
+            messages = said.get("messages")
+            if any(
+                isinstance(item, dict)
+                and item.get("role") == "user"
+                and fingerprint(item.get("text")) == brief
+                for item in (messages if isinstance(messages, list) else [])
+            ):
+                return thread_id
+        return None
 
     def send(self, thread_id: str, message: str) -> dict:
         data = self._json("send", _id(thread_id, "thread ID"), "-", message=message)
