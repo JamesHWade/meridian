@@ -204,7 +204,7 @@ def test_models_map_configured_instance_ids_to_driver_catalog(tmp_path: Path):
         encoding="utf-8",
     )
 
-    assert sessions._models(home) == {
+    assert sessions._choices(home)["models"] == {
         "codex": ["gpt-current"],
         "codex-work": ["gpt-current"],
         "local": [],
@@ -225,10 +225,10 @@ def test_models_fall_back_to_manifest_when_instance_config_is_unavailable(
         encoding="utf-8",
     )
 
-    assert sessions._models(home) == {"codex": ["gpt-current"]}
+    assert sessions._choices(home)["models"] == {"codex": ["gpt-current"]}
 
     (data / "settings.json").write_text("not-json", encoding="utf-8")
-    assert sessions._models(home) == {"codex": ["gpt-current"]}
+    assert sessions._choices(home)["models"] == {"codex": ["gpt-current"]}
 
 
 def test_models_can_recover_from_current_models_with_provider_catalog(
@@ -259,7 +259,93 @@ def test_models_can_recover_from_current_models_with_provider_catalog(
         encoding="utf-8",
     )
 
-    assert sessions._models(home) == {"codex-alt": ["current"]}
+    assert sessions._choices(home)["models"] == {"codex-alt": ["current"]}
+
+
+def write_home(
+    home: Path, drivers: dict[str, str], current: dict[str, list[str]]
+) -> None:
+    data = home / "userdata"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "settings.json").write_text(
+        json.dumps(
+            {"providerInstances": {k: {"driver": v} for k, v in drivers.items()}}
+        ),
+        encoding="utf-8",
+    )
+    (data / "model-manifest.json").write_text(
+        json.dumps({"manifest": {"currentModels": current}}), encoding="utf-8"
+    )
+
+
+def write_probe(home: Path, instance: str, models: object) -> None:
+    (home / "caches").mkdir(parents=True, exist_ok=True)
+    (home / "caches" / f"{instance}.json").write_text(
+        json.dumps(
+            {"instanceId": instance, "auth": {"email": "me@x.test"}, "models": models}
+        ),
+        encoding="utf-8",
+    )
+
+
+def probed(slug: str, **rest) -> dict:
+    return {"slug": slug, "name": slug.title(), **rest}
+
+
+def test_each_provider_opens_on_its_preferred_model(tmp_path: Path):
+    write_home(
+        tmp_path,
+        {"cursor": "cursor", "codex": "codex", "antigravity": "antigravity"}
+        | {"claudeAgent": "claudeAgent"},
+        {
+            "codex": ["gpt-7", "gpt-6.3-astra"],
+            "claudeAgent": ["claude-fable-5-2", "claude-opus-5-6"],
+            "antigravity": ["gemini-4-carbon"],
+        },
+    )
+    write_probe(
+        tmp_path,
+        "antigravity",
+        [probed("gemini-4-carbon", isDefault=True), probed("gemini-4-neon")],
+    )
+    models = sessions._choices(tmp_path)["models"]
+    assert list(models) == ["claudeAgent", "antigravity", "codex", "cursor"]
+    assert [ids[0] for ids in models.values() if ids] == [
+        "claude-opus-5-6",
+        "gemini-4-neon",
+        "gpt-6.3-astra",
+    ]
+
+
+def test_live_provider_reports_replace_the_manifest(tmp_path: Path):
+    write_home(
+        tmp_path,
+        {"antigravity": "antigravity", "codex": "codex"},
+        {"antigravity": ["gemini-4-carbon"], "codex": ["gpt-current"]},
+    )
+    write_probe(
+        tmp_path,
+        "antigravity",
+        [
+            probed("planner"),
+            probed("old", isLegacy=True),
+            {"name": "No slug"},
+            "nonsense",
+            probed("star", isDefault=True),
+        ],
+    )
+    write_probe(tmp_path, "codex", [])  # A failed probe reports no models.
+    write_probe(tmp_path, "disabled", [probed("hidden")])
+    (tmp_path / "caches" / "broken.json").write_text("not-json", encoding="utf-8")
+
+    choices = sessions._choices(tmp_path)
+    # T3's own default leads when the preferred model isn't offered.
+    assert choices["models"] == {
+        "antigravity": ["star", "planner"],
+        "codex": ["gpt-current"],
+    }
+    assert choices["names"]["star"] == "Star"
+    assert "me@x.test" not in json.dumps(choices)
 
 
 def write_runtime(

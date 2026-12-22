@@ -79,7 +79,10 @@ test('pending questions take precedence over running status', () => {
 test('new sessions use the project default or a matching provider and model', () => {
   const models = { claudeAgent: ['opus', 'sonnet'], codex: ['astra'] }
   assert.deepEqual(agentSelection(models, true), { provider: '', model: '', choices: [] })
-  assert.equal(agentSelection(models, false).model, 'astra')
+  assert.deepEqual(agentSelection(models, false), {
+    provider: 'claudeAgent', model: 'opus', choices: ['opus', 'sonnet'],
+  })
+  assert.equal(agentSelection(models, false, { provider: 'codex' }).model, 'astra')
   assert.deepEqual(agentSelection(models, true, { provider: 'claudeAgent' }), {
     provider: 'claudeAgent', model: 'opus', choices: ['opus', 'sonnet'],
   })

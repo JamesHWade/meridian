@@ -20,6 +20,15 @@ else:
     from t3_projects import checkout, linked_projects
 
 
+# The model each provider opens on, with the provider a new session starts from
+# first. If T3 stops offering one of these, that provider's own default is used.
+_DEFAULT_MODELS = {
+    "claudeAgent": "claude-opus-5-6",
+    "antigravity": "gemini-4-neon",
+    "codex": "gpt-6.3-astra",
+}
+
+
 def executable() -> Path | None:
     """The Finder launcher has a narrower PATH than a login shell."""
     cached = Path(__file__).parent / ".cache" / "t3" / "0.1.17" / "t3"
@@ -146,14 +155,13 @@ def _provider_instances(home: Path) -> list[tuple[str, object]] | None:
     return None
 
 
-def _models(home: Path) -> dict[str, list[str]]:
-    """Offer model IDs under T3's configured provider-instance IDs."""
-    catalog = _catalog_models(home)
+def _drivers(home: Path, catalog: Mapping[str, list[str]]) -> dict[str, str]:
+    """Map T3's configured provider-instance IDs to the driver behind each."""
     instances = _provider_instances(home)
     if not instances:
-        return catalog
+        return {driver: driver for driver in catalog}
 
-    result: dict[str, list[str]] = {}
+    result: dict[str, str] = {}
     for instance_id, value in instances:
         if not isinstance(value, Mapping) or value.get("enabled") is False:
             continue
@@ -161,8 +169,78 @@ def _models(home: Path) -> dict[str, list[str]]:
         if not isinstance(driver, str) or not driver:
             driver = instance_id if instance_id in catalog else ""
         if driver:
-            result[instance_id] = catalog.get(driver, [])
+            result[instance_id] = driver
     return result
+
+
+def _probes(home: Path) -> dict[str, list[Mapping]]:
+    """Read the models each signed-in provider last reported to T3.
+
+    These lists include models that T3's published manifest leaves out. The same
+    files hold account details, so take only the models.
+    """
+    found = {}
+    for path in sorted((home / "caches").glob("*.json")):
+        probe = _read_json(path)
+        if not isinstance(probe, Mapping) or not isinstance(probe.get("models"), list):
+            continue
+        instance = probe.get("instanceId")
+        if isinstance(instance, str) and instance:
+            models = [
+                item
+                for item in probe["models"]
+                if isinstance(item, Mapping)
+                and isinstance(item.get("slug"), str)
+                and item["slug"]
+                and item.get("isLegacy") is not True
+            ]
+            found[instance] = sorted(
+                models, key=lambda item: item.get("isDefault") is not True
+            )
+    return found
+
+
+def _agents(home: Path) -> dict[str, dict]:
+    """Describe each configured provider and its models, defaults first."""
+    catalog = _catalog_models(home)
+    probes = _probes(home)
+    agents = {}
+    for instance, driver in _drivers(home, catalog).items():
+        models = {
+            item["slug"]: {
+                "name": item["name"]
+                if isinstance(item.get("name"), str) and item["name"]
+                else item["slug"],
+            }
+            for item in probes.get(instance, [])
+        } or {slug: {"name": slug} for slug in catalog.get(driver, [])}
+        preferred = _DEFAULT_MODELS.get(driver)
+        agents[instance] = {
+            "driver": driver,
+            "models": dict(sorted(models.items(), key=lambda m: m[0] != preferred)),
+        }
+    order = list(_DEFAULT_MODELS)
+    return dict(
+        sorted(
+            agents.items(),
+            key=lambda agent: order.index(agent[1]["driver"])
+            if agent[1]["driver"] in order
+            else len(order),
+        )
+    )
+
+
+def _choices(home: Path) -> dict[str, dict]:
+    """What the browser needs to offer a provider and a model."""
+    agents = _agents(home)
+    return {
+        "models": {key: list(agent["models"]) for key, agent in agents.items()},
+        "names": {
+            slug: model["name"]
+            for agent in agents.values()
+            for slug, model in agent["models"].items()
+        },
+    }
 
 
 class Sessions:
@@ -231,7 +309,7 @@ class Sessions:
                 **runtime,
                 "linked": list(links),
                 "defaults": [key for key, (_, has_model) in links.items() if has_model],
-                "models": _models(self.home),
+                **_choices(self.home),
             }
 
         project = body.get("project")
