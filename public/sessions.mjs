@@ -10,10 +10,11 @@ const providerNames = new Map([
   ['opencode', 'OpenCode'],
 ])
 
+// The server lists the preferred provider first, and each provider's preferred
+// model first.
 export function agentSelection(models, hasDefault, saved = {}) {
   const providers = Object.keys(models)
-  const first = providers.includes('codex') ? 'codex' : providers[0]
-  const provider = saved.provider ?? (hasDefault ? '' : first || 'codex')
+  const provider = saved.provider ?? (hasDefault ? '' : providers[0] || 'claudeAgent')
   const choices = providers.includes(provider) ? models[provider] : []
   return { provider, choices, model: saved.model ?? choices[0] ?? '' }
 }
@@ -143,6 +144,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     note.classList.toggle('due', error)
   }
   const connected = () => host?.state === 'ready'
+  const modelName = (id) => host.names?.[id] || id
   const linked = () => connected() && host.linked.includes(current.id)
   const stateOf = (thread) =>
     `<span class="threadStatus ${thread.waiting ? 'waiting' : esc(thread.status)}">${esc(sessionStatus(thread))}</span>`
@@ -208,7 +210,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
     const scroll = box.scrollTop
     detail = result
     $('.threadHead').innerHTML = `<div><h3>${esc(t.title)}</h3>
-      <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, t.model, t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}`
+      <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}`
     box.innerHTML =
       result.messages
         .map(
@@ -242,7 +244,7 @@ export function openSessions(root, { projects, project, suggested, draft, taskId
       const custom = !items.includes(value) && !(allowDefault && !value)
       const label = name === 'provider' ? 'Provider' : 'Model'
       const options = items.map((id) => {
-        const title = name === 'provider' ? providerNames.get(id) || id : id
+        const title = name === 'provider' ? providerNames.get(id) || id : modelName(id)
         return `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(title)}</option>`
       })
       return `<label>${label}<select data-field="${name}">
