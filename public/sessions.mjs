@@ -287,7 +287,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
         ${back && envoy.mode === 'scout' ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
         ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
-        ${button('aside', 'Set aside', 'text')}</div>`,
+        ${button('aside', 'Detach session', 'text')}</div>`,
       )
       actions = { envoy, report, checks, thread: t }
     }
@@ -550,7 +550,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     }
     if (action === 'aside' && actions) {
       handoff.aside(actions.envoy.id)
-      report('Set aside. The session stays in T3.')
+      report('Session detached. The task stays open; the session stays in T3.')
       return change()
     }
     if ((action === 'build' || action === 'second') && actions) {

@@ -20,8 +20,8 @@ import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
-import { applySurvey, frontier, lights, realmLight, waive } from './upkeep.mjs'
-import { count, evidence, kinds } from './errands.mjs'
+import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, realmLight, unwaive, waive, waivedList } from './upkeep.mjs'
+import { count, evidenceItems, kinds } from './errands.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
@@ -446,10 +446,43 @@ async function scout(ids) {
   scouting = null
 }
 
+function announceCleared(cleared, landed, prior = null) {
+  const gold = cleared.reduce((sum, e) => sum + e.gold, 0)
+  const lifted = cleared.filter((e) => e.errand === 'quiet')
+  const [star] = lifted.length ? lifted : cleared
+  sound.play(lifted.length ? 'mistLift' : 'errand', { gold })
+  for (const id of new Set(cleared.map((e) => e.project))) {
+    const liftedCity = lifted.some((e) => e.project === id)
+    celebrate(id, cleared.filter((e) => e.project === id).reduce((sum, e) => sum + e.gold, 0), {
+      label: liftedCity ? 'Mist lifted' : '',
+      grand: liftedCity,
+    })
+  }
+  const text = lifted.length
+    ? 'The mist lifts from ' +
+      (lifted.length > 1 ? count(lifted.length, 'city', 'cities') : projectName(star.project))
+    : cleared.length > 1
+      ? count(cleared.length, 'errand') + ' cleared'
+      : projectName(star.project) + ' · ' + star.title
+  const others = lifted.length ? cleared.length - lifted.length : 0
+  const away = !game.pins[game.region].includes(star.project)
+  const action = landed.length
+    ? button('explore', 'Explore ' + islands[landed[0]].name, 'small')
+    : away
+      ? button('locate', 'Show me', 'small', star.project)
+      : ''
+  notify(
+    text + (others ? ' · ' + count(others, 'more errand') : '') + ' · +' + gold + ' gold',
+    action + (prior ? button('undo', 'Undo', 'text') : ''),
+    prior,
+    remark(lifted.length ? 'lifted' : 'errand:' + star.errand),
+  )
+}
+
 // Turn a survey into errands, bounties and mist. This changes the save, so it
 // waits for the same quiet moments as GitHub activity.
-function reckon(force = false) {
-  if (!survey || !(force || settled())) return []
+function reckon(force = false, { announce = true } = {}) {
+  if (!survey || !(force || settled())) return announce ? [] : { cleared: [], landed: [] }
   const { posted, cleared, changed } = applySurvey(game, survey, projects, watch.viewer)
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -460,42 +493,15 @@ function reckon(force = false) {
   else recalculate()
   renderWorld()
   town?.refresh(tasks, projects)
-  if (cleared.length) {
-    const gold = cleared.reduce((sum, e) => sum + e.gold, 0)
-    const lifted = cleared.filter((e) => e.errand === 'quiet')
-    const [star] = lifted.length ? lifted : cleared
-    sound.play(lifted.length ? 'mistLift' : 'errand', { gold })
-    for (const id of new Set(cleared.map((e) => e.project))) {
-      const liftedCity = lifted.some((e) => e.project === id)
-      celebrate(id, cleared.filter((e) => e.project === id).reduce((sum, e) => sum + e.gold, 0), {
-        label: liftedCity ? 'Mist lifted' : '',
-        grand: liftedCity,
-      })
-    }
-    const text = lifted.length
-      ? 'The mist lifts from ' +
-        (lifted.length > 1 ? count(lifted.length, 'city', 'cities') : projectName(star.project))
-      : cleared.length > 1
-        ? count(cleared.length, 'errand') + ' cleared'
-        : projectName(star.project) + ' · ' + star.title
-    const others = lifted.length ? cleared.length - lifted.length : 0
-    const away = !game.pins[game.region].includes(star.project)
-    notify(
-      text + (others ? ' · ' + count(others, 'more errand') : '') + ' · +' + gold + ' gold',
-      landed.length
-        ? button('explore', 'Explore ' + islands[landed[0]].name, 'small')
-        : away
-          ? button('locate', 'Show me', 'small', star.project)
-          : '',
-      null,
-      remark(lifted.length ? 'lifted' : 'errand:' + star.errand),
-    )
-  } else if (posted.length > 3)
-    notify(
-      count(posted.length, 'errand') + ' found in your repositories',
-      button('needs', 'See them', 'small'),
-    )
-  return cleared
+  if (announce) {
+    if (cleared.length) announceCleared(cleared, landed)
+    else if (posted.length > 3)
+      notify(
+        count(posted.length, 'errand') + ' found in your repositories',
+        button('needs', 'See them', 'small'),
+      )
+  }
+  return announce ? cleared : { cleared, landed }
 }
 
 // Another window may have moved the game on. Pick up where it left off.
@@ -566,13 +572,13 @@ async function hail() {
 
 // The tie between a T3 session and the task it was given.
 function handoffFor(task) {
-  const guest = (t) => ({ guest: !!light.get(t.project)?.guest })
+  const options = (t) => ({ guest: !!light.get(t.project)?.guest, kept: keptOf(game, t.id) })
   const jobOf = (t, mode, briefs) => {
     const { lane, why } = handoff(t)
     return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree: !isErrand(t) || t.kind === 'quiet' }
   }
-  const build = (t) => sessionBrief(t, projects, tasks, survey, guest(t))
-  const scoutable = (t) => scoutBrief({ ...t, memo: '' }, projects, tasks, survey)
+  const build = (t) => sessionBrief(t, projects, tasks, survey, options(t))
+  const scoutable = (t) => scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options(t))
   return {
     job: task && jobOf(task, handoff(task).lane === 'scout' ? 'scout' : 'build', { build: build(task), scout: scoutable(task) }),
     last: (id) => game.envoys?.[id]?.thread,
@@ -644,6 +650,14 @@ function deskPage() {
     project: projectName(e.project),
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
+    reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
+    check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer) : null),
+    resurvey: isErrand(e.task) ? () => scout([e.project]) : null,
+    complete: () => toggle(tasks.get(e.id), { stayDesk: true }),
+    verify: () => verifyErrand(e.id),
+    keepComplete: () => keepErrand(e.id, null),
+    keepOne: (key) => keepErrand(e.id, [key]),
+    waiveErrand: () => waiveErrand(e.id),
     sent(delivery) {
       const next = nextOnDesk(e.id)
       resent.set(e.thread, Date.now())
@@ -1936,12 +1950,21 @@ function upkeep(p) {
   }</div>${R.spark(city?.weeks)}${R.rhythmPicker(p.id, l, option)}</div>`
   if (city?.error) return standing + `<p class="subtle">${esc(city.error)}. Its errands are on hold.</p>`
   const list = sorted.filter((t) => isErrand(t) && t.project === p.id)
+  const kept = waivedList(game, p.id)
+  const keptHtml = kept.length
+    ? `<details class="extras waivedBox"><summary>Left alone (${kept.length})</summary><ul class="waivedList">${kept
+        .map(
+          (w) =>
+            `<li><span>${esc(w.label)}</span>${button('unwaive', 'Watch again', 'text', w.key ? w.id + '|' + w.key : w.id)}</li>`,
+        )
+        .join('')}</ul></details>`
+    : ''
   if (list.length)
-    return `${standing}<div class="errands">${list.map((t) => R.errandCard(t, game.plan.includes(t.id), G.reward(game, t), button, esc)).join('')}</div>`
+    return `${standing}<div class="errands">${list.map((t) => R.errandCard(t, game.plan.includes(t.id), G.reward(game, t), button, esc)).join('')}</div>${keptHtml}`
   if (l.stage === 'resting')
-    return standing + '<p class="subtle">A resting city posts no errands and sends no tribute.</p>'
-  if (!locationOf(p.id)) return standing + '<p class="subtle">Settle this project on a map to post its errands.</p>'
-  return standing + `<p class="contented">${i('check', 17)}The streets are swept and the letters are sent.</p>`
+    return standing + '<p class="subtle">A resting city posts no errands and sends no tribute.</p>' + keptHtml
+  if (!locationOf(p.id)) return standing + '<p class="subtle">Settle this project on a map to post its errands.</p>' + keptHtml
+  return standing + `<p class="contented">${i('check', 17)}The streets are swept and the letters are sent.</p>${keptHtml}`
 }
 function matches(t) {
   const s = t.status
@@ -2021,7 +2044,7 @@ function handoffNote(t) {
   const envoy = envoyOf(t.id)
   if (envoy)
     return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
-      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Set aside', 'text', t.id)}</div>`
+      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open and the session stays in T3.')}</div>`
   if (!canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
@@ -2085,31 +2108,57 @@ function planPage(key, id) {
 }
 
 function errandPage(t) {
-  const kind = kinds[t.kind]
   const done = t.status === 'done'
   const planned = game.plan.includes(t.id)
-  const seen = evidence(t.kind, survey?.cities[t.project])
+  const kept = keptOf(game, t.id)
+  const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer) : null
+  const { items, extra } = evidenceItems(t.kind, survey?.cities[t.project], Date.now(), kept)
   const parts = G.payout(game, t)
   const ideas = sorted
     .filter((x) => x.project === t.project && active(x) && !isErrand(x) && x.status !== 'blocked')
     .slice(0, 3)
+  const gold = G.reward(game, t)
+  const goldText = gold ? ` · +${gold} gold` : ''
+  const closeout = check?.ready
+    ? row(
+        button('verify-errand', i('check', 16) + 'Complete' + goldText, 'gold', t.id),
+        check.canKeep && check.remainingCount > 0
+          ? button('keep-all', 'Keep remaining & complete', 'secondary', t.id)
+          : '',
+      )
+    : check?.removed > 0 && check.canKeep
+      ? row(button('keep-all', 'Keep remaining & complete' + goldText, 'gold', t.id))
+      : ''
   page(
     t.title,
     `<div class="standing">${R.errandBadge(t.kind, done)}<p>${esc(t.notes)}</p>
-      ${done ? '' : `<span class="bounty" title="${esc(parts.map(([k, v]) => k + ' ' + v).join(' + '))}">+${G.reward(game, t)}${coin}</span>`}</div>
+      ${done ? '' : `<span class="bounty" title="${esc(parts.map(([k, v]) => k + ' ' + v).join(' + '))}">+${gold}${coin}</span>`}</div>
     ${
       done
         ? '<p>Done. The city thanks you.</p>'
-        : `${envoyOf(t.id) ? handoffNote(t) : ''}${row(
-            button('copy', i('copy', 16) + 'Copy brief', 'gold', t.id),
+        : `${envoyOf(t.id) ? handoffNote(t) : ''}${closeout}${row(
+            button('copy', i('copy', 16) + 'Copy brief', closeout ? 'secondary' : 'gold', t.id),
             envoyOf(t.id) ? '' : dispatchButton(t),
             button('check', i('search', 16) + (scouting ? 'Looking…' : 'Check now'), 'secondary', t.id),
             button(planned ? 'unplan' : 'plan', i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'), 'secondary', t.id),
           )}
       ${ideas.length && t.kind === 'quiet' ? `<h3>Somewhere to start</h3>${ideas.map((x) => taskRow(x)).join('')}` : ''}
-      ${seen.length ? `<h3>What the surveyor saw</h3><ul class="evidence">${seen.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
-      <h3>How it clears</h3><p>${esc(t.clears)} There is nothing to tick. Meridian reads the repository when you come back to this window and pays you then.</p>
-      ${row(focusButton(t), button('city', 'Go to project', 'text', t.project), button('waive', 'Leave it be', 'text', t.id))}`
+      ${
+        items.length
+          ? `<h3>What the surveyor saw</h3><ul class="evidence">${items
+              .map(
+                (item) =>
+                  `<li><span>${esc(item.text)}</span>${
+                    item.key && check?.canKeep
+                      ? button('keep', 'Keep', 'text', t.id + '|' + item.key, 'Leave this item alone in future surveys')
+                      : ''
+                  }</li>`,
+              )
+              .join('')}${extra ? `<li class="subtle">and ${extra} more</li>` : ''}</ul>`
+          : ''
+      }
+      <h3>How it clears</h3><p>${esc(t.clears)} Meridian reads the repository when you come back to this window and pays you once Git confirms the work.${check?.canKeep ? ' Use Keep on any item you mean to keep so it does not come back.' : ''}</p>
+      ${row(focusButton(t), button('city', 'Go to project', 'text', t.project), button('waive', check?.canKeep ? 'Leave these be' : 'Leave it be', 'text', t.id))}`
     }`,
     'detail',
     projectName(t.project) + ' · Errand',
@@ -2346,16 +2395,106 @@ async function inspect(t) {
   notify('Looking at ' + projectName(t.project) + '…')
   await scout([t.project])
   if (!tasks.has(t.id)) return
-  const cleared = reckon(true)
-  if (dialog.open) state.page === 'task' ? back() : show()
-  if (!cleared.length)
-    notify(surveyNote || survey?.cities[t.project]?.error || 'Not yet. ' + t.clears)
+  const { cleared, landed } = reckon(true, { announce: false })
+  if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
+  if (cleared.length) return announceCleared(cleared, landed)
+  const check = errandCheck(game, t.id, survey, projects, watch.viewer)
+  notify(
+    surveyNote ||
+      survey?.cities[t.project]?.error ||
+      (check?.removed > 0 && check.canKeep
+        ? 'Progress found in Git. Keep the remaining items to finish, or clear the rest.'
+        : 'Not yet. ' + t.clears),
+  )
 }
-function toggle(t) {
+async function verifyErrand(id) {
+  const t = tasks.get(id)
+  if (!t || !isErrand(t)) return
+  const stayDesk = state.page === 'desk'
+  const next = stayDesk ? nextOnDesk(id) : ''
+  await scout([t.project])
+  const { cleared, landed } = reckon(true, { announce: false })
+  if (cleared.length) {
+    if (stayDesk) showDesk(next)
+    else if (state.page === 'task') back()
+    else if (dialog.open) show()
+    announceCleared(cleared, landed)
+  } else {
+    if (dialog.open) show()
+    const check = errandCheck(game, id, survey, projects, watch.viewer)
+    notify(
+      surveyNote ||
+        survey?.cities[t.project]?.error ||
+        (check?.removed > 0 && check.canKeep
+          ? 'Progress found in Git. Keep the remaining items to finish, or clear the rest.'
+          : 'Not yet. ' + t.clears),
+    )
+  }
+}
+function keepErrand(id, keys = null) {
+  const t = tasks.get(id)
+  if (!t || !isErrand(t)) return false
+  const stayDesk = state.page === 'desk'
+  const next = stayDesk ? nextOnDesk(id) : ''
+  const prior = structuredClone(game)
+  const { cleared, waived, kept, changed } = keepItems(game, id, keys, survey, projects, watch.viewer)
+  if (!changed) return false
+  const landed = cleared.length ? sail(game) : []
+  pendingLandfalls.push(...landed)
+  for (const e of cleared)
+    if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
+  save()
+  renderWorld()
+  town?.refresh(tasks, projects)
+  if (cleared.length) {
+    if (stayDesk) showDesk(next)
+    else if (state.page === 'task') back()
+    else if (dialog.open) show()
+    announceCleared(cleared, landed, prior)
+    return false
+  }
+  if (waived) {
+    if (stayDesk) showDesk(next)
+    else if (state.page === 'task') back()
+    else if (dialog.open) show()
+    notify(
+      `Left ${count(kept, 'item')} alone. They won’t come back unless new ones appear.`,
+      button('undo', 'Undo', 'text'),
+      prior,
+    )
+    return false
+  }
+  if (!stayDesk && dialog.open) show()
+  notify(`Kept ${keys?.[0] || count(kept, 'item')}. It won’t be flagged again.`, button('undo', 'Undo', 'text'), prior)
+  return true
+}
+function waiveErrand(id) {
+  const t = tasks.get(id)
+  const stayDesk = state.page === 'desk'
+  const next = stayDesk ? nextOnDesk(id) : ''
+  const prior = structuredClone(game)
+  const city = t && survey?.cities?.[t.project]
+  if (!waive(game, id, city)) return
+  const keptList = Array.isArray(game.waived?.[id]) ? game.waived[id] : null
+  if (stayDesk) {
+    save()
+    renderWorld()
+    showDesk(next)
+  } else {
+    update('back')
+  }
+  const msg = keptList
+    ? `Left ${count(keptList.length, 'item')} alone. They won’t come back unless new ones appear.`
+    : 'Left alone. It returns if the problem goes away and comes back.'
+  notify(msg, button('undo', 'Undo', 'text'), prior)
+}
+function toggle(t, { stayDesk = false } = {}) {
+  if (!t) return
   if (t.status === 'blocked') return go('task', t.id)
   if (isErrand(t)) return inspect(t)
   // The result message owns one undo. A new action invalidates it before saving.
   const prior = structuredClone(game)
+  const next = stayDesk ? nextOnDesk(t.id) : ''
   const was = t.status === 'done'
   const before = G.level(game, t.project)
   if (was) {
@@ -2371,7 +2510,11 @@ function toggle(t) {
   else if (landmark) sound.play('milestone')
   else if (grew) sound.play('levelUp')
   else sound.play('complete', { gold: earned })
-  if (state.page === 'town') {
+  if (stayDesk) {
+    save()
+    renderWorld()
+    showDesk(next)
+  } else if (state.page === 'town') {
     save()
     renderWorld()
     town?.refresh(tasks, projects)
@@ -2502,14 +2645,37 @@ async function handle(a, id) {
       go('tasks')
       state.filter = 'send'
       return show()
-    case 'aside':
+    case 'aside': {
+      const kind = tasks.get(id)?.source === 'errand' ? 'errand' : 'task'
       if (state.page === 'desk') state.id = nextOnDesk(id)
       delete game.envoys?.[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
-      return notify('Set aside. The session stays in T3.')
+      return notify(`Session detached. The ${kind} stays open; the session stays in T3.`)
+    }
     case 'check':
       return inspect(t)
+    case 'verify-errand':
+      return verifyErrand(id)
+    case 'keep-all':
+      return keepErrand(id, null)
+    case 'keep': {
+      const cut = id.indexOf('|')
+      if (cut < 0) return
+      return keepErrand(id.slice(0, cut), [id.slice(cut + 1)])
+    }
+    case 'unwaive': {
+      const cut = id.indexOf('|')
+      const eid = cut < 0 ? id : id.slice(0, cut)
+      const key = cut < 0 ? '' : id.slice(cut + 1)
+      const prior = structuredClone(game)
+      if (!unwaive(game, eid, key)) return
+      applySurvey(game, survey, projects, watch.viewer)
+      save()
+      renderWorld()
+      show()
+      return notify(key ? `Watching ${key} again.` : 'Watching this again.', button('undo', 'Undo', 'text'), prior)
+    }
     case 'campaign':
       held = null
       return go(a, id)
@@ -2537,9 +2703,7 @@ async function handle(a, id) {
       return notify(said[a], button('undo', 'Undo', 'text'), prior)
     }
     case 'waive':
-      if (!waive(game, id)) return
-      update('back')
-      return notify('Left alone. It returns if the problem goes away and comes back.')
+      return waiveErrand(id)
     case 'annex': {
       const [project, slot] = id.split('|')
       return move(project, +slot)
@@ -2782,7 +2946,7 @@ async function handle(a, id) {
     case 'copy-plan': {
       const content =
         a === 'copy'
-          ? brief(t, projects, tasks, survey, { guest: !!light.get(t.project)?.guest })
+          ? brief(t, projects, tasks, survey, { guest: !!light.get(t.project)?.guest, kept: keptOf(game, t.id) })
           : a === 'copy-roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
             : turnBrief(game, projects, tasks, survey, (id) => !!light.get(id)?.guest)

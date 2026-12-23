@@ -325,4 +325,18 @@ test('migrate upgrades older or partial saves without dropping progress', () => 
   assert.equal(fresh.turn, 1)
   assert.equal(fresh.gold, 25)
   assert.equal(fresh.schema, G.SCHEMA_VERSION)
+  // Waived findings preserve booleans and deduplicated string lists while dropping junk.
+  const waived = G.migrate({
+    ...legacy,
+    waived: {
+      'errand:heron/beacon': true,
+      'errand:heron/idle': ['release/v1', 'release/v1', '', 42, 'wip'],
+      'errand:heron/loose': [],
+      'errand:heron/bad': 'nope',
+    },
+  }).waived
+  assert.deepEqual(waived, {
+    'errand:heron/beacon': true,
+    'errand:heron/idle': ['release/v1', 'wip'],
+  })
 })
