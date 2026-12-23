@@ -1,0 +1,55 @@
+1
+00:00:00,280 --> 00:00:02,410
+This is your side project.
+
+2
+00:00:02,460 --> 00:00:04,270
+It’s… mostly grass.
+
+3
+00:00:04,320 --> 00:00:06,070
+But finish one task…
+
+4
+00:00:06,120 --> 00:00:07,630
+Ooh! A tent!
+
+5
+00:00:07,680 --> 00:00:10,727
+Keep going, and it’s a village. A town!
+
+6
+00:00:11,460 --> 00:00:13,030
+Who ordered a castle?
+
+7
+00:00:13,080 --> 00:00:15,323
+Got agents? Send them out at dawn.
+
+8
+00:00:15,520 --> 00:00:17,110
+OWL: Did you run the tests?
+
+9
+00:00:17,160 --> 00:00:19,250
+BADGER: …Define “run.”
+
+10
+00:00:19,300 --> 00:00:20,930
+FOX: Raise a wonder!
+
+11
+00:00:20,980 --> 00:00:21,900
+[Explosion]
+
+12
+00:00:22,660 --> 00:00:24,510
+FOX: [coughs] …Ship it.
+
+13
+00:00:26,580 --> 00:00:27,550
+FOX: Meridian.
+
+14
+00:00:27,600 --> 00:00:29,807
+Put your to-do list on the map.
