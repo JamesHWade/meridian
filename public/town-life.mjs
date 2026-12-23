@@ -6,9 +6,19 @@
 import { maps, sceneryFor } from './world.mjs'
 import { cat, swan, pigeon, campfire, person } from './townsfolk.mjs'
 import { cast } from './cast.mjs'
+import { PLAZA_SPOTS, propSpot } from './delight.mjs'
 
 const { sin, cos, PI } = Math
 const TAU = PI * 2
+
+const THEME_FAMILY = {
+  town: 'crownlands',
+  skyport: 'skyreach',
+  lemon: 'coast',
+  blossom: 'blossom',
+  citadel: 'citadel',
+  harbor: 'harbor',
+}
 
 export const ERAS = [
   { id: 'open', name: 'Open land', min: 0 },
@@ -28,13 +38,14 @@ export function eraFor(n) {
   return ERAS[0]
 }
 
-// Each city evolves through three distinct backdrop paintings:
+// Each city evolves through three distinct biome-matched backdrop paintings:
 // wild clearing (0–2) -> rustic village (3–11) -> bespoke royal square (12+).
 export function backdropFor(place, n) {
-  const regionId = maps[place?.region || 0]?.id || 'crownlands'
-  if (n < 3) return `clearing-${regionId}`
-  if (n < 12) return `village-${regionId}`
-  return sceneryFor(place)
+  const view = sceneryFor(place)
+  const family = THEME_FAMILY[view] || maps[place?.region || 0]?.id || 'crownlands'
+  if (n < 3) return `clearing-${family}`
+  if (n < 12) return `village-${family}`
+  return view
 }
 
 export function eraFraming(n) {
@@ -124,27 +135,204 @@ export function resolveWeather(env) {
   return ['spring', 'summer', 'autumn', 'winter'][env.season || 0] || 'spring'
 }
 
-// Stateful interactive life controller for one open town visit.
+// Stateful interactive life + autonomous crowd AI controller for one open town visit.
 export function createTownLife() {
   const ripples = [] // { x, y, born, maxR }
   const splashes = [] // { x, y, born, kind }
   const lanterns = [] // { x, y, born, color, drift }
+  const petals = [] // { x, y, vx, vy, born, color }
   const fish = [] // { x, y, born, dir }
   const waves = new Map() // variant -> until time
   const pigeons = [
-    { x: 742, y: 506, homeX: 742, homeY: 506, facing: 1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0 },
-    { x: 786, y: 526, homeX: 786, homeY: 526, facing: -1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0 },
-    { x: 896, y: 514, homeX: 896, homeY: 514, facing: -1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0 },
+    { x: 742, y: 506, homeX: 742, homeY: 506, facing: 1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0, coolUntil: 0 },
+    { x: 786, y: 526, homeX: 786, homeY: 526, facing: -1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0, coolUntil: 0 },
+    { x: 896, y: 514, homeX: 896, homeY: 514, facing: -1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0, coolUntil: 0 },
   ]
+  // Autonomous strolling townsfolk who pick meaningful goals around the square.
+  const agents = []
+  let seed = 137
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
   let catPetUntil = 0
+  let catHoverUntil = 0
   let fireStokeUntil = 0
   let bellUntil = 0
   let fountainUntil = 0
+  let sundialUntil = 0
   let cheerUntil = 0
   let stallBounce = { left: 0, right: 0 }
   let speakFocus = null // { x, y, until }
+  let lastWake = { x: 0, y: 0, time: -10 }
 
-  function step(dt, time) {
+  function goalPool(env, trip, hasTrade, buildingPlot) {
+    const n = env?.n ?? 12
+    const props = env?.profile?.props || []
+    const goals = []
+    if (n === 0) {
+      return [
+        { x: 748, y: 478, kind: 'survey', action: 'sketch', emote: 'sparkle' },
+        { x: 924, y: 492, kind: 'survey', action: 'sketch', emote: '' },
+        { x: 836, y: 516, kind: 'survey', action: 'idle', emote: 'sparkle' },
+      ]
+    }
+    if (n < 3) {
+      return [
+        { x: 766, y: 506, kind: 'fire', action: 'idle', emote: 'sparkle' },
+        { x: 904, y: 504, kind: 'fire', action: 'idle', emote: '' },
+        { x: 1018, y: 560, kind: 'crates', action: 'hammer', emote: '' },
+        { x: 642, y: 548, kind: 'meadow', action: 'carry', emote: '' },
+      ]
+    }
+    // Market stalls, compass plaza, and quay overlook.
+    goals.push(
+      { x: 378, y: 562, kind: 'stall', action: 'idle', emote: 'sparkle' },
+      { x: 590, y: 486, kind: 'stroll', action: 'idle', emote: '' },
+      { x: 836, y: 518, kind: 'plaza', action: 'idle', emote: '' },
+      { x: 1054, y: 526, kind: 'stroll', action: 'idle', emote: '' },
+      { x: 720, y: 604, kind: 'quay', action: 'idle', emote: '' },
+      { x: 954, y: 604, kind: 'quay', action: 'idle', emote: '' },
+    )
+    if (n >= 12) {
+      goals.push(
+        { x: 1296, y: 560, kind: 'stall', action: 'idle', emote: 'sparkle' },
+        { x: 806, y: 374, kind: 'fountain', action: 'idle', emote: 'wish' },
+        { x: 868, y: 376, kind: 'fountain', action: 'idle', emote: 'heart' },
+      )
+    }
+    if (props.includes('benches')) {
+      const spot = propSpot(env.profile, 'benches')
+      goals.push({ x: spot.x, y: spot.y, kind: 'bench', action: 'sit', emote: '' })
+      if (spot.id === 'west-promenade') goals.push({ x: 1152, y: 622, kind: 'bench', action: 'sit', emote: '' })
+    }
+    if (props.includes('gazebo')) {
+      const spot = propSpot(env.profile, 'gazebo')
+      goals.push({ x: spot.x - 16, y: spot.y + 8, kind: 'gazebo', action: 'sit', emote: 'chat' })
+      goals.push({ x: spot.x + 18, y: spot.y + 10, kind: 'gazebo', action: 'idle', emote: 'heart' })
+    }
+    if (props.includes('musician')) {
+      const spot = propSpot(env.profile, 'musician')
+      goals.push({ x: spot.x + 42, y: spot.y + 14, kind: 'bard', action: 'idle', emote: 'note' })
+    }
+    if (props.includes('cat') || n >= 24) {
+      const spot = propSpot(env.profile, 'cat')
+      goals.push({ x: spot.x + 34, y: Math.min(614, spot.y - 8), kind: 'cat', action: 'idle', emote: 'heart' })
+    }
+    if (props.includes('trees')) {
+      const spot = propSpot(env.profile, 'trees')
+      goals.push({ x: spot.x + 28, y: Math.min(606, spot.y + 16), kind: 'trees', action: 'idle', emote: 'sparkle' })
+    }
+    if (props.includes('sundial')) {
+      const spot = propSpot(env.profile, 'sundial')
+      goals.push({ x: spot.x - 30, y: Math.min(606, spot.y + 12), kind: 'sundial', action: 'idle', emote: 'sparkle' })
+    }
+    if (hasTrade && trip && trip.t > 5 && trip.t < 15.5) {
+      goals.push(
+        { x: Math.max(480, Math.min(1190, trip.x - 60)), y: 610, kind: 'ship', action: 'wave', emote: 'sparkle' },
+        { x: Math.max(480, Math.min(1190, trip.x + 60)), y: 610, kind: 'ship', action: 'wave', emote: 'heart' },
+      )
+    }
+    if (buildingPlot) {
+      goals.push({
+        x: Math.max(360, Math.min(1310, buildingPlot.x + (rand() < 0.5 ? -56 : 56))),
+        y: Math.min(540, buildingPlot.y + 52),
+        kind: 'watchBuild',
+        action: 'idle',
+        emote: 'sparkle',
+      })
+    }
+    return goals
+  }
+
+  function ensureAgents(n, time, env, trip, hasTrade, buildingPlot) {
+    const desired = n === 0 ? 1 : n < 3 ? 3 : n < 12 ? 7 : Math.min(14, 8 + Math.floor((n - 12) / 4))
+    const pool = goalPool(env || { n, profile: { props: [] } }, trip, hasTrade, buildingPlot)
+    while (agents.length < desired) {
+      const idx = agents.length
+      const g = pool[idx % pool.length] || { x: 836, y: 510, kind: 'plaza', action: 'idle', emote: '' }
+      const jitterX = (rand() - 0.5) * 70
+      const jitterY = (rand() - 0.5) * 28
+      const startX = Math.max(240, Math.min(1430, g.x + jitterX))
+      const startY = Math.max(365, Math.min(614, g.y + jitterY))
+      agents.push({
+        id: idx,
+        x: startX,
+        y: startY,
+        tx: g.x,
+        ty: g.y,
+        speed: 38 + (idx % 4) * 7,
+        facing: idx % 2 ? 1 : -1,
+        variant: idx % 6,
+        state: 'pause',
+        stateUntil: time + 0.8 + rand() * 3.5,
+        goal: g,
+        carry: idx % 5 === 2,
+        emote: g.emote || '',
+        emoteUntil: g.emote ? time + 2.4 : 0,
+      })
+    }
+    if (agents.length > desired) agents.length = desired
+  }
+
+  function stepAgents(dt, time, env, trip, hasTrade, buildingPlot) {
+    if (!env) return
+    ensureAgents(env.n ?? 12, time, env, trip, hasTrade, buildingPlot)
+    const pool = goalPool(env, trip, hasTrade, buildingPlot)
+    for (const a of agents) {
+      if (a.state === 'walk') {
+        const dx = a.tx - a.x
+        const dy = a.ty - a.y
+        const dist = Math.hypot(dx, dy)
+        if (dist <= a.speed * dt + 2) {
+          a.x = a.tx
+          a.y = a.ty
+          a.state = 'pause'
+          a.stateUntil = time + (a.goal?.action === 'sit' ? 6.5 : 2.8) + rand() * 3.8
+          if (a.goal?.emote && rand() < 0.72) {
+            a.emote = a.goal.emote
+            a.emoteUntil = time + 2.6
+          }
+        } else {
+          a.x += (dx / dist) * a.speed * dt
+          a.y += (dy / dist) * a.speed * dt
+          if (Math.abs(dx) > 1.5) a.facing = dx >= 0 ? 1 : -1
+        }
+      } else if (time >= a.stateUntil) {
+        const next = pool[Math.floor(rand() * pool.length)]
+        if (next) {
+          const spread = next.action === 'sit' ? 0 : 24
+          a.goal = next
+          a.tx = Math.max(240, Math.min(1430, next.x + (rand() - 0.5) * spread))
+          a.ty = Math.max(365, Math.min(622, next.y + (rand() - 0.5) * (spread * 0.5)))
+          a.state = 'walk'
+          a.emote = ''
+          a.emoteUntil = 0
+        }
+      }
+    }
+    // Pairwise gentle chat between two nearby pausing strollers.
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i]
+      if (a.state !== 'pause' || a.goal?.action === 'sit') continue
+      for (let j = i + 1; j < agents.length; j++) {
+        const b = agents[j]
+        if (b.state !== 'pause' || b.goal?.action === 'sit') continue
+        const d = Math.hypot(a.x - b.x, a.y - b.y)
+        if (d > 14 && d < 66) {
+          a.facing = b.x >= a.x ? 1 : -1
+          b.facing = a.x >= b.x ? 1 : -1
+          if (a.emoteUntil < time && b.emoteUntil < time) {
+            a.emote = 'chat'
+            a.emoteUntil = time + 2.4
+          }
+          break
+        }
+      }
+    }
+  }
+
+  function step(dt, time, env = null, trip = null, hasTrade = false, buildingPlot = null) {
     for (const bird of pigeons) {
       if (bird.flying) {
         bird.timer += dt
@@ -160,23 +348,132 @@ export function createTownLife() {
         }
       }
     }
+    stepAgents(dt, time, env, trip, hasTrade, buildingPlot)
     while (ripples.length && time - ripples[0].born > 1.7) ripples.shift()
     while (splashes.length && time - splashes[0].born > 1.2) splashes.shift()
     while (fish.length && time - fish[0].born > 1.1) fish.shift()
     while (lanterns.length && time - lanterns[0].born > 14) lanterns.shift()
+    while (petals.length && time - petals[0].born > 3.2) petals.shift()
+  }
+
+  function hover(x, y, time, env = null) {
+    // Startle nearby resting pigeons gently when the cursor brushes past.
+    for (const bird of pigeons) {
+      if (bird.flying || time < bird.coolUntil) continue
+      if (Math.hypot(x - bird.x, y - bird.y) < 42) {
+        bird.flying = true
+        bird.timer = 0.55
+        bird.coolUntil = time + 3.0
+        const a = Math.atan2(bird.y - y, bird.x - x) + (Math.random() - 0.5) * 0.8
+        bird.vx = cos(a) * 85
+        bird.vy = sin(a) * 32 - 18
+        bird.facing = bird.vx >= 0 ? 1 : -1
+      }
+    }
+    // Excite the harbor cat's tail when hovering near its basket.
+    if (env && (env.profile?.props?.includes('cat') || env.n >= 24)) {
+      const spot = propSpot(env.profile, 'cat')
+      if (Math.hypot(x - spot.x, y - (spot.y - 8)) < 38) {
+        catHoverUntil = time + 0.55
+      }
+    }
+    // Leave soft water wakes as the cursor sweeps across the bay.
+    if (y > 688 && y < 930 && Math.hypot(x - lastWake.x, y - lastWake.y) > 54 && time - lastWake.time > 0.14) {
+      lastWake = { x, y, time }
+      ripples.push({ x, y, born: time, maxR: 26 })
+    }
+  }
+
+  function getCrowd(env, time, trip, hasTrade, mood, weather, buildingPlot = null) {
+    const n = env?.n ?? 12
+    ensureAgents(n, time, env, trip, hasTrade, buildingPlot)
+    const night = mood === 'night' || mood === 'dusk' || env?.upkeepStage === 'misted'
+    const rain = weather === 'rain'
+    const cheering = cheerUntil > time
+    const speak = speakFocus && speakFocus.until > time ? speakFocus : null
+    const shipNear = hasTrade && trip && trip.t > 5.5 && trip.t < 15.5
+    const list = []
+    const push = (entry) => {
+      list.push({
+        ...entry,
+        height: entry.height || 38 + (entry.y - 340) * 0.084 + (entry.variant % 3) * 1.35,
+      })
+    }
+    // Grounded shopkeepers & artisans anchor the square.
+    if (n >= 3) push({ x: 399, y: 543, facing: -1, action: 'sell', variant: 3, time, umbrella: false })
+    if (n >= 12) {
+      push({ x: 1268, y: 545, facing: 1, action: 'sell', variant: 1, time: time + 0.73, umbrella: false })
+      push({ x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
+    }
+    if (hasTrade && n >= 9) {
+      for (const j of [-1, 1]) {
+        const p = (time * 0.051 + (j === 1 ? 0.45 : 0)) % 1
+        const r = Math.max(0, Math.min(1, (p < 0.5 ? p : 1 - p) * 2.3))
+        push({
+          x: 843 + j * (36 + 363 * r),
+          y: 610 - 138 * Math.min(1, r * 2.7) + 59 * r,
+          facing: p < 0.5 ? j : -j,
+          action: p < 0.5 ? 'carry' : 'walk',
+          variant: (j + 4) % 6,
+          time: time + 0.74 * j,
+          umbrella: rain && p >= 0.5,
+        })
+      }
+    }
+    for (const a of agents) {
+      let action = a.state === 'walk' ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk') : a.goal?.action || 'idle'
+      let facing = a.facing
+      let emote = a.emoteUntil > time ? a.emote : ''
+      let emoteAlpha = a.emoteUntil > time ? Math.min(1, (a.emoteUntil - time) * 0.9) : 0
+      if ((waves.get(a.variant) || 0) > time) {
+        action = 'wave'
+        emote = 'heart'
+        emoteAlpha = 0.9
+      } else if (cheering && action !== 'sit' && a.x > 360 && a.x < 1300) {
+        action = 'cheer'
+        emote = a.id % 2 ? 'sparkle' : 'heart'
+        emoteAlpha = 0.9
+      } else if (shipNear && a.y > 570 && Math.abs(a.x - trip.x) < 300 && action === 'idle') {
+        facing = trip.x >= a.x ? 1 : -1
+        action = 'wave'
+      } else if (night && action === 'walk' && a.id % 3 === 0) {
+        action = 'lantern'
+      }
+      if (speak && action === 'idle' && Math.hypot(a.x - speak.x, a.y - speak.y) < 250) {
+        facing = speak.x >= a.x ? 1 : -1
+      }
+      push({
+        x: a.x,
+        y: a.y,
+        facing,
+        action,
+        variant: a.variant,
+        time: time + a.id * 0.37,
+        umbrella: rain && ['walk', 'idle', 'lantern', 'sit'].includes(action),
+        emote,
+        emoteAlpha,
+      })
+    }
+    return list.sort((a, b) => a.y - b.y)
   }
 
   return {
     step,
+    hover,
+    getCrowd,
+    agents,
     pigeons,
     ripples,
     splashes,
     lanterns,
+    petals,
     fish,
     isCatPetted: (time) => Math.max(0, (catPetUntil - time) / 2.4),
+    isCatExcited: (time) => catHoverUntil > time,
     isFireStoked: (time) => Math.max(0, (fireStokeUntil - time) / 2.8),
     isBellRinging: (time) => Math.max(0, (bellUntil - time) / 2.0),
     isFountainSplashing: (time) => Math.max(0, (fountainUntil - time) / 1.6),
+    isSundialChiming: (time) => Math.max(0, (sundialUntil - time) / 1.8),
     isCheering: (time) => cheerUntil > time,
     isWaving: (variant, time) => (waves.get(variant) || 0) > time,
     stallBounceAt: (side, time) => Math.max(0, (stallBounce[side] - time) / 0.55),
@@ -195,6 +492,23 @@ export function createTownLife() {
     tossCoin(time) {
       fountainUntil = time + 1.6
       splashes.push({ x: 836, y: 318, born: time, kind: 'fountain' })
+    },
+    chimeSundial(time) {
+      sundialUntil = time + 1.8
+    },
+    burstPetals(x, y, time) {
+      const colors = ['#ffb5ce', '#ffe4ef', '#ffd57a', '#ff98bc']
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * TAU + Math.random() * 0.4
+        petals.push({
+          x: x + cos(a) * 14,
+          y: y - 34 + sin(a) * 8,
+          vx: cos(a) * (24 + Math.random() * 28),
+          vy: -18 - Math.random() * 22,
+          born: time,
+          color: colors[k % colors.length],
+        })
+      }
     },
     splashWater(x, y, time) {
       ripples.push({ x, y, born: time, maxR: 58 })
@@ -539,12 +853,17 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     hits.push({ kind: 'bell', x: hx, y: hy - 34, r: 38, label: 'Ring harbor bell' })
   }
 
-  // Commissioned Promenade Benches (n >= 3 or commissioned).
+  // Commissioned Promenade Benches (placed at chosen plaza spot + matching companion on promenade).
   if (profile.props.includes('benches')) {
-    for (const [bx, by] of [
-      [518, 622],
-      [1152, 622],
-    ]) {
+    const primary = propSpot(profile, 'benches')
+    const spots =
+      primary.id === 'west-promenade'
+        ? [
+            [primary.x, primary.y],
+            [1152, 622],
+          ]
+        : [[primary.x, primary.y]]
+    for (const [bx, by] of spots) {
       oval(ctx, bx, by + 3, 30, 5.5, '#16253844')
       ctx.fillStyle = '#8b532c'
       ctx.strokeStyle = '#3a2012'
@@ -557,6 +876,112 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
       line(ctx, bx - 22, by - 2, bx - 22, by + 3, '#3a2012', 3)
       line(ctx, bx + 22, by - 2, bx + 22, by + 3, '#3a2012', 3)
     }
+  }
+
+  // Commissioned Courtyard Blossom Trees in terracotta urns.
+  if (profile.props.includes('trees')) {
+    const spot = propSpot(profile, 'trees')
+    const sway = sin(time * 1.9 + spot.x) * 2.2
+    const tx = spot.x,
+      ty = spot.y
+    oval(ctx, tx, ty + 3, 24, 6.5, '#16253844')
+    // Glazed terracotta urn.
+    ctx.fillStyle = '#bd5e38'
+    ctx.strokeStyle = '#472318'
+    ctx.lineWidth = 1.7
+    ctx.beginPath()
+    ctx.moveTo(tx - 13, ty - 16)
+    ctx.lineTo(tx + 13, ty - 16)
+    ctx.lineTo(tx + 9, ty + 1)
+    ctx.lineTo(tx - 9, ty + 1)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#d97a4e'
+    ctx.fillRect(tx - 15, ty - 20, 30, 5)
+    ctx.strokeRect(tx - 15, ty - 20, 30, 5)
+    // Gnarled trunk & blooming blossom/citrus canopy.
+    line(ctx, tx, ty - 18, tx + sway * 0.4, ty - 42, '#5a361e', 5.5)
+    line(ctx, tx, ty - 34, tx - 10 + sway * 0.6, ty - 46, '#5a361e', 3)
+    line(ctx, tx, ty - 34, tx + 11 + sway * 0.6, ty - 47, '#5a361e', 3)
+    oval(ctx, tx - 12 + sway, ty - 48, 15, 12, '#3d8b58', '#1e4234', 1.2)
+    oval(ctx, tx + 12 + sway, ty - 49, 14, 11.5, '#4aa164', '#1e4234', 1.2)
+    oval(ctx, tx + sway, ty - 58, 18, 13.5, '#f9a8c4', '#7a334e', 1.2)
+    oval(ctx, tx - 6 + sway, ty - 61, 10, 7.5, '#ffd7e6')
+    oval(ctx, tx + 9 + sway, ty - 51, 4, 4, '#ffd052')
+    oval(ctx, tx - 11 + sway, ty - 48, 3.8, 3.8, '#ffe278')
+    hits.push({ kind: 'trees', x: tx, y: ty - 34, r: 36, label: 'Shake blossom trees' })
+  }
+
+  // Commissioned Brass Sundial tracking true local sunlight.
+  if (profile.props.includes('sundial')) {
+    const spot = propSpot(profile, 'sundial')
+    const sx = spot.x,
+      sy = spot.y
+    const chime = life.isSundialChiming(time)
+    oval(ctx, sx, sy + 2, 20, 5.5, '#16253844')
+    // Carved limestone pedestal.
+    ctx.fillStyle = '#e7dec8'
+    ctx.strokeStyle = '#53473a'
+    ctx.lineWidth = 1.6
+    ctx.fillRect(sx - 12, sy - 6, 24, 7)
+    ctx.strokeRect(sx - 12, sy - 6, 24, 7)
+    ctx.fillRect(sx - 7, sy - 30, 14, 24)
+    ctx.strokeRect(sx - 7, sy - 30, 14, 24)
+    // Gilded brass dial plate & gnomon shadow by local hour.
+    oval(ctx, sx, sy - 32, 16, 7.2, '#e5b752', '#5b3c14', 1.6)
+    oval(ctx, sx, sy - 32.5, 11.5, 4.6, '#fff0b3')
+    const now = new Date()
+    const frac = ((now.getHours() + now.getMinutes() / 60) / 24) * TAU - PI / 2
+    line(ctx, sx, sy - 32.5, sx + cos(frac) * 11, sy - 32.5 + sin(frac) * 4.2, '#5a3b14aa', 2)
+    ctx.fillStyle = '#b97e24'
+    ctx.beginPath()
+    ctx.moveTo(sx - 1, sy - 32)
+    ctx.lineTo(sx + 5, sy - 46)
+    ctx.lineTo(sx + 4, sy - 32)
+    ctx.closePath()
+    ctx.fill()
+    if (chime > 0 || night) {
+      glowPool(ctx, sx, sy - 34, chime ? 48 : 28, 'rgba(255, 224, 128, 0.85)', chime ? chime * 0.6 : 0.25)
+    }
+    hits.push({ kind: 'sundial', x: sx, y: sy - 24, r: 32, label: 'Read brass sundial' })
+  }
+
+  // Commissioned Harbor Teahouse Gazebo with warm lantern glow.
+  if (profile.props.includes('gazebo')) {
+    const spot = propSpot(profile, 'gazebo')
+    const gx = spot.x,
+      gy = spot.y
+    oval(ctx, gx, gy + 5, 46, 12, '#13253848')
+    // Raised octagonal deck & pillars.
+    oval(ctx, gx, gy, 42, 10, '#a66b3a', '#442616', 1.8)
+    for (const dx of [-30, -12, 12, 30]) {
+      line(ctx, gx + dx, gy, gx + dx, gy - 46, '#5c331e', 4.2)
+      line(ctx, gx + dx - 1, gy, gx + dx - 1, gy - 46, '#9a5d37', 1.4)
+    }
+    // Tea table inside.
+    oval(ctx, gx, gy - 11, 12, 4.5, '#7a4526', '#331c10', 1.3)
+    oval(ctx, gx - 4, gy - 13, 2.5, 2.2, '#f4f8f5')
+    oval(ctx, gx + 4, gy - 12.5, 2.5, 2.2, '#f4f8f5')
+    // Sweeping pavilion roof + gilded finial.
+    ctx.fillStyle = '#257678'
+    ctx.strokeStyle = '#183842'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(gx - 48, gy - 43)
+    ctx.quadraticCurveTo(gx - 18, gy - 54, gx, gy - 72)
+    ctx.quadraticCurveTo(gx + 18, gy - 54, gx + 48, gy - 43)
+    ctx.quadraticCurveTo(gx, gy - 36, gx - 48, gy - 43)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+    oval(ctx, gx, gy - 74, 4, 4, '#ffd770', '#5b3c14', 1)
+    // Hanging warm paper lantern under eaves.
+    const lSway = sin(time * 2.2 + gx) * 2
+    line(ctx, gx, gy - 44, gx + lSway, gy - 33, '#442616', 1.4)
+    oval(ctx, gx + lSway, gy - 29, 5.2, 6.2, '#ffcf6a', '#6b3e17', 1.1)
+    glowPool(ctx, gx + lSway, gy - 29, night ? 72 : 34, 'rgba(255, 206, 108, 0.85)', night ? 0.52 : 0.22)
+    hits.push({ kind: 'gazebo', x: gx, y: gy - 34, r: 44, label: 'Harbor teahouse gazebo' })
   }
 
   // Commissioned Brass Harbor Lamps (and default seawall lamps at Grand City+).
@@ -600,11 +1025,23 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     }
   }
 
-  // Commissioned Guild Banner Walk + Earned Campaign Pennants along the promenade.
+  // Commissioned Guild Banner Walk + Brass Civic Plaque (opens City Scrapbook).
   const pennantSpots = []
   if (profile.props.includes('monument')) {
     pennantSpots.push({ x: 642, y: 400, color: profile.color || '#286093', title: name })
     pennantSpots.push({ x: 1030, y: 400, color: profile.color || '#286093', title: name })
+    // Brass civic history plaque mounted at terrace center.
+    const px = 836,
+      py = 408
+    oval(ctx, px, py + 2, 18, 4.5, '#16253844')
+    ctx.fillStyle = '#d9b054'
+    ctx.strokeStyle = '#4e3315'
+    ctx.lineWidth = 1.8
+    ctx.fillRect(px - 15, py - 24, 30, 20)
+    ctx.strokeRect(px - 15, py - 24, 30, 20)
+    line(ctx, px - 9, py - 17, px + 9, py - 17, '#5a3b14', 1.6)
+    line(ctx, px - 7, py - 12, px + 7, py - 12, '#5a3b14', 1.4)
+    hits.push({ kind: 'scrapbook', x: px, y: py - 14, r: 30, label: 'Open City Scrapbook' })
   }
   pennants.slice(0, 4).forEach((p, idx) => {
     const xs = [558, 1114, 496, 1176]
@@ -723,17 +1160,20 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
 
   // Harbor Cat (commissioned, or visits mature cities n >= 24).
   if (profile.props.includes('cat') || n >= 24) {
-    const cx = 368,
-      cy = 638
-    cat(ctx, { x: cx, y: cy, time, petted: life.isCatPetted(time), scale: 1.05 })
+    const spot = propSpot(profile, 'cat')
+    const cx = spot.x,
+      cy = spot.y
+    const petted = Math.max(life.isCatPetted(time), life.isCatExcited(time) ? 0.35 : 0)
+    cat(ctx, { x: cx, y: cy, time, petted, scale: 1.05 })
     hits.push({ kind: 'cat', x: cx, y: cy - 8, r: 30, label: 'Pet harbor cat' })
   }
 
   // Commissioned Square Lute Player.
   if (profile.props.includes('musician')) {
-    const mx = 758,
-      my = 414
-    person(ctx, { x: mx, y: my, height: 42, facing: 1, variant: 4, time, action: 'play' })
+    const spot = propSpot(profile, 'musician')
+    const mx = spot.x,
+      my = spot.y
+    person(ctx, { x: mx, y: my, height: 42, facing: mx > 836 ? -1 : 1, variant: 4, time, action: 'play' })
     hits.push({ kind: 'musician', x: mx, y: my - 22, r: 32, label: 'Listen to the bard' })
   }
 
@@ -809,6 +1249,61 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
       }
       ctx.restore()
     }
+  }
+
+  // Drifting petals shaken from Courtyard Blossom Trees.
+  if (life?.petals?.length) {
+    ctx.save()
+    for (const pt of life.petals) {
+      const age = time - pt.born
+      if (age < 0 || age > 3.2) continue
+      const p = age / 3.2
+      const px = pt.x + pt.vx * age + sin(age * 4 + pt.x) * 8
+      const py = pt.y + pt.vy * age + 28 * age * age
+      ctx.globalAlpha = (1 - p) * 0.9
+      ctx.save()
+      ctx.translate(px, py)
+      ctx.rotate(age * 3.5)
+      oval(ctx, 0, 0, 4.4, 2.5, pt.color)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
+  // Interactive Arrange Plaza placement pads when moving a commissioned prop!
+  if (env.arranging) {
+    const activeSpot = propSpot(profile, env.arranging)
+    const pulse = 0.65 + 0.35 * sin(time * 4.2)
+    ctx.save()
+    for (const spot of PLAZA_SPOTS) {
+      const current = spot.id === activeSpot.id
+      glowPool(
+        ctx,
+        spot.x,
+        spot.y,
+        current ? 46 : 36,
+        current ? 'rgba(134, 247, 208, 0.9)' : 'rgba(255, 224, 128, 0.85)',
+        (current ? 0.55 : 0.36) * pulse,
+      )
+      ctx.strokeStyle = current ? '#8ef5d0' : '#ffe38e'
+      ctx.lineWidth = current ? 3 : 2.2
+      ctx.setLineDash(current ? [] : [6, 5])
+      ctx.beginPath()
+      ctx.ellipse(spot.x, spot.y, 28, 12, 0, 0, TAU)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#0c1f2eee'
+      ctx.fillRect(spot.x - 52, spot.y + 14, 104, 18)
+      ctx.strokeStyle = current ? '#8ef5d0' : '#d6ae68'
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(spot.x - 52, spot.y + 14, 104, 18)
+      ctx.fillStyle = current ? '#b4fce0' : '#fff2cf'
+      ctx.font = '700 11px system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(spot.name, spot.x, spot.y + 27)
+      hits.push({ kind: 'spot', spot, x: spot.x, y: spot.y, r: 38, label: 'Place at ' + spot.name })
+    }
+    ctx.restore()
   }
 
   return hits

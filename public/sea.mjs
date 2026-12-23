@@ -3,7 +3,7 @@ import { count } from './errands.mjs'
 import { voyage, islands } from './voyage.mjs'
 import { aside } from './cast.mjs'
 import { shores } from './dialogue.mjs'
-import { souvenirForIsland } from './delight.mjs'
+import { SOUVENIRS, souvenirForIsland, unlockedSouvenirs } from './delight.mjs'
 
 const total = islands.length - 1
 const leagues = (n) => count(n, 'league')
@@ -107,11 +107,26 @@ function again(lap, button) {
 
 export function chartPanel(game, button) {
   const { lap, ports, available, target, miles, loot } = voyage(game)
+  const earnedIds = new Set(unlockedSouvenirs(game).map((s) => s.id))
+  const shelf = `<div class="keepsakeShelf" aria-label="Island keepsakes">
+    <div class="keepsakeHead"><strong>Island keepsakes</strong><small>${earnedIds.size} / ${SOUVENIRS.length} collected</small></div>
+    <div class="keepsakeGrid">${SOUVENIRS.map((s) => {
+      const has = earnedIds.has(s.id)
+      const isle = islands[s.island]
+      return button(
+        'island',
+        i(has ? s.icon || 'sparkle' : 'lock', 15) + `<span>${has ? s.short : isle.hint}</span>`,
+        'keepsakeChip' + (has ? ' earned' : ''),
+        s.island,
+        has ? `${s.name} · ${s.description}` : `Discover ${isle.hint.toLowerCase()} to unlock ${s.name}`,
+      )
+    }).join('')}</div>
+  </div>`
   const rule =
     lap > 1
       ? 'You know these waters now, so the ship follows your attention. A city where you finish something brings one league a day, however much you finish there. Treasure is richer on every voyage.'
       : 'Earn one league when a PR you authored merges, you merge a PR, close an issue or finish a task. Your ship sails automatically. Steer toward another shore at any time and keep your distance.'
-  return `${target ? `<p>${rule}</p>` : again(lap, button)}
+  return `${target ? `<p>${rule}</p>` : again(lap, button)}${shelf}
  <div class="seaList">${[
    ...available,
    ...islands.map((_, i) => i).filter((n) => n && !available.includes(n)),

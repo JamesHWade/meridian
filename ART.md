@@ -178,8 +178,8 @@ Generated with Nano Banana 3 (`image-generator`) referencing the original atlas 
 
 ### Early development stage city backdrops (1672x941, aligned to `town.webp`)
 
-- **`public/art/clearing-crownlands.webp`**, **`clearing-skyreach.webp`** and **`clearing-coast.webp`** — Open Land & Camp stage backdrops (0–2 completions) showing the exact same hillside terrace and 69% waterline before settlement: sunlit wildflower meadow clearings, natural rocky/sandy cove banks, framing trees and tiny rustic log moorings.
-- **`public/art/village-crownlands.webp`**, **`village-skyreach.webp`** and **`village-coast.webp`** — Timber Village stage backdrops (3–11 completions) showing humble beaten-earth village greens, split-rail fences, single-story thatched/alpine/whitewashed cottages along the edges, and timber-and-fieldstone fishing quays before the royal cobblestone square is earned at 12 completions.
+- **`public/art/clearing-crownlands.webp`**, **`clearing-skyreach.webp`**, **`clearing-coast.webp`**, **`clearing-blossom.webp`**, **`clearing-citadel.webp`** and **`clearing-harbor.webp`** — Open Land & Camp stage backdrops (0–2 completions) matching all six finished architectural themes 1:1 with the exact same hillside terrace and 69% waterline before settlement: sunlit wildflower meadow clearings, natural mossy/rocky/sandy banks, framing trees and untouched horizons.
+- **`public/art/village-crownlands.webp`**, **`village-skyreach.webp`**, **`village-coast.webp`**, **`village-blossom.webp`**, **`village-citadel.webp`** and **`village-harbor.webp`** — Timber Village stage backdrops (3–11 completions) matching all six themes 1:1 with humble beaten-earth village greens, low dry-stone retaining walls, single-story regional cottages along the outer edges, and timber-and-fieldstone fishing quays before the royal cobblestone square is earned at 12 completions.
 
 ### Veiled Sea island postcards (1024x576, referencing `isles.webp`)
 

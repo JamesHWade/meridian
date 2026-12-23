@@ -43,7 +43,10 @@ test('every WebP asset in public/art is used by the game and all referenced art 
       .map((id) => sheetOf(site({ pins: G.maps.map((m) => m.cities) }, id))?.slice(4)),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
-    ...['crownlands', 'skyreach', 'coast'].flatMap((r) => [`clearing-${r}.webp`, `village-${r}.webp`]),
+    ...['crownlands', 'skyreach', 'coast', 'blossom', 'citadel', 'harbor'].flatMap((r) => [
+      `clearing-${r}.webp`,
+      `village-${r}.webp`,
+    ]),
     ...islands.map((_, n) => `isle-${n}.webp`),
     ...Object.values(decrees).map((d) => `${d.advisor}.webp`),
     'guild.webp',
@@ -74,10 +77,14 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   }
 })
 
-test('all six Crownlands cities use distinct town squares and regional growth sheets', () => {
+test('all six Crownlands cities use distinct town squares, biome-matched early backdrops, and regional growth sheets', () => {
   const game = { pins: G.maps.map((m) => m.cities), region: 0, history: [] }
   const scenes = G.maps[0].cities.map((id) => scenery(site(game, id)))
   assert.deepEqual(new Set(scenes), new Set(['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor']))
+  const clearings = new Set(G.maps[0].cities.map((id) => backdropFor(site(game, id), 0)))
+  const villages = new Set(G.maps[0].cities.map((id) => backdropFor(site(game, id), 5)))
+  assert.equal(clearings.size, 6, 'all 6 themes have distinct clearing backdrops')
+  assert.equal(villages.size, 6, 'all 6 themes have distinct village backdrops')
 
   for (const id of game.pins.flat()) {
     const place = site(game, id)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
-import { site } from './public/cities.mjs'
+import { site, buildings } from './public/cities.mjs'
 import {
   buyCommission,
   cityProfile,
@@ -11,6 +11,8 @@ import {
   hasCommission,
   hasSouvenir,
   isFestivalActive,
+  PLAZA_SPOTS,
+  propSpot,
   souvenirForIsland,
   unlockedSouvenirs,
 } from './public/delight.mjs'
@@ -25,9 +27,9 @@ import {
 } from './public/town-life.mjs'
 import { paint, plots, voyageFrame } from './public/square.mjs'
 import { goods } from './public/town.mjs'
-import { person, cat, swan, pigeon, campfire } from './public/townsfolk.mjs'
+import { person, cat, swan, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
 import { inWaterZone } from './public/world-toys.mjs'
-import { islandPanel } from './public/sea.mjs'
+import { chartPanel, islandPanel } from './public/sea.mjs'
 import { button } from './public/dom.mjs'
 
 function mockCanvas() {
@@ -87,6 +89,12 @@ test('Veiled Sea discoveries unlock keepsake souvenirs and appear on island post
   assert.match(body, /Keepsake unlocked · Rainfall Arch Keepsake/)
   const [, lockedBody] = islandPanel(game, 4, button)
   assert.match(lockedBody, /Island keepsake · Bloomwake Lantern/)
+
+  const chart = chartPanel(game, button)
+  assert.match(chart, /keepsakeShelf/)
+  assert.match(chart, /2 \/ 6 collected/)
+  assert.match(chart, /Gentle Rain/)
+  assert.match(chart, /Starlight Night/)
 })
 
 test('civic commissions spend real gold once, host one-turn festivals, and survive save migration', () => {
@@ -121,9 +129,21 @@ test('civic commissions spend real gold once, host one-turn festivals, and survi
   assert.equal(profile.motto, 'Measure twice, ship once')
   assert.equal(goods('parallax', game), 'Porcelain')
 
+  assert.equal(buyCommission(game, 'parallax', 'trees', 'Parallax'), true)
+  assert.equal(buyCommission(game, 'parallax', 'sundial', 'Parallax'), true)
+  assert.equal(buyCommission(game, 'parallax', 'gazebo', 'Parallax'), true)
+  assert.equal(hasCommission(game, 'parallax', 'gazebo'), true)
+
+  // Spatial plaza arrangement moves props, swaps cleanly on collision, and survives migration.
+  assert.equal(propSpot(cityProfile(game, 'parallax'), 'cat').id, 'west-quay')
+  customizeCity(game, 'parallax', { layout: { cat: 'east-plaza' } })
+  assert.equal(propSpot(cityProfile(game, 'parallax'), 'cat').id, 'east-plaza')
+  assert.equal(propSpot(cityProfile(game, 'parallax'), 'gazebo').id, 'west-quay', 'swapped cleanly with displaced prop')
+
   const migrated = G.migrate(structuredClone(game))
-  assert.deepEqual(cityProfile(migrated, 'parallax'), profile)
+  assert.deepEqual(cityProfile(migrated, 'parallax'), cityProfile(game, 'parallax'))
   assert.ok(COMMISSIONS.every((c) => c.cost > 0))
+  assert.equal(PLAZA_SPOTS.length, 8)
 })
 
 test('driftBottle surfaces Chronicle memories and degrades cleanly on a fresh save', () => {
@@ -146,12 +166,20 @@ test('driftBottle surfaces Chronicle memories and degrades cleanly on a fresh sa
 
 test('stage backdrops, eras, framing, mood, and council visitors adapt across development stages', () => {
   const game = { pins: G.maps.map((m) => m.cities), history: [] }
-  for (const [regionIdx, regionId] of ['crownlands', 'skyreach', 'coast'].entries()) {
-    const place = site(game, G.maps[regionIdx].cities[0])
-    assert.equal(backdropFor(place, 0), `clearing-${regionId}`)
-    assert.equal(backdropFor(place, 2), `clearing-${regionId}`)
-    assert.equal(backdropFor(place, 3), `village-${regionId}`)
-    assert.equal(backdropFor(place, 11), `village-${regionId}`)
+  const expected = {
+    parallax: 'crownlands',
+    graft: 'skyreach',
+    deputy: 'citadel',
+    dsprrr: 'coast',
+    crucible: 'blossom',
+    dowbench: 'harbor',
+  }
+  for (const [cityId, family] of Object.entries(expected)) {
+    const place = site(game, cityId)
+    assert.equal(backdropFor(place, 0), `clearing-${family}`)
+    assert.equal(backdropFor(place, 2), `clearing-${family}`)
+    assert.equal(backdropFor(place, 3), `village-${family}`)
+    assert.equal(backdropFor(place, 11), `village-${family}`)
     assert.ok(!backdropFor(place, 12).startsWith('village-'))
   }
   assert.deepEqual([0, 1, 3, 12, 24, 36].map((n) => eraFor(n).id), [
@@ -179,7 +207,10 @@ test('stage backdrops, eras, framing, mood, and council visitors adapt across de
 test('living town actors, all townsfolk poses, wildlife, and stage-aware paint render cleanly', () => {
   const ctx = mockCanvas()
   for (const action of ['walk', 'carry', 'hammer', 'idle', 'sell', 'wave', 'sit', 'cheer', 'lantern', 'play', 'sketch']) {
-    person(ctx, { x: 100, y: 200, action, time: 1.5, variant: 2 })
+    person(ctx, { x: 100, y: 200, action, time: 1.5, variant: 2, umbrella: action === 'walk' })
+  }
+  for (const kind of ['heart', 'note', 'chat', 'sparkle', 'wish']) {
+    emoteBubble(ctx, { x: 120, y: 150, kind, alpha: 0.9, time: 1.2 })
   }
   cat(ctx, { x: 300, y: 600, time: 2, petted: 0.8 })
   swan(ctx, { x: 500, y: 780, time: 2, facing: 1 })
@@ -193,6 +224,8 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
   life.stokeFire(1)
   life.ringBell(1)
   life.tossCoin(1)
+  life.chimeSundial(1)
+  life.burstPetals(642, 468, 1)
   life.splashWater(600, 780, 1)
   life.releaseLantern(800, 300, 1)
   life.wavePerson(2, 500, 500, 1)
@@ -200,8 +233,17 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
   life.step(0.1, 1.1)
   assert.ok(life.isCatPetted(1.1) > 0)
   assert.ok(life.isBellRinging(1.1) > 0)
+  assert.ok(life.isSundialChiming(1.1) > 0)
   assert.ok(life.pigeons.every((p) => p.flying))
   assert.ok(life.lanterns.length >= 4)
+  assert.equal(life.petals.length, 12)
+
+  // Hover reactivity: water wakes & cat tail excitement.
+  const wakesBefore = life.ripples.length
+  life.hover(368, 630, 5, { n: 24, profile: { props: ['cat'], layout: {} } })
+  assert.equal(life.isCatExcited(5.2), true)
+  life.hover(500, 760, 5.2, { n: 24, profile: { props: [], layout: {} } })
+  assert.equal(life.ripples.length, wakesBefore + 1)
 
   const game = { pins: G.maps.map((m) => m.cities), history: [], built: [0, 1, 2] }
   const place = site(game, 'parallax')
@@ -216,19 +258,43 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
       festival: n >= 36,
       mood: n >= 36 ? 'night' : 'auto',
       weather: n === 14 ? 'rain' : 'season',
-      profile: { props: ['benches', 'lamps', 'cat', 'swans', 'musician', 'monument'], color: '#286093', motto: '', ware: '' },
+      profile: {
+        props: ['benches', 'trees', 'lamps', 'cat', 'sundial', 'swans', 'musician', 'monument', 'gazebo'],
+        color: '#286093',
+        motto: '',
+        ware: '',
+        layout: {},
+      },
       errands: [{ id: 'e1', kind: 'loose', title: 'Commit changes', hint: '2 days' }],
       envoys: [{ id: 't1', yours: true }],
       pennants: [{ id: 'p1', title: 'First Arc' }],
       openTasks: [{ id: 't2', title: 'Next step' }],
       regionWonders: [0, 1, 2],
       souvenirs: ['rain', 'shells', 'hearth'],
+      arranging: n === 14 ? 'cat' : null,
     }
-    const res = paint(mockCanvas(), {}, model, 4.2, voyageFrame(10), null, 1, [], env, life)
+    life.step(0.5, 6 + n, env, voyageFrame(10), true, null)
+    const res = paint(mockCanvas(), {}, model, 6 + n, voyageFrame(10), null, 1, [], env, life)
     assert.ok(Array.isArray(res.crowd))
     assert.ok(Array.isArray(res.hits))
     assert.ok(res.hits.length > 0, `Stage n=${n} should expose interactive hotspots`)
+    if (n === 14) {
+      assert.ok(res.crowd.some((p) => p.umbrella), 'walking villagers open umbrellas in rain')
+      assert.equal(res.hits.filter((h) => h.kind === 'spot').length, PLAZA_SPOTS.length)
+      assert.ok(res.hits.some((h) => h.kind === 'scrapbook'))
+      assert.ok(res.hits.some((h) => h.kind === 'trees'))
+      assert.ok(res.hits.some((h) => h.kind === 'sundial'))
+      assert.ok(res.hits.some((h) => h.kind === 'gazebo'))
+    }
   }
+})
+
+test('hosted Lantern Night lights up early-stage cities on the world map without changing default renders', () => {
+  const game = { pins: G.maps.map((m) => m.cities), history: [] }
+  const place = site(game, 'parallax')
+  assert.doesNotMatch(buildings(place, 5), /skyLight/)
+  assert.match(buildings(place, 5, 5, 0, { festival: true }), /skyLight/)
+  assert.match(buildings(place, 5, 5, 0, { festival: true }), /lamplight/)
 })
 
 test('world-toys accurately identifies water zones on the region maps', () => {

@@ -1,4 +1,4 @@
-import { person } from './townsfolk.mjs'
+import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { sceneryFor } from './world.mjs'
 import {
@@ -568,8 +568,21 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   const propHits = life ? drawStageProps(ctx, images, activeEnv, life, time, mood) : []
 
   const hasTrade = routes.length > 0 && n >= 9
-  const crowd = liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
-  for (const resident of crowd) person(ctx, resident)
+  const crowd = life?.getCrowd
+    ? life.getCrowd(activeEnv, time, trip, hasTrade, mood, weather, plot && progress < 1 ? plot : null)
+    : liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
+  for (const resident of crowd) {
+    person(ctx, resident)
+    if (resident.emote && resident.emoteAlpha > 0.05) {
+      emoteBubble(ctx, {
+        x: resident.x,
+        y: resident.y - resident.height - 14,
+        kind: resident.emote,
+        alpha: resident.emoteAlpha,
+        time,
+      })
+    }
+  }
 
   const advisorHits = drawCouncil(ctx, images, councilVisitors(activeEnv), time)
 

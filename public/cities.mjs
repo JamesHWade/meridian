@@ -182,13 +182,14 @@ function smoke({ smoke }, n) {
     .join('')
 }
 
-function lights({ keep: [x, y, w] }, n) {
-  if (n < 36) return ''
-  const theme = (Math.floor(n / 12) - 3) % 4
+function lights({ keep: [x, y, w] }, n, festival = false) {
+  if (n < 36 && !festival) return ''
+  const theme = n >= 36 ? (Math.floor(n / 12) - 3) % 4 : 0
   const glow = `<span class="lamplight" data-piece="glow" style="left:${x}%;top:${y}%;width:${round(w * 1.9)}%;height:${round(w * 2)}%"></span>`
+  const count = n >= 36 ? 5 + (n % 12) : 7
   return (
     glow +
-    Array.from({ length: 5 + (n % 12) }, (_, k) => {
+    Array.from({ length: count }, (_, k) => {
       const dx = (k % 2 ? -1 : 1) * (0.28 + 0.17 * (k % 4) + 0.1 * Math.sin(k * 1.77))
       return `<span class="skyLight ${theme === 2 ? 'starLight' : ''}" data-piece="l${theme}-${k}" style="left:${round(x + dx * w)}%;top:${round(y - w * (0.98 + Math.sin(k * 7) * 0.36))}%;--start:${round(-k * 0.73)}s;--tone:${[0, 325, 170, 25][theme]}deg"></span>`
     }).join('')
@@ -209,9 +210,10 @@ function flotilla({ keep: [x, y, w], lane, ship }, n, cls) {
 }
 
 // Generate the same city for the world, the portrait and the scrubber. The
-// only input that changes it is the number of credited completions.
-export function buildings(place, n, from = n, delay = 0) {
-  if (!n) return ''
+// only input that changes it is the number of credited completions (plus an
+// optional hosted festival night on the live map).
+export function buildings(place, n, from = n, delay = 0, { festival = false } = {}) {
+  if (!n) return festival ? lights(place, n, true) : ''
   const { sheet, life, boat } = plan(place)
   const grew = n > from
   // A long absence builds in one sweep. A single task gets the stage to itself.
@@ -226,7 +228,7 @@ export function buildings(place, n, from = n, delay = 0) {
     parts.push(smoke(sheet, n))
   }
   for (const l of life) if (l.at <= n) parts.push(signSpan(l, { slot: place.slot, boat }, arrives(l.at), wait(l.at)))
-  parts.push(flotilla(place, n, grew ? 'rising' : ''), lights(place, n))
+  parts.push(flotilla(place, n, grew ? 'rising' : ''), lights(place, n, festival))
   return parts.join('')
 }
 
