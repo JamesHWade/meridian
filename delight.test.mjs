@@ -31,7 +31,9 @@ import { paint, plots, voyageFrame } from './public/square.mjs'
 import { goods } from './public/town.mjs'
 import { person, cat, swan, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
 import { inWaterZone } from './public/world-toys.mjs'
-import { chartPanel, islandPanel } from './public/sea.mjs'
+import { chartPanel, islandPanel, ocean } from './public/sea.mjs'
+import * as W from './public/wonders.mjs'
+import { islands } from './public/voyage.mjs'
 import { button } from './public/dom.mjs'
 
 function mockCanvas() {
@@ -312,5 +314,126 @@ test('city camera viewpoints and era lenses have distinct, clear names', () => {
   const eraNames = new Set(ERAS.map((e) => e.name.toLowerCase()))
   for (const vp of VIEWPOINTS) {
     assert.ok(!eraNames.has(vp.name.toLowerCase()), `Viewpoint "${vp.name}" must not collide with era names`)
+  }
+})
+
+test('2.5D city painter depth-sorts characters, advisors, stalls, gazebo roof, seawall props, swans, ships, and arrange pads', () => {
+  const game = { pins: G.maps.map((m) => m.cities), history: [], built: [] }
+  const place = site(game, 'heron')
+  const model = {
+    id: 'heron',
+    place,
+    n: 16,
+    land: plots(place, 16),
+    routes: [{ from: 'heron', to: 'kilnhouse', partner: 'kilnhouse', kind: 'activity' }],
+  }
+  const customCrowd = [
+    { id: 'behind-ashlar-front', x: 740, y: 420, height: 42, facing: 1, variant: 0, time: 1, action: 'idle' },
+    { id: 'inside-gazebo', x: 1014, y: 471, height: 42, facing: 1, variant: 1, time: 1, action: 'sit' },
+    { id: 'front-gazebo', x: 1030, y: 492, height: 42, facing: 1, variant: 2, time: 1, action: 'walk' },
+    { id: 'behind-stall', x: 316, y: 510, height: 44, facing: 1, variant: 3, time: 1, action: 'walk' },
+    { id: 'front-stall', x: 316, y: 580, height: 46, facing: 1, variant: 4, time: 1, action: 'walk' },
+  ]
+  const life = {
+    ...createTownLife(),
+    getCrowd: () => customCrowd,
+  }
+  const env = {
+    n: 16,
+    place,
+    name: 'Heron',
+    season: 0,
+    upkeepStage: 'lit',
+    festival: true,
+    mood: 'day',
+    weather: 'clear',
+    profile: {
+      props: ['benches', 'trees', 'lamps', 'cat', 'sundial', 'swans', 'musician', 'monument', 'gazebo'],
+      color: '#286093',
+      motto: '',
+      ware: '',
+      layout: {},
+    },
+    errands: [{ id: 'e1', kind: 'loose', title: 'Commit changes', hint: '1 day' }],
+    envoys: [],
+    pennants: [],
+    openTasks: [],
+    regionWonders: [],
+    souvenirs: ['hearth'],
+    arranging: 'cat',
+  }
+  // At t=10 the merchant ship is moored at the quay (trip.y ≈ 784); swans at t=1.5 sit at y≈761 (behind) and y≈817 (in front).
+  const trip = voyageFrame(10)
+  const { hits } = paint(mockCanvas(), { props: {}, cargo: {}, guild: {} }, model, 1.5, trip, null, 1, [], env, life)
+
+  const idxOf = (pred, label) => {
+    const idx = hits.findIndex(pred)
+    assert.ok(idx >= 0, `expected hit for ${label}`)
+    return idx
+  }
+
+  // Ashlar (y=360) stands behind a foreground villager at y=420.
+  const ashlarIdx = idxOf((h) => h.kind === 'advisor' && h.advisor.who === 'ashlar', 'ashlar')
+  const frontOfAshlarIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'behind-ashlar-front', 'villager in front of ashlar')
+  assert.ok(ashlarIdx < frontOfAshlarIdx, 'Ashlar at far terrace must paint before villagers in front of him')
+
+  // Gazebo roof (gy+10=478) paints AFTER seated insider (y=471) and BEFORE passerby in front (y=492).
+  const insideGazeboIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'inside-gazebo', 'inside gazebo')
+  const gazeboRoofIdx = idxOf((h) => h.kind === 'gazebo', 'gazebo roof')
+  const frontGazeboIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'front-gazebo', 'in front of gazebo')
+  assert.ok(insideGazeboIdx < gazeboRoofIdx && gazeboRoofIdx < frontGazeboIdx, 'villagers inside gazebo must shelter under roof while passersby walk in front')
+
+  // Market stall (y=556) paints AFTER villager behind it (y=510) and BEFORE villager in front (y=580).
+  const behindStallIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'behind-stall', 'behind stall')
+  const leftStallIdx = idxOf((h) => h.kind === 'stall' && h.side === 'left', 'left stall')
+  const frontStallIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'front-stall', 'in front of stall')
+  assert.ok(behindStallIdx < leftStallIdx && leftStallIdx < frontStallIdx, 'stall must occlude walkers behind it and yield to walkers in front')
+
+  // Foreground seawall props (bell y=632, cat y=638) paint AFTER mid-plaza walkers (y=580).
+  const bellIdx = idxOf((h) => h.kind === 'bell', 'bell')
+  const catIdx = idxOf((h) => h.kind === 'cat', 'cat')
+  assert.ok(frontStallIdx < bellIdx && bellIdx < catIdx, 'foreground seawall bell & cat must paint in front of plaza walkers')
+
+  // Bay swans Y-sort around the merchant ship by waterline y.
+  const swanHits = hits.map((h, i) => [h, i]).filter(([h]) => h.kind === 'swan')
+  const shipIdx = idxOf((h) => h.kind === 'ship', 'merchant ship')
+  assert.equal(swanHits.length, 2)
+  assert.ok(swanHits[0][1] < shipIdx && shipIdx < swanHits[1][1], 'far swan paints behind ship; foreground swan paints in front of ship')
+
+  // Airship & Arrange Plaza placement pads paint at the very top of the stack.
+  const airshipIdx = idxOf((h) => h.kind === 'airship', 'airship')
+  const spotIndices = hits.map((h, i) => (h.kind === 'spot' ? i : -1)).filter((i) => i >= 0)
+  assert.equal(spotIndices.length, PLAZA_SPOTS.length)
+  assert.ok(shipIdx < airshipIdx, 'airship must paint above ground & bay objects')
+  assert.ok(spotIndices[0] > airshipIdx, 'Arrange Plaza pads must paint unobstructed above everything')
+  assert.equal(spotIndices.at(-1), hits.length - 1, 'Arrange Plaza pads sit at the very end of hits')
+
+  // Static footprint clearance: Wren clear of right stall (1355), Dabney clear of Dock Crane (990), loose crate clear of Festival Arch (706).
+  const wren = councilVisitors({ n: 16, envoys: [{ id: 't1', yours: true }] }).find((v) => v.who === 'wren')
+  const dabney = councilVisitors({ n: 16, errands: [{ id: 'e1', kind: 'loose' }] }).find((v) => v.who === 'dabney')
+  const looseErrand = hits.find((h) => h.kind === 'errand' && h.errand.kind === 'loose')
+  assert.ok(Math.abs(wren.x - 1355) > 100, 'Wren stands clear of the right market stall')
+  assert.ok(Math.abs(dabney.x - 990) > 95, 'Dabney stands clear of the Dock Crane')
+  assert.ok(Math.abs(looseErrand.x - 706) > 90, 'Loose errand crate stands clear of the Festival Banner Arch')
+})
+
+test('world map wonders depth-sort by y and Veiled Sea drift bottle avoids overlapping islands', () => {
+  const game = G.initial({ projects: [{ id: 'heron', name: 'Heron' }], tasks: [] })
+  game.built = [2, 0]
+  game.grounds = { 2: 'harborhead', 0: 'snowmeadow' } // y = 64.8 (south) vs y = 18.6 (north)
+  const html = W.landmarks(game, 0)
+  const zNorth = +html.match(/data-key="wonder-0"[^>]*z-index:(\d+)/)[1]
+  const zSouth = +html.match(/data-key="wonder-2"[^>]*z-index:(\d+)/)[1]
+  assert.ok(zSouth > zNorth, `southern wonder z-index (${zSouth}) should exceed northern (${zNorth})`)
+
+  // Veiled Sea drift bottle always spawns clear of every island marker.
+  const seaHtml = ocean(game, button)
+  const m = seaHtml.match(/data-key="drift-bottle" style="left:([\d.]+)%;top:([\d.]+)%"/)
+  assert.ok(m, 'drift bottle markup present')
+  const [bx, by] = [+m[1], +m[2]]
+  for (let n = 0; n < islands.length; n++) {
+    const p = islands[n]
+    const my = n === 0 ? 58 : p.y
+    assert.ok(Math.hypot(bx - p.x, by - my) > 8, `drift bottle (${bx},${by}) must stay clear of island ${n} (${p.x},${my})`)
   }
 })

@@ -1218,7 +1218,7 @@ function renderWorld(remember = true) {
               ? button('envoy', i('sessions', 14), 'pip envoyOut', cityEnvoys[0].id, count(cityEnvoys.length, 'agent session') + ' working in ' + p.name)
               : ''
           const cityTint = (p && cityProfile(game, id).color) || colors[s]
-          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;--tint:${cityTint}">
+          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))};--tint:${cityTint}">
       ${!p ? '' : button('town', '<span>' + i('search', 15) + ' ' + visitLabel(n) + '</span>', 'hit', id, visitLabel(n) + ' · ' + p.name)}
       ${button(
         p ? 'city' : 'choose',

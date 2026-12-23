@@ -3,13 +3,15 @@ import { milestones } from './cities.mjs'
 import { sceneryFor } from './world.mjs'
 import {
   backdropFor,
+  collectStageDrawables,
   councilVisitors,
-  drawArchitectureLife,
+  drawAdvisor,
+  drawArrangeOverlay,
   drawAtmosphere,
-  drawCouncil,
+  drawGroundDecals,
   drawHorizonWonders,
+  drawPlotLife,
   drawReleasedLanterns,
-  drawStageProps,
   drawWaterEffects,
   resolveMood,
   resolveWeather,
@@ -200,25 +202,30 @@ function build(ctx, images, plot, progress, time) {
   ctx.restore()
 }
 
-function markets(ctx, images, time, n, place, life, color) {
-  const hits = []
+function marketDrawables(time, n, place, life, color) {
+  const items = []
   if (n < 3) {
     // Frontier camp has modest supply crates rather than permanent market stalls.
     if (n >= 1) {
-      shadow(ctx, 1068, 560, 74)
-      sprite(ctx, images, 'cargo', 2, 1068, 560, 74)
+      items.push({
+        z: 560,
+        kind: 'crate',
+        draw(ctx, images) {
+          shadow(ctx, 1068, 560, 74)
+          sprite(ctx, images, 'cargo', 2, 1068, 560, 74)
+        },
+      })
     }
-    return hits
+    return items
   }
   const view = scenery(place)
-  const hasProps = !!images.props
-  const left =
+  const left = (hasProps) =>
     hasProps && view === 'blossom'
       ? ['props', 1, 154, false]
       : hasProps && (view === 'lemon' || view === 'harbor')
         ? ['props', 2, 154, false]
         : ['cargo', 0, 151, false]
-  const right =
+  const right = (hasProps) =>
     hasProps && (view === 'citadel' || view === 'skyport')
       ? ['props', 3, 156, true]
       : hasProps && view === 'blossom'
@@ -228,36 +235,50 @@ function markets(ctx, images, time, n, place, life, color) {
   const entries =
     n < 12
       ? [
-          [342, 558, 'cargo', 0, 134, false, 'left'],
-          [1087, 591, 'cargo', 2, 76, false, ''],
+          { x: 342, y: 558, spec: () => ['cargo', 0, 134, false], side: 'left' },
+          { x: 1087, y: 591, spec: () => ['cargo', 2, 76, false], side: '' },
         ]
       : [
-          [316, 556, ...left, 'left'],
-          [1355, 556, ...right, 'right'],
-          [1087, 591, 'cargo', 2, 83, false, ''],
-          [602, 583, 'cargo', 2, 57, false, ''],
+          { x: 316, y: 556, spec: left, side: 'left' },
+          { x: 1355, y: 556, spec: right, side: 'right' },
+          { x: 1087, y: 591, spec: () => ['cargo', 2, 83, false], side: '' },
+          { x: 602, y: 583, spec: () => ['cargo', 2, 57, false], side: '' },
         ]
-  for (const [x, y, sheet, tile, size, flip, side] of entries) {
-    const bounce = side && life ? sin(life.stallBounceAt(side, time) * PI) * 8 : 0
-    shadow(ctx, x, y, size)
-    sprite(ctx, images, sheet, tile, x, y - bounce, size, size, flip)
-    if (side) hits.push({ kind: 'stall', side, x, y: y - size * 0.45, r: size * 0.44 })
+  for (const entry of entries) {
+    const { x, y, spec, side } = entry
+    items.push({
+      z: y,
+      kind: side ? 'stall' : 'crate',
+      draw(ctx, images, hits) {
+        const [sheet, tile, size, flip] = spec(!!images.props)
+        const bounce = side && life ? sin(life.stallBounceAt(side, time) * PI) * 8 : 0
+        shadow(ctx, x, y, size)
+        sprite(ctx, images, sheet, tile, x, y - bounce, size, size, flip)
+        if (side) hits.push({ kind: 'stall', side, x, y: y - size * 0.45, r: size * 0.44 })
+      },
+    })
   }
   // A guild's colors fly over the stalls once the town has its own fleet.
   if (n >= 9) {
     const tint = color || '#bd3234'
     for (const x of n >= 12 ? [381, 1290] : [418]) {
       const y = 500
-      line(ctx, x, y, x, y - 102, '#663a28', 4)
-      oval(ctx, x, y - 104, 4.2, 5.3, '#ffd872')
-      for (let i = 0; i < 48; i++) {
-        const v = y - 101 + sin(i * 0.12 - time * 3) * i * 0.08
-        line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? tint : '#1a5a9d', 1.9)
-        line(ctx, x + i, v - 1, x + i, v + 1, '#ffcf66', 1.6)
-      }
+      items.push({
+        z: y,
+        kind: 'guild-flag',
+        draw(ctx) {
+          line(ctx, x, y, x, y - 102, '#663a28', 4)
+          oval(ctx, x, y - 104, 4.2, 5.3, '#ffd872')
+          for (let i = 0; i < 48; i++) {
+            const v = y - 101 + sin(i * 0.12 - time * 3) * i * 0.08
+            line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? tint : '#1a5a9d', 1.9)
+            line(ctx, x + i, v - 1, x + i, v + 1, '#ffcf66', 1.6)
+          }
+        },
+      })
     }
   }
-  return hits
+  return items
 }
 
 // Smooth reversals happen at stalls, doorways and steps. A returning porter
@@ -398,24 +419,25 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
   return out.sort((a, b) => a.y - b.y)
 }
 
-function harbor(ctx, images, trip, incoming, n) {
-  const { t, x, y, direction, speed } = trip
-  // The grand dock crane arrives with the Market Town (12+). Villages moor directly.
-  if (n >= 12) {
-    shadow(ctx, 990, 613, 171)
-    sprite(ctx, images, 'cargo', 5, 990, 613, 171)
-    const lift = incoming ? t - 8 : 15 - t
-    const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
-    const dx = 911 + 5 * sin(t * 2)
-    line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
-    line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
-    if (lift > 1 && lift < 5.8) {
-      const rx = dx + 47 * fade((lift - 3.5) / 2)
-      line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
-      line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
-      sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
-    }
+function drawDockCrane(ctx, images, trip, incoming) {
+  const { t } = trip
+  shadow(ctx, 990, 613, 171)
+  sprite(ctx, images, 'cargo', 5, 990, 613, 171)
+  const lift = incoming ? t - 8 : 15 - t
+  const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
+  const dx = 911 + 5 * sin(t * 2)
+  line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
+  line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
+  if (lift > 1 && lift < 5.8) {
+    const rx = dx + 47 * fade((lift - 3.5) / 2)
+    line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
+    line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
+    sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
   }
+}
+
+function drawShip(ctx, images, trip) {
+  const { t, x, y, direction, speed } = trip
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(direction, 1)
@@ -554,46 +576,103 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     line(ctx, x, y, x + 19 * a, y + 1, 'rgba(212,255,255,' + a * 0.59 + ')', 2)
   }
   if (life) drawWaterEffects(ctx, life, time)
+  drawGroundDecals(ctx, activeEnv, time)
+
+  // Unified 2.5D depth-sorted pass: every standing building, market stall, prop,
+  // villager, advisor, crane, banner arch, swan, and ship sorts by ground/waterline y.
+  const scene = []
+  const hits = []
+  const emotes = []
+  let order = 0
+  const push = (z, kind, draw) => scene.push({ z, kind, order: order++, draw })
 
   // Terrace structures appear from Village (n >= 3). Open land & Camp use clearing/camp props.
   const shownPlots = n >= 3 ? land : []
-  for (const b of shownPlots) build(ctx, images, b, (b.at === plot?.at ? progress : 1) * b.raised, time)
-  drawArchitectureLife(ctx, shownPlots, place, n, time, mood)
+  for (const b of shownPlots) {
+    const amt = (b.at === plot?.at ? progress : 1) * b.raised
+    push(b.y, 'plot', () => {
+      build(ctx, images, b, amt, time)
+      drawPlotLife(ctx, b, place, n, time, mood)
+    })
+  }
 
   if (n >= 12 && images.props) {
-    shadow(ctx, 836, 356, 108)
-    sprite(ctx, images, 'props', 0, 836, 356, 108)
+    push(356, 'fountain-base', () => {
+      shadow(ctx, 836, 356, 108)
+      sprite(ctx, images, 'props', 0, 836, 356, 108)
+    })
   }
-  const stallHits = markets(ctx, images, time, n, place, life, activeEnv.profile?.color)
-  const propHits = life ? drawStageProps(ctx, images, activeEnv, life, time, mood) : []
+
+  for (const item of marketDrawables(time, n, place, life, activeEnv.profile?.color)) {
+    push(item.z, item.kind, () => item.draw(ctx, images, hits))
+  }
+
+  const stageItems = life ? collectStageDrawables(activeEnv, life, time, mood) : { ground: [], air: [] }
+  for (const item of stageItems.ground) {
+    push(item.z, item.kind, () => item.draw(ctx, images, hits))
+  }
 
   const hasTrade = routes.length > 0 && n >= 9
   const crowd = life?.getCrowd
     ? life.getCrowd(activeEnv, time, trip, hasTrade, mood, weather, plot && progress < 1 ? plot : null)
     : liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
   for (const resident of crowd) {
-    person(ctx, resident)
-    if (resident.emote && resident.emoteAlpha > 0.05) {
-      emoteBubble(ctx, {
+    push(resident.y, 'person', () => {
+      person(ctx, resident)
+      hits.push({
+        kind: 'person',
+        person: resident,
         x: resident.x,
-        y: resident.y - resident.height - 14,
-        kind: resident.emote,
-        alpha: resident.emoteAlpha,
-        time,
+        y: resident.y - resident.height * 0.5,
+        r: resident.height * 0.68,
       })
-    }
+      if (resident.emote && resident.emoteAlpha > 0.05) {
+        emotes.push({
+          x: resident.x,
+          y: resident.y - resident.height - 14,
+          kind: resident.emote,
+          alpha: resident.emoteAlpha,
+          time,
+        })
+      }
+    })
   }
 
-  const advisorHits = drawCouncil(ctx, images, councilVisitors(activeEnv), time)
+  for (const v of councilVisitors(activeEnv)) {
+    push(v.y, 'advisor', () => drawAdvisor(ctx, images, v, time, hits))
+  }
 
   if (activeEnv.festival && n >= 12 && images.props) {
-    shadow(ctx, 706, 624, 140)
-    sprite(ctx, images, 'props', 4, 706, 624, 152)
+    push(624, 'festival-arch', () => {
+      shadow(ctx, 706, 624, 140)
+      sprite(ctx, images, 'props', 4, 706, 624, 152)
+    })
   }
-  if (hasTrade) harbor(ctx, images, trip, routes[trip.trip % routes.length].to === model.id, n)
-  const airHits = air(ctx, images, place, n, time, activeEnv.festival, life)
+
+  if (hasTrade && n >= 12) {
+    const incoming = routes[trip.trip % routes.length].to === model.id
+    push(613, 'crane', () => drawDockCrane(ctx, images, trip, incoming))
+  }
+  if (hasTrade) {
+    push(trip.y, 'ship', () => {
+      drawShip(ctx, images, trip)
+      hits.push({ kind: 'ship', trip, x: trip.x, y: trip.y - 68, r: 113 })
+    })
+  }
+
+  scene.sort((a, b) => a.z - b.z || a.order - b.order)
+  for (const item of scene) item.draw()
+
+  // Overhead air pass: startled flying pigeons, shaken petals, airships, birds, sky lanterns.
+  for (const item of stageItems.air) item.draw(ctx, images, hits)
+  hits.push(...air(ctx, images, place, n, time, activeEnv.festival, life))
 
   drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
+
+  // Floating emotes, Arrange Plaza pads, and click pings stay unobstructed above the scene.
+  for (const emote of emotes) emoteBubble(ctx, emote)
+  if (activeEnv.arranging) hits.push(...drawArrangeOverlay(ctx, activeEnv, time))
   if (pings.length) drawPings(ctx, pings, time)
-  return { crowd, hits: [...propHits, ...stallHits, ...advisorHits, ...airHits] }
+
+  return { crowd, hits }
 }

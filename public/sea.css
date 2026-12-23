@@ -13,11 +13,15 @@
   height: 100%;
   pointer-events: none;
 }
+#ocean {
+  isolation: isolate;
+}
 #ocean button {
   pointer-events: auto;
 }
 .fog {
   position: absolute;
+  z-index: 1;
   width: 32%;
   height: 46%;
   pointer-events: none;
@@ -86,6 +90,7 @@
   }
 }
 .paths {
+  z-index: 2;
   filter: drop-shadow(0 2px 2px #05173499);
 }
 .seaLine {
@@ -118,6 +123,7 @@
 }
 .isle {
   position: absolute;
+  z-index: 3;
   transform: translate(-50%, -50%) scale(var(--counter, 1));
   display: flex;
   flex-direction: column;
@@ -125,7 +131,9 @@
   white-space: nowrap;
   filter: drop-shadow(0 3px 5px #03204382);
 }
-.isle:hover {
+.isle:hover,
+.isle:focus-visible {
+  z-index: 6;
   filter: brightness(1.14) drop-shadow(0 0 7px #ffda94);
 }
 .harbour,
@@ -223,6 +231,7 @@
 }
 .vessel {
   position: absolute;
+  z-index: 4;
   pointer-events: none;
   transform: translate(-50%, -91%);
   width: clamp(68px, 7vw, 113px);
@@ -339,7 +348,7 @@
 }
 .voyageLink {
   position: absolute;
-  bottom: calc(var(--pad) + 116px);
+  bottom: calc(var(--pad) + 124px);
   right: calc(var(--pad) + 65px);
   text-align: left;
   color: var(--bright);
@@ -499,7 +508,7 @@
     top: 11px;
   }
   .voyageLink {
-    bottom: 112px;
+    bottom: 124px;
   }
 }
 @media (max-width: 940px) {
@@ -600,6 +609,7 @@
 /* Drift bottle memory & island keepsake badges */
 .driftBottle {
   position: absolute;
+  z-index: 5;
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -610,7 +620,9 @@
   box-shadow: 0 3px 10px #031d3699;
   animation: bottleBob 4.2s ease-in-out infinite alternate;
 }
-.driftBottle:hover {
+.driftBottle:hover,
+.driftBottle:focus-visible {
+  z-index: 7;
   filter: brightness(1.22) drop-shadow(0 0 8px #8bf5eb);
 }
 .bottleGlow {

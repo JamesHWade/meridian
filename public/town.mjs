@@ -818,6 +818,9 @@ export function visitTown({
   // A resident is a cell on the townsfolk sheet. One of the council has a name.
   function say(text, x, y, speaker, reply) {
     clearTimeout(speechTimer)
+    clearTimeout(greetingTimer)
+    const greeting = $('.townGreeting')
+    if (greeting) greeting.hidden = true
     balloon.hidden = false
     const look = cast[speaker]
       ? `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
@@ -841,25 +844,25 @@ export function visitTown({
     say(text, other.x, other.y - other.height, speakerCell(other, model.place))
   }
   function hitTest(x, y) {
-    const trip = voyageFrame(sailing)
-    if (route && Math.abs(x - trip.x) < 113 && y > trip.y - 151 && y < trip.y + 16)
-      return { kind: 'ship', trip }
-    // Check interactive street props, council advisors, pets, bells, noticeboard, airship.
+    // Hits are collected in exact back-to-front paint order; scanning in reverse
+    // ensures clicks always select whichever character or object is visually on top.
     for (let k = hits.length - 1; k >= 0; k--) {
       const h = hits[k]
-      if (Math.hypot(x - h.x, y - h.y) <= h.r) return h
+      if (arranging && h.kind !== 'spot') continue
+      if (h.kind === 'ship') {
+        if (Math.abs(x - h.trip.x) < 113 && y > h.trip.y - 151 && y < h.trip.y + 16) return h
+      } else if (Math.hypot(x - h.x, y - h.y) <= h.r) {
+        return h
+      }
     }
-    const person = crowd
-      .slice()
-      .reverse()
-      .find((p) => Math.hypot(x - p.x, y - p.y + p.height / 2) < p.height * 0.68)
-    if (person) return { kind: 'person', person }
+    if (arranging) return null
     const n = activeN()
     if (n >= 3) {
       const shown = eraPreview === null ? visible.land : plots(model.place, n)
-      const plot = shown.find(
-        (b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8,
-      )
+      const plot = shown
+        .slice()
+        .reverse()
+        .find((b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8)
       if (plot) return { kind: 'plot', plot }
     }
     if (y > 678) return { kind: 'water', x, y }

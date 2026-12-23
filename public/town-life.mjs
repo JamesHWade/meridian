@@ -69,17 +69,17 @@ export function councilVisitors(env) {
     visitors.push({ who, x, y, facing, reason })
   }
   const n = env.n || 0
-  if (env.focusing) add('tolliver', 560, 566, 1, 'focus')
-  if (env.envoys?.some((e) => e.yours)) add('wren', 1296, 514, -1, 'returned')
-  else if (env.envoys?.length) add('wren', 1296, 514, -1, 'working')
+  if (env.focusing) add('tolliver', 536, 556, 1, 'focus')
+  if (env.envoys?.some((e) => e.yours)) add('wren', 1192, 514, 1, 'returned')
+  else if (env.envoys?.length) add('wren', 1192, 514, 1, 'working')
   if (['misted', 'fading'].includes(env.upkeepStage)) add('maud', 418, 616, 1, 'mist')
-  if (env.errands?.length && n >= 1) add('dabney', 1054, 620, -1, 'errands')
+  if (env.errands?.length && n >= 1) add('dabney', 1104, 618, -1, 'errands')
   if (n >= 12 && n < 24) add('ashlar', 738, 360, 1, 'building')
   if (n === 0) add('tolliver', 748, 466, 1, 'survey')
   if (n >= 1 && n < 3) add('ashlar', 926, 480, -1, 'camp')
-  if (env.pennants?.length) add('hartley', 954, 412, -1, 'pennant')
-  if (env.planned) add('tolliver', 540, 540, 1, 'planned')
-  if (!visitors.length && n >= 3) add(n >= 24 ? 'hartley' : 'dabney', 1054, 620, -1, 'visit')
+  if (env.pennants?.length) add('hartley', 972, 412, -1, 'pennant')
+  if (env.planned) add('tolliver', 536, 540, 1, 'planned')
+  if (!visitors.length && n >= 3) add(n >= 24 ? 'hartley' : 'dabney', n >= 24 ? 972 : 1104, n >= 24 ? 412 : 618, -1, 'visit')
   return visitors
 }
 
@@ -208,8 +208,8 @@ export function createTownLife() {
     }
     if (props.includes('gazebo')) {
       const spot = propSpot(env.profile, 'gazebo')
-      goals.push({ x: spot.x - 16, y: spot.y + 8, kind: 'gazebo', action: 'sit', emote: 'chat' })
-      goals.push({ x: spot.x + 18, y: spot.y + 10, kind: 'gazebo', action: 'idle', emote: 'heart' })
+      goals.push({ x: spot.x - 16, y: spot.y + 3, kind: 'gazebo', action: 'sit', emote: 'chat' })
+      goals.push({ x: spot.x + 18, y: spot.y + 4, kind: 'gazebo', action: 'idle', emote: 'heart' })
     }
     if (props.includes('musician')) {
       const spot = propSpot(env.profile, 'musician')
@@ -301,10 +301,12 @@ export function createTownLife() {
       } else if (time >= a.stateUntil) {
         const next = pool[Math.floor(rand() * pool.length)]
         if (next) {
-          const spread = next.action === 'sit' ? 0 : 24
+          const exact = next.action === 'sit' || next.kind === 'gazebo'
+          const spread = exact ? 0 : 24
+          const maxY = exact ? 642 : 622
           a.goal = next
           a.tx = Math.max(240, Math.min(1430, next.x + (rand() - 0.5) * spread))
-          a.ty = Math.max(365, Math.min(622, next.y + (rand() - 0.5) * (spread * 0.5)))
+          a.ty = Math.max(365, Math.min(maxY, next.y + (rand() - 0.5) * (spread * 0.5)))
           a.state = 'walk'
           a.emote = ''
           a.emoteUntil = 0
@@ -619,15 +621,9 @@ export function drawHorizonWonders(ctx, env, time, night) {
   ctx.restore()
 }
 
-// Draw stage-specific foreground & mid-ground storytelling props and return
-// clickable hotspots so town.mjs hitTest can react to every one of them!
-export function drawStageProps(ctx, images, env, life, time, mood) {
-  const { n, name, profile, errands = [], envoys = [], pennants = [], openTasks = [] } = env
-  const night = mood === 'night' || mood === 'dusk'
-  const hits = []
-
-  // Open Land (n === 0): surveyor stakes, twine, wildflowers, rowboat, daydream camp glow.
-  if (n === 0) {
+// Flat ground decals painted beneath all standing architecture, props, and actors.
+export function drawGroundDecals(ctx, env, time) {
+  if ((env.n || 0) === 0) {
     // Faint blueprint shimmer on the upper terrace.
     ctx.save()
     ctx.globalAlpha = 0.28 + 0.16 * sin(time * 1.6)
@@ -638,222 +634,251 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     ctx.ellipse(836, 336, 138, 34, 0, 0, TAU)
     ctx.stroke()
     ctx.restore()
-    // Four surveyor stakes tied with twine.
-    const stakes = [
-      [718, 444],
-      [956, 444],
-      [924, 520],
-      [748, 520],
-    ]
-    ctx.save()
-    ctx.strokeStyle = '#efe0b4'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    stakes.forEach(([sx, sy], i) => (i ? ctx.lineTo(sx, sy - 16) : ctx.moveTo(sx, sy - 16)))
-    ctx.closePath()
-    ctx.stroke()
-    for (const [sx, sy] of stakes) {
-      line(ctx, sx, sy, sx, sy - 24, '#6d4425', 4.5)
-      line(ctx, sx - 1, sy, sx - 1, sy - 24, '#b87d45', 1.6)
-      oval(ctx, sx, sy - 25, 4, 2.8, '#e85545')
-    }
-    ctx.restore()
-    // Unlit stone fire ring awaiting the first task.
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * TAU
-      oval(ctx, 836 + cos(a) * 16, 480 + sin(a) * 7, 4.2, 2.8, '#8c8a83', '#3a3430', 0.8)
-    }
-    hits.push({
-      kind: 'stakes',
-      x: 836,
-      y: 480,
-      r: 68,
-      label: 'Surveyor stakes',
+  }
+}
+
+// Collect every stage prop and wildlife figure as an individually depth-sorted
+// drawable so characters and objects naturally pass in front of or behind each
+// other by ground/waterline y (2.5D painter's order).
+export function collectStageDrawables(env, life, time, mood) {
+  const { n, name, profile, errands = [], envoys = [], pennants = [], openTasks = [] } = env
+  const night = mood === 'night' || mood === 'dusk'
+  const ground = []
+  const air = []
+  const addGround = (z, kind, draw) => ground.push({ z, kind, draw })
+  const addAir = (kind, draw) => air.push({ kind, draw })
+
+  // Open Land (n === 0): surveyor stakes split back/middle/front so pioneers stand inside the twine.
+  if (n === 0) {
+    addGround(444, 'stakes-back', (ctx) => {
+      ctx.save()
+      ctx.strokeStyle = '#efe0b4'
+      ctx.lineWidth = 1.6
+      line(ctx, 718, 428, 956, 428, '#efe0b4', 1.6)
+      for (const [sx, sy] of [
+        [718, 444],
+        [956, 444],
+      ]) {
+        line(ctx, sx, sy, sx, sy - 24, '#6d4425', 4.5)
+        line(ctx, sx - 1, sy, sx - 1, sy - 24, '#b87d45', 1.6)
+        oval(ctx, sx, sy - 25, 4, 2.8, '#e85545')
+      }
+      ctx.restore()
+    })
+    addGround(480, 'stakes', (ctx, _images, hits) => {
+      // Side surveyor lines and unlit stone fire ring awaiting the first task.
+      line(ctx, 718, 428, 748, 504, '#efe0b4', 1.6)
+      line(ctx, 956, 428, 924, 504, '#efe0b4', 1.6)
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * TAU
+        oval(ctx, 836 + cos(a) * 16, 480 + sin(a) * 7, 4.2, 2.8, '#8c8a83', '#3a3430', 0.8)
+      }
+      hits.push({ kind: 'stakes', x: 836, y: 480, r: 68, label: 'Surveyor stakes' })
+    })
+    addGround(520, 'stakes-front', (ctx) => {
+      ctx.save()
+      line(ctx, 748, 504, 924, 504, '#efe0b4', 1.6)
+      for (const [sx, sy] of [
+        [748, 520],
+        [924, 520],
+      ]) {
+        line(ctx, sx, sy, sx, sy - 24, '#6d4425', 4.5)
+        line(ctx, sx - 1, sy, sx - 1, sy - 24, '#b87d45', 1.6)
+        oval(ctx, sx, sy - 25, 4, 2.8, '#e85545')
+      }
+      ctx.restore()
     })
   }
 
-  // Camp (n = 1..2): pioneer canvas tents on the upper terrace, crackling campfire, town signpost.
+  // Camp (n = 1..2): pioneer canvas tents on the upper terrace & crackling campfire.
   if (n >= 1 && n < 3) {
     const tents = n === 1 ? [[836, 336, 1]] : [[748, 338, 0.96], [924, 334, 1.04]]
     for (const [tx, ty, s] of tents) {
-      ctx.save()
-      ctx.translate(tx, ty)
-      ctx.scale(s, s)
-      oval(ctx, 4, 5, 58, 12, '#1d2b2244')
-      // Back & front canvas triangles.
-      ctx.fillStyle = '#e7d9b8'
-      ctx.strokeStyle = '#483428'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(-48, 0)
-      ctx.lineTo(0, -64)
-      ctx.lineTo(48, 0)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      // Sunlit side & flap opening.
-      ctx.fillStyle = '#faf0d6'
-      ctx.beginPath()
-      ctx.moveTo(-46, -1)
-      ctx.lineTo(0, -62)
-      ctx.lineTo(-4, -1)
-      ctx.closePath()
-      ctx.fill()
-      ctx.fillStyle = '#332528'
-      ctx.beginPath()
-      ctx.moveTo(-10, 0)
-      ctx.lineTo(0, -34)
-      ctx.lineTo(12, 0)
-      ctx.closePath()
-      ctx.fill()
-      // Pennant at tent peak.
-      line(ctx, 0, -64, 0, -82, '#5a3820', 2.4)
-      ctx.fillStyle = profile.color || '#c9453b'
-      ctx.beginPath()
-      ctx.moveTo(0, -81)
-      ctx.lineTo(22, -75 + sin(time * 3.8 + tx) * 2.5)
-      ctx.lineTo(0, -70)
-      ctx.closePath()
-      ctx.fill()
-      ctx.restore()
+      addGround(ty, 'tent', (ctx) => {
+        ctx.save()
+        ctx.translate(tx, ty)
+        ctx.scale(s, s)
+        oval(ctx, 4, 5, 58, 12, '#1d2b2244')
+        ctx.fillStyle = '#e7d9b8'
+        ctx.strokeStyle = '#483428'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(-48, 0)
+        ctx.lineTo(0, -64)
+        ctx.lineTo(48, 0)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#faf0d6'
+        ctx.beginPath()
+        ctx.moveTo(-46, -1)
+        ctx.lineTo(0, -62)
+        ctx.lineTo(-4, -1)
+        ctx.closePath()
+        ctx.fill()
+        ctx.fillStyle = '#332528'
+        ctx.beginPath()
+        ctx.moveTo(-10, 0)
+        ctx.lineTo(0, -34)
+        ctx.lineTo(12, 0)
+        ctx.closePath()
+        ctx.fill()
+        line(ctx, 0, -64, 0, -82, '#5a3820', 2.4)
+        ctx.fillStyle = profile.color || '#c9453b'
+        ctx.beginPath()
+        ctx.moveTo(0, -81)
+        ctx.lineTo(22, -75 + sin(time * 3.8 + tx) * 2.5)
+        ctx.lineTo(0, -70)
+        ctx.closePath()
+        ctx.fill()
+        ctx.restore()
+      })
     }
-    campfire(ctx, { x: 836, y: 492, time, stoked: life.isFireStoked(time), night })
-    hits.push({ kind: 'campfire', x: 836, y: 484, r: 44, label: 'Stoke campfire' })
+    addGround(492, 'campfire', (ctx, _images, hits) => {
+      campfire(ctx, { x: 836, y: 492, time, stoked: life ? life.isFireStoked(time) : 0, night })
+      hits.push({ kind: 'campfire', x: 836, y: 484, r: 44, label: 'Stoke campfire' })
+    })
   }
 
   // Hand-painted wooden town signpost for Camp & Village.
   if (n >= 1 && n < 12) {
     const sx = 248,
       sy = 516
-    oval(ctx, sx, sy + 2, 16, 4.5, '#19263440')
-    line(ctx, sx, sy, sx, sy - 64, '#4e2e19', 6.5)
-    line(ctx, sx - 1, sy, sx - 1, sy - 64, '#9a6537', 2.2)
-    ctx.save()
-    ctx.translate(sx, sy - 50)
-    ctx.fillStyle = '#d7b278'
-    ctx.strokeStyle = '#4e2e19'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.moveTo(-44, -13)
-    ctx.lineTo(36, -13)
-    ctx.lineTo(48, 0)
-    ctx.lineTo(36, 13)
-    ctx.lineTo(-44, 13)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = '#3c2414'
-    ctx.font = '700 11px Georgia, serif'
-    ctx.textAlign = 'center'
-    ctx.fillText((name || 'Camp').slice(0, 11), -2, 4)
-    ctx.restore()
-    hits.push({ kind: 'noticeboard', x: sx, y: sy - 38, r: 46, label: 'Town notice board' })
-  }
-
-  // Village (n = 3..11): swaying village bunting line between trees/cottages.
-  if (n >= 3 && n < 12) {
-    const colors = ['#d9534f', '#f0b84c', '#3c8d8a', '#f7edd2']
-    ctx.save()
-    ctx.strokeStyle = '#6c4932'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(220, 405)
-    ctx.quadraticCurveTo(340, 444 + sin(time * 2) * 3, 456, 412)
-    ctx.stroke()
-    for (let k = 1; k <= 6; k++) {
-      const t = k / 7
-      const bx = 220 + (456 - 220) * t
-      const by = 405 + (412 - 405) * t + 4 * t * (1 - t) * (36 + sin(time * 2) * 3)
-      ctx.fillStyle = colors[k % colors.length]
+    addGround(sy, 'signpost', (ctx, _images, hits) => {
+      oval(ctx, sx, sy + 2, 16, 4.5, '#19263440')
+      line(ctx, sx, sy, sx, sy - 64, '#4e2e19', 6.5)
+      line(ctx, sx - 1, sy, sx - 1, sy - 64, '#9a6537', 2.2)
+      ctx.save()
+      ctx.translate(sx, sy - 50)
+      ctx.fillStyle = '#d7b278'
+      ctx.strokeStyle = '#4e2e19'
+      ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.moveTo(bx - 6, by)
-      ctx.lineTo(bx + 6, by + 1)
-      ctx.lineTo(bx + sin(time * 3.5 + k) * 2.5, by + 15)
+      ctx.moveTo(-44, -13)
+      ctx.lineTo(36, -13)
+      ctx.lineTo(48, 0)
+      ctx.lineTo(36, 13)
+      ctx.lineTo(-44, 13)
       ctx.closePath()
       ctx.fill()
-    }
-    ctx.restore()
+      ctx.stroke()
+      ctx.fillStyle = '#3c2414'
+      ctx.font = '700 11px Georgia, serif'
+      ctx.textAlign = 'center'
+      ctx.fillText((name || 'Camp').slice(0, 11), -2, 4)
+      ctx.restore()
+      hits.push({ kind: 'noticeboard', x: sx, y: sy - 38, r: 46, label: 'Town notice board' })
+    })
+  }
+
+  // Village (n = 3..11): swaying overhead village bunting between upper cottages.
+  if (n >= 3 && n < 12) {
+    addGround(446, 'village-bunting', (ctx) => {
+      const colors = ['#d9534f', '#f0b84c', '#3c8d8a', '#f7edd2']
+      ctx.save()
+      ctx.strokeStyle = '#6c4932'
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.moveTo(220, 405)
+      ctx.quadraticCurveTo(340, 444 + sin(time * 2) * 3, 456, 412)
+      ctx.stroke()
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 7
+        const bx = 220 + (456 - 220) * t
+        const by = 405 + (412 - 405) * t + 4 * t * (1 - t) * (36 + sin(time * 2) * 3)
+        ctx.fillStyle = colors[k % colors.length]
+        ctx.beginPath()
+        ctx.moveTo(bx - 6, by)
+        ctx.lineTo(bx + 6, by + 1)
+        ctx.lineTo(bx + sin(time * 3.5 + k) * 2.5, by + 15)
+        ctx.closePath()
+        ctx.fill()
+      }
+      ctx.restore()
+    })
   }
 
   // Town+ (n >= 12): Ornate Plaza Notice Board showing live open tasks!
   if (n >= 12) {
     const bx = 224,
       by = 532
-    oval(ctx, bx, by + 3, 30, 7, '#16243644')
-    line(ctx, bx - 22, by, bx - 22, by - 64, '#4c2c18', 5.5)
-    line(ctx, bx + 22, by, bx + 22, by - 64, '#4c2c18', 5.5)
-    // Board backing & wooden roof hood.
-    ctx.fillStyle = '#734525'
-    ctx.strokeStyle = '#331d10'
-    ctx.lineWidth = 2.2
-    ctx.fillRect(bx - 28, by - 62, 56, 38)
-    ctx.strokeRect(bx - 28, by - 62, 56, 38)
-    ctx.fillStyle = '#9b5c31'
-    ctx.beginPath()
-    ctx.moveTo(bx - 34, by - 60)
-    ctx.lineTo(bx, by - 73)
-    ctx.lineTo(bx + 34, by - 60)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    // Pinned parchment task notes (up to 3).
-    const slips = Math.min(3, Math.max(1, openTasks.length))
-    for (let k = 0; k < slips; k++) {
-      const px = bx - 20 + k * 15
-      const py = by - 55 + (k % 2) * 5
-      ctx.fillStyle = openTasks.length ? '#fff2cf' : '#cfe9db'
-      ctx.fillRect(px, py, 12, 16)
-      oval(ctx, px + 6, py + 1.5, 2, 2, openTasks.length ? '#cc483a' : '#2e8c68')
-    }
-    if (openTasks.length) {
-      oval(ctx, bx + 28, by - 64, 11, 11, '#d4453a', '#ffe3a3', 1.6)
-      ctx.fillStyle = '#fff7e0'
-      ctx.font = '700 11px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText(String(Math.min(99, openTasks.length)), bx + 28, by - 60)
-    }
-    hits.push({ kind: 'noticeboard', x: bx, y: by - 40, r: 46, label: 'Town notice board' })
+    addGround(by, 'noticeboard', (ctx, _images, hits) => {
+      oval(ctx, bx, by + 3, 30, 7, '#16243644')
+      line(ctx, bx - 22, by, bx - 22, by - 64, '#4c2c18', 5.5)
+      line(ctx, bx + 22, by, bx + 22, by - 64, '#4c2c18', 5.5)
+      ctx.fillStyle = '#734525'
+      ctx.strokeStyle = '#331d10'
+      ctx.lineWidth = 2.2
+      ctx.fillRect(bx - 28, by - 62, 56, 38)
+      ctx.strokeRect(bx - 28, by - 62, 56, 38)
+      ctx.fillStyle = '#9b5c31'
+      ctx.beginPath()
+      ctx.moveTo(bx - 34, by - 60)
+      ctx.lineTo(bx, by - 73)
+      ctx.lineTo(bx + 34, by - 60)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      const slips = Math.min(3, Math.max(1, openTasks.length))
+      for (let k = 0; k < slips; k++) {
+        const px = bx - 20 + k * 15
+        const py = by - 55 + (k % 2) * 5
+        ctx.fillStyle = openTasks.length ? '#fff2cf' : '#cfe9db'
+        ctx.fillRect(px, py, 12, 16)
+        oval(ctx, px + 6, py + 1.5, 2, 2, openTasks.length ? '#cc483a' : '#2e8c68')
+      }
+      if (openTasks.length) {
+        oval(ctx, bx + 28, by - 64, 11, 11, '#d4453a', '#ffe3a3', 1.6)
+        ctx.fillStyle = '#fff7e0'
+        ctx.font = '700 11px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillText(String(Math.min(99, openTasks.length)), bx + 28, by - 60)
+      }
+      hits.push({ kind: 'noticeboard', x: bx, y: by - 40, r: 46, label: 'Town notice board' })
+    })
   }
 
   // Harbor Bell post on the right seawall (Village+).
   if (n >= 3) {
     const hx = 1228,
       hy = 632
-    const ring = life.isBellRinging(time)
-    const swing = ring ? sin(time * 28) * 0.42 * ring : sin(time * 1.4) * 0.03
-    oval(ctx, hx, hy + 2, 18, 4.5, '#13253844')
-    line(ctx, hx - 10, hy, hx - 10, hy - 54, '#4c2e1c', 5)
-    line(ctx, hx + 10, hy, hx + 10, hy - 54, '#4c2e1c', 5)
-    line(ctx, hx - 15, hy - 54, hx + 15, hy - 54, '#6e4226', 6)
-    ctx.save()
-    ctx.translate(hx, hy - 51)
-    ctx.rotate(swing)
-    ctx.fillStyle = '#e8bd56'
-    ctx.strokeStyle = '#5c3c16'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(-7, 2)
-    ctx.quadraticCurveTo(-9, 14, -11, 17)
-    ctx.lineTo(11, 17)
-    ctx.quadraticCurveTo(9, 14, 7, 2)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    oval(ctx, 0, 18, 2.5, 2.5, '#7c5319')
-    ctx.restore()
-    if (ring > 0) {
+    addGround(hy, 'bell', (ctx, _images, hits) => {
+      const ring = life ? life.isBellRinging(time) : 0
+      const swing = ring ? sin(time * 28) * 0.42 * ring : sin(time * 1.4) * 0.03
+      oval(ctx, hx, hy + 2, 18, 4.5, '#13253844')
+      line(ctx, hx - 10, hy, hx - 10, hy - 54, '#4c2e1c', 5)
+      line(ctx, hx + 10, hy, hx + 10, hy - 54, '#4c2e1c', 5)
+      line(ctx, hx - 15, hy - 54, hx + 15, hy - 54, '#6e4226', 6)
       ctx.save()
-      ctx.strokeStyle = `rgba(255, 232, 152, ${ring * 0.85})`
-      ctx.lineWidth = 2.2
+      ctx.translate(hx, hy - 51)
+      ctx.rotate(swing)
+      ctx.fillStyle = '#e8bd56'
+      ctx.strokeStyle = '#5c3c16'
+      ctx.lineWidth = 1.6
       ctx.beginPath()
-      ctx.arc(hx, hy - 40, 14 + (1 - ring) * 44, 0, TAU)
+      ctx.moveTo(-7, 2)
+      ctx.quadraticCurveTo(-9, 14, -11, 17)
+      ctx.lineTo(11, 17)
+      ctx.quadraticCurveTo(9, 14, 7, 2)
+      ctx.closePath()
+      ctx.fill()
       ctx.stroke()
+      oval(ctx, 0, 18, 2.5, 2.5, '#7c5319')
       ctx.restore()
-    }
-    hits.push({ kind: 'bell', x: hx, y: hy - 34, r: 38, label: 'Ring harbor bell' })
+      if (ring > 0) {
+        ctx.save()
+        ctx.strokeStyle = `rgba(255, 232, 152, ${ring * 0.85})`
+        ctx.lineWidth = 2.2
+        ctx.beginPath()
+        ctx.arc(hx, hy - 40, 14 + (1 - ring) * 44, 0, TAU)
+        ctx.stroke()
+        ctx.restore()
+      }
+      hits.push({ kind: 'bell', x: hx, y: hy - 34, r: 38, label: 'Ring harbor bell' })
+    })
   }
 
-  // Commissioned Promenade Benches (placed at chosen plaza spot + matching companion on promenade).
+  // Commissioned Promenade Benches (sorted at by - 0.5 so sitters at by sit on the seat).
   if (profile.props.includes('benches')) {
     const primary = propSpot(profile, 'benches')
     const spots =
@@ -864,53 +889,55 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
           ]
         : [[primary.x, primary.y]]
     for (const [bx, by] of spots) {
-      oval(ctx, bx, by + 3, 30, 5.5, '#16253844')
-      ctx.fillStyle = '#8b532c'
-      ctx.strokeStyle = '#3a2012'
-      ctx.lineWidth = 1.6
-      ctx.fillRect(bx - 26, by - 16, 52, 7)
-      ctx.strokeRect(bx - 26, by - 16, 52, 7)
-      ctx.fillStyle = '#b47441'
-      ctx.fillRect(bx - 28, by - 8, 56, 6)
-      ctx.strokeRect(bx - 28, by - 8, 56, 6)
-      line(ctx, bx - 22, by - 2, bx - 22, by + 3, '#3a2012', 3)
-      line(ctx, bx + 22, by - 2, bx + 22, by + 3, '#3a2012', 3)
+      addGround(by - 0.5, 'bench', (ctx) => {
+        oval(ctx, bx, by + 3, 30, 5.5, '#16253844')
+        ctx.fillStyle = '#8b532c'
+        ctx.strokeStyle = '#3a2012'
+        ctx.lineWidth = 1.6
+        ctx.fillRect(bx - 26, by - 16, 52, 7)
+        ctx.strokeRect(bx - 26, by - 16, 52, 7)
+        ctx.fillStyle = '#b47441'
+        ctx.fillRect(bx - 28, by - 8, 56, 6)
+        ctx.strokeRect(bx - 28, by - 8, 56, 6)
+        line(ctx, bx - 22, by - 2, bx - 22, by + 3, '#3a2012', 3)
+        line(ctx, bx + 22, by - 2, bx + 22, by + 3, '#3a2012', 3)
+      })
     }
   }
 
   // Commissioned Courtyard Blossom Trees in terracotta urns.
   if (profile.props.includes('trees')) {
     const spot = propSpot(profile, 'trees')
-    const sway = sin(time * 1.9 + spot.x) * 2.2
     const tx = spot.x,
       ty = spot.y
-    oval(ctx, tx, ty + 3, 24, 6.5, '#16253844')
-    // Glazed terracotta urn.
-    ctx.fillStyle = '#bd5e38'
-    ctx.strokeStyle = '#472318'
-    ctx.lineWidth = 1.7
-    ctx.beginPath()
-    ctx.moveTo(tx - 13, ty - 16)
-    ctx.lineTo(tx + 13, ty - 16)
-    ctx.lineTo(tx + 9, ty + 1)
-    ctx.lineTo(tx - 9, ty + 1)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = '#d97a4e'
-    ctx.fillRect(tx - 15, ty - 20, 30, 5)
-    ctx.strokeRect(tx - 15, ty - 20, 30, 5)
-    // Gnarled trunk & blooming blossom/citrus canopy.
-    line(ctx, tx, ty - 18, tx + sway * 0.4, ty - 42, '#5a361e', 5.5)
-    line(ctx, tx, ty - 34, tx - 10 + sway * 0.6, ty - 46, '#5a361e', 3)
-    line(ctx, tx, ty - 34, tx + 11 + sway * 0.6, ty - 47, '#5a361e', 3)
-    oval(ctx, tx - 12 + sway, ty - 48, 15, 12, '#3d8b58', '#1e4234', 1.2)
-    oval(ctx, tx + 12 + sway, ty - 49, 14, 11.5, '#4aa164', '#1e4234', 1.2)
-    oval(ctx, tx + sway, ty - 58, 18, 13.5, '#f9a8c4', '#7a334e', 1.2)
-    oval(ctx, tx - 6 + sway, ty - 61, 10, 7.5, '#ffd7e6')
-    oval(ctx, tx + 9 + sway, ty - 51, 4, 4, '#ffd052')
-    oval(ctx, tx - 11 + sway, ty - 48, 3.8, 3.8, '#ffe278')
-    hits.push({ kind: 'trees', x: tx, y: ty - 34, r: 36, label: 'Shake blossom trees' })
+    addGround(ty, 'trees', (ctx, _images, hits) => {
+      const sway = sin(time * 1.9 + spot.x) * 2.2
+      oval(ctx, tx, ty + 3, 24, 6.5, '#16253844')
+      ctx.fillStyle = '#bd5e38'
+      ctx.strokeStyle = '#472318'
+      ctx.lineWidth = 1.7
+      ctx.beginPath()
+      ctx.moveTo(tx - 13, ty - 16)
+      ctx.lineTo(tx + 13, ty - 16)
+      ctx.lineTo(tx + 9, ty + 1)
+      ctx.lineTo(tx - 9, ty + 1)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#d97a4e'
+      ctx.fillRect(tx - 15, ty - 20, 30, 5)
+      ctx.strokeRect(tx - 15, ty - 20, 30, 5)
+      line(ctx, tx, ty - 18, tx + sway * 0.4, ty - 42, '#5a361e', 5.5)
+      line(ctx, tx, ty - 34, tx - 10 + sway * 0.6, ty - 46, '#5a361e', 3)
+      line(ctx, tx, ty - 34, tx + 11 + sway * 0.6, ty - 47, '#5a361e', 3)
+      oval(ctx, tx - 12 + sway, ty - 48, 15, 12, '#3d8b58', '#1e4234', 1.2)
+      oval(ctx, tx + 12 + sway, ty - 49, 14, 11.5, '#4aa164', '#1e4234', 1.2)
+      oval(ctx, tx + sway, ty - 58, 18, 13.5, '#f9a8c4', '#7a334e', 1.2)
+      oval(ctx, tx - 6 + sway, ty - 61, 10, 7.5, '#ffd7e6')
+      oval(ctx, tx + 9 + sway, ty - 51, 4, 4, '#ffd052')
+      oval(ctx, tx - 11 + sway, ty - 48, 3.8, 3.8, '#ffe278')
+      hits.push({ kind: 'trees', x: tx, y: ty - 34, r: 36, label: 'Shake blossom trees' })
+    })
   }
 
   // Commissioned Brass Sundial tracking true local sunlight.
@@ -918,110 +945,119 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     const spot = propSpot(profile, 'sundial')
     const sx = spot.x,
       sy = spot.y
-    const chime = life.isSundialChiming(time)
-    oval(ctx, sx, sy + 2, 20, 5.5, '#16253844')
-    // Carved limestone pedestal.
-    ctx.fillStyle = '#e7dec8'
-    ctx.strokeStyle = '#53473a'
-    ctx.lineWidth = 1.6
-    ctx.fillRect(sx - 12, sy - 6, 24, 7)
-    ctx.strokeRect(sx - 12, sy - 6, 24, 7)
-    ctx.fillRect(sx - 7, sy - 30, 14, 24)
-    ctx.strokeRect(sx - 7, sy - 30, 14, 24)
-    // Gilded brass dial plate & gnomon shadow by local hour.
-    oval(ctx, sx, sy - 32, 16, 7.2, '#e5b752', '#5b3c14', 1.6)
-    oval(ctx, sx, sy - 32.5, 11.5, 4.6, '#fff0b3')
-    const now = new Date()
-    const frac = ((now.getHours() + now.getMinutes() / 60) / 24) * TAU - PI / 2
-    line(ctx, sx, sy - 32.5, sx + cos(frac) * 11, sy - 32.5 + sin(frac) * 4.2, '#5a3b14aa', 2)
-    ctx.fillStyle = '#b97e24'
-    ctx.beginPath()
-    ctx.moveTo(sx - 1, sy - 32)
-    ctx.lineTo(sx + 5, sy - 46)
-    ctx.lineTo(sx + 4, sy - 32)
-    ctx.closePath()
-    ctx.fill()
-    if (chime > 0 || night) {
-      glowPool(ctx, sx, sy - 34, chime ? 48 : 28, 'rgba(255, 224, 128, 0.85)', chime ? chime * 0.6 : 0.25)
-    }
-    hits.push({ kind: 'sundial', x: sx, y: sy - 24, r: 32, label: 'Read brass sundial' })
+    addGround(sy, 'sundial', (ctx, _images, hits) => {
+      const chime = life ? life.isSundialChiming(time) : 0
+      oval(ctx, sx, sy + 2, 20, 5.5, '#16253844')
+      ctx.fillStyle = '#e7dec8'
+      ctx.strokeStyle = '#53473a'
+      ctx.lineWidth = 1.6
+      ctx.fillRect(sx - 12, sy - 6, 24, 7)
+      ctx.strokeRect(sx - 12, sy - 6, 24, 7)
+      ctx.fillRect(sx - 7, sy - 30, 14, 24)
+      ctx.strokeRect(sx - 7, sy - 30, 14, 24)
+      oval(ctx, sx, sy - 32, 16, 7.2, '#e5b752', '#5b3c14', 1.6)
+      oval(ctx, sx, sy - 32.5, 11.5, 4.6, '#fff0b3')
+      const now = new Date()
+      const frac = ((now.getHours() + now.getMinutes() / 60) / 24) * TAU - PI / 2
+      line(ctx, sx, sy - 32.5, sx + cos(frac) * 11, sy - 32.5 + sin(frac) * 4.2, '#5a3b14aa', 2)
+      ctx.fillStyle = '#b97e24'
+      ctx.beginPath()
+      ctx.moveTo(sx - 1, sy - 32)
+      ctx.lineTo(sx + 5, sy - 46)
+      ctx.lineTo(sx + 4, sy - 32)
+      ctx.closePath()
+      ctx.fill()
+      if (chime > 0 || night) {
+        glowPool(ctx, sx, sy - 34, chime ? 48 : 28, 'rgba(255, 224, 128, 0.85)', chime ? chime * 0.6 : 0.25)
+      }
+      hits.push({ kind: 'sundial', x: sx, y: sy - 24, r: 32, label: 'Read brass sundial' })
+    })
   }
 
-  // Commissioned Harbor Teahouse Gazebo with warm lantern glow.
+  // Commissioned Harbor Teahouse Gazebo split into rear deck (gy - 2) and front
+  // pillars + roof canopy (gy + 10) so townsfolk truly shelter under the eaves!
   if (profile.props.includes('gazebo')) {
     const spot = propSpot(profile, 'gazebo')
     const gx = spot.x,
       gy = spot.y
-    oval(ctx, gx, gy + 5, 46, 12, '#13253848')
-    // Raised octagonal deck & pillars.
-    oval(ctx, gx, gy, 42, 10, '#a66b3a', '#442616', 1.8)
-    for (const dx of [-30, -12, 12, 30]) {
-      line(ctx, gx + dx, gy, gx + dx, gy - 46, '#5c331e', 4.2)
-      line(ctx, gx + dx - 1, gy, gx + dx - 1, gy - 46, '#9a5d37', 1.4)
-    }
-    // Tea table inside.
-    oval(ctx, gx, gy - 11, 12, 4.5, '#7a4526', '#331c10', 1.3)
-    oval(ctx, gx - 4, gy - 13, 2.5, 2.2, '#f4f8f5')
-    oval(ctx, gx + 4, gy - 12.5, 2.5, 2.2, '#f4f8f5')
-    // Sweeping pavilion roof + gilded finial.
-    ctx.fillStyle = '#257678'
-    ctx.strokeStyle = '#183842'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.moveTo(gx - 48, gy - 43)
-    ctx.quadraticCurveTo(gx - 18, gy - 54, gx, gy - 72)
-    ctx.quadraticCurveTo(gx + 18, gy - 54, gx + 48, gy - 43)
-    ctx.quadraticCurveTo(gx, gy - 36, gx - 48, gy - 43)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    oval(ctx, gx, gy - 74, 4, 4, '#ffd770', '#5b3c14', 1)
-    // Hanging warm paper lantern under eaves.
-    const lSway = sin(time * 2.2 + gx) * 2
-    line(ctx, gx, gy - 44, gx + lSway, gy - 33, '#442616', 1.4)
-    oval(ctx, gx + lSway, gy - 29, 5.2, 6.2, '#ffcf6a', '#6b3e17', 1.1)
-    glowPool(ctx, gx + lSway, gy - 29, night ? 72 : 34, 'rgba(255, 206, 108, 0.85)', night ? 0.52 : 0.22)
-    hits.push({ kind: 'gazebo', x: gx, y: gy - 34, r: 44, label: 'Harbor teahouse gazebo' })
-  }
-
-  // Commissioned Brass Harbor Lamps (and default seawall lamps at Grand City+).
-  const hasLamps = profile.props.includes('lamps') || n >= 24
-  if (hasLamps) {
-    const posts = profile.props.includes('lamps')
-      ? [332, 668, 1004, 1340]
-      : [484, 1188]
-    for (const lx of posts) {
-      const ly = 636
-      line(ctx, lx, ly, lx, ly - 58, '#293545', 4.2)
-      line(ctx, lx - 1, ly, lx - 1, ly - 58, '#6a7f91', 1.2)
-      oval(ctx, lx, ly - 62, 6.2, 7.6, night ? '#fff2b0' : '#ffdf88', '#4c3820', 1.4)
-      if (night || env.upkeepStage === 'misted' || env.upkeepStage === 'fading') {
-        glowPool(ctx, lx, ly - 62, night ? 78 : 52, 'rgba(255, 212, 108, 0.9)', night ? 0.56 : 0.34)
-        // Shimmering water reflection right under each harbor lamp!
-        glowPool(ctx, lx, 718, 42, 'rgba(255, 208, 104, 0.55)', night ? 0.36 : 0.16)
+    addGround(gy - 2, 'gazebo-back', (ctx) => {
+      oval(ctx, gx, gy + 5, 46, 12, '#13253848')
+      oval(ctx, gx, gy, 42, 10, '#a66b3a', '#442616', 1.8)
+      for (const dx of [-16, 16]) {
+        line(ctx, gx + dx, gy - 4, gx + dx, gy - 46, '#4f2c1a', 3.8)
+        line(ctx, gx + dx - 1, gy - 4, gx + dx - 1, gy - 46, '#844e2e', 1.2)
       }
-    }
-  }
-
-  // Emberhold Souvenir: Warm Harbor Braziers along the quay.
-  if (env.souvenirs?.includes('hearth') && n >= 3) {
-    for (const bx of [760, 912]) {
-      const by = 638
-      ctx.fillStyle = '#3c3c44'
-      ctx.strokeStyle = '#1b1d26'
-      ctx.lineWidth = 1.6
+      oval(ctx, gx, gy - 11, 12, 4.5, '#7a4526', '#331c10', 1.3)
+      oval(ctx, gx - 4, gy - 13, 2.5, 2.2, '#f4f8f5')
+      oval(ctx, gx + 4, gy - 12.5, 2.5, 2.2, '#f4f8f5')
+    })
+    addGround(gy + 10, 'gazebo-roof', (ctx, _images, hits) => {
+      for (const dx of [-30, 30]) {
+        line(ctx, gx + dx, gy + 2, gx + dx, gy - 44, '#5c331e', 4.2)
+        line(ctx, gx + dx - 1, gy + 2, gx + dx - 1, gy - 44, '#9a5d37', 1.4)
+      }
+      ctx.fillStyle = '#257678'
+      ctx.strokeStyle = '#183842'
+      ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.moveTo(bx - 12, by - 14)
-      ctx.lineTo(bx + 12, by - 14)
-      ctx.lineTo(bx + 7, by)
-      ctx.lineTo(bx - 7, by)
+      ctx.moveTo(gx - 48, gy - 43)
+      ctx.quadraticCurveTo(gx - 18, gy - 54, gx, gy - 72)
+      ctx.quadraticCurveTo(gx + 18, gy - 54, gx + 48, gy - 43)
+      ctx.quadraticCurveTo(gx, gy - 36, gx - 48, gy - 43)
       ctx.closePath()
       ctx.fill()
       ctx.stroke()
-      const f = 8 + sin(time * 9 + bx) * 2.5
-      oval(ctx, bx, by - 17, 7, f * 0.65, '#ff8d2c')
-      oval(ctx, bx, by - 17, 3.6, f * 0.4, '#fff1a6')
-      glowPool(ctx, bx, by - 18, night ? 56 : 32, 'rgba(255, 174, 72, 0.75)', night ? 0.44 : 0.2)
+      oval(ctx, gx, gy - 74, 4, 4, '#ffd770', '#5b3c14', 1)
+      const lSway = sin(time * 2.2 + gx) * 2
+      line(ctx, gx, gy - 44, gx + lSway, gy - 33, '#442616', 1.4)
+      oval(ctx, gx + lSway, gy - 29, 5.2, 6.2, '#ffcf6a', '#6b3e17', 1.1)
+      glowPool(ctx, gx + lSway, gy - 29, night ? 72 : 34, 'rgba(255, 206, 108, 0.85)', night ? 0.52 : 0.22)
+      // Hit covers roof & hanging lantern so villagers seated underneath stay clickable.
+      hits.push({ kind: 'gazebo', x: gx, y: gy - 50, r: 30, label: 'Harbor teahouse gazebo' })
+    })
+  }
+
+  // Commissioned Brass Harbor Lamps (spaced clear of the Dock Crane and Festival Arch).
+  const hasLamps = profile.props.includes('lamps') || n >= 24
+  if (hasLamps) {
+    const posts = profile.props.includes('lamps')
+      ? [316, 614, 1076, 1356]
+      : [468, 1204]
+    for (const lx of posts) {
+      const ly = 636
+      addGround(ly, 'lamp', (ctx) => {
+        line(ctx, lx, ly, lx, ly - 58, '#293545', 4.2)
+        line(ctx, lx - 1, ly, lx - 1, ly - 58, '#6a7f91', 1.2)
+        oval(ctx, lx, ly - 62, 6.2, 7.6, night ? '#fff2b0' : '#ffdf88', '#4c3820', 1.4)
+        if (night || env.upkeepStage === 'misted' || env.upkeepStage === 'fading') {
+          glowPool(ctx, lx, ly - 62, night ? 78 : 52, 'rgba(255, 212, 108, 0.9)', night ? 0.56 : 0.34)
+          glowPool(ctx, lx, 718, 42, 'rgba(255, 208, 104, 0.55)', night ? 0.36 : 0.16)
+        }
+      })
+    }
+  }
+
+  // Emberhold Souvenir: Warm Harbor Braziers flanking the central quay steps.
+  if (env.souvenirs?.includes('hearth') && n >= 3) {
+    for (const bx of [796, 876]) {
+      const by = 638
+      addGround(by, 'brazier', (ctx) => {
+        ctx.fillStyle = '#3c3c44'
+        ctx.strokeStyle = '#1b1d26'
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        ctx.moveTo(bx - 12, by - 14)
+        ctx.lineTo(bx + 12, by - 14)
+        ctx.lineTo(bx + 7, by)
+        ctx.lineTo(bx - 7, by)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        const f = 8 + sin(time * 9 + bx) * 2.5
+        oval(ctx, bx, by - 17, 7, f * 0.65, '#ff8d2c')
+        oval(ctx, bx, by - 17, 3.6, f * 0.4, '#fff1a6')
+        glowPool(ctx, bx, by - 18, night ? 56 : 32, 'rgba(255, 174, 72, 0.75)', night ? 0.44 : 0.2)
+      })
     }
   }
 
@@ -1030,132 +1066,133 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
   if (profile.props.includes('monument')) {
     pennantSpots.push({ x: 642, y: 400, color: profile.color || '#286093', title: name })
     pennantSpots.push({ x: 1030, y: 400, color: profile.color || '#286093', title: name })
-    // Brass civic history plaque mounted at terrace center.
     const px = 836,
       py = 408
-    oval(ctx, px, py + 2, 18, 4.5, '#16253844')
-    ctx.fillStyle = '#d9b054'
-    ctx.strokeStyle = '#4e3315'
-    ctx.lineWidth = 1.8
-    ctx.fillRect(px - 15, py - 24, 30, 20)
-    ctx.strokeRect(px - 15, py - 24, 30, 20)
-    line(ctx, px - 9, py - 17, px + 9, py - 17, '#5a3b14', 1.6)
-    line(ctx, px - 7, py - 12, px + 7, py - 12, '#5a3b14', 1.4)
-    hits.push({ kind: 'scrapbook', x: px, y: py - 14, r: 30, label: 'Open City Scrapbook' })
+    addGround(py, 'scrapbook', (ctx, _images, hits) => {
+      oval(ctx, px, py + 2, 18, 4.5, '#16253844')
+      ctx.fillStyle = '#d9b054'
+      ctx.strokeStyle = '#4e3315'
+      ctx.lineWidth = 1.8
+      ctx.fillRect(px - 15, py - 24, 30, 20)
+      ctx.strokeRect(px - 15, py - 24, 30, 20)
+      line(ctx, px - 9, py - 17, px + 9, py - 17, '#5a3b14', 1.6)
+      line(ctx, px - 7, py - 12, px + 7, py - 12, '#5a3b14', 1.4)
+      hits.push({ kind: 'scrapbook', x: px, y: py - 14, r: 30, label: 'Open City Scrapbook' })
+    })
   }
   pennants.slice(0, 4).forEach((p, idx) => {
     const xs = [558, 1114, 496, 1176]
     pennantSpots.push({ x: xs[idx], y: 404, color: profile.color || '#d69738', title: p.title, id: p.id })
   })
   for (const flag of pennantSpots) {
-    line(ctx, flag.x, flag.y, flag.x, flag.y - 68, '#5a361e', 3.4)
-    oval(ctx, flag.x, flag.y - 70, 3.6, 3.6, '#ffd872')
-    const wave = sin(time * 3.4 + flag.x * 0.03) * 3.5
-    ctx.fillStyle = flag.color
-    ctx.strokeStyle = '#1b2634'
-    ctx.lineWidth = 1.2
-    ctx.beginPath()
-    ctx.moveTo(flag.x + 1, flag.y - 67)
-    ctx.lineTo(flag.x + 32, flag.y - 62 + wave)
-    ctx.lineTo(flag.x + 25, flag.y - 54 + wave * 0.7)
-    ctx.lineTo(flag.x + 32, flag.y - 46 + wave)
-    ctx.lineTo(flag.x + 1, flag.y - 44)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    if (flag.id) {
-      hits.push({ kind: 'pennant', x: flag.x + 12, y: flag.y - 48, r: 32, pennant: flag })
-    }
+    addGround(flag.y, 'pennant', (ctx, _images, hits) => {
+      line(ctx, flag.x, flag.y, flag.x, flag.y - 68, '#5a361e', 3.4)
+      oval(ctx, flag.x, flag.y - 70, 3.6, 3.6, '#ffd872')
+      const wave = sin(time * 3.4 + flag.x * 0.03) * 3.5
+      ctx.fillStyle = flag.color
+      ctx.strokeStyle = '#1b2634'
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      ctx.moveTo(flag.x + 1, flag.y - 67)
+      ctx.lineTo(flag.x + 32, flag.y - 62 + wave)
+      ctx.lineTo(flag.x + 25, flag.y - 54 + wave * 0.7)
+      ctx.lineTo(flag.x + 32, flag.y - 46 + wave)
+      ctx.lineTo(flag.x + 1, flag.y - 44)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      if (flag.id) {
+        hits.push({ kind: 'pennant', x: flag.x + 12, y: flag.y - 48, r: 32, pennant: flag })
+      }
+    })
   }
 
-  // Physical Git Errand props on the quay (clickable!).
+  // Physical Git Errand props on the quay (spaced clear of arch, crane, bell, and benches).
   const errandSlots = {
-    loose: [686, 626],
-    unsent: [614, 624],
+    loose: [576, 626],
+    unsent: [624, 608],
     idle: [1174, 578],
     beacon: [452, 636],
-    behind: [1282, 632],
+    behind: [1268, 632],
   }
   for (const err of errands) {
     const pos = errandSlots[err.kind]
     if (!pos) continue
     const [ex, ey] = pos
-    const pulse = 0.55 + 0.45 * sin(time * 3.2 + ex)
-    glowPool(ctx, ex, ey - 14, 34, 'rgba(255, 212, 108, 0.75)', 0.28 * pulse)
-    if (err.kind === 'loose') {
-      // Uncommitted changes: tilted dock crate stack.
-      ctx.fillStyle = '#9c6036'
-      ctx.strokeStyle = '#3a2214'
-      ctx.lineWidth = 1.8
-      ctx.fillRect(ex - 16, ey - 22, 22, 22)
-      ctx.strokeRect(ex - 16, ey - 22, 22, 22)
-      ctx.fillStyle = '#b97744'
-      ctx.fillRect(ex - 6, ey - 38, 20, 18)
-      ctx.strokeRect(ex - 6, ey - 38, 20, 18)
-      line(ctx, ex - 16, ey - 22, ex + 6, ey, '#3a2214', 1.4)
-    } else if (err.kind === 'unsent') {
-      // Unpushed commits: bulging wax-sealed mailbag on a post.
-      line(ctx, ex, ey, ex, ey - 36, '#4f2f19', 4)
-      oval(ctx, ex + 8, ey - 18, 12, 14, '#a66b3a', '#3d2213', 1.8)
-      oval(ctx, ex + 8, ey - 20, 4.5, 4.5, '#d43f35', '#ffd884', 1.2)
-    } else if (err.kind === 'idle') {
-      // Stale branches: stacked timber planks leaning together.
-      line(ctx, ex - 16, ey, ex + 6, ey - 38, '#a66d38', 5)
-      line(ctx, ex - 6, ey, ex + 16, ey - 36, '#c88c4b', 5)
-      line(ctx, ex - 12, ey - 10, ex + 12, ey - 20, '#5a361a', 3.2)
-    } else if (err.kind === 'beacon') {
-      // Missing remote: dark unlit stone signal beacon.
-      ctx.fillStyle = '#536270'
-      ctx.strokeStyle = '#1e2832'
-      ctx.lineWidth = 1.8
-      ctx.beginPath()
-      ctx.moveTo(ex - 12, ey)
-      ctx.lineTo(ex - 8, ey - 30)
-      ctx.lineTo(ex + 8, ey - 30)
-      ctx.lineTo(ex + 12, ey)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      oval(ctx, ex, ey - 34, 9, 4, '#2a3642', '#9fb4c4', 1.2)
-    } else if (err.kind === 'behind') {
-      // Behind remote: coiled mooring rope + signal pennant.
-      oval(ctx, ex, ey - 4, 14, 6, '#c8a062', '#52381c', 1.6)
-      oval(ctx, ex, ey - 8, 10, 4.5, '#dfc084', '#52381c', 1.4)
-      line(ctx, ex + 10, ey - 4, ex + 10, ey - 36, '#4c2c18', 3)
-      ctx.fillStyle = '#4f96d6'
-      ctx.beginPath()
-      ctx.moveTo(ex + 10, ey - 36)
-      ctx.lineTo(ex + 28, ey - 30)
-      ctx.lineTo(ex + 10, ey - 24)
-      ctx.closePath()
-      ctx.fill()
-    }
-    hits.push({ kind: 'errand', x: ex, y: ey - 18, r: 34, errand: err })
+    addGround(ey, 'errand', (ctx, _images, hits) => {
+      const pulse = 0.55 + 0.45 * sin(time * 3.2 + ex)
+      glowPool(ctx, ex, ey - 14, 34, 'rgba(255, 212, 108, 0.75)', 0.28 * pulse)
+      if (err.kind === 'loose') {
+        ctx.fillStyle = '#9c6036'
+        ctx.strokeStyle = '#3a2214'
+        ctx.lineWidth = 1.8
+        ctx.fillRect(ex - 16, ey - 22, 22, 22)
+        ctx.strokeRect(ex - 16, ey - 22, 22, 22)
+        ctx.fillStyle = '#b97744'
+        ctx.fillRect(ex - 6, ey - 38, 20, 18)
+        ctx.strokeRect(ex - 6, ey - 38, 20, 18)
+        line(ctx, ex - 16, ey - 22, ex + 6, ey, '#3a2214', 1.4)
+      } else if (err.kind === 'unsent') {
+        line(ctx, ex, ey, ex, ey - 36, '#4f2f19', 4)
+        oval(ctx, ex + 8, ey - 18, 12, 14, '#a66b3a', '#3d2213', 1.8)
+        oval(ctx, ex + 8, ey - 20, 4.5, 4.5, '#d43f35', '#ffd884', 1.2)
+      } else if (err.kind === 'idle') {
+        line(ctx, ex - 16, ey, ex + 6, ey - 38, '#a66d38', 5)
+        line(ctx, ex - 6, ey, ex + 16, ey - 36, '#c88c4b', 5)
+        line(ctx, ex - 12, ey - 10, ex + 12, ey - 20, '#5a361a', 3.2)
+      } else if (err.kind === 'beacon') {
+        ctx.fillStyle = '#536270'
+        ctx.strokeStyle = '#1e2832'
+        ctx.lineWidth = 1.8
+        ctx.beginPath()
+        ctx.moveTo(ex - 12, ey)
+        ctx.lineTo(ex - 8, ey - 30)
+        ctx.lineTo(ex + 8, ey - 30)
+        ctx.lineTo(ex + 12, ey)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        oval(ctx, ex, ey - 34, 9, 4, '#2a3642', '#9fb4c4', 1.2)
+      } else if (err.kind === 'behind') {
+        oval(ctx, ex, ey - 4, 14, 6, '#c8a062', '#52381c', 1.6)
+        oval(ctx, ex, ey - 8, 10, 4.5, '#dfc084', '#52381c', 1.4)
+        line(ctx, ex + 10, ey - 4, ex + 10, ey - 36, '#4c2c18', 3)
+        ctx.fillStyle = '#4f96d6'
+        ctx.beginPath()
+        ctx.moveTo(ex + 10, ey - 36)
+        ctx.lineTo(ex + 28, ey - 30)
+        ctx.lineTo(ex + 10, ey - 24)
+        ctx.closePath()
+        ctx.fill()
+      }
+      hits.push({ kind: 'errand', x: ex, y: ey - 18, r: 34, errand: err })
+    })
   }
 
-  // Live T3 Agent Sessions: Courier Lantern Post & Returned Wax-Sealed Satchel!
+  // Live T3 Agent Sessions: Courier Lantern Post clear of the right market stall.
   if (envoys.length) {
-    const cx = 1326,
-      cy = 508
+    const cx = 1238,
+      cy = 494
     const returned = envoys.find((e) => e.yours)
     const active = returned || envoys[0]
-    const bob = sin(time * 3.4) * 3
-    line(ctx, cx, cy, cx, cy - 58, '#4a2e1b', 4.5)
-    line(ctx, cx, cy - 54, cx - 18, cy - 54, '#4a2e1b', 3.5)
-    if (returned) {
-      glowPool(ctx, cx - 18, cy - 38 + bob, 44, 'rgba(134, 247, 208, 0.9)', 0.55)
-      // Wax-sealed returned dispatch packet.
-      ctx.fillStyle = '#fff1cc'
-      ctx.strokeStyle = '#6c451e'
-      ctx.lineWidth = 1.8
-      ctx.fillRect(cx - 32, cy - 48 + bob, 28, 20)
-      ctx.strokeRect(cx - 32, cy - 48 + bob, 28, 20)
-      oval(ctx, cx - 18, cy - 38 + bob, 4.5, 4.5, '#cc3d35', '#ffe194', 1.2)
-    } else {
-      glowPool(ctx, cx - 18, cy - 40, 38, 'rgba(122, 224, 255, 0.85)', 0.4 + 0.15 * sin(time * 4))
-      oval(ctx, cx - 18, cy - 42, 7.5, 9, '#a6f4ff', '#275269', 1.6)
-    }
-    hits.push({ kind: 'envoy', x: cx - 12, y: cy - 34, r: 42, envoy: active })
+    addGround(cy, 'envoy', (ctx, _images, hits) => {
+      const bob = sin(time * 3.4) * 3
+      line(ctx, cx, cy, cx, cy - 58, '#4a2e1b', 4.5)
+      line(ctx, cx, cy - 54, cx - 18, cy - 54, '#4a2e1b', 3.5)
+      if (returned) {
+        glowPool(ctx, cx - 18, cy - 38 + bob, 44, 'rgba(134, 247, 208, 0.9)', 0.55)
+        ctx.fillStyle = '#fff1cc'
+        ctx.strokeStyle = '#6c451e'
+        ctx.lineWidth = 1.8
+        ctx.fillRect(cx - 32, cy - 48 + bob, 28, 20)
+        ctx.strokeRect(cx - 32, cy - 48 + bob, 28, 20)
+        oval(ctx, cx - 18, cy - 38 + bob, 4.5, 4.5, '#cc3d35', '#ffe194', 1.2)
+      } else {
+        glowPool(ctx, cx - 18, cy - 40, 38, 'rgba(122, 224, 255, 0.85)', 0.4 + 0.15 * sin(time * 4))
+        oval(ctx, cx - 18, cy - 42, 7.5, 9, '#a6f4ff', '#275269', 1.6)
+      }
+      hits.push({ kind: 'envoy', x: cx - 12, y: cy - 34, r: 40, envoy: active })
+    })
   }
 
   // Harbor Cat (commissioned, or visits mature cities n >= 24).
@@ -1163,9 +1200,11 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     const spot = propSpot(profile, 'cat')
     const cx = spot.x,
       cy = spot.y
-    const petted = Math.max(life.isCatPetted(time), life.isCatExcited(time) ? 0.35 : 0)
-    cat(ctx, { x: cx, y: cy, time, petted, scale: 1.05 })
-    hits.push({ kind: 'cat', x: cx, y: cy - 8, r: 30, label: 'Pet harbor cat' })
+    addGround(cy, 'cat', (ctx, _images, hits) => {
+      const petted = life ? Math.max(life.isCatPetted(time), life.isCatExcited(time) ? 0.35 : 0) : 0
+      cat(ctx, { x: cx, y: cy, time, petted, scale: 1.05 })
+      hits.push({ kind: 'cat', x: cx, y: cy - 8, r: 30, label: 'Pet harbor cat' })
+    })
   }
 
   // Commissioned Square Lute Player.
@@ -1173,233 +1212,274 @@ export function drawStageProps(ctx, images, env, life, time, mood) {
     const spot = propSpot(profile, 'musician')
     const mx = spot.x,
       my = spot.y
-    person(ctx, { x: mx, y: my, height: 42, facing: mx > 836 ? -1 : 1, variant: 4, time, action: 'play' })
-    hits.push({ kind: 'musician', x: mx, y: my - 22, r: 32, label: 'Listen to the bard' })
+    addGround(my, 'musician', (ctx, _images, hits) => {
+      person(ctx, { x: mx, y: my, height: 42, facing: mx > 836 ? -1 : 1, variant: 4, time, action: 'play' })
+      hits.push({ kind: 'musician', x: mx, y: my - 22, r: 32, label: 'Listen to the bard' })
+    })
   }
 
-  // Plaza Pigeons (Village+).
-  if (n >= 3) {
+  // Plaza Pigeons (Village+): grounded doves Y-sort on the cobbles; startled
+  // flying doves soar in the overhead air layer above stalls and heads!
+  if (n >= 3 && life?.pigeons) {
     for (const bird of life.pigeons) {
-      pigeon(ctx, {
-        x: bird.x,
-        y: bird.y,
-        time: time + bird.homeX * 0.01,
-        facing: bird.facing,
-        flying: bird.flying,
-        lift: bird.lift,
-      })
+      if (bird.flying) {
+        addAir('pigeon-flying', (ctx) => {
+          pigeon(ctx, {
+            x: bird.x,
+            y: bird.y,
+            time: time + bird.homeX * 0.01,
+            facing: bird.facing,
+            flying: true,
+            lift: bird.lift,
+          })
+        })
+      } else {
+        addGround(bird.y, 'pigeon', (ctx, _images, hits) => {
+          pigeon(ctx, {
+            x: bird.x,
+            y: bird.y,
+            time: time + bird.homeX * 0.01,
+            facing: bird.facing,
+            flying: false,
+            lift: 0,
+          })
+          hits.push({ kind: 'pigeons', x: bird.x, y: bird.y - 4, r: 22, label: 'Plaza doves' })
+        })
+      }
     }
-    hits.push({ kind: 'pigeons', x: 786, y: 516, r: 58, label: 'Plaza doves' })
   }
 
-  // Commissioned Bay Swan Pair gliding peacefully across the water.
+  // Commissioned Bay Swan Pair sorted by waterline y against merchant ships.
   if (profile.props.includes('swans')) {
     for (let k = 0; k < 2; k++) {
       const phase = time * 0.24 + k * 2.7
       const sx = 520 + k * 560 + sin(phase) * 140
       const sy = 768 + k * 42 + cos(phase * 1.4) * 14
       const facing = cos(phase) >= 0 ? 1 : -1
-      swan(ctx, { x: sx, y: sy, time: time + k, facing, scale: 1.05 - k * 0.1 })
-      hits.push({ kind: 'swan', x: sx, y: sy - 8, r: 30, label: 'Bay swans' })
+      addGround(sy, 'swan', (ctx, _images, hits) => {
+        swan(ctx, { x: sx, y: sy, time: time + k, facing, scale: 1.05 - k * 0.1 })
+        hits.push({ kind: 'swan', x: sx, y: sy - 8, r: 30, label: 'Bay swans' })
+      })
     }
   }
 
-  // Fountain water sparkle & Pearlstrand Conch upgrade (n >= 12).
+  // Fountain water sparkle & Pearlstrand Conch upgrade (n >= 12), right on top of fountain at 356.
   if (n >= 12) {
-    const splash = life.isFountainSplashing(time)
-    const pearlescent = env.souvenirs?.includes('shells')
-    ctx.save()
-    if (pearlescent) {
-      glowPool(ctx, 836, 312, 58, 'rgba(176, 255, 245, 0.85)', 0.34 + 0.1 * sin(time * 2.5))
-    }
-    for (let k = 0; k < (splash ? 14 : 6); k++) {
-      const p = (time * 1.4 + k * 0.19) % 1
-      const side = k % 2 ? 1 : -1
-      const fx = 836 + side * p * (splash ? 34 : 20)
-      const fy = 296 - sin(p * PI) * (splash ? 36 : 16) + p * 28
-      ctx.globalAlpha = (1 - p) * (pearlescent ? 0.95 : 0.72)
-      oval(ctx, fx, fy, splash ? 3 : 2, splash ? 3 : 2, pearlescent ? '#e4fffb' : '#d2f8ff')
-    }
-    ctx.restore()
-    hits.push({ kind: 'fountain', x: 836, y: 318, r: 52, label: 'Toss a coin in the fountain' })
-  }
-
-  // Overhead Festival Bunting Garlands when festival is active!
-  if (env.festival && n >= 3) {
-    const palette = ['#ff9838', '#f05a7d', '#6ef5d2', '#ffdf6b']
-    for (const [x1, y1, x2, y2] of [
-      [250, 355, 760, 392],
-      [912, 392, 1422, 355],
-    ]) {
+    addGround(356.1, 'fountain', (ctx, _images, hits) => {
+      const splash = life ? life.isFountainSplashing(time) : 0
+      const pearlescent = env.souvenirs?.includes('shells')
       ctx.save()
-      ctx.strokeStyle = '#6c4932aa'
-      ctx.lineWidth = 1.6
-      ctx.beginPath()
-      ctx.moveTo(x1, y1)
-      ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + 42, x2, y2)
-      ctx.stroke()
-      for (let k = 1; k <= 8; k++) {
-        const t = k / 9
-        const gx = x1 + (x2 - x1) * t
-        const gy = y1 + (y2 - y1) * t + 4 * t * (1 - t) * 42
-        const color = palette[k % palette.length]
-        if (night) glowPool(ctx, gx, gy + 8, 22, color, 0.35)
-        oval(ctx, gx, gy + 7, 4.5, 5.5, color, '#5e371f', 0.8)
-        oval(ctx, gx, gy + 7, 2.1, 2.6, '#fff8c8')
+      if (pearlescent) {
+        glowPool(ctx, 836, 312, 58, 'rgba(176, 255, 245, 0.85)', 0.34 + 0.1 * sin(time * 2.5))
+      }
+      for (let k = 0; k < (splash ? 14 : 6); k++) {
+        const p = (time * 1.4 + k * 0.19) % 1
+        const side = k % 2 ? 1 : -1
+        const fx = 836 + side * p * (splash ? 34 : 20)
+        const fy = 296 - sin(p * PI) * (splash ? 36 : 16) + p * 28
+        ctx.globalAlpha = (1 - p) * (pearlescent ? 0.95 : 0.72)
+        oval(ctx, fx, fy, splash ? 3 : 2, splash ? 3 : 2, pearlescent ? '#e4fffb' : '#d2f8ff')
       }
       ctx.restore()
-    }
+      hits.push({ kind: 'fountain', x: 836, y: 318, r: 52, label: 'Toss a coin in the fountain' })
+    })
   }
 
-  // Drifting petals shaken from Courtyard Blossom Trees.
+  // Overhead Festival Bunting Garlands draped above the upper square.
+  if (env.festival && n >= 3) {
+    addGround(446, 'festival-bunting', (ctx) => {
+      const palette = ['#ff9838', '#f05a7d', '#6ef5d2', '#ffdf6b']
+      for (const [x1, y1, x2, y2] of [
+        [250, 355, 760, 392],
+        [912, 392, 1422, 355],
+      ]) {
+        ctx.save()
+        ctx.strokeStyle = '#6c4932aa'
+        ctx.lineWidth = 1.6
+        ctx.beginPath()
+        ctx.moveTo(x1, y1)
+        ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 + 42, x2, y2)
+        ctx.stroke()
+        for (let k = 1; k <= 8; k++) {
+          const t = k / 9
+          const gx = x1 + (x2 - x1) * t
+          const gy = y1 + (y2 - y1) * t + 4 * t * (1 - t) * 42
+          const color = palette[k % palette.length]
+          if (night) glowPool(ctx, gx, gy + 8, 22, color, 0.35)
+          oval(ctx, gx, gy + 7, 4.5, 5.5, color, '#5e371f', 0.8)
+          oval(ctx, gx, gy + 7, 2.1, 2.6, '#fff8c8')
+        }
+        ctx.restore()
+      }
+    })
+  }
+
+  // Drifting petals shaken from Courtyard Blossom Trees drift in the overhead air pass.
   if (life?.petals?.length) {
-    ctx.save()
-    for (const pt of life.petals) {
-      const age = time - pt.born
-      if (age < 0 || age > 3.2) continue
-      const p = age / 3.2
-      const px = pt.x + pt.vx * age + sin(age * 4 + pt.x) * 8
-      const py = pt.y + pt.vy * age + 28 * age * age
-      ctx.globalAlpha = (1 - p) * 0.9
+    addAir('petals', (ctx) => {
       ctx.save()
-      ctx.translate(px, py)
-      ctx.rotate(age * 3.5)
-      oval(ctx, 0, 0, 4.4, 2.5, pt.color)
+      for (const pt of life.petals) {
+        const age = time - pt.born
+        if (age < 0 || age > 3.2) continue
+        const p = age / 3.2
+        const px = pt.x + pt.vx * age + sin(age * 4 + pt.x) * 8
+        const py = pt.y + pt.vy * age + 28 * age * age
+        ctx.globalAlpha = (1 - p) * 0.9
+        ctx.save()
+        ctx.translate(px, py)
+        ctx.rotate(age * 3.5)
+        oval(ctx, 0, 0, 4.4, 2.5, pt.color)
+        ctx.restore()
+      }
+      ctx.restore()
+    })
+  }
+
+  return { ground, air }
+}
+
+// Interactive Arrange Plaza placement pads drawn above all actors & atmosphere
+// so pads and labels are never obstructed by villagers, stalls, or advisors.
+export function drawArrangeOverlay(ctx, env, time) {
+  const hits = []
+  if (!env?.arranging) return hits
+  const activeSpot = propSpot(env.profile, env.arranging)
+  const pulse = 0.65 + 0.35 * sin(time * 4.2)
+  ctx.save()
+  for (const spot of PLAZA_SPOTS) {
+    const current = spot.id === activeSpot.id
+    glowPool(
+      ctx,
+      spot.x,
+      spot.y,
+      current ? 46 : 36,
+      current ? 'rgba(134, 247, 208, 0.9)' : 'rgba(255, 224, 128, 0.85)',
+      (current ? 0.55 : 0.36) * pulse,
+    )
+    ctx.strokeStyle = current ? '#8ef5d0' : '#ffe38e'
+    ctx.lineWidth = current ? 3 : 2.2
+    ctx.setLineDash(current ? [] : [6, 5])
+    ctx.beginPath()
+    ctx.ellipse(spot.x, spot.y, 28, 12, 0, 0, TAU)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.fillStyle = '#0c1f2eee'
+    ctx.fillRect(spot.x - 52, spot.y + 14, 104, 18)
+    ctx.strokeStyle = current ? '#8ef5d0' : '#d6ae68'
+    ctx.lineWidth = 1.2
+    ctx.strokeRect(spot.x - 52, spot.y + 14, 104, 18)
+    ctx.fillStyle = current ? '#b4fce0' : '#fff2cf'
+    ctx.font = '700 11px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(spot.name, spot.x, spot.y + 27)
+    hits.push({ kind: 'spot', spot, x: spot.x, y: spot.y, r: 38, label: 'Place at ' + spot.name })
+  }
+  ctx.restore()
+  return hits
+}
+
+// Legacy convenience wrapper preserved for any direct caller.
+export function drawStageProps(ctx, images, env, life, time, mood) {
+  const hits = []
+  drawGroundDecals(ctx, env, time)
+  const { ground, air } = collectStageDrawables(env, life, time, mood)
+  ground.sort((a, b) => a.z - b.z)
+  for (const item of ground) item.draw(ctx, images, hits)
+  for (const item of air) item.draw(ctx, images, hits)
+  if (env.arranging) hits.push(...drawArrangeOverlay(ctx, env, time))
+  return hits
+}
+
+// Animated chimney smoke, warm window glows, and live landmark accents for one plot.
+export function drawPlotLife(ctx, b, place, n, time, mood) {
+  const night = mood === 'night' || mood === 'dusk'
+  if (['cottages', 'wards', 'towers'].includes(b.sheet)) {
+    const cx = b.x + (b.mirror ? -b.size * 0.16 : b.size * 0.16)
+    const cy = b.y - b.size * 0.68
+    for (let k = 0; k < 3; k++) {
+      const p = (time * 0.24 + k * 0.33 + b.at * 0.17) % 1
+      ctx.save()
+      ctx.globalAlpha = sin(p * PI) * (night ? 0.24 : 0.34)
+      oval(ctx, cx + p * 18 + sin(time + k) * 4, cy - p * 44, 4 + p * 11, 3 + p * 8, '#f8f5ec')
       ctx.restore()
     }
-    ctx.restore()
   }
-
-  // Interactive Arrange Plaza placement pads when moving a commissioned prop!
-  if (env.arranging) {
-    const activeSpot = propSpot(profile, env.arranging)
-    const pulse = 0.65 + 0.35 * sin(time * 4.2)
-    ctx.save()
-    for (const spot of PLAZA_SPOTS) {
-      const current = spot.id === activeSpot.id
-      glowPool(
-        ctx,
-        spot.x,
-        spot.y,
-        current ? 46 : 36,
-        current ? 'rgba(134, 247, 208, 0.9)' : 'rgba(255, 224, 128, 0.85)',
-        (current ? 0.55 : 0.36) * pulse,
-      )
-      ctx.strokeStyle = current ? '#8ef5d0' : '#ffe38e'
-      ctx.lineWidth = current ? 3 : 2.2
-      ctx.setLineDash(current ? [] : [6, 5])
+  if (night) {
+    glowPool(ctx, b.x, b.y - b.size * 0.36, b.size * 0.38, 'rgba(255, 206, 108, 0.8)', 0.36)
+  }
+  if (b.sheet === 'spires' && b.raised >= 1) {
+    const topY = b.y - b.size * 0.78
+    if (place.style === 0) {
+      const pulse = 0.6 + 0.4 * sin(time * 2.8)
+      glowPool(ctx, b.x, topY, 26, 'rgba(130, 246, 255, 0.95)', 0.55 * pulse)
+    } else if (place.style === 3) {
+      const now = new Date()
+      const cx = b.x
+      const cy = b.y - b.size * 0.48
+      const r = b.size * 0.075
+      const minA = ((now.getMinutes() + now.getSeconds() / 60) / 60) * TAU - PI / 2
+      const hrA = (((now.getHours() % 12) + now.getMinutes() / 60) / 12) * TAU - PI / 2
+      oval(ctx, cx, cy, r + 2, r + 2, '#1c3954', '#ffd872', 1.5)
+      line(ctx, cx, cy, cx + cos(hrA) * r * 0.62, cy + sin(hrA) * r * 0.62, '#fff0b8', 2.2)
+      line(ctx, cx, cy, cx + cos(minA) * r * 0.88, cy + sin(minA) * r * 0.88, '#ffd468', 1.6)
+    } else if (place.style === 5) {
+      ctx.save()
+      ctx.translate(b.x, topY + 6)
+      ctx.rotate(sin(time * 0.6) * 0.5)
+      ctx.globalAlpha = night ? 0.36 : 0.16
+      ctx.fillStyle = '#ffe994'
       ctx.beginPath()
-      ctx.ellipse(spot.x, spot.y, 28, 12, 0, 0, TAU)
-      ctx.stroke()
-      ctx.setLineDash([])
-      ctx.fillStyle = '#0c1f2eee'
-      ctx.fillRect(spot.x - 52, spot.y + 14, 104, 18)
-      ctx.strokeStyle = current ? '#8ef5d0' : '#d6ae68'
-      ctx.lineWidth = 1.2
-      ctx.strokeRect(spot.x - 52, spot.y + 14, 104, 18)
-      ctx.fillStyle = current ? '#b4fce0' : '#fff2cf'
-      ctx.font = '700 11px system-ui, sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText(spot.name, spot.x, spot.y + 27)
-      hits.push({ kind: 'spot', spot, x: spot.x, y: spot.y, r: 38, label: 'Place at ' + spot.name })
+      ctx.moveTo(0, 0)
+      ctx.lineTo(-150, -24)
+      ctx.lineTo(-150, 24)
+      ctx.closePath()
+      ctx.fill()
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(150, -24)
+      ctx.lineTo(150, 24)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
     }
-    ctx.restore()
   }
-
-  return hits
 }
 
 // Animated chimney smoke, warm window glows, and live landmark accents.
 export function drawArchitectureLife(ctx, plots, place, n, time, mood) {
-  const night = mood === 'night' || mood === 'dusk'
-  for (const b of plots) {
-    // Gentle curling chimney smoke from cottages, wards, and towers.
-    if (['cottages', 'wards', 'towers'].includes(b.sheet)) {
-      const cx = b.x + (b.mirror ? -b.size * 0.16 : b.size * 0.16)
-      const cy = b.y - b.size * 0.68
-      for (let k = 0; k < 3; k++) {
-        const p = (time * 0.24 + k * 0.33 + b.at * 0.17) % 1
-        ctx.save()
-        ctx.globalAlpha = sin(p * PI) * (night ? 0.24 : 0.34)
-        oval(ctx, cx + p * 18 + sin(time + k) * 4, cy - p * 44, 4 + p * 11, 3 + p * 8, '#f8f5ec')
-        ctx.restore()
-      }
-    }
-    // Warm amber window glows at twilight/night.
-    if (night) {
-      glowPool(ctx, b.x, b.y - b.size * 0.36, b.size * 0.38, 'rgba(255, 206, 108, 0.8)', 0.36)
-    }
-    // Live Spire accents once finished (n >= 24)!
-    if (b.sheet === 'spires' && b.raised >= 1) {
-      const topY = b.y - b.size * 0.78
-      if (place.style === 0) {
-        // Celestial Palace spinning orrery star glint.
-        const pulse = 0.6 + 0.4 * sin(time * 2.8)
-        glowPool(ctx, b.x, topY, 26, 'rgba(130, 246, 255, 0.95)', 0.55 * pulse)
-      } else if (place.style === 3) {
-        // Clock Hall hands ticking REAL local time!
-        const now = new Date()
-        const cx = b.x
-        const cy = b.y - b.size * 0.48
-        const r = b.size * 0.075
-        const minA = ((now.getMinutes() + now.getSeconds() / 60) / 60) * TAU - PI / 2
-        const hrA = (((now.getHours() % 12) + now.getMinutes() / 60) / 12) * TAU - PI / 2
-        oval(ctx, cx, cy, r + 2, r + 2, '#1c3954', '#ffd872', 1.5)
-        line(ctx, cx, cy, cx + cos(hrA) * r * 0.62, cy + sin(hrA) * r * 0.62, '#fff0b8', 2.2)
-        line(ctx, cx, cy, cx + cos(minA) * r * 0.88, cy + sin(minA) * r * 0.88, '#ffd468', 1.6)
-      } else if (place.style === 5) {
-        // Sun Beacon rotating warm harbor lighthouse beam.
-        ctx.save()
-        ctx.translate(b.x, topY + 6)
-        ctx.rotate(sin(time * 0.6) * 0.5)
-        ctx.globalAlpha = night ? 0.36 : 0.16
-        ctx.fillStyle = '#ffe994'
-        ctx.beginPath()
-        ctx.moveTo(0, 0)
-        ctx.lineTo(-150, -24)
-        ctx.lineTo(-150, 24)
-        ctx.closePath()
-        ctx.fill()
-        ctx.beginPath()
-        ctx.moveTo(0, 0)
-        ctx.lineTo(150, -24)
-        ctx.lineTo(150, 24)
-        ctx.closePath()
-        ctx.fill()
-        ctx.restore()
-      }
-    }
+  for (const b of plots) drawPlotLife(ctx, b, place, n, time, mood)
+}
+
+// Draw one miniature Council Advisor at their ground y (depth-sorted in square.mjs).
+export function drawAdvisor(ctx, images, v, time, hits) {
+  const meta = cast[v.who]
+  const img = meta && images[meta.art]
+  const bob = sin(time * 2.1 + v.x * 0.02) * 2
+  ctx.save()
+  ctx.translate(v.x, v.y)
+  oval(ctx, 0, 2, 22, 6, '#14243855')
+  if (img) {
+    ctx.save()
+    ctx.translate(0, bob)
+    ctx.scale(v.facing, 1)
+    ctx.drawImage(img, -30, -64, 60, 60)
+    ctx.restore()
+  } else {
+    oval(ctx, 0, -28 + bob, 16, 22, '#e2b25c', '#202846', 1.6)
   }
+  ctx.strokeStyle = 'rgba(255, 224, 138, 0.55)'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.ellipse(0, 1, 21, 5.5, 0, 0, TAU)
+  ctx.stroke()
+  ctx.restore()
+  hits.push({ kind: 'advisor', x: v.x, y: v.y - 30, r: 34, advisor: v })
 }
 
 // Draw miniature Council Advisors right in the town square using their painted portraits!
 export function drawCouncil(ctx, images, visitors, time) {
   const hits = []
-  for (const v of visitors) {
-    const meta = cast[v.who]
-    const img = meta && images[meta.art]
-    const bob = sin(time * 2.1 + v.x * 0.02) * 2
-    ctx.save()
-    ctx.translate(v.x, v.y)
-    oval(ctx, 0, 2, 22, 6, '#14243855')
-    if (img) {
-      ctx.save()
-      ctx.translate(0, bob)
-      ctx.scale(v.facing, 1)
-      ctx.drawImage(img, -30, -64, 60, 60)
-      ctx.restore()
-    } else {
-      oval(ctx, 0, -28 + bob, 16, 22, '#e2b25c', '#202846', 1.6)
-    }
-    // Subtle gold medallion glow under feet so players recognize an advisor.
-    ctx.strokeStyle = 'rgba(255, 224, 138, 0.55)'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.ellipse(0, 1, 21, 5.5, 0, 0, TAU)
-    ctx.stroke()
-    ctx.restore()
-    hits.push({ kind: 'advisor', x: v.x, y: v.y - 30, r: 34, advisor: v })
-  }
+  for (const v of visitors) drawAdvisor(ctx, images, v, time, hits)
   return hits
 }
 
