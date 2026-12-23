@@ -5,7 +5,7 @@ import {
   blast, clouds, cloudCut,
 } from '../draw.mjs' // prettier-ignore
 import { act, keyed, kick, pulse, spot, within } from './acting.mjs'
-import rigs from './rigs.mjs'
+import rigs from '../../public/rigs.mjs'
 import builds from './builds.json' with { type: 'json' }
 import districts from '../../public/districts.json' with { type: 'json' }
 
