@@ -20,10 +20,12 @@ import {
   backdropFor,
   councilVisitors,
   createTownLife,
+  ERAS,
   eraFor,
   eraFraming,
   resolveMood,
   resolveWeather,
+  VIEWPOINTS,
 } from './public/town-life.mjs'
 import { paint, plots, voyageFrame } from './public/square.mjs'
 import { goods } from './public/town.mjs'
@@ -300,4 +302,15 @@ test('hosted Lantern Night lights up early-stage cities on the world map without
 test('world-toys accurately identifies water zones on the region maps', () => {
   assert.equal(inWaterZone(0, 0.67, 0.82), true, 'Crownlands inner bay is water')
   assert.equal(inWaterZone(0, 0.2, 0.2), false, 'Crownlands alpine peak is land')
+})
+
+test('city camera viewpoints and era lenses have distinct, clear names', () => {
+  assert.deepEqual(
+    VIEWPOINTS.map((v) => v.name),
+    ['Overview', 'Terrace', 'Harbor'],
+  )
+  const eraNames = new Set(ERAS.map((e) => e.name.toLowerCase()))
+  for (const vp of VIEWPOINTS) {
+    assert.ok(!eraNames.has(vp.name.toLowerCase()), `Viewpoint "${vp.name}" must not collide with era names`)
+  }
 })

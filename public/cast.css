@@ -292,7 +292,7 @@
 .townGreeting {
   position: absolute;
   z-index: 4;
-  top: 16px;
+  top: 68px;
   left: 50%;
   width: max-content;
   max-width: min(520px, 90vw);
@@ -300,6 +300,7 @@
   border-radius: 9px;
   color: #f1e7d0;
   transform: translateX(-50%);
+  pointer-events: none;
 }
 
 @media (max-height: 740px) {

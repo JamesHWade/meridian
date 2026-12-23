@@ -197,6 +197,7 @@ export function bindWorldToys({ stage, getGame, getState, sound, deeds }) {
   if (!stage) return
   stage.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.target.closest('button, a')) return
+    if (document.body.classList.contains('ceremony') || stage.parentElement?.classList.contains('siting')) return
     const game = getGame()
     const state = getState()
     if (!game) return

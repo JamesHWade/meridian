@@ -704,7 +704,7 @@ const morning = createMorning({
     return latest.version === version ? '' : 'Another window saved a newer game. Reload to use it.'
   },
   saved,
-  leave: () => go('world'),
+  leave: () => dismissModal(),
   refresh: () => dialog.open || renderWorld(),
   depart: (ids) =>
     setTimeout(() => {
@@ -1437,7 +1437,16 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
 function go(key, id = '', reset = false) {
   dismissNotice()
   if (reset || key === 'world') state.stack = []
-  else if (state.page !== 'world') {
+  else if (state.page === key && state.id === id) {
+    return show()
+  } else if (state.stack.at(-1)?.page === key && state.stack.at(-1)?.id === id) {
+    // Avoid ping-pong stacks (e.g. City View <-> City Tasks) when toggling back and forth.
+    const prior = state.stack.pop()
+    Object.assign(state, prior)
+    show()
+    if ($('.content')) $('.content').scrollTop = prior.scroll || 0
+    return
+  } else if (state.page !== 'world') {
     const { page, id, query, filter, scope, project } = state
     state.stack.push({ page, id, query, filter, scope, project, scroll: $('.content')?.scrollTop })
   }
@@ -1467,6 +1476,42 @@ function back() {
   Object.assign(state, prior)
   show()
   $('.content').scrollTop = prior.scroll || 0
+}
+const POPUP_PAGES = new Set([
+  'task',
+  'edit',
+  'new',
+  'swap',
+  'edit-plan',
+  'released',
+  'bottle',
+  'island',
+  'growth',
+  'desk',
+  'triumph',
+  'route-list',
+  'council',
+  'age',
+  'new-project',
+  'copy',
+])
+// Close a modal without losing the full-screen city view or workspace underneath it.
+function dismissModal() {
+  if (state.page !== 'town') {
+    const townIdx = state.stack.findLastIndex((f) => f.page === 'town')
+    if (townIdx >= 0) {
+      const target = state.stack[townIdx]
+      state.stack = state.stack.slice(0, townIdx)
+      dismissNotice()
+      Object.assign(state, target)
+      show()
+      return
+    }
+    if (state.stack.length && POPUP_PAGES.has(state.page)) {
+      return back()
+    }
+  }
+  go('world')
 }
 let closeSessions
 function show() {
@@ -1562,6 +1607,19 @@ function show() {
         renderWorld()
         return true
       },
+      onMix: (key) => {
+        const next = !sound.mix?.()[key]
+        if (!game.sound && next) {
+          game.sound = true
+          syncAudio()
+          sound.unlock()
+          store()
+        }
+        sound.setMix({ [key]: next })
+        sound.play('tick', { done: next })
+        renderTop()
+        renderTimer()
+      },
       onNavigate: (act, targetId) => handle(act, targetId),
     })
     syncAudio()
@@ -1627,6 +1685,35 @@ function show() {
   if (key === 'island') {
     const [title, body, kicker] = islandPanel(game, +id, button)
     return page(title, body, '', kicker)
+  }
+  if (key === 'bottle') {
+    const mem = driftBottle(game, projectName, state.bottleCount || 1)
+    return page(
+      'Drift bottle',
+      `<div class="bottleCard">
+        <small>${esc(mem.kicker)}</small>
+        <strong>${esc(mem.title)}</strong>
+        <p>${esc(mem.note)}</p>
+      </div>
+      ${row(
+        button('bottle', i('repeat', 16) + 'Find another bottle', 'secondary'),
+        mem.project && projects.has(mem.project)
+          ? button('town', i('search', 16) + 'Visit ' + esc(projectName(mem.project)), 'gold', mem.project)
+          : button('close', 'Back to sea', 'gold'),
+      )}`,
+      'detail',
+      'A memory from your Chronicle',
+    )
+  }
+  if (key === 'copy' && state.copyFallback) {
+    page(
+      state.copyFallback.name,
+      `<textarea rows="12" readonly autofocus>${esc(state.copyFallback.content)}</textarea>`,
+      'detail',
+      'Copy manually',
+    )
+    dialog.querySelector('textarea')?.select()
+    return
   }
   if (key === 'route-list') return routePage()
   if (key === 'morning') {
@@ -2207,6 +2294,13 @@ function update(what = 'show') {
   save()
   renderWorld()
   if (what === 'show') {
+    if (state.page === 'town' && town) {
+      town.refresh(tasks, projects)
+      return
+    }
+    show()
+    if ($('.content')) $('.content').scrollTop = pos
+  } else if (what === 'remount') {
     show()
     if ($('.content')) $('.content').scrollTop = pos
   } else if (what === 'back') back()
@@ -2452,12 +2546,12 @@ async function handle(a, id) {
     }
     case 'undecided':
       state.undecided = game.turn
-      go('world')
+      dismissModal()
       return renderWorld()
     case 'proclaim':
       if (!proclaim(game, id, G.earned(game).length)) return
       sound.play('decree')
-      update('map')
+      update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
       return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
     case 'world':
@@ -2514,21 +2608,8 @@ async function handle(a, id) {
     }
     case 'bottle': {
       sound.play('bottle')
-      const mem = driftBottle(game, projectName, (state.bottleCount = (state.bottleCount || 0) + 1))
-      return page(
-        'Drift bottle',
-        `<div class="bottleCard">
-          <small>${esc(mem.kicker)}</small>
-          <strong>${esc(mem.title)}</strong>
-          <p>${esc(mem.note)}</p>
-        </div>
-        ${row(
-          button('bottle', i('repeat', 16) + 'Find another bottle', 'secondary'),
-          mem.project && projects.has(mem.project) ? button('town', i('search', 16) + 'Visit ' + esc(projectName(mem.project)), 'gold', mem.project) : button('close', 'Back to sea', 'gold'),
-        )}`,
-        'detail',
-        'A memory from your Chronicle',
-      )
+      state.bottleCount = (state.bottleCount || 0) + 1
+      return state.page === 'bottle' ? show() : go('bottle')
     }
     case 'growth':
     case 'history-growth': {
@@ -2586,7 +2667,7 @@ async function handle(a, id) {
     case 'back':
       return back()
     case 'close':
-      return go('world')
+      return dismissModal()
     case 'routes':
       state.routes = !state.routes
       return renderWorld()
@@ -2651,7 +2732,7 @@ async function handle(a, id) {
       game.plan[game.plan.indexOf(id)] = state.id
       G.remember(game, tasks.get(state.id))
       sound.play('plan')
-      update('map')
+      update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
       return notify('Turn plan updated')
     case 'unplan':
@@ -2676,7 +2757,7 @@ async function handle(a, id) {
       game = undoGame
       syncAudio()
       sound.play('undo')
-      update()
+      update('remount')
       return notify('Last change undone')
     case 'toggle':
       return toggle(t)
@@ -2710,13 +2791,12 @@ async function handle(a, id) {
         await navigator.clipboard.writeText(content)
         notify(name + ' copied')
       } catch {
-        page(name, `<textarea rows="12" readonly>${esc(content)}</textarea>`)
-        $('textarea').select()
+        state.copyFallback = { name, content }
+        go('copy')
       }
       return
     }
     case 'focus':
-      state.sea = false
       if (!t || !active(t) || t.status === 'blocked') return
       if (game.timer && game.timer.id !== id)
         return notify('Finish or stop your current focus session first.')
@@ -2724,7 +2804,7 @@ async function handle(a, id) {
       game.timer = { id, until: Date.now() + 25 * 60 * 1000 }
       G.change(game, t, { status: 'doing' })
       sound.play('focusStart')
-      return update('map')
+      return update(state.page === 'world' ? 'map' : 'show')
     case 'stop':
       game.timer = null
       return update()
@@ -2763,10 +2843,11 @@ async function handle(a, id) {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]')
   if (el && !el.disabled) handle(el.dataset.act, el.dataset.id)
-  else if (e.target === dialog) go('world')
+  else if (e.target === dialog) dismissModal()
 })
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault()
+  if (state.page === 'town' && town?.dismiss?.()) return
   back()
 })
 // A second Escape can close the dialog without asking. Follow it to the map.
