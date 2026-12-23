@@ -943,6 +943,7 @@ function routeMap(next) {
   const pins = game.pins[game.region]
   const sites = G.maps[game.region].sites
   const paths = new Set()
+  let idx = 0
   for (const [from, to] of routes()) {
     if (!state.routes && (from !== next || !next?.unlocks.includes(to.id))) continue
     const a = pins.indexOf(from.project),
@@ -950,7 +951,10 @@ function routeMap(next) {
     if (a < 0 || b < 0) continue
     const [[x, y], [u, v]] = [sites[a], sites[b]]
     const arc = `M${x * 10} ${y * 6} Q${(x + u) * 5} ${(y + v) * 3 + (a < b ? -80 : 80)} ${u * 10} ${v * 6}`
-    paths.add(`<path d="${arc}" class="base"/><path d="${arc}" class="trail"/>`)
+    const dur = (2.6 + (idx++ % 4) * 0.45).toFixed(2)
+    paths.add(
+      `<path d="${arc}" class="base"/><path d="${arc}" class="trail"/><circle class="routeSpark" r="4.4"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${arc}"/></circle>`,
+    )
   }
   if (!paths.size && !state.routes) return ''
   return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${[...paths].join('')}</svg>`
@@ -1271,12 +1275,35 @@ function renderWorld(remember = true) {
 function renderTimer() {
   const t = game.timer
   const task = t && tasks.get(t.id)
+  if (!t) state.mixOpen = false
+  const mix = sound.mix?.() || {}
+  const anyMix = Object.values(mix).some(Boolean)
   const sanctuaryBtn =
     task && projects.has(task.project)
       ? button('sanctuary', i('moon', 15) + '<span>Sanctuary</span>', 'sanctuaryBtn', task.project, 'Work inside ' + projectName(task.project))
       : ''
+  const mixBtn = button(
+    'mix-menu',
+    i('music', 15),
+    'sanctuaryBtn mixBtn' + (anyMix ? ' active' : ''),
+    '',
+    'Ambient soundscape mixer',
+    `aria-expanded="${!!state.mixOpen}"`,
+  )
+  const mixBar = state.mixOpen
+    ? `<div class="frame mixPopover">${[
+        ['waves', 'Waves'],
+        ['rain', 'Rain'],
+        ['hearth', 'Hearth'],
+        ['birds', 'Birds'],
+      ]
+        .map(([k, label]) =>
+          button('mix-toggle', label, 'mixChip' + (mix[k] ? ' chosen' : ''), k, `Toggle ${label.toLowerCase()} ambience`, `aria-pressed="${!!mix[k]}"`),
+        )
+        .join('')}</div>`
+    : ''
   $('#focusbar').innerHTML = t
-    ? `<div class="frame">${button('task', i('clock', 17) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${sanctuaryBtn}${ib('stop', 'cross', 'Stop focus session')}</div>`
+    ? `<div class="frame">${button('task', i('clock', 17) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${sanctuaryBtn}${mixBtn}${ib('stop', 'cross', 'Stop focus session')}</div>${mixBar}`
     : ''
   showTime()
 }
@@ -2434,8 +2461,33 @@ async function handle(a, id) {
       fx.cheerFox()
       return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
     case 'world':
-    case 'explore':
+    case 'explore': {
+      const iconEl = $('.brand img')
+      if (iconEl) {
+        iconEl.classList.remove('compassSpin')
+        void iconEl.offsetWidth
+        iconEl.classList.add('compassSpin')
+      }
+      if (a === 'world' && !state.sea && !dialog.open) sound.play('steer')
       return switchSea(a === 'explore')
+    }
+    case 'mix-menu':
+      state.mixOpen = !state.mixOpen
+      sound.play('tick', { done: state.mixOpen })
+      return renderTimer()
+    case 'mix-toggle': {
+      const next = !sound.mix?.()[id]
+      if (!game.sound && next) {
+        game.sound = true
+        syncAudio()
+        sound.unlock()
+        store()
+      }
+      sound.setMix({ [id]: next })
+      sound.play('tick', { done: next })
+      renderTop()
+      return renderTimer()
+    }
     case 'town':
       if (!projects.has(id)) return
       sound.play('city')

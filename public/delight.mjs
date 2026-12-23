@@ -70,7 +70,16 @@ export const COMMISSIONS = [
     name: 'Promenade Benches',
     cost: 12,
     category: 'plaza',
+    placeable: true,
     summary: 'Carved timber benches and flower boxes where townsfolk pause to rest.',
+  },
+  {
+    id: 'trees',
+    name: 'Courtyard Blossom Trees',
+    cost: 14,
+    category: 'plaza',
+    placeable: true,
+    summary: 'Potted blossom and citrus trees in glazed terracotta urns framing the square.',
   },
   {
     id: 'lamps',
@@ -84,7 +93,16 @@ export const COMMISSIONS = [
     name: 'Harbor Cat Basket',
     cost: 15,
     category: 'companion',
+    placeable: true,
     summary: 'A sleepy ginger cat adopts your seawall. Pet it for a purr.',
+  },
+  {
+    id: 'sundial',
+    name: 'Brass Sundial',
+    cost: 18,
+    category: 'plaza',
+    placeable: true,
+    summary: 'A gilded garden sundial whose shadow follows real sunlight overhead.',
   },
   {
     id: 'swans',
@@ -98,6 +116,7 @@ export const COMMISSIONS = [
     name: 'Square Lute Player',
     cost: 20,
     category: 'plaza',
+    placeable: true,
     summary: 'A strolling bard plays beside the compass rose. Tap for a melody.',
   },
   {
@@ -105,7 +124,15 @@ export const COMMISSIONS = [
     name: 'Guild Banner Walk',
     cost: 22,
     category: 'plaza',
-    summary: 'Ceremonial banners and a brass civic plaque honoring your city’s craft.',
+    summary: 'Ceremonial banners and a brass civic plaque opening your City Scrapbook.',
+  },
+  {
+    id: 'gazebo',
+    name: 'Harbor Teahouse Gazebo',
+    cost: 24,
+    category: 'plaza',
+    placeable: true,
+    summary: 'A lantern-lit timber pavilion where townsfolk shelter and share tea.',
   },
   {
     id: 'festival',
@@ -118,6 +145,33 @@ export const COMMISSIONS = [
 ]
 
 export const COMMISSION_MAP = new Map(COMMISSIONS.map((c) => [c.id, c]))
+
+// Scenic unobstructed anchor pads for arranging commissioned plaza props.
+export const PLAZA_SPOTS = [
+  { id: 'west-quay', name: 'West Quay', x: 368, y: 638 },
+  { id: 'west-promenade', name: 'West Promenade', x: 518, y: 622 },
+  { id: 'west-plaza', name: 'West Compass', x: 642, y: 468 },
+  { id: 'north-left', name: 'Terrace West', x: 758, y: 414 },
+  { id: 'north-right', name: 'Terrace East', x: 916, y: 414 },
+  { id: 'east-plaza', name: 'East Compass', x: 1030, y: 468 },
+  { id: 'east-promenade', name: 'East Promenade', x: 1152, y: 622 },
+  { id: 'east-quay', name: 'East Quay', x: 1304, y: 638 },
+]
+export const PLAZA_SPOT_MAP = new Map(PLAZA_SPOTS.map((s) => [s.id, s]))
+
+export const DEFAULT_LAYOUT = {
+  cat: 'west-quay',
+  benches: 'west-promenade',
+  trees: 'west-plaza',
+  musician: 'north-left',
+  sundial: 'north-right',
+  gazebo: 'east-plaza',
+}
+
+export function propSpot(profile, propId) {
+  const chosen = profile?.layout?.[propId]
+  return PLAZA_SPOT_MAP.get(chosen) || PLAZA_SPOT_MAP.get(DEFAULT_LAYOUT[propId]) || PLAZA_SPOTS[0]
+}
 
 export const CUSTOM_WARES = [
   'Star charts',
@@ -174,6 +228,12 @@ export function hasSouvenir(game, id) {
 
 export function cityProfile(game, id) {
   const raw = game?.cities?.[id]
+  const layout = {}
+  if (raw?.layout && typeof raw.layout === 'object') {
+    for (const [k, v] of Object.entries(raw.layout)) {
+      if (Object.hasOwn(DEFAULT_LAYOUT, k) && PLAZA_SPOT_MAP.has(v)) layout[k] = v
+    }
+  }
   return {
     props: Array.isArray(raw?.props) ? raw.props.filter((k) => COMMISSION_MAP.has(k) && k !== 'festival') : [],
     festivalTurn: Number.isInteger(raw?.festivalTurn) ? raw.festivalTurn : 0,
@@ -183,6 +243,7 @@ export function cityProfile(game, id) {
     color: typeof raw?.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : '',
     mood: typeof raw?.mood === 'string' ? raw.mood : 'auto',
     weather: typeof raw?.weather === 'string' ? raw.weather : 'season',
+    layout,
   }
 }
 
@@ -247,6 +308,25 @@ export function customizeCity(game, id, patch = {}) {
     const allowed = CITY_WEATHERS.find((w) => w.id === patch.weather)
     if (allowed && (!allowed.souvenir || hasSouvenir(game, allowed.souvenir))) entry.weather = allowed.id
   }
+  if (patch.layout && typeof patch.layout === 'object') {
+    const cur = { ...(entry.layout && typeof entry.layout === 'object' ? entry.layout : {}) }
+    for (const [prop, spotId] of Object.entries(patch.layout)) {
+      if (!Object.hasOwn(DEFAULT_LAYOUT, prop) || !PLAZA_SPOT_MAP.has(spotId)) continue
+      const prevSpot = cur[prop] || DEFAULT_LAYOUT[prop]
+      // Swap cleanly if another placed prop currently sits at spotId.
+      for (const other of Object.keys(DEFAULT_LAYOUT)) {
+        if (other === prop) continue
+        const otherSpot = cur[other] || DEFAULT_LAYOUT[other]
+        if (otherSpot === spotId) cur[other] = prevSpot
+      }
+      cur[prop] = spotId
+    }
+    const trimmed = Object.fromEntries(
+      Object.entries(cur).filter(([k, v]) => Object.hasOwn(DEFAULT_LAYOUT, k) && PLAZA_SPOT_MAP.has(v) && v !== DEFAULT_LAYOUT[k]),
+    )
+    if (Object.keys(trimmed).length) entry.layout = trimmed
+    else delete entry.layout
+  }
   return true
 }
 
@@ -269,6 +349,13 @@ export function tidyCities(raw) {
       clean.mood = entry.mood
     if (typeof entry.weather === 'string' && CITY_WEATHERS.some((w) => w.id === entry.weather) && entry.weather !== 'season')
       clean.weather = entry.weather
+    if (entry.layout && typeof entry.layout === 'object' && !Array.isArray(entry.layout)) {
+      const layout = {}
+      for (const [k, v] of Object.entries(entry.layout)) {
+        if (Object.hasOwn(DEFAULT_LAYOUT, k) && PLAZA_SPOT_MAP.has(v) && v !== DEFAULT_LAYOUT[k]) layout[k] = v
+      }
+      if (Object.keys(layout).length) clean.layout = layout
+    }
     if (Object.keys(clean).length) out[id] = clean
   }
   return Object.keys(out).length ? out : undefined

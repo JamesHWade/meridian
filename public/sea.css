@@ -671,6 +671,69 @@
   font: 700 20px var(--serif);
   color: #fff2cf;
 }
+.keepsakeShelf {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 9px;
+  border: 1px solid #d6ae6840;
+  background: linear-gradient(125deg, #173446aa, #0d213088);
+}
+.keepsakeHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.keepsakeHead strong {
+  font: 700 14px var(--serif);
+  color: #ffe8b0;
+}
+.keepsakeHead small {
+  font-size: 12.5px;
+  color: #a9c6d1;
+}
+.keepsakeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.keepsakeChip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #9cb4bf;
+  background: #0b1d2b99;
+  border: 1px solid #6b889944;
+  text-align: left;
+  min-width: 0;
+}
+.keepsakeChip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keepsakeChip.earned {
+  color: #fff2ce;
+  background: linear-gradient(135deg, #2d4c49aa, #183644aa);
+  border-color: #ffe08a88;
+}
+.keepsakeChip.earned svg {
+  color: #ffe08a;
+  flex: none;
+}
+.keepsakeChip:hover {
+  filter: brightness(1.18);
+}
+@media (max-width: 560px) {
+  .keepsakeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .driftBottle,
   .bottleGlow {

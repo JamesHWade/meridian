@@ -15,6 +15,7 @@ import {
   vista,
 } from './cities.mjs'
 import { icon } from './icons.mjs'
+import { isFestivalActive } from './delight.mjs'
 
 const level = (n) => 1 + Math.floor(n / 3)
 const empty = { projects: [] }
@@ -67,7 +68,9 @@ export function homecoming(game, account) {
       .map(({ id, index, n, was }) => {
         if (!id) return ''
         drawn.set(id, n)
-        return buildings(site(game, id), n, was, 0.35 + index * 0.11)
+        return buildings(site(game, id), n, was, 0.35 + index * 0.11, {
+          festival: isFestivalActive(game, id, n),
+        })
       })
       .join('')
   }
@@ -84,7 +87,9 @@ export function homecoming(game, account) {
       for (const { id, index, n, was } of cities) {
         const plot = layer.children[index]
         const wait = hold && n > was
-        const key = id ? id + ' ' + (wait ? was : n) : ''
+        const shownN = wait ? was : n
+        const fest = id ? isFestivalActive(game, id, shownN) : false
+        const key = id ? id + ' ' + shownN + (fest ? ' f' : '') : ''
         if ((plot.dataset.drawn || '') === key) continue
         // Another project moved in. Clear the ground first.
         if (!key || plot.dataset.city !== id) plot.replaceChildren()
@@ -93,7 +98,12 @@ export function homecoming(game, account) {
         if (!id) continue
         if (!wait) drawn.set(id, n)
         const place = site(game, id)
-        grow(plot, wait ? buildings(place, was) : buildings(place, n, was, 0.1 + index * 0.08))
+        grow(
+          plot,
+          wait
+            ? buildings(place, was, was, 0, { festival: fest })
+            : buildings(place, n, was, 0.1 + index * 0.08, { festival: fest }),
+        )
         if (!wait && n > was) onBuild?.({ id, n, was, place })
       }
       layer.classList.add('ready')

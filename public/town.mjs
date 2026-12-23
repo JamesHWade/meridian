@@ -1,5 +1,5 @@
 import { icon, coin } from './icons.mjs'
-import { site, future, milestone, stageName } from './cities.mjs'
+import { site, future, milestone, milestones, stageName } from './cities.mjs'
 import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
 import { paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
@@ -26,6 +26,7 @@ import {
   CITY_MOODS,
   CITY_WEATHERS,
   COMMISSIONS,
+  COMMISSION_MAP,
   CUSTOM_COLORS,
   CUSTOM_SIGILS,
   CUSTOM_WARES,
@@ -241,6 +242,7 @@ export function visitTown({
     <div class="townNav">
       ${local('board', icon('board', 18) + '<span>Board</span>', 'Town notice board (tasks & errands)', 'townAction')}
       ${local('craft', icon('palette', 18) + '<span>Craft</span>', 'Civic commissions & city identity', 'townAction')}
+      ${local('scrapbook', icon('book', 18), 'City scrapbook (milestones built here)', 'townIcon')}
       ${local('mood', icon('sparkle', 18), 'Lighting, weather & soundscape', 'townIcon')}
       ${local('postcard', icon('camera', 18), 'Save city postcard PNG', 'townIcon')}
       ${button('growth', icon('repeat', 18) + '<span>History</span>', 'townHistory', id, 'Replay city history')}
@@ -254,6 +256,7 @@ export function visitTown({
       <div class="townMist" aria-hidden="true" hidden></div>
       <div class="townLoading" role="status">Approaching ${name}…</div>
       <div class="townStageBar frame" aria-label="Era lens and viewpoints"></div>
+      <div class="arrangeBar frame" hidden></div>
       <div class="sanctuaryBar frame" hidden></div>
       <div class="townCamera frame">
         ${local('in', icon('plus', 19), 'Zoom in')}
@@ -317,7 +320,8 @@ export function visitTown({
     pings = [],
     hammerBeat = -1,
     eraPreview = null, // null = present day, or number (0, 1, 3, 12, 24, 36)
-    openDrawer = null, // null | 'board' | 'craft' | 'mood'
+    openDrawer = null, // null | 'board' | 'craft' | 'mood' | 'scrapbook'
+    arranging = null, // null | placeable prop id being repositioned on the plaza
     sanctuary = !!sanctuaryStart || game.timer?.id && tasks.get(game.timer.id)?.project === id,
     timerInterval = null
 
@@ -346,9 +350,21 @@ export function visitTown({
       openTasks: openTasks(),
       regionWonders: regionWonders(),
       souvenirs: unlockedSouvenirs(game).map((s) => s.id),
+      arranging,
       focusing: sanctuary || (!!game.timer && tasks.get(game.timer.id)?.project === id),
       planned: openTasks().some((t) => game.plan?.includes(t.id)),
     }
+  }
+
+  function renderArrangeBar() {
+    const bar = $('.arrangeBar')
+    bar.hidden = !arranging
+    if (!arranging) return
+    const item = COMMISSION_MAP.get(arranging)
+    bar.innerHTML = `
+      <span>${icon('palette', 16)} Placing <strong>${esc(item?.name || arranging)}</strong> — tap any glowing spot on the square</span>
+      ${local('doneArrange', icon('check', 15) + '<span>Done</span>', 'Finish arranging plaza', 'gold small')}
+    `
   }
 
   function renderStageBar() {
@@ -474,7 +490,7 @@ export function visitTown({
             <div><strong>${esc(c.name)}</strong><small>${esc(c.summary)}</small></div>
             ${
               owned
-                ? `<span class="commOwned">${icon('check', 14)} ${c.repeatable ? 'Active' : 'Placed'}</span>`
+                ? `<div class="commActions">${c.placeable ? `<button type="button" class="secondary small" data-arrange="${c.id}" title="Move on plaza">Move</button>` : ''}<span class="commOwned">${icon('check', 14)} ${c.repeatable ? 'Active' : 'Placed'}</span></div>`
                 : `<button type="button" class="${afford ? 'gold' : 'secondary'} small" data-commission="${c.id}" ${afford ? '' : 'disabled'}>${c.cost} ${coin}</button>`
             }
           </div>`
@@ -522,6 +538,52 @@ export function visitTown({
               `<button type="button" data-mix="${k}" class="${mix[k] ? 'chosen' : ''}" aria-pressed="${!!mix[k]}">${icon('music', 13)}${label}</button>`,
           )
           .join('')}</div>
+      `
+    } else if (openDrawer === 'scrapbook') {
+      const steps = milestones(model.place)
+      const pens = cityPennants()
+      drawer.innerHTML = `
+        <div class="drawerHead">${icon('book', 18)}<strong>Built here · ${name}</strong>${local('closeDrawer', icon('cross', 18), 'Close scrapbook')}</div>
+        <p class="drawerSub">${esc(stageName(model.n))} · Level ${1 + Math.floor(model.n / 3)} · Specialty: ${esc(goods(id, game))}${profile.motto ? ` · “${esc(profile.motto)}”` : ''}</p>
+        <h4>City milestones</h4>
+        <div class="scrapbookList">${steps
+          .map(([at, title]) => {
+            const done = model.n >= at
+            const ev = done ? model.events[at - 1] : null
+            const when = ev?.time
+              ? new Date(ev.time).toLocaleDateString([], { month: 'short', day: 'numeric' })
+              : ''
+            const citation = ev
+              ? tasks.has(ev.task)
+                ? `<button type="button" class="scrapLink" data-nav="task" data-id="${esc(ev.task)}">${esc(ev.title)}</button>`
+                : /^https:\/\/github\.com\//i.test(ev.url || '')
+                  ? `<a class="scrapLink" href="${esc(ev.url)}" target="_blank" rel="noreferrer">${esc(ev.title)} ${icon('out', 13)}</a>`
+                  : `<span>${esc(ev.title)}</span>`
+              : `<small>${at - model.n} more completion${at - model.n === 1 ? '' : 's'} to unlock</small>`
+            return `<div class="scrapRow ${done ? 'done' : 'future'}">
+              <span class="scrapBadge">${done ? icon('check', 13) : at}</span>
+              <div><strong>${esc(title)}</strong>${when ? ` <span class="scrapDate">${esc(when)}</span>` : ''}<div class="scrapMeta">${citation}</div></div>
+            </div>`
+          })
+          .join('')}</div>
+        ${
+          pens.length
+            ? `<h4>Campaign pennants</h4><div class="drawerList">${pens
+                .map(
+                  (p) => `<div class="boardRow">
+                  <button type="button" class="boardTitle" data-nav="triumph" data-id="${esc(p.id)}"><strong>${icon('flag', 14)} ${esc(p.title)}</strong><small>Completed campaign honored on this promenade</small></button>
+                </div>`,
+                )
+                .join('')}</div>`
+            : ''
+        }
+        ${
+          profile.props.length
+            ? `<h4>Civic craft placed</h4><div class="scrapChips">${profile.props
+                .map((k) => `<span class="scrapChip">${esc(COMMISSION_MAP.get(k)?.name || k)}</span>`)
+                .join('')}</div>`
+            : ''
+        }
       `
     }
     drawer.hidden = false
@@ -711,7 +773,8 @@ export function visitTown({
     const dt = last === undefined ? 0 : Math.min(0.12, (now - last) / 1000)
     last = now
     time += dt
-    life.step(dt, time)
+    const trip = voyageFrame(sailing)
+    life.step(dt, time, buildEnv(), trip, activeN() >= 9 && model.routes.length > 0, currentWork)
     if (manifest.hidden && !$('.shipLink:is(:focus, :hover)')) sailing += dt
     draw()
     schedule()
@@ -791,10 +854,45 @@ export function visitTown({
     if (openDrawer) return closeDrawer()
     const hit = hitTest(x, y)
     const pan = (x / width) * 1.4 - 0.7
+    if (arranging) {
+      if (hit?.kind === 'spot' && onCustomize) {
+        onCustomize({ layout: { [arranging]: hit.spot.id } })
+        sound?.play('plan')
+        ping(hit.x, hit.y, 44)
+        draw()
+        return
+      }
+      return
+    }
     if (hit?.kind === 'ship') {
       sound?.play('townShip')
       ping(hit.trip.x, hit.trip.y - 54, 42)
       return revealManifest()
+    }
+    if (hit?.kind === 'scrapbook') {
+      sound?.play('plan')
+      ping(hit.x, hit.y, 34)
+      openDrawer = 'scrapbook'
+      return renderDrawer()
+    }
+    if (hit?.kind === 'trees') {
+      life.burstPetals(hit.x, hit.y + 34, time)
+      sound?.play('flutter', { pan })
+      ping(hit.x, hit.y, 34)
+      return say(toyLines.trees[toyTaps++ % toyLines.trees.length], hit.x, hit.y - 24, 3)
+    }
+    if (hit?.kind === 'sundial') {
+      life.chimeSundial(time)
+      sound?.play('sunbeam', { pan })
+      ping(hit.x, hit.y, 34)
+      const clock = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      return say(`${toyLines.sundial[toyTaps++ % toyLines.sundial.length]} (${clock})`, hit.x, hit.y - 24, 'tolliver')
+    }
+    if (hit?.kind === 'gazebo') {
+      life.releaseLantern(hit.x, hit.y - 12, time)
+      sound?.play('ember', { pan })
+      ping(hit.x, hit.y, 38)
+      return say(toyLines.gazebo[toyTaps++ % toyLines.gazebo.length], hit.x, hit.y - 30, 'maud')
     }
     if (hit?.kind === 'noticeboard') {
       sound?.play('plan')
@@ -934,6 +1032,7 @@ export function visitTown({
       const r = canvas.getBoundingClientRect()
       const sx = view.x + (e.clientX - r.left - view.w / 2) / view.sx
       const sy = view.y + (e.clientY - r.top - view.h / 2) / view.sy
+      life.hover(sx, sy, time, buildEnv())
       const hit = hitTest(sx, sy)
       canvas.style.cursor = hit && !['water', 'sky'].includes(hit.kind) ? 'pointer' : ''
     },
@@ -992,7 +1091,16 @@ export function visitTown({
     }
     if (key === 'dismiss') hideManifest()
     if (key === 'closeDrawer') closeDrawer()
-    if (key === 'board' || key === 'craft' || key === 'mood') {
+    if (key === 'doneArrange') {
+      arranging = null
+      renderArrangeBar()
+      openDrawer = 'craft'
+      renderDrawer()
+      draw()
+    }
+    if (key === 'board' || key === 'craft' || key === 'mood' || key === 'scrapbook') {
+      arranging = null
+      renderArrangeBar()
       openDrawer = openDrawer === key ? null : key
       sound?.play('tick', { done: !!openDrawer })
       renderDrawer()
@@ -1076,6 +1184,16 @@ export function visitTown({
         }
         return
       }
+      const arrangeBtn = e.target.closest('[data-arrange]')
+      if (arrangeBtn) {
+        arranging = arrangeBtn.dataset.arrange
+        closeDrawer()
+        renderArrangeBar()
+        sound?.play('steer')
+        camera.glideTo(836, 510, 1, 380)
+        draw()
+        return
+      }
       const sigilBtn = e.target.closest('[data-sigil]')
       if (sigilBtn && onCustomize) {
         onCustomize({ sigil: sigilBtn.dataset.sigil })
@@ -1138,6 +1256,14 @@ export function visitTown({
     (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
       if (e.key === 'Escape') {
+        if (arranging) {
+          e.preventDefault()
+          e.stopPropagation()
+          arranging = null
+          renderArrangeBar()
+          draw()
+          return
+        }
         if (!manifest.hidden) {
           e.preventDefault()
           e.stopPropagation()

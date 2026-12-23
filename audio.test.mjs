@@ -201,12 +201,15 @@ test('ambience switches cleanly between scenes, respects toggle, and pauses when
   assert.equal(listeners.size, 0)
 })
 
-test('ambient soundscape mixer layers waves, rain, hearth, and birds cleanly', () => {
+test('ambient soundscape mixer layers waves, rain, hearth, and birds cleanly and persists preference', () => {
   const { MockContext } = fakeAudioContext()
   const doc = { hidden: false, addEventListener() {}, removeEventListener() {} }
+  const mem = new Map()
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
   const audio = createAudio({
     AudioContext: MockContext,
     document: doc,
+    storage,
     setTimeout: () => 1,
     clearTimeout() {},
   })
@@ -218,6 +221,10 @@ test('ambient soundscape mixer layers waves, rain, hearth, and birds cleanly', (
   audio.setMix({ rain: false, birds: false })
   assert.deepEqual(audio.mix(), { waves: true, rain: false, hearth: true, birds: false })
   audio.dispose()
+
+  const restored = createAudio({ AudioContext: MockContext, document: doc, storage })
+  assert.deepEqual(restored.mix(), { waves: true, rain: false, hearth: true, birds: false })
+  restored.dispose()
 })
 
 test('audio degrades safely when Web Audio is unavailable', () => {

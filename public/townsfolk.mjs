@@ -630,6 +630,32 @@ function drawScroll(ctx, outline) {
   line(ctx, 3.1, -17.4, 6.8, -16.8, '#8a6940', 0.45)
 }
 
+function drawUmbrella(ctx, p, time, variant, outline) {
+  const sway = Math.sin(time * 2.4 + variant) * 0.45
+  const topX = 3.2 + sway
+  const topY = -47.5
+  // Wooden handle & shaft held by the forward hand.
+  line(ctx, 4.9, -20.5, topX, topY, '#5b3922', 1.1)
+  line(ctx, 4.9, -20.5, 4.1, -18.4, '#3d2415', 1.0)
+  // Scalloped oilcloth canopy.
+  shape(ctx, p.accent, outline, 0.85, (path) => {
+    path.moveTo(topX - 11.5, topY + 6.5)
+    path.quadraticCurveTo(topX, topY - 4.8, topX + 11.5, topY + 6.5)
+    path.quadraticCurveTo(topX + 6, topY + 4.2, topX + 3.8, topY + 6.2)
+    path.quadraticCurveTo(topX, topY + 4.0, topX - 3.8, topY + 6.2)
+    path.quadraticCurveTo(topX - 6, topY + 4.2, topX - 11.5, topY + 6.5)
+    path.closePath()
+  })
+  // Contrasting center panel & sunlit ferrule.
+  shape(ctx, p.trim, outline, 0.45, (path) => {
+    path.moveTo(topX - 3.8, topY + 6.2)
+    path.quadraticCurveTo(topX, topY - 3.5, topX + 3.8, topY + 6.2)
+    path.quadraticCurveTo(topX, topY + 4.0, topX - 3.8, topY + 6.2)
+    path.closePath()
+  })
+  line(ctx, topX, topY - 1.2, topX, topY - 3.4, p.trim, 0.9)
+}
+
 /**
  * Draw one animated villager with feet centred at (x, y).
  *
@@ -789,6 +815,9 @@ export function person(ctx, options = {}) {
     path.quadraticCurveTo(-2.25, -24.7, -1.4, -24.5)
   })
   line(ctx, -3.9, -11.92, -1.1, -11.5, p.trim, 0.36)
+  if (params.umbrella && ['walk', 'idle', 'lantern', 'sit'].includes(action)) {
+    drawUmbrella(ctx, p, time, variant, outline)
+  }
   ctx.restore()
 
   ctx.restore()
@@ -1009,6 +1038,67 @@ export function campfire(ctx, { x = 0, y = 0, time = 0, stoked = 0, night = fals
     oval(ctx, sx, sy, 1.8 * (1 - p * 0.4), 1.8 * (1 - p * 0.4), k % 2 ? '#fff4b4' : '#ff9f38')
   }
   ctx.globalAlpha = 1
+  ctx.restore()
+}
+
+// Subtle floating visual emote icon above a chatting, listening, or happy villager.
+export function emoteBubble(ctx, { x = 0, y = 0, kind = 'sparkle', alpha = 1, time = 0 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function' || alpha <= 0.02) return
+  const bob = Math.sin(time * 3.8) * 2.2
+  ctx.save()
+  ctx.globalAlpha = clamp(alpha, 0, 1) * 0.92
+  ctx.translate(x, y + bob)
+  // Soft warm cream medallion pill.
+  oval(ctx, 0, 0, 10.5, 9.2, '#fff5d8ee', '#6c4923', 1.15)
+  poly(
+    ctx,
+    [
+      [-3, 8.2],
+      [3, 8.2],
+      [0, 12.2],
+    ],
+    '#fff5d8ee',
+  )
+  if (kind === 'heart') {
+    oval(ctx, -2.3, -1.1, 2.5, 2.5, '#e85a71')
+    oval(ctx, 2.3, -1.1, 2.5, 2.5, '#e85a71')
+    poly(
+      ctx,
+      [
+        [-4.5, -0.2],
+        [4.5, -0.2],
+        [0, 4.8],
+      ],
+      '#e85a71',
+    )
+  } else if (kind === 'note') {
+    oval(ctx, -2.2, 2.4, 2.2, 1.7, '#2d5c88')
+    line(ctx, -0.4, 2.4, -0.4, -4.4, '#2d5c88', 1.4)
+    line(ctx, -0.4, -4.4, 4.2, -3.0, '#2d5c88', 1.5)
+    line(ctx, 4.2, -3.0, 4.2, 1.2, '#2d5c88', 1.2)
+    oval(ctx, 2.6, 1.4, 1.8, 1.4, '#2d5c88')
+  } else if (kind === 'chat') {
+    oval(ctx, -3.6, 0, 1.4, 1.4, '#466178')
+    oval(ctx, 0, 0, 1.4, 1.4, '#466178')
+    oval(ctx, 3.6, 0, 1.4, 1.4, '#466178')
+  } else {
+    // 'sparkle' or 'wish': crisp four-point gold star.
+    const color = kind === 'wish' ? '#2ba8a0' : '#d68a1c'
+    poly(
+      ctx,
+      [
+        [0, -5.2],
+        [1.5, -1.5],
+        [5.2, 0],
+        [1.5, 1.5],
+        [0, 5.2],
+        [-1.5, 1.5],
+        [-5.2, 0],
+        [-1.5, -1.5],
+      ],
+      color,
+    )
+  }
   ctx.restore()
 }
 

@@ -32,6 +32,8 @@ function createNoiseBuffer(ctx, seconds = 2.5) {
 export function createAudio({
   AudioContext: Ctor = globalThis.AudioContext || globalThis.webkitAudioContext,
   document: doc = globalThis.document,
+  storage = globalThis.localStorage,
+  mixKey = 'meridian.mix.1',
   tracks = {},
   fetch: fetcher = globalThis.fetch?.bind(globalThis),
   setTimeout: later = globalThis.setTimeout?.bind(globalThis),
@@ -53,6 +55,15 @@ export function createAudio({
   let mixNodes = new Map()
   let mixTimers = new Map()
   let mixState = { waves: false, rain: false, hearth: false, birds: false }
+  try {
+    const saved = storage?.getItem?.(mixKey)
+    if (saved) {
+      const parsed = JSON.parse(saved)
+      for (const k of Object.keys(mixState)) {
+        if (parsed && typeof parsed[k] === 'boolean') mixState[k] = parsed[k]
+      }
+    }
+  } catch {}
 
   const music = createMusic({
     getContext: () => ctx,
@@ -446,6 +457,9 @@ export function createAudio({
     for (const key of Object.keys(mixState)) {
       if (partial[key] !== undefined) mixState[key] = !!partial[key]
     }
+    try {
+      storage?.setItem?.(mixKey, JSON.stringify(mixState))
+    } catch {}
     if (ctx) syncMix()
     return { ...mixState }
   }

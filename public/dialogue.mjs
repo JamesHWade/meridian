@@ -683,4 +683,16 @@ export const toyLines = {
     'A bright brass whistle answers from overhead!',
     'The sky-crew dips their pennant in salute.',
   ],
+  trees: [
+    'A warm gust shakes down a flurry of scented petals.',
+    'Blossom leaves rustle above the terracotta urns.',
+  ],
+  sundial: [
+    'The brass gnomon casts true local sun across the stone dial.',
+    'A soft chime marks the passing hour—time well spent.',
+  ],
+  gazebo: [
+    'Steam rises from fresh porcelain cups beneath the pavilion eaves.',
+    'The lantern-lit gazebo hums with quiet conversation.',
+  ],
 }
