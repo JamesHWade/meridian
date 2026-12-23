@@ -1,8 +1,30 @@
-# Meridian · One Tiny Typo
+# Meridian trailers
+
+## Mostly Grass
+
+[Watch the 1080p trailer](mostly-grass/Meridian-Mostly-Grass.mp4) or [get the smaller 720p copy](mostly-grass/Meridian-Mostly-Grass-720p.mp4). A side project starts as an empty meadow and grows into a castle. Then the fox raises a wonder, it explodes, and he ships it anyway. He stays singed for the rest of the trailer. It runs for 29.9 seconds at 30 fps. Both files include optional English captions, also available as a [separate SRT](mostly-grass/Meridian-Mostly-Grass.srt).
+
+**Voices.** Recorded in ElevenLabs with Eleven v4: George is the fox, Harriet is the owl and Scottish Paisley is the badger. The takes are in [voice](mostly-grass/voice/). `sound.py` trims, levels and places them.
+
+**Lip sync.** `phones.py` finds when each sound of a line is spoken and saves the times in `phones.json`. `lips.py` turns those sounds into mouth shapes. Lips always meet on M, B and P, round for OO and OH, and show teeth for EE and S. The aligner learns from every take it lists, so `fox-10` and `fox-11` stay in the folder although the trailer no longer plays them.
+
+**Animation.** `puppet.mjs` bends each portrait and stretches it between [painted mouth shapes](mostly-grass/cast/). Eyelids slide over the eyes, and the eyes look around underneath. `rigs.mjs` marks the lips, eyes, ears and brows on each painting. `acting.mjs` handles performance: anticipation, overshoot, blinks, and ears that trail behind the head. `film.mjs` stages every shot. The meadow, districts, wonder and airships are the game’s own art, and the [extra paintings](mostly-grass/props/) were made for this trailer from [these prompts](mostly-grass/cast/prompts.md). The tasks and projects are fictional, and the growth is compressed. In the game, wonders do not explode.
+
+**Music.** The game’s Crownlands theme, edited by whole bars, with extra GeneralUser GS percussion and brass. Effects come from `foley.py` and `sound.py`.
+
+To render it again, install the dependencies under [Render another cut](#render-another-cut), then run this from the current directory.
+
+```sh
+sh mostly-grass/build.sh /path/to/GeneralUser-GS.sf2 /path/to/output "$stage/audio/bin/python"
+```
+
+The build rewrites `mostly-grass/timing.json`, which holds the mouth movements. Set `PAGES=2` to draw faster if the machine has memory to spare, or `SOFTWARE=1` to render without a Mac’s GPU. For a quick check, `node mostly-grass/render.cjs "$stage" 3 11.6 22.9 29.3` creates individual frames. After changing a voice take, run `phones.py` before the build.
+
+## One Tiny Typo
 
 [Watch the 1080p trailer](Meridian.mp4) or [get the smaller 720p copy](Meridian-720p.mp4). Both run for 30 seconds at 30 fps with a stereo score and sound effects. The story works with the audio muted.
 
-## Fox narration
+### Fox narration
 
 [Watch the fox cut in 1080p](fox/Meridian-Fox.mp4) or [download the 720p version](fox/Meridian-Fox-720p.mp4). Both include optional English captions. A [separate SRT](fox/Meridian-Fox.srt) is available for players and editors.
 
@@ -10,7 +32,7 @@ George voices the cartographer in ElevenLabs Studio using Eleven v4. The [origin
 
 To remix the voice, use Python with NumPy and SciPy, plus FFmpeg on PATH. From this directory, run `sh fox/build.sh stems /path/to/new-output /path/to/python`. The [music](stems/score.wav) and [sound effects](stems/foley.wav) from the original render are included. The script copies both existing video streams, mixes in the narration and adds the timed captions.
 
-## Production notes
+### Production notes
 
 This is an animated trailer made with the game’s [illustrations](../ART.md), compass and fonts. The task, interface close-ups and voyage are staged. All data is fictional. The render runs offline without loading a game save, reading project activity or starting Meridian.
 
@@ -18,7 +40,7 @@ The opening uses the game’s starting 25 gold plus 15 for a planned completion.
 
 The original score in `score.py` is a jig in D major. It uses S. Christian Collins’s [GeneralUser GS](https://schristiancollins.com/generaluser) instruments. The [sound bank](https://github.com/mrbumpy409/GeneralUser-GS) is separate from the project. All effects in `foley.py` are synthesized locally.
 
-## Render another cut
+### Render another cut
 
 Run from this directory with FFmpeg and ffprobe on PATH. The renderer uses Node, Playwright and a headless Chromium installation. The audio scripts use Python 3.12, NumPy, SciPy and TinySoundFont. The following example keeps the dependencies and working files in a temporary folder.
 
@@ -35,7 +57,7 @@ sh build.sh /path/to/GeneralUser-GS.sf2 "$stage/Meridian.mp4" "$stage/audio/bin/
 
 For a quick check, `node render.cjs "$stage" 0 4.6 14.5 21 27.5` creates individual frames at the specified seconds. The master uses the GeneralUser GS sound bank with SHA-256 `9575028c7a1f589f5770fccc8cff2734566af40cd26ed836944e9a5152688cfe`.
 
-## Additional illustration
+### Additional illustration
 
 The built-in ImageGen tool made [landfall.webp](landfall.webp) using the game’s [fox](../public/art/guide.webp) as the character reference. The prompt follows.
 
