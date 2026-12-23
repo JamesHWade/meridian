@@ -55,8 +55,9 @@ for (const folder of ['cast', 'props'])
 images.push('burnt-neutral')
 add('burnt-neutral', here('../landfall.webp'))
 for (const [name, file] of Object.entries(fonts)) add(name, here('../../public/fonts', file))
-for (const file of ['film.mjs', 'acting.mjs', 'puppet.mjs', 'rigs.mjs', 'timing.json', 'builds.json'])
-  add('grass/' + file, here(file))
+for (const file of ['film.mjs', 'acting.mjs', 'timing.json', 'builds.json']) add('grass/' + file, here(file))
+// The game’s opening uses the same puppets.
+for (const file of ['acting.mjs', 'puppet.mjs', 'rigs.mjs']) add('public/' + file, here('../../public', file))
 add('draw.mjs', here('../draw.mjs'))
 add('public/districts.json', here('../../public/districts.json'))
 

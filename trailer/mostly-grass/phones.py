@@ -58,12 +58,17 @@ VOWELS = {
     "AH": (580, 1300, 2450), "AO": (440, 780, 2450), "UH": (390, 1050, 2350), "UW": (320, 1150, 2250), "ER": (500, 1400, 2300),
     "R": (330, 1100, 1650), "L": (360, 1050, 2700), "*": (600, 1300, 2500), "W": (300, 700, 2200), "Y": (280, 2200, 2950),
 }  # fmt: skip
-GLIDES = {"AY": ("AA", "IH"), "EY": ("EH", "IY"), "OW": ("AH", "UH"), "AW": ("AA", "UH")}
+GLIDES = {
+    "AY": ("AA", "IH"),
+    "EY": ("EH", "IY"),
+    "OW": ("AH", "UH"),
+    "AW": ("AA", "UH"),
+}
 NASAL = {"M": 1000, "N": 1500, "NG": 1900}
-NOISE = {"S": (4500, 8000), "Z": (4500, 8000), "SH": (2400, 5500), "JH": (2400, 5500), "F": (1500, 8000), "V": (1200, 7000), "TH": (1500, 8000), "DH": (1200, 6000), "HH": (700, 3500)}  # fmt: skip
+NOISE = {"S": (4500, 8000), "Z": (4500, 8000), "SH": (2400, 5500), "CH": (2400, 5500), "JH": (2400, 5500), "F": (1500, 8000), "V": (1200, 7000), "TH": (1500, 8000), "DH": (1200, 6000), "HH": (700, 3500)}  # fmt: skip
 STOPS = "P B T D K G".split()
 USUAL = {"_": 0.2, **{v: 0.095 for v in VOWELS}, **{g: 0.17 for g in GLIDES}, **{n: 0.07 for n in NASAL}, **{n: 0.09 for n in NOISE}, **{s: 0.075 for s in STOPS}, "AH": 0.06, "DH": 0.035, "R": 0.055, "L": 0.055, "W": 0.06, "Y": 0.05, "D": 0.05, "AA": 0.13, "AO": 0.13}  # fmt: skip
-LEVEL = {**{v: -4 for v in VOWELS}, **{g: -3 for g in GLIDES}, **{n: -11 for n in NASAL}, **{n: -16 for n in NOISE}, **{s: -27 for s in STOPS}, "_": -46, "S": -13, "SH": -12, "JH": -14, "F": -22, "DH": -19, "V": -17, "R": -8, "L": -9, "W": -9, "Y": -8, "D": -20, "B": -22, "G": -22}  # fmt: skip
+LEVEL = {**{v: -4 for v in VOWELS}, **{g: -3 for g in GLIDES}, **{n: -11 for n in NASAL}, **{n: -16 for n in NOISE}, **{s: -27 for s in STOPS}, "_": -46, "S": -13, "SH": -12, "CH": -13, "JH": -14, "F": -22, "DH": -19, "V": -17, "R": -8, "L": -9, "W": -9, "Y": -8, "D": -20, "B": -22, "G": -22}  # fmt: skip
 BANDS = 26
 
 
@@ -97,7 +102,9 @@ def shape(sound):
         return formants((260, NASAL[sound], 2500), -12)
     if sound in NOISE:
         lo, hi = NOISE[sound]
-        band = 1 / (1 + (lo / np.maximum(FREQ, 50)) ** 6) / (1 + (FREQ / hi) ** 8) + 0.003
+        band = (
+            1 / (1 + (lo / np.maximum(FREQ, 50)) ** 6) / (1 + (FREQ / hi) ** 8) + 0.003
+        )
         if sound in ("Z", "V", "DH", "JH"):
             band = band + 0.4 * (FREQ < 350)
         return centred(band)
@@ -114,7 +121,12 @@ def features(path, within=None):
     step, size = round(HOP * RATE), 400
     count = len(x) // step
     x = np.pad(x, (size // 2, size))
-    power = np.array([abs(np.fft.rfft(x[i * step : i * step + size] * np.hanning(size), 512)) ** 2 for i in range(count)])
+    power = np.array(
+        [
+            abs(np.fft.rfft(x[i * step : i * step + size] * np.hanning(size), 512)) ** 2
+            for i in range(count)
+        ]
+    )
     level = 10 * np.log10(power.sum(axis=1) + 1e-9)
     level -= np.percentile(level, 97)
     a, b = within or (0, count * HOP)
@@ -132,17 +144,43 @@ def parts(line):
             continue
         if sound in GLIDES:
             a, b = GLIDES[sound]
-            out += [(sound, a, 0.55 * USUAL[sound], LEVEL[sound]), (sound, b, 0.45 * USUAL[sound], LEVEL[sound] - 3)]
+            out += [
+                (sound, a, 0.55 * USUAL[sound], LEVEL[sound]),
+                (sound, b, 0.45 * USUAL[sound], LEVEL[sound] - 3),
+            ]
         elif sound in STOPS:
-            out += [(sound, "closure", 0.65 * USUAL[sound], LEVEL[sound]), (sound, "burst", 0.035, -17)]
+            out += [
+                (sound, "closure", 0.65 * USUAL[sound], LEVEL[sound]),
+                (sound, "burst", 0.035, -17),
+            ]
         else:
             out.append((sound, sound, USUAL[sound], LEVEL[sound]))
     return [("_", "_", 0.15, LEVEL["_"]), *out, ("_", "_", 0.15, LEVEL["_"])]
 
 
-def fit(line, spectra, level, learned):
+def first_states(line):
+    """The state in which each word begins."""
+    begins, j, fresh = [], 1, True
+    for sound in line.split():
+        if sound in "/_":
+            fresh = True
+            j += sound == "_"
+            continue
+        if fresh:
+            begins.append(j)
+        fresh = False
+        j += 2 if sound in GLIDES or sound in STOPS else 1
+    return begins
+
+
+def fit(line, spectra, level, learned, near=None):
+    """near gives a rough start for some words, as {word: seconds}, and stops them wandering."""
     states = parts(line)
     n, m = len(level), len(states)
+    begins = first_states(line)
+    due = {
+        begins[word]: when for word, when in (near or {}).items() if word < len(begins)
+    }
     cost = np.zeros((n, m))
     for j, (sound, kind, _, loud) in enumerate(states):
         spread = 7 if kind == "_" else 6.5
@@ -170,6 +208,8 @@ def fit(line, spectra, level, learned):
             wait = 0 if silent else 2.2 * np.log(span / usual) ** 2
             before = 0 if j == 0 else best[starts, j - 1]
             score = before + total[end, j] - total[starts, j] + wait
+            if j in due:
+                score = score + 60 * np.maximum(0, abs(starts * HOP - due[j]) - 0.09)
             k = int(np.argmin(score))
             best[end, j], back[end, j] = score[k], starts[k]
     end, spans = n, []
@@ -180,35 +220,54 @@ def fit(line, spectra, level, learned):
     return states, spans[::-1]
 
 
-def align(folder, lines, rounds=4):
+def align(folder, lines, rounds=4, near=None, run=map):
     heard = {take: features(folder(take), WITHIN.get(take)) for take in lines}
     learned = {}
     for _ in range(rounds):
         found, sums = {}, {}
-        for take, line in lines.items():
+        jobs = [
+            (line, *heard[take][:2], learned, (near or {}).get(take))
+            for take, line in lines.items()
+        ]
+        for take, (states, spans) in zip(
+            lines, run(fit, *zip(*jobs, strict=True)), strict=True
+        ):
             spectra, level, _ = heard[take]
-            states, spans = fit(line, spectra, level, learned)
             found[take] = (states, spans)
             for j, a, b in spans:
                 kind = states[j][1]
                 if kind != "_" and b > a:
                     trim = (b - a) // 5
-                    sums.setdefault(kind, []).append((spectra[a + trim : b - trim or b].mean(axis=0), level[a + trim : b - trim or b].mean(), b - a))
+                    sums.setdefault(kind, []).append(
+                        (
+                            spectra[a + trim : b - trim or b].mean(axis=0),
+                            level[a + trim : b - trim or b].mean(),
+                            b - a,
+                        )
+                    )
         for kind, seen in sums.items():
             weight = np.array([s[2] for s in seen], float)
             trust = weight.sum() / (weight.sum() + 25)
             prior = shape(kind)
             mean = np.average([s[0] for s in seen], axis=0, weights=weight)
-            learned[kind] = mean if prior is None else trust * mean + (1 - trust) * prior
+            learned[kind] = (
+                mean if prior is None else trust * mean + (1 - trust) * prior
+            )
             loud = np.average([s[1] for s in seen], weights=weight)
-            usual = next(s[3] for states, _ in found.values() for s in states if s[1] == kind)
+            usual = next(
+                s[3] for states, _ in found.values() for s in states if s[1] == kind
+            )
             learned[(kind, "level")] = trust * loud + (1 - trust) * usual
     out = {}
     for take, (states, spans) in found.items():
         merged = []
         for j, a, b in spans:
             sound = states[j][0]
-            split = j and states[j - 1][0] == sound and states[j - 1][1] != states[j][1] and sound != "_"
+            split = (
+                j
+                and states[j - 1][0] == sound
+                and states[j][1] == (GLIDES[sound][1] if sound in GLIDES else "burst")
+            )
             if split:
                 merged[-1][2] = round(b * HOP, 3)
             else:
@@ -225,11 +284,21 @@ if __name__ == "__main__":
     where = lambda take: HERE / "voice" / f"{take}.mp3"  # noqa: E731
     result = {}
     for who in (("fox", "burnt"), ("owl",), ("badger",)):
-        mine = {k: v for k, v in LINES.items() if k.startswith(who) and where(k).exists()}
+        mine = {
+            k: v for k, v in LINES.items() if k.startswith(who) and where(k).exists()
+        }
         if mine:
             aligned, heard = align(where, mine)
             result |= aligned
             if len(sys.argv) > 1:
                 for take, phones in aligned.items():
-                    np.savez(Path(sys.argv[1]) / f"{take}.npz", power=heard[take][2], phones=np.array(phones, dtype=object))
-    (HERE / "phones.json").write_text("{\n" + ",\n".join(f'  "{k}": {json.dumps(v)}' for k, v in result.items()) + "\n}\n")
+                    np.savez(
+                        Path(sys.argv[1]) / f"{take}.npz",
+                        power=heard[take][2],
+                        phones=np.array(phones, dtype=object),
+                    )
+    (HERE / "phones.json").write_text(
+        "{\n"
+        + ",\n".join(f'  "{k}": {json.dumps(v)}' for k, v in result.items())
+        + "\n}\n"
+    )
