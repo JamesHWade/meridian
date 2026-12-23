@@ -19,7 +19,7 @@ A harbor clerk can book a berth without calling anyone.
 The gate is complete when a clerk books a berth on the shared
 server and the captain gets a receipt.
 
-See [the form](https://github.com/Owner/Port/issues/12), graft #84,
+See [the form](https://github.com/Owner/Port/issues/12), moth #84,
 row (#4) and [the ledger](../.scratch/ledger/issues/01-write-it.md).
 
 ## Later

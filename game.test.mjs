@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 
 function setup() {
-  const projects = ['parallax', 'dowbench', 'graft'].map((id) => ({ id, name: id }))
+  const projects = ['tidepool', 'lanternfish', 'moth'].map((id) => ({ id, name: id }))
   const tasks = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'].map((id, n) => ({
     id,
     project: projects[n % 3].id,
@@ -296,9 +296,9 @@ test('migrate upgrades older or partial saves without dropping progress', () => 
     turn: 4,
     gold: 88,
     region: 1,
-    history: [{ kind: 'complete', project: 'parallax', task: 'a', gold: 15, turn: 1, time: 1 }],
+    history: [{ kind: 'complete', project: 'tidepool', task: 'a', gold: 15, turn: 1, time: 1 }],
     built: [0, 0, 99, 2],
-    pins: [['parallax']],
+    pins: [['tidepool']],
   }
   const migrated = G.migrate(legacy)
   assert.equal(migrated.schema, G.SCHEMA_VERSION)
@@ -308,7 +308,7 @@ test('migrate upgrades older or partial saves without dropping progress', () => 
   assert.deepEqual(migrated.built, [0, 2])
   assert.equal(migrated.pins.length, G.maps.length)
   assert.equal(migrated.pins[0].length, 6)
-  assert.equal(migrated.pins[0][0], 'parallax')
+  assert.equal(migrated.pins[0][0], 'tidepool')
   assert.equal(migrated.pins[0][1], null)
   assert.deepEqual(migrated.custom, [])
   assert.deepEqual(migrated.changes, {})
@@ -321,7 +321,7 @@ test('migrate upgrades older or partial saves without dropping progress', () => 
   assert.equal(G.migrate({ ...legacy, ambience: false, music: false }).ambience, false)
   assert.equal(G.migrate({ ...legacy, ambience: false, music: false }).music, false)
   // Null or corrupt save falls back to a fresh game.
-  const fresh = G.migrate(null, { projects: [{ id: 'parallax', name: 'Parallax' }], tasks: [] })
+  const fresh = G.migrate(null, { projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
   assert.equal(fresh.turn, 1)
   assert.equal(fresh.gold, 25)
   assert.equal(fresh.schema, G.SCHEMA_VERSION)
@@ -329,14 +329,22 @@ test('migrate upgrades older or partial saves without dropping progress', () => 
   const waived = G.migrate({
     ...legacy,
     waived: {
-      'errand:parallax/beacon': true,
-      'errand:parallax/idle': ['release/v1', 'release/v1', '', 42, 'wip'],
-      'errand:parallax/loose': [],
-      'errand:parallax/bad': 'nope',
+      'errand:tidepool/beacon': true,
+      'errand:tidepool/idle': ['release/v1', 'release/v1', '', 42, 'wip'],
+      'errand:tidepool/loose': [],
+      'errand:tidepool/bad': 'nope',
     },
   }).waived
   assert.deepEqual(waived, {
-    'errand:parallax/beacon': true,
-    'errand:parallax/idle': ['release/v1', 'wip'],
+    'errand:tidepool/beacon': true,
+    'errand:tidepool/idle': ['release/v1', 'wip'],
   })
+})
+
+test('a new game settles whatever the player has, in order, and plans nothing', () => {
+  const projects = Array.from({ length: 20 }, (_, n) => ({ id: 'p' + n, name: 'P' + n }))
+  const game = G.initial({ projects, tasks: [] })
+  assert.deepEqual(game.pins.flat(), projects.slice(0, 18).map((p) => p.id))
+  assert.deepEqual(game.plan, [])
+  assert.deepEqual(G.initial({ projects: projects.slice(0, 2), tasks: [] }).pins[0], ['p0', 'p1', null, null, null, null])
 })

@@ -7,8 +7,8 @@ def event(number=1, personal=True, kind="pr"):
         "number": number,
         "personal": personal,
         "kind": kind,
-        "project": "parallax",
-        "repo": "Me/Parallax",
+        "project": "tidepool",
+        "repo": "Me/Tidepool",
         "at": "2026-12-20T03:00:00Z",
     }
 
@@ -17,8 +17,8 @@ def prepare(tmp_path, events):
     state = MeridianState(
         data=tmp_path,
         scanner=lambda _: {
-            "projects": [{"id": "parallax", "repo": "me/parallax"}],
-            "tasks": [{"id": "gh:me/parallax#12"}],
+            "projects": [{"id": "tidepool", "repo": "me/tidepool"}],
+            "tasks": [{"id": "gh:me/tidepool#12"}],
         },
     )
     state.save(0, {"gold": 25})
@@ -81,7 +81,7 @@ def test_incomplete_ticket_check_retries_same_merge(tmp_path):
     assert w.status()["since"] > cursor
     assert len(w.status()["events"]) == 1
     feed.update(events=[])
-    snapshot = {"id": "local:parallax/x/01", "at": event()["at"]}
+    snapshot = {"id": "local:tidepool/x/01", "at": event()["at"]}
 
     def retry(_, tasks, pending):
         assert pending == [event()]
@@ -105,11 +105,11 @@ def test_bad_activity_journal_does_not_replace_or_block_a_save(tmp_path):
 
 
 def test_watch_offers_closed_tickets_so_a_merge_can_claim_them(tmp_path):
-    ticket = {"id": "local:parallax/x/01", "source": "local", "title": "Done"}
+    ticket = {"id": "local:tidepool/x/01", "source": "local", "title": "Done"}
     state = MeridianState(
         data=tmp_path,
         scanner=lambda _: {
-            "projects": [{"id": "parallax", "repo": "me/parallax"}],
+            "projects": [{"id": "tidepool", "repo": "me/tidepool"}],
             "tasks": [],
             "closed": [ticket],
         },

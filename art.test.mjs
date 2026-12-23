@@ -14,6 +14,7 @@ import { decrees } from './public/decrees.mjs'
 import * as R from './public/realm.mjs'
 import * as P from './public/panels.mjs'
 import { button, esc } from './public/dom.mjs'
+import { pins } from './fixtures.mjs'
 
 const artDir = path.resolve('public/art')
 const publicDir = path.resolve('public')
@@ -38,9 +39,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   const dynamicUsed = new Set([
     ...G.maps.map((m) => `${m.art}.webp`),
     ...G.maps.map((m, region) => `${land(region)}.webp`),
-    ...G.maps
-      .flatMap((m) => m.cities)
-      .map((id) => sheetOf(site({ pins: G.maps.map((m) => m.cities) }, id))?.slice(4)),
+    ...pins.flat().map((id) => sheetOf(site({ pins }, id))?.slice(4)),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
     ...['crownlands', 'skyreach', 'coast', 'blossom', 'citadel', 'harbor'].flatMap((r) => [
@@ -78,11 +77,11 @@ test('every WebP asset in public/art is used by the game and all referenced art 
 })
 
 test('all six Crownlands cities use distinct town squares, biome-matched early backdrops, and regional growth sheets', () => {
-  const game = { pins: G.maps.map((m) => m.cities), region: 0, history: [] }
-  const scenes = G.maps[0].cities.map((id) => scenery(site(game, id)))
+  const game = { pins, region: 0, history: [] }
+  const scenes = pins[0].map((id) => scenery(site(game, id)))
   assert.deepEqual(new Set(scenes), new Set(['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor']))
-  const clearings = new Set(G.maps[0].cities.map((id) => backdropFor(site(game, id), 0)))
-  const villages = new Set(G.maps[0].cities.map((id) => backdropFor(site(game, id), 5)))
+  const clearings = new Set(pins[0].map((id) => backdropFor(site(game, id), 0)))
+  const villages = new Set(pins[0].map((id) => backdropFor(site(game, id), 5)))
   assert.equal(clearings.size, 6, 'all 6 themes have distinct clearing backdrops')
   assert.equal(villages.size, 6, 'all 6 themes have distinct village backdrops')
 
@@ -109,7 +108,7 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
     turn: 1,
     gold: 500,
     region: 1,
-    pins: G.maps.map((m) => m.cities),
+    pins,
     built: [],
     history: islands.slice(1).map((_, i) => ({
       kind: 'discovery',
@@ -150,11 +149,11 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
   }
 
   // Wares and townsfolk resolve valid cells 0..5.
-  for (const id of ['parallax', 'crucible', 'deputy', 'rill', 'graft', 'mystery-repo']) {
-    const cell = wareCell(goods(id))
+  for (const id of [...pins.flat(), 'mystery-repo']) {
+    const cell = wareCell(goods(id, { pins }))
     assert.ok(cell >= 0 && cell <= 5)
   }
-  const place = site(game, 'crucible')
+  const place = site(game, 'inkwell')
   for (const action of ['sell', 'hammer', 'carry', 'walk', 'idle']) {
     const cell = speakerCell({ action, variant: 3 }, place)
     assert.ok(cell >= 0 && cell <= 5)

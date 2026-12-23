@@ -105,7 +105,7 @@ test('it stays silent when unsure', () => {
     'Show a message when the import fails',
     'Fix typo in the README',
     'Fix broken links in the docs',
-    'Release deputy 0.1.0',
+    'Release foxglove 0.1.0',
     'Add provider-side prompt caching support',
     'Establish reproducible environments, continuous tests and reference datasets',
     'Debug menu for developers',

@@ -178,7 +178,7 @@
       ],
       "slots": [
         {
-          "city": "parallax",
+          "ware": "Star charts",
           "site": [
             51.5,
             53.6
@@ -207,7 +207,7 @@
           ]
         },
         {
-          "city": "graft",
+          "ware": "Saplings",
           "site": [
             21.2,
             30
@@ -236,7 +236,7 @@
           ]
         },
         {
-          "city": "deputy",
+          "ware": "Sealed letters",
           "site": [
             79.7,
             29
@@ -265,7 +265,7 @@
           ]
         },
         {
-          "city": "dsprrr",
+          "ware": "Printing blocks",
           "site": [
             22.5,
             62.5
@@ -294,7 +294,7 @@
           ]
         },
         {
-          "city": "crucible",
+          "ware": "Blown glass",
           "site": [
             88,
             56
@@ -323,7 +323,7 @@
           ]
         },
         {
-          "city": "dowbench",
+          "ware": "Instruments",
           "site": [
             57,
             87
@@ -465,7 +465,7 @@
       ],
       "slots": [
         {
-          "city": "tempest",
+          "ware": "Sailcloth",
           "site": [
             51,
             48
@@ -494,7 +494,6 @@
           ]
         },
         {
-          "city": "scans",
           "site": [
             20,
             26
@@ -523,7 +522,6 @@
           ]
         },
         {
-          "city": "suppose",
           "site": [
             80,
             24
@@ -552,7 +550,6 @@
           ]
         },
         {
-          "city": "ellmer",
           "site": [
             20,
             61
@@ -581,7 +578,6 @@
           ]
         },
         {
-          "city": "shinychat",
           "site": [
             87,
             60
@@ -610,7 +606,7 @@
           ]
         },
         {
-          "city": "rill",
+          "ware": "Silk",
           "site": [
             57,
             89
@@ -758,7 +754,7 @@
       ],
       "slots": [
         {
-          "city": "measure",
+          "ware": "Brass scales",
           "site": [
             51,
             53
@@ -787,7 +783,6 @@
           ]
         },
         {
-          "city": "measure.sec",
           "site": [
             21,
             28
@@ -816,7 +811,6 @@
           ]
         },
         {
-          "city": "measure-service",
           "site": [
             80,
             30
@@ -845,7 +839,6 @@
           ]
         },
         {
-          "city": "ragnar",
           "site": [
             19,
             60
@@ -874,7 +867,6 @@
           ]
         },
         {
-          "city": "vitals",
           "site": [
             88,
             56
@@ -903,7 +895,7 @@
           ]
         },
         {
-          "city": "3d-printing-workshop",
+          "ware": "Miniatures",
           "site": [
             56,
             87

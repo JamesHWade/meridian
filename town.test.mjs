@@ -12,15 +12,15 @@ import {
   height,
 } from './public/square.mjs'
 import { site } from './public/cities.mjs'
-import { maps } from './public/game.mjs'
+import { pins } from './fixtures.mjs'
 
-const game = { history: [], pins: maps.map((m) => m.cities) }
-const place = site(game, 'parallax')
+const game = { history: [], pins }
+const place = site(game, 'tidepool')
 const projects = new Map(game.pins.flat().map((id) => [id, { id }]))
 
 test('building sites follow unique receipts, not linked tickets, duplicates or other cities', () => {
   const receipts = Array.from({ length: 12 }, (_, i) => ({
-    project: 'parallax',
+    project: 'tidepool',
     task: 'fix-' + i,
     time: i + 100,
     title: 'fix ' + i,
@@ -32,12 +32,12 @@ test('building sites follow unique receipts, not linked tickets, duplicates or o
     history: [
       { ...receipts[0], time: 567, title: 'duplicate' },
       ...[...receipts].reverse(),
-      { ...receipts[1], project: 'crucible' },
+      { ...receipts[1], project: 'inkwell' },
       { ...receipts[1], kind: 'build', task: 'guild' },
     ],
   }
   const prior = structuredClone(saved)
-  const model = townModel(saved, new Map(), projects, 'parallax')
+  const model = townModel(saved, new Map(), projects, 'tidepool')
   assert.equal(model.n, 12)
   assert.deepEqual(model.events, receipts)
   assert.deepEqual(model.current, [12, 'Market town'])
@@ -94,7 +94,11 @@ test('ships approach, moor, depart, then another ship arrives from the other dir
   assert.equal(frame(voyageLength).trip, 1)
   assert.ok(frame(voyageLength).x > width)
   assert.equal(frame(voyageLength).direction, -1)
-  assert.equal(goods('crucible'), 'Blown glass')
+  // The land has a speciality, whoever settles on it.
+  assert.equal(goods('inkwell', game), 'Blown glass')
+  assert.equal(goods('moth', { ...game, pins: [[null, null, null, null, 'moth', null]] }), 'Blown glass')
+  assert.equal(goods('inkwell', { ...game, cities: { inkwell: { ware: 'Tea' } } }), 'Tea')
+  assert.equal(goods('nowhere', game), goods('nowhere'))
   assert.equal(typeof goods('constructor'), 'string')
 })
 

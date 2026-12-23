@@ -88,11 +88,8 @@ export function edits(task, fields) {
 export const SCHEMA_VERSION = 1
 
 export function initial(inventory) {
-  const available = new Set(inventory.projects.map((p) => p.id))
-  const extras = inventory.projects
-    .map((p) => p.id)
-    .filter((id) => !maps.some((m) => m.cities.includes(id)))
-  const game = {
+  const ids = inventory.projects.map((p) => p.id)
+  return {
     schema: SCHEMA_VERSION,
     turn: 1,
     gold: 25,
@@ -104,28 +101,11 @@ export function initial(inventory) {
     plan: [],
     history: [],
     built: [],
-    pins: maps.map((m) => m.cities.map((id) => (available.has(id) ? id : extras.shift() || null))),
+    pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     sound: false,
     ambience: true,
     music: true,
   }
-  const { tasks } = catalog(inventory, game)
-  // Start from the first-build sequence in Parallax's tracker.
-  const picks = [
-    ['parallax', '02'],
-    ['parallax', '05'],
-    ['dowbench', '01'],
-  ]
-  for (const [project, n] of picks) {
-    const t = [...tasks.values()].find(
-      (t) =>
-        t.project === project &&
-        t.status === 'todo' &&
-        t.ref.includes('first-investigation/issues/' + n + '-'),
-    )
-    if (t) plan(game, t)
-  }
-  return game
 }
 
 // Normalize older or partial saves cleanly without dropping player progress.
@@ -152,7 +132,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.shown = Object.fromEntries(
     shown.filter(([i, n]) => +i >= 0 && +i < totalWonders && Number.isInteger(n) && n >= 0 && n <= raisedTo(game, +i)),
   )
-  const fallbackPins = maps.map((m) => m.cities.map(() => null))
+  const fallbackPins = maps.map((m) => m.slots.map(() => null))
   game.pins = maps.map((_, r) => {
     const row = Array.isArray(game.pins?.[r]) ? game.pins[r] : fallbackPins[r]
     return Array.from({ length: 6 }, (_, s) => (typeof row[s] === 'string' && row[s] ? row[s] : null))
@@ -456,7 +436,6 @@ export function urgency(t, game) {
     (t.status === 'doing' ? 80 : 0) -
     (t.priority === 'high' ? 40 : 0) -
     (t.due && t.due <= today() ? 60 : 0) -
-    (t.ref?.includes('first-investigation') ? 25 : 0) -
     (handoff(t).lane === 'scout' ? 0 : 6) -
     (t.checklist?.length ? 6 : 0) -
     (game.pins[game.region].includes(t.project) ? 15 : 0) -
