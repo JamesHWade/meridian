@@ -99,3 +99,42 @@ def test_master_track_creates_trimmed_crossfaded_mp3(tmp_path: Path) -> None:
     loop_sec = master_music.probe_duration(dst)
     # 8.0s - 0.4s silence - 1.5s crossfade ~= 6.1s
     assert 5.4 <= loop_sec <= 6.8
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="ffmpeg/ffprobe required",
+)
+def test_anthem_keeps_its_first_beat_its_silence_and_its_ending(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    out = tmp_path / "out"
+    raw.mkdir()
+    # Half a second of nothing, a loud passage, a held breath, then the finish.
+    sr = 48000
+    frames = bytearray()
+    for i in range(7 * sr):
+        t = i / sr
+        level = 0.0 if t < 0.5 or 3.5 <= t < 5.0 else 0.4
+        sample = int(level * 32767 * math.sin(2 * math.pi * 294 * t))
+        frames.extend(struct.pack("<hh", sample, sample))
+    with wave.open(str(raw / "anthem.wav"), "wb") as wav:
+        wav.setnchannels(2)
+        wav.setsampwidth(2)
+        wav.setframerate(sr)
+        wav.writeframes(bytes(frames))
+
+    # A crossfade is for loops. Asking for one must not touch the anthem.
+    assert master_music.main(["--input", str(raw), "--output", str(out), "--crossfade", "1.5"]) == 0
+    dst = out / "anthem.mp3"
+    assert 6.4 <= master_music.probe_duration(dst) <= 6.7
+
+    pcm = master_music.subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(dst), "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    samples = [abs(v[0]) for v in struct.iter_unpack("<h", pcm)]
+    peak = lambda a, b: max(samples[int(a * 8000) : int(b * 8000)])  # noqa: E731
+    assert peak(0.0, 0.15) > 3000, "it no longer starts on the first beat"
+    assert peak(3.3, 4.2) < 300, "the silence was filled in or cut out"
+    assert peak(5.0, 6.0) > 3000
