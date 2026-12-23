@@ -10,7 +10,7 @@ import { backlog, backlogTable, notesView, overdue, summary } from './backlog.mj
 import { envoys, handoff, lanes, phases, REVIEW_LIMIT, send, yours } from './handoff.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
-import { hasSquare, land, milestone, site } from './cities.mjs'
+import { future, land, milestone, site } from './cities.mjs'
 import { firstSight, homecoming, opening, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
@@ -29,6 +29,10 @@ import * as R from './realm.mjs'
 import * as W from './wonders.mjs'
 import * as C from './campaigns.mjs'
 import * as J from './journey.mjs'
+import * as D from './dialogue.mjs'
+import { advisorBar, bubble, cast, face } from './cast.mjs'
+import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
+import { admireWonderFX, bindWorldToys, goldArc, sendCaravans } from './world-toys.mjs'
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
@@ -116,8 +120,18 @@ function style(id) {
   const s = slots().indexOf(id)
   return s === -1 ? hash(id) % 6 : s % 6
 }
-const crest = (id, size = 17) =>
-  `<span class="crest" style="--bg:${colors[style(id)]}">${i(sigils[style(id)], size)}</span>`
+function crest(id, size = 17) {
+  const custom = game && id ? cityProfile(game, id) : null
+  const bg = custom?.color || colors[style(id)]
+  const sig = custom?.sigil || sigils[style(id)]
+  return `<span class="crest" style="--bg:${bg}">${i(sig, size)}</span>`
+}
+function visitLabel(n) {
+  if (n === 0) return 'Visit clearing'
+  if (n < 3) return 'Visit camp'
+  if (n < 12) return 'Visit village'
+  return 'Visit city'
+}
 const short = (t) => {
   // Errand titles repeat from city to city.
   if (t.source === 'errand') return projectName(t.project) + ' · ' + t.title
@@ -195,6 +209,7 @@ const marvels = W.createWonders({
   store,
   render: () => renderWorld(),
   notify,
+  remark,
   reach(region) {
     if (state.sea || region !== game.region) travel(region)
     else if (dialog.open) go('world')
@@ -227,14 +242,126 @@ function dismissNotice() {
   undoGame = null
   $('#notice').classList.remove('visible')
 }
-function notify(text, actions = '', prior = null) {
+// `said` lets one of the council add a line under the news.
+function notify(text, actions = '', prior = null, said = null) {
   dismissNotice()
+  hush()
   undoGame = prior
   const target = $('#notice')
   ;(dialog.open ? dialog : document.body).append(target)
-  target.innerHTML = '<span>' + esc(text) + '</span>' + actions
+  const line = said ? `<small><b>${cast[said.who].name}</b> ${esc(said.line)}</small>` : ''
+  target.innerHTML = (said ? face(said.who) : '') + '<span>' + esc(text) + line + '</span>' + actions
+  target.classList.toggle('voiced', !!said)
   target.classList.add('visible')
-  noticeTimer = setTimeout(dismissNotice, actions ? 9500 : 3400)
+  noticeTimer = setTimeout(dismissNotice, actions ? 9500 : said ? 6500 : 3400)
+}
+
+// The council's voices. Nobody speaks up unasked with chatter off.
+const voices = D.createVoices()
+function remark(key, asked = false) {
+  return game.chatter === false ? null : voices.remark(key, { asked, seed: game.history.length })
+}
+
+// Prod a portrait and it answers. Keep going and it has its own say again.
+let prodded = {}
+function poke(who) {
+  const portrait = dialog.querySelector(`.castPoke[data-id="${who}"]`)
+  const said = portrait?.parentElement.querySelector('.said')
+  if (!said) return
+  if (prodded.said !== said || said.textContent !== prodded.line)
+    prodded = { said, own: said.textContent, n: prodded.said === said ? prodded.n : 0 }
+  const line = D.pokes[who][prodded.n]
+  prodded.n = line ? prodded.n + 1 : 0
+  said.textContent = prodded.line = line || prodded.own
+  fx.nod(portrait.firstElementChild)
+  sound.play('voice', { who })
+}
+
+// The fox on the turn panel. He speaks when asked, and once a day unasked.
+const asks = { land: 0, sea: 0 }
+let foxTimer,
+  greeted = ''
+function speak(words, ms) {
+  clearTimeout(foxTimer)
+  state.says = words
+  renderWorld()
+  foxTimer = setTimeout(function rest() {
+    // Leave the words up while someone is reading or reaching for the button.
+    if ($('.foxSays:is(:hover, :focus-within)')) foxTimer = setTimeout(rest, 2500)
+    else {
+      hush()
+      if (!dialog.open) renderWorld()
+    }
+  }, ms)
+}
+function hush() {
+  clearTimeout(foxTimer)
+  if (!state.says) return
+  state.says = null
+  $('.foxSays')?.replaceChildren()
+}
+function ask() {
+  speak(state.sea ? D.askAtSea(asks.sea++, seaFacts()) : D.askFox(asks.land++, matters()), 14000)
+  fx.cheerFox()
+  sound.play('voice', { who: 'tolliver' })
+}
+function seaFacts() {
+  const { target, missing, price, lap } = voyage(game)
+  return { target: target ? { id: target, hint: islands[target].hint } : null, missing, price, lap, gold: game.gold }
+}
+// What is worth mentioning right now. Everything here must be true.
+function matters() {
+  const plan = taskList()
+  const next = G.nextMove(game, tasks)
+  const road = horizon(game)
+  const here = game.pins[game.region].filter(Boolean)
+  const mapped = [...here, ...slots().filter((id) => id && !here.includes(id))].filter((id) => projects.has(id))
+  const near = mapped
+    .filter((id) => openWork(id).some((t) => t.status !== 'blocked'))
+    .map((id) => {
+      const [at, name] = future(site(game, id), deeds(id))
+      return { id, at, name, city: projectName(id), left: at - deeds(id) }
+    })
+    .find((c) => c.left === 1)
+  const mist = sorted.find((t) => active(t) && t.kind === 'quiet' && mapped.includes(t.project))
+  const wonder = G.wonders
+    .map((w, n) => ({ id: game.region * G.wonders.length + n, name: w.name }))
+    .find((w) => W.prospect(game, w.id).state === 'ready')
+  const { target, missing } = voyage(game)
+  return {
+    back: yours(team()),
+    age: road.ready ? road.next : '',
+    done: plan.filter((t) => t.status === 'done').length,
+    planned: plan.length,
+    wonder,
+    near,
+    sea: target && missing ? { missing } : null,
+    mist: mist && { id: mist.project, city: projectName(mist.project) },
+    campaign: campaign?.open && campaign.open <= 3 ? { id: campaign.id, title: campaign.title, left: campaign.open } : null,
+    next: next && { id: next.id, title: short(next), unlocks: next.unlocks.length },
+  }
+}
+// Say good morning once a day, after any real news has had its turn.
+function greet(since = Date.now()) {
+  const key = 'meridian.hello.1'
+  const day = G.today()
+  try {
+    greeted = localStorage.getItem(key) || greeted
+  } catch {}
+  // Someone who has already asked him something needs no greeting.
+  if (asks.land || greeted === day || game.chatter === false) return
+  const occupied =
+    dialog.open || state.sea || document.hidden || undoGame || $('#notice.visible, .ceremony, .siting') || document.body.classList.contains('ceremony')
+  // Once the day's work has begun, a greeting would only interrupt it.
+  if (!occupied && (survey || Date.now() - since > 15000) && !state.folded) {
+    greeted = day
+    try {
+      localStorage.setItem(key, day)
+    } catch {}
+    const grew = visits.recent(game).map((r) => projectName(r.project))
+    speak(D.hello(new Date().getHours(), grew, matters()), 16000)
+    fx.cheerFox()
+  } else if (Date.now() - since < 90000) setTimeout(greet, 2000, since)
 }
 
 let visits,
@@ -360,6 +487,8 @@ function reckon(force = false) {
         : away
           ? button('locate', 'Show me', 'small', star.project)
           : '',
+      null,
+      remark(lifted.length ? 'lifted' : 'errand:' + star.errand),
     )
   } else if (posted.length > 3)
     notify(
@@ -426,6 +555,8 @@ async function hail() {
           ? short(back[0].task) + ' · ' + phases[back[0].phase].name
           : count(back.length, 'session') + ' came back',
         button('desk', 'Review', 'small', back[0].id),
+        null,
+        back.every((e) => e.phase === 'back') ? remark('returned') : null,
       )
     }
   }
@@ -655,8 +786,10 @@ async function poll(action) {
               : earned.length + ' GitHub completions'
           notify(
             text + ' · +' + totalGold + ' gold',
-            (landmark && hasSquare(deeds(earned[0].project)) ? button('town', 'Visit city', 'small', earned[0].project) : '') +
+            (landmark ? button('town', visitLabel(deeds(earned[0].project)), 'small', earned[0].project) : '') +
               button('chronicle', 'View', 'small'),
+            null,
+            landmark ? remark('landmark') : null,
           )
         }
         if (found.length) announce(found)
@@ -726,6 +859,8 @@ function announce(found) {
   notify(
     found.length === 1 ? 'Landfall at ' + islands[found[0]].name : found.length + ' islands discovered',
     state.sea ? button('island', 'Visit', 'small', found[0]) : button('explore', 'Explore', 'small'),
+    null,
+    remark('landfall'),
   )
 }
 
@@ -769,7 +904,7 @@ function seaWorld() {
       easing: 'ease-in-out',
     })
   }
-  morphChildren($('#hud'), seaControls(game, button, ib) + opening(visits.recent(game), button, 'atPort'))
+  morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)) + opening(visits.recent(game), button, 'atPort'))
   fx.syncCounters($('#hud'))
   syncAudio()
   if (pendingLandfalls.length && !entering) center([islands[pendingLandfalls.at(-1)].x])
@@ -942,8 +1077,10 @@ function turnPanel(plan, next) {
     return `<i class="${cls}"></i>`
   }).join('')
   return `<aside data-key="hud-plan" class="plan frame ${state.folded ? 'folded' : ''}">
+    ${bubble(state.says)}
     <div class="planhead">
-      ${button('fold', '<img src="art/guide.webp" alt=""><strong>This turn</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
+      ${button('ask', face('tolliver', ''), 'fox', '', 'Ask Tolliver what to do next')}
+      ${button('fold', '<strong>This turn</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
       ${full || state.folded ? dispatch : ''}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
@@ -1002,6 +1139,7 @@ function offers() {
 }
 
 function councilPage() {
+  if (game.chatter !== false && D.stage(game, projectName)) store()
   page(...P.councilPanel({ game, dawn, survey, offers: offers(), crest, projectName }))
 }
 
@@ -1067,8 +1205,17 @@ function renderWorld(remember = true) {
           const peek = p
             ? `<span class="peek"><b>${bare ? 'Open land' : 'Level ' + lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${bare ? '<span>One finished task pitches a camp</span>' : ''}${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
             : ''
-          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;--tint:${colors[s]}">
-      ${!p ? '' : hasSquare(deeds(id)) ? button('town', '<span>' + i('search', 15) + ' Visit city</span>', 'hit', id, 'Visit ' + p.name) : button('city', '<span>' + i('flag', 15) + (bare ? ' Open land' : ' Camp') + '</span>', 'hit', id, 'See the land at ' + p.name)}
+          const n = deeds(id)
+          const cityEnvoys = p ? team().filter((e) => e.project === id) : []
+          const returnedEnvoy = cityEnvoys.find((e) => phases[e.phase].yours)
+          const envoyBadge = returnedEnvoy
+            ? button('desk', i('letter', 14), 'pip envoyBack', returnedEnvoy.id, 'Agent returned · Open Review Desk')
+            : cityEnvoys.length
+              ? button('envoy', i('sessions', 14), 'pip envoyOut', cityEnvoys[0].id, count(cityEnvoys.length, 'agent session') + ' working in ' + p.name)
+              : ''
+          const cityTint = (p && cityProfile(game, id).color) || colors[s]
+          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;--tint:${cityTint}">
+      ${!p ? '' : button('town', '<span>' + i('search', 15) + ' ' + visitLabel(n) + '</span>', 'hit', id, visitLabel(n) + ' · ' + p.name)}
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
@@ -1079,7 +1226,7 @@ function renderWorld(remember = true) {
         '',
         'aria-label="' + esc(label) + '"',
       )}
-      ${R.pips(errands, button)}${p ? J.pennants(game, id, colors[s]) : ''}
+      ${errands.length || envoyBadge ? `<div class="pips">${envoyBadge}${errands.length ? R.pips(errands, button).replace(/^<div class="pips">|<\/div>$/g, '') : ''}</div>` : ''}${p ? J.pennants(game, id, cityTint) : ''}
     </div>`
         })
         .join(''),
@@ -1123,8 +1270,13 @@ function renderWorld(remember = true) {
 }
 function renderTimer() {
   const t = game.timer
+  const task = t && tasks.get(t.id)
+  const sanctuaryBtn =
+    task && projects.has(task.project)
+      ? button('sanctuary', i('moon', 15) + '<span>Sanctuary</span>', 'sanctuaryBtn', task.project, 'Work inside ' + projectName(task.project))
+      : ''
   $('#focusbar').innerHTML = t
-    ? `<div class="frame">${button('task', i('clock', 17) + `<b id="time"></b><span>${esc(tasks.get(t.id)?.title || 'Focus')}</span>`, 'timer', t.id)}${ib('stop', 'cross', 'Stop focus session')}</div>`
+    ? `<div class="frame">${button('task', i('clock', 17) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${sanctuaryBtn}${ib('stop', 'cross', 'Stop focus session')}</div>`
     : ''
   showTime()
 }
@@ -1139,8 +1291,9 @@ function showTime() {
     game.timer = null
     save()
     renderWorld()
+    town?.celebrate?.()
     sound.play('focusDone')
-    notify('25 minutes of focus complete. Take a break.')
+    notify('25 minutes of focus complete. Take a break.', '', null, remark('rest'))
   }
 }
 setInterval(showTime, 1000)
@@ -1256,12 +1409,6 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
-  // A square needs a village around it. Until then, show the land itself.
-  if (key === 'town' && projects.has(id) && !hasSquare(deeds(id))) {
-    key = 'city'
-    if (location.hash.startsWith('#city/'))
-      history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
-  }
   if (reset || key === 'world') state.stack = []
   else if (state.page !== 'world') {
     const { page, id, query, filter, scope, project } = state
@@ -1283,6 +1430,8 @@ function go(key, id = '', reset = false) {
   )
     $('#search')?.focus()
   else dialog.querySelector('[autofocus]')?.focus()
+  // The council talks at the top of its page, above the button that has focus.
+  if (key === 'council') $('.content').scrollTop = 0
 }
 function back() {
   dismissNotice()
@@ -1325,6 +1474,8 @@ function show() {
       box ? box.left + box.width / 2 + 'px ' + box.top + 'px' : '50% 50%',
     )
     history.replaceState(null, '', '#city/' + encodeURIComponent(id))
+    const sanctuaryStart = !!state.sanctuaryStart
+    state.sanctuaryStart = false
     town = visitTown({
       game,
       tasks,
@@ -1341,6 +1492,50 @@ function show() {
       atSea: state.sea,
       stage: () => (survey ? light.get(id)?.stage : ''),
       gossip: () => errandsOf(id).map((t) => t.notes),
+      errands: () => errandsOf(id),
+      envoys: () =>
+        team()
+          .filter((e) => e.project === id)
+          .map((e) => ({ ...e, yours: !!phases[e.phase]?.yours })),
+      openTasks: () => openWork(id),
+      sanctuaryStart,
+      onComplete: (tid) => {
+        const task = tasks.get(tid)
+        if (task) toggle(task)
+      },
+      onPlan: (tid) => {
+        const task = tasks.get(tid)
+        if (task && G.plan(game, task)) {
+          sound.play('plan')
+          save()
+          renderWorld()
+          town?.refresh(tasks, projects)
+        }
+      },
+      onFocus: (tid) => {
+        const task = tasks.get(tid)
+        if (!task || !active(task) || task.status === 'blocked') return
+        G.remember(game, task)
+        game.timer = { id: tid, until: Date.now() + 25 * 60 * 1000 }
+        G.change(game, task, { status: 'doing' })
+        sound.play('focusStart')
+        save()
+        renderWorld()
+        town?.refresh(tasks, projects)
+      },
+      onCommission: (key) => {
+        if (!buyCommission(game, id, key, projectName(id))) return false
+        save()
+        renderWorld()
+        return true
+      },
+      onCustomize: (patch) => {
+        if (!customizeCity(game, id, patch)) return false
+        save()
+        renderWorld()
+        return true
+      },
+      onNavigate: (act, targetId) => handle(act, targetId),
     })
     syncAudio()
     return
@@ -1499,7 +1694,7 @@ function frontierNote() {
     f.replaces
       ? `${esc(projectName(f.replaces))} has been quiet for ${count(f.days, 'day')}. Trade places?`
       : 'There is an open site on the map.'
-  }</p>${button('annex', 'Settle it', 'gold', f.project + '|' + f.slot)}</div>`
+  } ${D.pages.frontier}</p>${button('annex', 'Settle it', 'gold', f.project + '|' + f.slot)}</div>`
 }
 
 // Ask for a plan where you have chosen to work. A resting city can go without.
@@ -1538,18 +1733,12 @@ function projectCards() {
   )
   const warden =
     state.scope === 'needs'
-      ? R.advisorBar(
-          'warden',
-          `<p>${list.length ? 'Cities waiting for a lantern or a steady hand. Clear their errands in Git and the realm pays you on the next survey.' : 'Every lantern in the realm burns bright. Nothing needs tending today.'}</p>`,
-        )
+      ? advisorBar('maud', D.pages.needs(list.length))
       : ''
   const planned = slots().filter(charted)
   const chronicler =
     state.scope === 'roadmap'
-      ? R.advisorBar(
-          'chronicler',
-          `<p>${planned.filter((id) => !wanting(roads.get(id))).length} of ${count(planned.length, 'mapped project')} ${planned.length === 1 ? 'has' : 'have'} a compelling roadmap. Open a project to read what is missing and give your verdict.</p>`,
-        )
+      ? advisorBar('hartley', D.pages.roadmap(planned.filter((id) => !wanting(roads.get(id))).length, planned.length))
       : ''
   return (
     warden +
@@ -1601,7 +1790,7 @@ function listPage(key, id) {
   )
   const synopsis = isCity
     ? `${cityPortrait(game, id, button)}
-    ${hasSquare(deeds(id)) ? button('town', i('search', 17) + ' Visit city ' + i('right', 15), 'visitCity', id, 'Visit ' + p.name) : ''}
+    ${button('town', i('search', 17) + ' ' + visitLabel(deeds(id)) + ' ' + i('right', 15), 'visitCity', id, visitLabel(deeds(id)) + ' · ' + p.name)}
     <div class="profile">
     ${crest(id, 27)}<div><strong>Level ${G.level(game, id)}</strong>
     <span>${3 - (G.earned(game).filter((e) => e.project === id).length % 3)} to next level · ${queued.length} open · ${queued.filter((t) => t.status === 'blocked').length} blocked</span></div>
@@ -1938,7 +2127,24 @@ function buildPage() {
 function agePage() {
   page(...P.agePanel({ game }))
 }
+// Hartley's draft can be drawn again until it reads well. Whatever the player
+// wrote stays above it.
+let ghost = { text: '', n: 0 }
+function draft() {
+  const note = dialog.querySelector('[name="note"]')
+  const own = (ghost.text && note.value.endsWith(ghost.text) ? note.value.slice(0, -ghost.text.length) : note.value).trim()
+  const plan = taskList()
+  const full = plan.length === 3 && plan.every((t) => t.status === 'done')
+  ghost.text = D.entry(G.date(game), { ...D.turnOf(game, game.turn, projectName), full }, ghost.n++)
+  note.value = (own ? own + '\n\n' : '') + ghost.text
+  note.rows = own ? 6 : 4
+  const pen = dialog.querySelector('.ghostwriter')
+  pen.querySelector('button').textContent = 'Have another go'
+  fx.nod(pen.querySelector('img'))
+  sound.play('voice', { who: 'hartley' })
+}
 function turnPage() {
+  ghost = { text: '', n: 0 }
   page(
     ...P.turnPanelView({
       game,
@@ -2007,6 +2213,7 @@ function celebrate(pid, amount, { label = '', grand = false } = {}) {
   const [x, y] = G.maps[game.region].sites[slot]
   // Float the good news over the city, clear of the builders at its feet.
   fx.cityBurst(stage, [x, y - 11], { amount, label, grand })
+  if (amount > 0) goldArc(stage, [x, y - 7], $('#hud [data-key="res-gold"]'), amount >= 25 ? 5 : 3)
   fx.cheerFox()
 }
 function newLandmark(project) {
@@ -2043,7 +2250,13 @@ function toggle(t) {
   else if (landmark) sound.play('milestone')
   else if (grew) sound.play('levelUp')
   else sound.play('complete', { gold: earned })
-  update(state.page === 'task' ? 'back' : 'show')
+  if (state.page === 'town') {
+    save()
+    renderWorld()
+    town?.refresh(tasks, projects)
+  } else {
+    update(state.page === 'task' ? 'back' : 'show')
+  }
   if (earned) {
     celebrate(t.project, earned, {
       label: landmark ? landmark.split(' · ')[1] : grew ? 'Level ' + (before + 1) : '',
@@ -2064,10 +2277,13 @@ function toggle(t) {
       : ''
   const reveal = landed.length ? button('explore', 'Explore ' + islands[landed[0]].name, 'small') : ''
   const visit =
-    !was && (landmark || grew) && hasSquare(deeds(t.project))
-      ? button('town', 'Visit city', 'small', t.project)
+    !was && (landmark || grew)
+      ? button('town', visitLabel(deeds(t.project)), 'small', t.project)
       : ''
-  notify(result + reward, visit + reveal + opened + button('undo', 'Undo', 'text'), prior)
+  const plan = taskList()
+  const full = earned && prior.plan.includes(t.id) && plan.length === 3 && plan.every((x) => x.status === 'done')
+  const said = landmark ? 'landmark' : full ? 'full' : landed.length ? 'landfall' : ''
+  notify(result + reward, visit + reveal + opened + button('undo', 'Undo', 'text'), prior, said ? remark(said) : null)
 }
 async function sync(ids) {
   if (busy) return
@@ -2135,9 +2351,22 @@ function addPlan(t) {
   notify('Added to turn ' + game.turn)
 }
 async function handle(a, id) {
+  if (a !== 'ask') hush()
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
+    case 'ask':
+      return ask()
+    case 'hush':
+      return $('.fox')?.focus({ preventScroll: true })
+    case 'poke':
+      return poke(id)
+    case 'draft':
+      return draft()
+    case 'chatter':
+      game.chatter = game.chatter === false
+      update()
+      return notify(game.chatter ? 'Chatter on' : 'Chatter off. The council speaks when spoken to.')
     case 'needs':
       go('projects')
       state.scope = 'needs'
@@ -2203,7 +2432,7 @@ async function handle(a, id) {
       sound.play('decree')
       update('map')
       fx.cheerFox()
-      return notify(decrees[id].name + ' · ' + decrees[id].rule)
+      return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
     case 'world':
     case 'explore':
       return switchSea(a === 'explore')
@@ -2212,6 +2441,43 @@ async function handle(a, id) {
       sound.play('city')
       if (state.page === 'town' && id === state.id) return show()
       return go('town', id)
+    case 'sanctuary':
+      if (!projects.has(id)) return
+      sound.play('focusStart')
+      state.sanctuaryStart = true
+      return go('town', id)
+    case 'wonder-admire': {
+      const idx = +id
+      const spot = G.standing(game, Math.floor(idx / G.wonders.length)).get(idx)
+      if (!spot) return go('build')
+      admireWonderFX(stage, idx, spot.at, sound)
+      const w = G.wonders[idx % G.wonders.length]
+      const r = G.rank(game, idx)
+      return notify(
+        `${w.name} at ${spot.name} · Rank ${G.numeral(r)} · ${W.gives(game, idx)}`,
+        button('build', 'Build wonders', 'small'),
+        null,
+        remark('landmark', true),
+      )
+    }
+    case 'bottle': {
+      sound.play('bottle')
+      const mem = driftBottle(game, projectName, (state.bottleCount = (state.bottleCount || 0) + 1))
+      return page(
+        'Drift bottle',
+        `<div class="bottleCard">
+          <small>${esc(mem.kicker)}</small>
+          <strong>${esc(mem.title)}</strong>
+          <p>${esc(mem.note)}</p>
+        </div>
+        ${row(
+          button('bottle', i('repeat', 16) + 'Find another bottle', 'secondary'),
+          mem.project && projects.has(mem.project) ? button('town', i('search', 16) + 'Visit ' + esc(projectName(mem.project)), 'gold', mem.project) : button('close', 'Back to sea', 'gold'),
+        )}`,
+        'detail',
+        'A memory from your Chronicle',
+      )
+    }
     case 'growth':
     case 'history-growth': {
       if (!G.earned(game).length) return
@@ -2498,7 +2764,12 @@ dialog.addEventListener('submit', (e) => {
   if (el.dataset.form === 'end') {
     dawn = G.endTurn(game, tasks, data.note.trim(), survey && light)
     sound.play('turnEnd', { gold: dawn.gold + dawn.tribute.gold })
+    if (dawn.tribute.gold > 0) {
+      const litIds = dawn.tribute.cities.filter((c) => c.gold > 0).map((c) => c.id)
+      sendCaravans(stage, game.region, litIds, game.pins)
+    }
     state.folded = window.innerWidth <= 680 || window.innerHeight <= 560
+    if (game.chatter !== false) D.stage(game, projectName)
     save()
     renderWorld()
     return go('council', '', true)
@@ -2632,6 +2903,13 @@ async function start() {
     collect()
     recalculate()
     camera(stage)
+    bindWorldToys({
+      stage,
+      getGame: () => game,
+      getState: () => state,
+      sound,
+      deeds,
+    })
     if (new URLSearchParams(location.search).has('coords')) {
       stage.addEventListener('click', (e) => {
         if (e.target.closest('button')) return
@@ -2659,6 +2937,7 @@ async function start() {
       if (news) notify(news.text, button('growth', 'Watch ' + esc(projectName(news.id)) + ' rise', 'small', news.id))
     }
     setTimeout(welcome, 1500)
+    setTimeout(greet, 5000)
     nextPoll = setTimeout(() => poll(), watch.running ? 2500 : 20000)
     patrol()
     let away = null
@@ -2670,6 +2949,7 @@ async function start() {
       if (away && Date.now() - away > 60000) {
         visits.begin()
         renderWorld()
+        setTimeout(greet, 5000)
       }
       away = null
       if (!dialog.open) visits.remember(game)

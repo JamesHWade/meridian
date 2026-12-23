@@ -1,8 +1,21 @@
 import { person } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { sceneryFor } from './world.mjs'
+import {
+  backdropFor,
+  councilVisitors,
+  drawArchitectureLife,
+  drawAtmosphere,
+  drawCouncil,
+  drawHorizonWonders,
+  drawReleasedLanterns,
+  drawStageProps,
+  drawWaterEffects,
+  resolveMood,
+  resolveWeather,
+} from './town-life.mjs'
 
-// All six paintings share this coordinate system. Origins are on the ground
+// All backdrops share this coordinate system. Origins are on the ground
 // (or on the waterline), so zooming never separates a person from a path.
 export const width = 1672,
   height = 941
@@ -187,7 +200,16 @@ function build(ctx, images, plot, progress, time) {
   ctx.restore()
 }
 
-function markets(ctx, images, time, n, place) {
+function markets(ctx, images, time, n, place, life, color) {
+  const hits = []
+  if (n < 3) {
+    // Frontier camp has modest supply crates rather than permanent market stalls.
+    if (n >= 1) {
+      shadow(ctx, 1068, 560, 74)
+      sprite(ctx, images, 'cargo', 2, 1068, 560, 74)
+    }
+    return hits
+  }
   const view = scenery(place)
   const hasProps = !!images.props
   const left =
@@ -202,28 +224,40 @@ function markets(ctx, images, time, n, place) {
       : hasProps && view === 'blossom'
         ? ['props', 1, 154, true]
         : ['cargo', 1, 154, false]
-  for (const [x, y, sheet, tile, size, flip] of [
-    [316, 556, ...left],
-    [1355, 556, ...right],
-    [1087, 591, 'cargo', 2, 83, false],
-    [602, 583, 'cargo', 2, 57, false],
-  ]) {
+  // Villages open with a single wooden fruit cart; Market Towns (12+) open both stalls.
+  const entries =
+    n < 12
+      ? [
+          [342, 558, 'cargo', 0, 134, false, 'left'],
+          [1087, 591, 'cargo', 2, 76, false, ''],
+        ]
+      : [
+          [316, 556, ...left, 'left'],
+          [1355, 556, ...right, 'right'],
+          [1087, 591, 'cargo', 2, 83, false, ''],
+          [602, 583, 'cargo', 2, 57, false, ''],
+        ]
+  for (const [x, y, sheet, tile, size, flip, side] of entries) {
+    const bounce = side && life ? sin(life.stallBounceAt(side, time) * PI) * 8 : 0
     shadow(ctx, x, y, size)
-    sprite(ctx, images, sheet, tile, x, y, size, size, flip)
+    sprite(ctx, images, sheet, tile, x, y - bounce, size, size, flip)
+    if (side) hits.push({ kind: 'stall', side, x, y: y - size * 0.45, r: size * 0.44 })
   }
   // A guild's colors fly over the stalls once the town has its own fleet.
   if (n >= 9) {
-    for (const x of [381, 1290]) {
+    const tint = color || '#bd3234'
+    for (const x of n >= 12 ? [381, 1290] : [418]) {
       const y = 500
       line(ctx, x, y, x, y - 102, '#663a28', 4)
       oval(ctx, x, y - 104, 4.2, 5.3, '#ffd872')
       for (let i = 0; i < 48; i++) {
         const v = y - 101 + sin(i * 0.12 - time * 3) * i * 0.08
-        line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? '#bd3234' : '#1a5a9d', 1.9)
+        line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? tint : '#1a5a9d', 1.9)
         line(ctx, x + i, v - 1, x + i, v + 1, '#ffcf66', 1.6)
       }
     }
   }
+  return hits
 }
 
 // Smooth reversals happen at stalls, doorways and steps. A returning porter
@@ -307,21 +341,80 @@ export function pedestrians(n, time, freight) {
   return people.sort((a, b) => a.y - b.y)
 }
 
-function harbor(ctx, images, trip, incoming) {
+function liveCrowd(n, time, freight, trip, env, life, mood) {
+  // Open land & Frontier camp have small pioneer crews instead of a crowded market.
+  if (n === 0) {
+    return [
+      { x: 922, y: 492, height: 42, facing: -1, variant: 1, time, action: 'sketch' },
+    ]
+  }
+  if (n < 3) {
+    const walkP = (sin(time * 0.35) + 1) / 2
+    return [
+      { x: 752, y: 502, height: 43, facing: 1, variant: 5, time, action: 'idle' },
+      { x: 1024, y: 562, height: 45, facing: 1, variant: 0, time, action: 'hammer' },
+      {
+        x: 620 + walkP * 340,
+        y: 540 + sin(walkP * PI) * 16,
+        height: 44,
+        facing: cos(time * 0.35) >= 0 ? 1 : -1,
+        variant: 2,
+        time,
+        action: cos(time * 0.35) >= 0 ? 'carry' : 'walk',
+      },
+    ].sort((a, b) => a.y - b.y)
+  }
+  // In a village (3–11), trim the crowd slightly so it feels cozy and distinct from a metropolis.
+  const raw = pedestrians(n, time, freight)
+  const list = n < 12 ? raw.filter((_, idx) => idx !== 1 && idx !== 3).slice(0, 12) : raw
+  const night = mood === 'night' || mood === 'dusk' || env?.upkeepStage === 'misted'
+  const cheering = life?.isCheering(time)
+  const speak = life?.speakAt(time)
+  const shipNear = freight && trip.t > 5.5 && trip.t < 15.5
+  const out = list.map((p) => {
+    let { action, facing } = p
+    if (life?.isWaving(p.variant, time)) {
+      action = 'wave'
+    } else if (cheering && action === 'walk' && p.x > 420 && p.x < 1250) {
+      action = 'cheer'
+    } else if (shipNear && p.y > 570 && Math.abs(p.x - trip.x) < 280 && action === 'idle') {
+      facing = trip.x >= p.x ? 1 : -1
+      action = 'wave'
+    } else if (night && action === 'walk' && p.variant % 3 === 0) {
+      action = 'lantern'
+    }
+    if (speak && action === 'idle' && Math.hypot(p.x - speak.x, p.y - speak.y) < 260) {
+      facing = speak.x >= p.x ? 1 : -1
+    }
+    return { ...p, action, facing }
+  })
+  // Add seated residents when Promenade Benches are commissioned!
+  if (env?.profile?.props?.includes('benches')) {
+    out.push(
+      { x: 518, y: 622, height: 44, facing: 1, variant: 3, time, action: 'sit' },
+      { x: 1152, y: 622, height: 44, facing: -1, variant: 5, time: time + 0.9, action: 'sit' },
+    )
+  }
+  return out.sort((a, b) => a.y - b.y)
+}
+
+function harbor(ctx, images, trip, incoming, n) {
   const { t, x, y, direction, speed } = trip
-  // A capstan on the quay lifts the crates as the vessel ties up.
-  shadow(ctx, 990, 613, 171)
-  sprite(ctx, images, 'cargo', 5, 990, 613, 171)
-  const lift = incoming ? t - 8 : 15 - t
-  const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
-  const dx = 911 + 5 * sin(t * 2)
-  line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
-  line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
-  if (lift > 1 && lift < 5.8) {
-    const rx = dx + 47 * fade((lift - 3.5) / 2)
-    line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
-    line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
-    sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
+  // The grand dock crane arrives with the Market Town (12+). Villages moor directly.
+  if (n >= 12) {
+    shadow(ctx, 990, 613, 171)
+    sprite(ctx, images, 'cargo', 5, 990, 613, 171)
+    const lift = incoming ? t - 8 : 15 - t
+    const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
+    const dx = 911 + 5 * sin(t * 2)
+    line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
+    line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
+    if (lift > 1 && lift < 5.8) {
+      const rx = dx + 47 * fade((lift - 3.5) / 2)
+      line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
+      line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
+      sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
+    }
   }
   ctx.save()
   ctx.translate(x, y)
@@ -354,7 +447,8 @@ function harbor(ctx, images, trip, incoming) {
   ctx.restore()
 }
 
-function air(ctx, images, place, n, time) {
+function air(ctx, images, place, n, time, festival, life) {
+  const hits = []
   if (n >= 9 && place.ship !== 3) {
     const x = 836 + 470 * cos(1.07 + time * 0.071)
     const y = 146 + 30 * sin(time * 0.41)
@@ -369,6 +463,7 @@ function air(ctx, images, place, n, time) {
       117,
       sin(1.07 + time * 0.071) < 0,
     )
+    hits.push({ kind: 'airship', x, y: y - 48, r: 58 })
   }
   for (let k = 0; k < 6; k++) {
     const x = ((time * 36 + k * 49 + 101) % (width + 100)) - 50,
@@ -384,10 +479,10 @@ function air(ctx, images, place, n, time) {
     ctx.lineWidth = 2.4
     ctx.stroke()
   }
-  if (n >= 36) {
-    const theme = (Math.floor(n / 12) - 3) % 4
+  if (festival) {
+    const theme = n >= 36 ? (Math.floor(n / 12) - 3) % 4 : 0
     const color = ['#ff9932', '#ee597c', '#6dfcd6', '#ff6749'][theme]
-    for (let k = 0; k < 13 + (n % 12); k++) {
+    for (let k = 0; k < 15 + (n % 12); k++) {
       const p = (time * 0.054 + k * 0.7234) % 1
       const x = 332 + ((k * 357) % 987) + 21 * sin(time + k * 4)
       const y = 386 - p * 416
@@ -397,6 +492,8 @@ function air(ctx, images, place, n, time) {
       oval(ctx, x, y + r * 0.4, r * 0.55, r * 0.7, '#fff8b6')
     }
   }
+  if (life) drawReleasedLanterns(ctx, life, time)
+  return hits
 }
 
 function drawPings(ctx, pings, time) {
@@ -422,9 +519,33 @@ function drawPings(ctx, pings, time) {
   }
 }
 
-export function paint(ctx, images, model, time, trip, plot, progress, pings = []) {
+export function paint(ctx, images, model, time, trip, plot, progress, pings = [], env = null, life = null) {
   const { place, n, land, routes } = model
-  ctx.drawImage(images[scenery(place)], 0, 0, width, height)
+  const activeEnv = env || {
+    n,
+    place,
+    name: '',
+    season: 0,
+    upkeepStage: '',
+    festival: n >= 36,
+    mood: 'auto',
+    weather: 'season',
+    profile: { props: [], motto: '', ware: '', color: '' },
+    errands: [],
+    envoys: [],
+    pennants: [],
+    openTasks: [],
+    regionWonders: [],
+    souvenirs: [],
+  }
+  const mood = resolveMood(activeEnv)
+  const weather = resolveWeather(activeEnv)
+  const bg = backdropFor(place, n)
+  const img = images[bg] || images[scenery(place)]
+  if (img) ctx.drawImage(img, 0, 0, width, height)
+
+  drawHorizonWonders(ctx, activeEnv, time, mood === 'night' || mood === 'dusk')
+
   for (let i = 0; i < 140; i++) {
     const x = 80 + ((i * 563) % 1510) + 6 * sin(i + time * 2)
     const y = 703 + ((i * 71) % 225) + 3 * sin(i * 37 + time)
@@ -432,25 +553,34 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     if (a < 0) continue
     line(ctx, x, y, x + 19 * a, y + 1, 'rgba(212,255,255,' + a * 0.59 + ')', 2)
   }
-  for (const b of land) build(ctx, images, b, (b.at === plot?.at ? progress : 1) * b.raised, time)
-  if (!n) {
-    sprite(ctx, images, 'cargo', 2, 460, 377, 79)
-    person(ctx, { x: 407, y: 382, height: 35, facing: 1, time, variant: 7, action: 'hammer' })
-    person(ctx, { x: 509, y: 384, height: 37, facing: -1, time, variant: 0, action: 'idle' })
-  }
+  if (life) drawWaterEffects(ctx, life, time)
+
+  // Terrace structures appear from Village (n >= 3). Open land & Camp use clearing/camp props.
+  const shownPlots = n >= 3 ? land : []
+  for (const b of shownPlots) build(ctx, images, b, (b.at === plot?.at ? progress : 1) * b.raised, time)
+  drawArchitectureLife(ctx, shownPlots, place, n, time, mood)
+
   if (n >= 12 && images.props) {
     shadow(ctx, 836, 356, 108)
     sprite(ctx, images, 'props', 0, 836, 356, 108)
   }
-  markets(ctx, images, time, n, place)
-  const crowd = pedestrians(n, time, routes.length > 0)
+  const stallHits = markets(ctx, images, time, n, place, life, activeEnv.profile?.color)
+  const propHits = life ? drawStageProps(ctx, images, activeEnv, life, time, mood) : []
+
+  const hasTrade = routes.length > 0 && n >= 9
+  const crowd = liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
   for (const resident of crowd) person(ctx, resident)
-  if (n >= 36 && images.props) {
+
+  const advisorHits = drawCouncil(ctx, images, councilVisitors(activeEnv), time)
+
+  if (activeEnv.festival && n >= 12 && images.props) {
     shadow(ctx, 706, 624, 140)
     sprite(ctx, images, 'props', 4, 706, 624, 152)
   }
-  if (routes.length) harbor(ctx, images, trip, routes[trip.trip % routes.length].to === model.id)
-  air(ctx, images, place, n, time)
+  if (hasTrade) harbor(ctx, images, trip, routes[trip.trip % routes.length].to === model.id, n)
+  const airHits = air(ctx, images, place, n, time, activeEnv.festival, life)
+
+  drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
   if (pings.length) drawPings(ctx, pings, time)
-  return crowd
+  return { crowd, hits: [...propHits, ...stallHits, ...advisorHits, ...airHits] }
 }

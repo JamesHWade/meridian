@@ -4,6 +4,7 @@ import { count, kinds } from './errands.mjs'
 import { decree } from './decrees.mjs'
 import { rhythms } from './upkeep.mjs'
 import { DEEDS_NEEDED } from './ages.mjs'
+import { byline, whoIs } from './cast.mjs'
 
 const thick = { misted: 1, fading: 0.5 }
 
@@ -89,23 +90,20 @@ export function decreeCards(offers, current, button, esc) {
   return `<div class="decrees">${offers
     .map(
       (d, n) => `<article class="${n ? '' : 'favored'}">
-      ${n ? '' : '<small class="ribbon">The fox suggests</small>'}
+      ${n ? '' : '<small class="ribbon">Tolliver’s pick</small>'}
       <span class="advisorMedallion">${
         d.advisor
           ? `<img src="art/${esc(d.advisor)}.webp" alt="" draggable="false">`
           : `<span class="seal">${i(d.icon, 27)}</span>`
       }</span>
+      ${d.advisor ? byline(whoIs(d.advisor)) : ''}
       <h2>${esc(d.name)}</h2>
       <p>${esc(d.rule)}</p>
-      <p class="counsel">${esc(d.why)}</p>
+      <p class="counsel">“${esc(d.why)}”</p>
       ${button('proclaim', d.id === current ? 'Keep it' : 'Proclaim', n ? 'secondary' : 'gold', d.id, '', n ? '' : 'autofocus')}
     </article>`,
     )
     .join('')}</div>`
-}
-
-export function advisorBar(art, body) {
-  return `<div class="advisorBar"><img src="art/${art}.webp" alt="" draggable="false"><div>${body}</div></div>`
 }
 
 export function edict(game, button, esc) {

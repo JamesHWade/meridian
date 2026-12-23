@@ -1,9 +1,41 @@
-import { icon } from './icons.mjs'
-import { site, future, milestone } from './cities.mjs'
+import { icon, coin } from './icons.mjs'
+import { site, future, milestone, stageName } from './cities.mjs'
 import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
-import { paint, plots, scenery, voyageFrame, voyageLength, construction, width } from './square.mjs'
+import { paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
 import { lens } from './town-camera.mjs'
+import { aside, cast } from './cast.mjs'
+import {
+  cargoLine,
+  chatter,
+  fountainWishes,
+  raised,
+  streetAdvisor,
+  townMist,
+  toyLines,
+} from './dialogue.mjs'
+import {
+  backdropFor,
+  createTownLife,
+  ERAS,
+  eraFor,
+  eraFraming,
+  VIEWPOINTS,
+} from './town-life.mjs'
+import {
+  CITY_MOODS,
+  CITY_WEATHERS,
+  COMMISSIONS,
+  CUSTOM_COLORS,
+  CUSTOM_SIGILS,
+  CUSTOM_WARES,
+  cityProfile,
+  hasCommission,
+  hasSouvenir,
+  isFestivalActive,
+  unlockedSouvenirs,
+} from './delight.mjs'
+import { season as seasonOf, date as dateOf } from './game.mjs'
 
 const wares = new Map(
   Object.entries({
@@ -19,7 +51,9 @@ const wares = new Map(
     '3d-printing-workshop': 'Miniatures',
   }),
 )
-export function goods(id) {
+export function goods(id, game = null) {
+  const custom = game && cityProfile(game, id).ware
+  if (custom) return custom
   return (
     wares.get(id) ||
     ['Indigo', 'Spices', 'Porcelain', 'Tea', 'Wool', 'Saffron', 'Honey'][
@@ -82,11 +116,10 @@ export function townModel(game, tasks, projects, id) {
 // A tour can cross several cities in a few seconds. Reuse their shared
 // sprite sheets and only fetch a new painting when its setting changes.
 const imagesByName = new Map()
-async function loadArt(place) {
+async function loadNamedArt(names) {
   const images = {}
   await Promise.all(
-    [scenery(place), 'guild', 'spires', 'wards', 'cargo', 'cottages', 'terraces', 'towers', 'props'].map(
-      async (name) => {
+    [...new Set(names.filter(Boolean))].map(async (name) => {
       if (!imagesByName.has(name)) {
         const img = new Image()
         img.src = 'art/' + name + '.webp'
@@ -107,6 +140,67 @@ async function loadArt(place) {
   return images
 }
 
+async function loadArt(place, n) {
+  const advisors = Object.values(cast).map((c) => c.art)
+  const backdrops = [backdropFor(place, n), scenery(place)]
+  return loadNamedArt([
+    ...backdrops,
+    'guild',
+    'spires',
+    'wards',
+    'cargo',
+    'cottages',
+    'terraces',
+    'towers',
+    'props',
+    ...advisors,
+  ])
+}
+
+// Render a storybook framed PNG postcard of the live town square canvas.
+function exportPostcard(canvas, { city, motto, stage, level, date }) {
+  const pad = 42
+  const foot = 112
+  const out = document.createElement('canvas')
+  out.width = Math.min(1600, canvas.width || 1280) + pad * 2
+  out.height = Math.round(((out.width - pad * 2) * height) / width) + pad + foot
+  const c = out.getContext('2d')
+  // Warm parchment postcard body.
+  c.fillStyle = '#f6ebd0'
+  c.fillRect(0, 0, out.width, out.height)
+  c.strokeStyle = '#c89b52'
+  c.lineWidth = 4
+  c.strokeRect(14, 14, out.width - 28, out.height - 28)
+  c.strokeStyle = '#9c6e2f55'
+  c.lineWidth = 1.5
+  c.strokeRect(22, 22, out.width - 44, out.height - 44)
+  // Paint the live square frame inside.
+  const imgW = out.width - pad * 2
+  const imgH = out.height - pad - foot
+  c.drawImage(canvas, pad, pad, imgW, imgH)
+  c.strokeStyle = '#6f4a21'
+  c.lineWidth = 2.5
+  c.strokeRect(pad, pad, imgW, imgH)
+  // Storybook footer typography.
+  const y0 = pad + imgH + 44
+  c.fillStyle = '#2c1e12'
+  c.font = '700 32px Georgia, serif'
+  c.fillText(city, pad, y0)
+  c.fillStyle = '#6c4d26'
+  c.font = '600 17px system-ui, sans-serif'
+  c.fillText(motto ? `“${motto}”` : `${stage} · Level ${level}`, pad, y0 + 28)
+  c.textAlign = 'right'
+  c.fillStyle = '#75562d'
+  c.font = '600 16px Georgia, serif'
+  c.fillText(`MERIDIAN · ${date.toUpperCase()}`, out.width - pad, y0 - 4)
+  c.font = '500 15px system-ui, sans-serif'
+  c.fillText(`${stage} · Level ${level}`, out.width - pad, y0 + 24)
+  const a = document.createElement('a')
+  a.download = `meridian-${city.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-postcard.png`
+  a.href = out.toDataURL('image/png')
+  a.click()
+}
+
 export function visitTown({
   game,
   tasks,
@@ -123,11 +217,21 @@ export function visitTown({
   atSea,
   stage = () => '',
   gossip = () => [],
+  errands = () => [],
+  envoys = () => [],
+  openTasks = () => [],
+  onComplete = null,
+  onPlan = null,
+  onFocus = null,
+  onCommission = null,
+  onCustomize = null,
+  onNavigate = null,
+  sanctuaryStart = false,
 }) {
   const name = esc(projectName(id))
   let model = townModel(game, tasks, projects, id)
-  const local = (key, content, title, cls = '') =>
-    `<button type="button" data-town="${key}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}">${content}</button>`
+  const local = (key, content, title, cls = '', extra = '') =>
+    `<button type="button" data-town="${key}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}" ${extra}>${content}</button>`
   const head = `
     <div class="townNav">
       ${back ? button('back', icon('left', 20), 'townBack', '', 'Back') : ''}
@@ -135,6 +239,10 @@ export function visitTown({
     </div>
     <div class="townName">${crest(id, 25)}<div><h1 id="heading" tabindex="-1" autofocus>${name}</h1><small></small></div></div>
     <div class="townNav">
+      ${local('board', icon('board', 18) + '<span>Board</span>', 'Town notice board (tasks & errands)', 'townAction')}
+      ${local('craft', icon('palette', 18) + '<span>Craft</span>', 'Civic commissions & city identity', 'townAction')}
+      ${local('mood', icon('sparkle', 18), 'Lighting, weather & soundscape', 'townIcon')}
+      ${local('postcard', icon('camera', 18), 'Save city postcard PNG', 'townIcon')}
       ${button('growth', icon('repeat', 18) + '<span>History</span>', 'townHistory', id, 'Replay city history')}
       ${button('city', icon('tasks', 18) + '<span>Tasks</span>', 'townTasks', id, 'View tasks for ' + projectName(id))}
     </div>`
@@ -142,16 +250,20 @@ export function visitTown({
     projectName(id),
     `
     <div class="square">
-      <canvas aria-label="The market square and quay of ${name}"></canvas>
+      <canvas aria-label="The city of ${name}"></canvas>
       <div class="townMist" aria-hidden="true" hidden></div>
       <div class="townLoading" role="status">Approaching ${name}…</div>
+      <div class="townStageBar frame" aria-label="Era lens and viewpoints"></div>
+      <div class="sanctuaryBar frame" hidden></div>
       <div class="townCamera frame">
         ${local('in', icon('plus', 19), 'Zoom in')}
         ${local('out', icon('minus', 19), 'Zoom out')}
         ${local('center', icon('target', 19), 'Recenter city')}
+        ${local('sanctuary', icon('moon', 18), 'Focus sanctuary mode')}
         ${local('motion', '', 'Pause city')}
       </div>
       <div class="townSpeech" hidden role="status"></div>
+      <div class="townGreeting frame" role="status" hidden></div>
       <div class="quayTag"></div>
       <div class="townHud">
         <div class="townWorks">
@@ -161,6 +273,7 @@ export function visitTown({
         <div class="townTrade"></div>
       </div>
       <div class="manifest frame" hidden></div>
+      <div class="townDrawer frame" hidden></div>
     </div>`,
     'town',
     '',
@@ -175,14 +288,20 @@ export function visitTown({
   const controller = new AbortController(),
     { signal } = controller
   const manifest = $('.manifest'),
+    drawer = $('.townDrawer'),
     balloon = $('.townSpeech')
+  const life = createTownLife()
   let paused = motion.matches,
     frame,
     last,
     images,
     view,
     crowd = [],
+    hits = [],
     speechTimer,
+    greetingTimer,
+    taps = 0,
+    toyTaps = 0,
     time = 0,
     sailing = paused ? 10 : 4.85,
     route = null,
@@ -196,33 +315,218 @@ export function visitTown({
     targetX = width / 2,
     fromX = width / 2,
     pings = [],
-    hammerBeat = -1
+    hammerBeat = -1,
+    eraPreview = null, // null = present day, or number (0, 1, 3, 12, 24, 36)
+    openDrawer = null, // null | 'board' | 'craft' | 'mood'
+    sanctuary = !!sanctuaryStart || game.timer?.id && tasks.get(game.timer.id)?.project === id,
+    timerInterval = null
+
+  const activeN = () => (eraPreview === null ? visible.n : eraPreview)
+  const regionWonders = () => {
+    const r = model.place.region
+    return [0, 1, 2].filter((k) => game.built?.includes(r * 3 + k))
+  }
+  const cityPennants = () => (game.pennants || []).filter((p) => p.project === id && p.sung)
+  const buildEnv = () => {
+    const n = activeN()
+    const profile = cityProfile(game, id)
+    return {
+      n,
+      place: model.place,
+      name: projectName(id),
+      season: seasonOf(game),
+      upkeepStage: stage(),
+      festival: eraPreview === null ? isFestivalActive(game, id, n) : n >= 36,
+      mood: profile.mood,
+      weather: profile.weather,
+      profile,
+      errands: eraPreview === null ? errands() : [],
+      envoys: eraPreview === null ? envoys() : [],
+      pennants: eraPreview === null ? cityPennants() : [],
+      openTasks: openTasks(),
+      regionWonders: regionWonders(),
+      souvenirs: unlockedSouvenirs(game).map((s) => s.id),
+      focusing: sanctuary || (!!game.timer && tasks.get(game.timer.id)?.project === id),
+      planned: openTasks().some((t) => game.plan?.includes(t.id)),
+    }
+  }
+
+  function renderStageBar() {
+    const unlocked = ERAS.filter((e) => e.min <= model.n)
+    const currentEra = eraFor(eraPreview === null ? model.n : eraPreview)
+    const erasHtml =
+      unlocked.length > 1
+        ? `<div class="eraGroup" role="group" aria-label="Era lens">${unlocked
+            .map((e) => {
+              const isNow = e.id === eraFor(model.n).id
+              const active = e.id === currentEra.id
+              return `<button type="button" data-era="${isNow ? 'now' : e.min}" class="${active ? 'active' : ''}" aria-pressed="${active}">${esc(e.name)}</button>`
+            })
+            .join('')}</div>`
+        : `<span class="eraSingle">${esc(currentEra.name)}</span>`
+    const viewsHtml = `<div class="viewGroup" role="group" aria-label="Viewpoints">${VIEWPOINTS.map(
+      (v) => `<button type="button" data-view="${v.id}" title="View ${esc(v.name)}">${esc(v.name)}</button>`,
+    ).join('')}</div>`
+    $('.townStageBar').innerHTML = erasHtml + viewsHtml
+  }
+
+  function renderSanctuaryBar() {
+    root.classList.toggle('inSanctuary', sanctuary)
+    const bar = $('.sanctuaryBar')
+    bar.hidden = !sanctuary
+    if (!sanctuary) return
+    const t = game.timer && tasks.get(game.timer.id)
+    const left = game.timer ? Math.max(0, Math.ceil((game.timer.until - Date.now()) / 1000)) : 0
+    const clock = game.timer ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Zen'
+    bar.innerHTML = `
+      <span class="sanctuaryClock">${icon('clock', 16)}<b>${clock}</b></span>
+      <span class="sanctuaryTask">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
+      ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape & mood', 'small')}
+      ${local('sanctuary', icon('collapse', 16) + '<span>Exit</span>', 'Exit focus sanctuary', 'small')}
+    `
+  }
 
   function labels() {
+    const profile = cityProfile(game, id)
     const haze = $('.townMist')
     haze.hidden = !['misted', 'fading'].includes(stage())
     haze.classList.toggle('fading', stage() === 'fading')
+    const currentStage = stageName(model.n)
+    const mottoText = profile.motto ? ` · “${profile.motto}”` : ''
     $('.townName small').textContent =
-      'Level ' +
+      currentStage +
+      ' · Level ' +
       (1 + Math.floor(model.n / 3)) +
       ' · ' +
       model.n +
       ' completion' +
-      (model.n === 1 ? '' : 's')
+      (model.n === 1 ? '' : 's') +
+      mottoText
+    $('.townName .crest').outerHTML = crest(id, 25)
     $('.townTasks span').textContent = 'Tasks · ' + model.open
     $('.townHistory').hidden = !model.n
     control('build').disabled = !model.land.length
+    renderStageBar()
+    renderSanctuaryBar()
     canvas.setAttribute(
       'aria-label',
       projectName(id) +
         ' · ' +
-        (model.current?.[1] || 'Founding day') +
-        '. Merchants and builders in the market square. ' +
-        (model.routes.length
-          ? 'Select the ship to inspect its cargo.'
-          : 'The harbor awaits its first trade route.'),
+        currentStage +
+        '. Interactive city view with townsfolk, landmarks, and harbor.',
     )
   }
+
+  function closeDrawer() {
+    openDrawer = null
+    drawer.hidden = true
+    drawer.replaceChildren()
+  }
+
+  function renderDrawer() {
+    if (!openDrawer) return closeDrawer()
+    manifest.hidden = true
+    const profile = cityProfile(game, id)
+    if (openDrawer === 'board') {
+      const list = openTasks().slice(0, 6)
+      const errs = errands()
+      drawer.innerHTML = `
+        <div class="drawerHead">${icon('board', 18)}<strong>Town notice board</strong>${local('closeDrawer', icon('cross', 18), 'Close board')}</div>
+        <p class="drawerSub">Work directly from ${name}. Finishing a task here raises the city live.</p>
+        ${
+          errs.length
+            ? `<h4>Harbor errands</h4><div class="drawerList">${errs
+                .map(
+                  (e) => `<div class="boardRow">
+                  <button type="button" class="boardTitle" data-nav="task" data-id="${esc(e.id)}"><strong>${esc(e.title)}</strong><small>${esc(e.hint)}</small></button>
+                </div>`,
+                )
+                .join('')}</div>`
+            : ''
+        }
+        <h4>Ready work</h4>
+        <div class="drawerList">${
+          list.length
+            ? list
+                .map((t) => {
+                  const planned = game.plan?.includes(t.id)
+                  const locked = t.status === 'blocked'
+                  return `<div class="boardRow ${locked ? 'locked' : ''}">
+                    <button type="button" class="box" data-board-complete="${esc(t.id)}" ${locked ? 'disabled' : ''} title="${locked ? 'Blocked' : 'Mark complete'}">${locked ? icon('lock', 13) : ''}</button>
+                    <button type="button" class="boardTitle" data-nav="task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${planned ? 'On this turn · ' : ''}${locked ? 'Blocked' : 'Ready'}</small></button>
+                    ${locked ? '' : `<button type="button" class="bare" data-board-focus="${esc(t.id)}" title="Focus 25 min in sanctuary">${icon('clock', 15)}</button>`}
+                    ${locked || planned ? '' : `<button type="button" class="bare" data-board-plan="${esc(t.id)}" title="Add to turn">${icon('plus', 15)}</button>`}
+                  </div>`
+                })
+                .join('')
+            : '<p class="drawerEmpty">All quiet on the board. Add a task or enjoy the square.</p>'
+        }</div>
+        <div class="drawerFoot">${button('new', icon('plus', 15) + 'New task', 'small', id)}${button('city', 'All tasks', 'text', id)}</div>
+      `
+    } else if (openDrawer === 'craft') {
+      drawer.innerHTML = `
+        <div class="drawerHead">${icon('palette', 18)}<strong>Civic craft & identity</strong><span class="drawerGold">${coin} ${game.gold}</span>${local('closeDrawer', icon('cross', 18), 'Close craft')}</div>
+        <p class="drawerSub">Commission cozy improvements for ${name}—purely expressive, never power creep.</p>
+        <div class="commissionGrid">${COMMISSIONS.map((c) => {
+          const owned = hasCommission(game, id, c.id)
+          const afford = game.gold >= c.cost
+          return `<div class="commRow ${owned ? 'owned' : ''}">
+            <div><strong>${esc(c.name)}</strong><small>${esc(c.summary)}</small></div>
+            ${
+              owned
+                ? `<span class="commOwned">${icon('check', 14)} ${c.repeatable ? 'Active' : 'Placed'}</span>`
+                : `<button type="button" class="${afford ? 'gold' : 'secondary'} small" data-commission="${c.id}" ${afford ? '' : 'disabled'}>${c.cost} ${coin}</button>`
+            }
+          </div>`
+        }).join('')}</div>
+        <h4>City identity</h4>
+        <div class="identityForm">
+          <label>Motto<input type="text" data-id-field="motto" maxlength="72" placeholder="Carved on postcards and banners" value="${esc(profile.motto)}"></label>
+          <label>Specialty trade good<select data-id-field="ware"><option value="">Default (${esc(goods(id))})</option>${CUSTOM_WARES.map(
+            (w) => `<option value="${esc(w)}" ${profile.ware === w ? 'selected' : ''}>${esc(w)}</option>`,
+          ).join('')}</select></label>
+          <div class="pickerRow"><span>Crest</span><div class="swatchList">${CUSTOM_SIGILS.map(
+            (s) => `<button type="button" data-sigil="${s}" class="${profile.sigil === s ? 'chosen' : ''}" title="${s}">${icon(s, 15)}</button>`,
+          ).join('')}</div></div>
+          <div class="pickerRow"><span>Banner</span><div class="swatchList">${CUSTOM_COLORS.map(
+            (col) => `<button type="button" data-color="${col}" class="colorDot ${profile.color === col ? 'chosen' : ''}" style="background:${col}" aria-label="Color ${col}"></button>`,
+          ).join('')}</div></div>
+        </div>
+      `
+    } else if (openDrawer === 'mood') {
+      const mix = sound?.mix?.() || {}
+      drawer.innerHTML = `
+        <div class="drawerHead">${icon('sparkle', 18)}<strong>Atmosphere & soundscape</strong>${local('closeDrawer', icon('cross', 18), 'Close atmosphere')}</div>
+        <h4>Lighting mood</h4>
+        <div class="chipGrid">${CITY_MOODS.map((m) => {
+          const locked = m.souvenir && !hasSouvenir(game, m.souvenir)
+          const active = profile.mood === m.id
+          return `<button type="button" data-mood="${m.id}" class="${active ? 'chosen' : ''}" ${locked ? 'disabled title="Discover the matching island in the Veiled Sea to unlock"' : ''}>${locked ? icon('lock', 13) : ''}${esc(m.name)}</button>`
+        }).join('')}</div>
+        <h4>Weather</h4>
+        <div class="chipGrid">${CITY_WEATHERS.map((w) => {
+          const locked = w.souvenir && !hasSouvenir(game, w.souvenir)
+          const active = profile.weather === w.id
+          return `<button type="button" data-weather="${w.id}" class="${active ? 'chosen' : ''}" ${locked ? 'disabled title="Discover the matching island in the Veiled Sea to unlock"' : ''}>${locked ? icon('lock', 13) : ''}${esc(w.name)}</button>`
+        }).join('')}</div>
+        <h4>Ambient soundscape mixer</h4>
+        <p class="drawerSub">${game.sound ? 'Layer calm textures while you work or visit.' : 'Turn sound on in the top bar to hear soundscapes.'}</p>
+        <div class="chipGrid">${[
+          ['waves', 'Harbor waves'],
+          ['rain', 'Gentle rain'],
+          ['hearth', 'Warm hearth'],
+          ['birds', 'Birdsong'],
+        ]
+          .map(
+            ([k, label]) =>
+              `<button type="button" data-mix="${k}" class="${mix[k] ? 'chosen' : ''}" aria-pressed="${!!mix[k]}">${icon('music', 13)}${label}</button>`,
+          )
+          .join('')}</div>
+      `
+    }
+    drawer.hidden = false
+  }
+
   function buildSequence(all) {
     queue = construction(model.place, model.n)
     if (!all) queue = queue.slice(-1)
@@ -240,7 +544,7 @@ export function visitTown({
       if (sound) sound.play('milestone')
       else chime([440, 659, 880], 0.33)
     }
-    const plot = queue[0]
+    const plot = eraPreview === null ? queue[0] : null
     const progress = plot ? Math.min(1, (time - start) / duration) : 1
     if (plot && progress < 0.88 && !paused) {
       const beat = Math.floor((time - start) / 0.56)
@@ -287,6 +591,7 @@ export function visitTown({
   function revealManifest() {
     if (!route) return
     if (!manifest.hidden) return hideManifest()
+    closeDrawer()
     const { partner, task, target, kind, from, to, event } = route
     const link = (t) => button('task', esc(t.title), 'cargoTask', t.id)
     const work =
@@ -295,7 +600,7 @@ export function visitTown({
         : kind === 'activity' && event
           ? `<small>Latest work in ${esc(projectName(from))}</small>${/^https:\/\/github\.com\//i.test(event.url) ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${esc(event.title)} ${icon('out', 14)}</a>` : tasks.has(event.task) ? link(tasks.get(event.task)) : esc(event.title)}`
           : ''
-    const cargo = goods(from)
+    const cargo = goods(from, game)
     const cell = wareCell(cargo)
     const pos = `${(cell % 3) * 50}% ${cell >= 3 ? 100 : 0}%`
     manifest.innerHTML = `
@@ -304,14 +609,15 @@ export function visitTown({
         <img class="harborKeeper" src="art/harbormaster.webp" alt="" draggable="false">
         <div>
           <strong>${esc(projectName(from))} → ${esc(projectName(to))}</strong>
-          <p>${cargo} · ${kind === 'dependency' ? 'Project route' : kind === 'activity' ? 'Merchant voyage inspired by completed work' : 'Coastal voyage'}</p>
+          <p>${esc(cargoLine(cargo))}</p>
+          <small>${kind === 'dependency' ? 'Project route' : kind === 'activity' ? 'Merchant voyage inspired by completed work' : 'Coastal voyage'}</small>
         </div>
         <span class="wareBadge" aria-hidden="true" style="background-position:${pos}"></span>
       </div>
       ${work}
       ${button('town', 'Visit ' + esc(projectName(partner)) + icon('right', 16), 'gold', partner)}`
     manifest.hidden = false
-    control('cargo').setAttribute('aria-expanded', 'true')
+    control('cargo')?.setAttribute('aria-expanded', 'true')
     control('dismiss').focus({ preventScroll: true })
   }
   function hideManifest() {
@@ -322,7 +628,8 @@ export function visitTown({
   function trade(trip) {
     const el = $('.townTrade'),
       tag = $('.quayTag')
-    const next = model.routes.length ? model.routes[trip.trip % model.routes.length] : undefined
+    const n = activeN()
+    const next = n >= 9 && model.routes.length ? model.routes[trip.trip % model.routes.length] : undefined
     if (
       route !== next &&
       (!route ||
@@ -337,13 +644,16 @@ export function visitTown({
       const onShip = tag.contains(focused)
       route = next
       if (!route) {
-        el.innerHTML = '<div><small>Harbor</small><strong>Awaiting merchants</strong></div>'
+        el.innerHTML =
+          n < 9
+            ? `<div><small>Harbor</small><strong>${n < 3 ? 'Frontier cove' : 'First vessel at 9 tasks'}</strong></div>`
+            : '<div><small>Harbor</small><strong>Awaiting merchants</strong></div>'
         tag.replaceChildren()
         if (restore || onShip) control('motion').focus()
         return
       }
       const partner = projectName(route.partner)
-      const cargo = goods(route.from) + (route.to === id ? ' from ' : ' to ') + partner
+      const cargo = goods(route.from, game) + (route.to === id ? ' from ' : ' to ') + partner
       const indicator = route.kind === 'dependency' ? 'Project route' : 'Merchant ship'
       el.innerHTML =
         local(
@@ -371,11 +681,10 @@ export function visitTown({
       el.querySelector('small').textContent = el.dataset.type + ' · ' + trip.state
     }
     const x = view.w / 2 + (trip.x - view.x) * view.sx
-    // Let the hull bob, but give a moored ship a steady click target.
     const y = view.h / 2 + (798 + trip.speed * 55 - view.y) * view.sy
     tag.style.transform = 'translate(' + x + 'px,' + y + 'px) translateX(-50%)'
     const inHud = view.w > view.h && y > view.h - 105 && Math.abs(x - view.w / 2) > view.w * 0.14
-    tag.hidden = x < 0 || x > view.w || y < 0 || y > view.h - 35 || inHud
+    tag.hidden = sanctuary || x < 0 || x > view.w || y < 0 || y > view.h - 35 || inHud
   }
   function draw() {
     if (!images || !view || signal.aborted) return
@@ -386,7 +695,14 @@ export function visitTown({
       dy = canvas.height / h
     ctx.setTransform(dx * sx, 0, 0, dy * sy, dx * (w / 2 - x * sx), dy * (h / 2 - y * sy))
     pings = pings.filter((p) => time - p.born <= 0.85)
-    crowd = paint(ctx, images, visible, time, trip, plot, progress, pings)
+    const n = activeN()
+    const shownModel =
+      eraPreview === null
+        ? visible
+        : { ...model, n, land: plots(model.place, n) }
+    const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, buildEnv(), life)
+    crowd = painted.crowd || []
+    hits = painted.hits || []
     trade(trip)
   }
   function tick(now) {
@@ -395,6 +711,7 @@ export function visitTown({
     const dt = last === undefined ? 0 : Math.min(0.12, (now - last) / 1000)
     last = now
     time += dt
+    life.step(dt, time)
     if (manifest.hidden && !$('.shipLink:is(:focus, :hover)')) sailing += dt
     draw()
     schedule()
@@ -414,34 +731,55 @@ export function visitTown({
     b.setAttribute('aria-label', b.title)
     schedule()
   }
-  function say(text, x, y, speaker = -1) {
+  // A resident is a cell on the townsfolk sheet. One of the council has a name.
+  function say(text, x, y, speaker, reply) {
     clearTimeout(speechTimer)
     balloon.hidden = false
-    balloon.classList.toggle('withPortrait', speaker >= 0)
-    if (speaker >= 0) {
-      const pos = `${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
-      balloon.innerHTML = `<span class="speakerPortrait" aria-hidden="true" style="background-position:${pos}"></span><span>${esc(text)}</span>`
-    } else balloon.textContent = text
+    const look = cast[speaker]
+      ? `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
+      : `background-position:${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
+    balloon.innerHTML = `<span class="speakerPortrait" aria-hidden="true" style="${look}"></span><span>${esc(text)}</span>`
     const half = balloon.offsetWidth / 2 + 5
     balloon.style.left =
       Math.min(view.w - half, Math.max(half, view.w / 2 + (x - view.x) * view.sx)) + 'px'
     balloon.style.top =
       Math.max(balloon.offsetHeight + 12, view.h / 2 + (y - view.y) * view.sy - 8) + 'px'
-    speechTimer = setTimeout(() => (balloon.hidden = true), 3600)
+    speechTimer = setTimeout(() => (reply ? reply() : (balloon.hidden = true)), reply ? 2300 : 3800)
+  }
+  // Whoever is standing nearest has something to say about that.
+  function answer(text, { x, y, variant }) {
+    const away = (p) => Math.hypot(p.x - x, p.y - y)
+    const [other] = crowd
+      .filter((p) => p.variant !== variant && away(p) > 20 && away(p) < 460)
+      .sort((a, b) => away(a) - away(b))
+    if (!other || signal.aborted) return (balloon.hidden = true)
+    sound?.play('townTap', { variant: other.variant })
+    say(text, other.x, other.y - other.height, speakerCell(other, model.place))
   }
   function hitTest(x, y) {
     const trip = voyageFrame(sailing)
     if (route && Math.abs(x - trip.x) < 113 && y > trip.y - 151 && y < trip.y + 16)
       return { kind: 'ship', trip }
+    // Check interactive street props, council advisors, pets, bells, noticeboard, airship.
+    for (let k = hits.length - 1; k >= 0; k--) {
+      const h = hits[k]
+      if (Math.hypot(x - h.x, y - h.y) <= h.r) return h
+    }
     const person = crowd
       .slice()
       .reverse()
       .find((p) => Math.hypot(x - p.x, y - p.y + p.height / 2) < p.height * 0.68)
     if (person) return { kind: 'person', person }
-    const plot = visible.land.find(
-      (b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8,
-    )
-    if (plot) return { kind: 'plot', plot }
+    const n = activeN()
+    if (n >= 3) {
+      const shown = eraPreview === null ? visible.land : plots(model.place, n)
+      const plot = shown.find(
+        (b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8,
+      )
+      if (plot) return { kind: 'plot', plot }
+    }
+    if (y > 678) return { kind: 'water', x, y }
+    if (y < 185) return { kind: 'sky', x, y }
     return null
   }
   function ping(x, y, radius = 26) {
@@ -450,44 +788,142 @@ export function visitTown({
   }
   function select(x, y) {
     if (!manifest.hidden) return hideManifest()
+    if (openDrawer) return closeDrawer()
     const hit = hitTest(x, y)
+    const pan = (x / width) * 1.4 - 0.7
     if (hit?.kind === 'ship') {
       sound?.play('townShip')
       ping(hit.trip.x, hit.trip.y - 54, 42)
       return revealManifest()
     }
+    if (hit?.kind === 'noticeboard') {
+      sound?.play('plan')
+      ping(hit.x, hit.y, 34)
+      openDrawer = 'board'
+      return renderDrawer()
+    }
+    if (hit?.kind === 'errand') {
+      sound?.play('townTap', { variant: 2 })
+      ping(hit.x, hit.y, 30)
+      if (onNavigate) return onNavigate('task', hit.errand.id)
+      return say(hit.errand.title + ' · ' + hit.errand.hint, hit.x, hit.y - 20, 'dabney')
+    }
+    if (hit?.kind === 'envoy') {
+      sound?.play('voice', { who: 'wren' })
+      ping(hit.x, hit.y, 34)
+      if (onNavigate) return onNavigate(hit.envoy.yours ? 'desk' : 'envoy', hit.envoy.id)
+      return say(streetAdvisor('wren', hit.envoy.yours ? 'returned' : 'working', projectName(id)), hit.x, hit.y - 24, 'wren')
+    }
+    if (hit?.kind === 'pennant') {
+      sound?.play('flag')
+      ping(hit.x, hit.y, 32)
+      if (onNavigate) return onNavigate('triumph', hit.pennant.id)
+      return say(`Pennant for ${hit.pennant.title}.`, hit.x, hit.y - 24, 'hartley')
+    }
+    if (hit?.kind === 'advisor') {
+      const { who, reason } = hit.advisor
+      sound?.play('voice', { who })
+      ping(hit.x, hit.y, 32)
+      return say(streetAdvisor(who, reason, projectName(id)), hit.x, hit.y - 34, who)
+    }
+    if (hit?.kind === 'cat') {
+      life.petCat(time)
+      sound?.play('purr', { pan })
+      ping(hit.x, hit.y, 24)
+      return say(toyLines.cat[toyTaps++ % toyLines.cat.length], hit.x, hit.y - 22, 'maud')
+    }
+    if (hit?.kind === 'bell') {
+      life.ringBell(time)
+      sound?.play('bell', { pan })
+      ping(hit.x, hit.y, 40)
+      return say(toyLines.bell[toyTaps++ % toyLines.bell.length], hit.x, hit.y - 24, 'dabney')
+    }
+    if (hit?.kind === 'campfire') {
+      life.stokeFire(time)
+      sound?.play('ember', { pan })
+      ping(hit.x, hit.y, 36)
+      return say(toyLines.campfire[toyTaps++ % toyLines.campfire.length], hit.x, hit.y - 30, 'ashlar')
+    }
+    if (hit?.kind === 'stakes') {
+      sound?.play('townHammer', { step: toyTaps++, pan })
+      ping(hit.x, hit.y, 36)
+      return say(toyLines.stakes[0], hit.x, hit.y - 24, 'tolliver')
+    }
+    if (hit?.kind === 'fountain') {
+      life.tossCoin(time)
+      sound?.play('splash', { pan, step: toyTaps })
+      ping(hit.x, hit.y, 38)
+      return say(fountainWishes[toyTaps++ % fountainWishes.length], hit.x, hit.y - 36, 3)
+    }
+    if (hit?.kind === 'musician') {
+      sound?.play('bard', { pan })
+      ping(hit.x, hit.y, 34)
+      return say(toyLines.musician[toyTaps++ % toyLines.musician.length], hit.x, hit.y - 24, 5)
+    }
+    if (hit?.kind === 'pigeons') {
+      life.scatterBirds()
+      sound?.play('flutter', { pan })
+      return ping(hit.x, hit.y, 26)
+    }
+    if (hit?.kind === 'swan') {
+      life.splashWater(hit.x, hit.y + 8, time)
+      sound?.play('splash', { pan })
+      return ping(hit.x, hit.y, 24)
+    }
+    if (hit?.kind === 'stall') {
+      life.bounceStall(hit.side, time)
+      sound?.play('townTap', { variant: hit.side === 'left' ? 0 : 3 })
+      ping(hit.x, hit.y, 34)
+      return say(cargoLine(goods(id, game)), hit.x, hit.y - 34, 0)
+    }
+    if (hit?.kind === 'airship') {
+      life.releaseLantern(hit.x, hit.y + 18, time)
+      sound?.play('airship', { pan })
+      ping(hit.x, hit.y, 44)
+      return say(toyLines.airship[toyTaps++ % toyLines.airship.length], hit.x, hit.y + 38, 'wren')
+    }
     if (hit?.kind === 'person') {
       const { person } = hit
+      life.wavePerson(person.variant, person.x, person.y, time)
       sound?.play('townTap', { variant: person.variant })
       ping(person.x, person.y - person.height * 0.72, 22)
       const rumors = gossip()
-      const line =
-        // Half the square talks of what the city needs. The rest talk shop.
-        rumors.length && person.variant % 2
-          ? rumors[Math.floor(person.variant / 2) % rumors.length]
-          : person.action === 'carry' && route
-          ? goods(route.from) + ' for the market!'
-          : person.action === 'sell'
-            ? 'Fresh from the morning market!'
-            : person.action === 'hammer'
-              ? 'Mind the hammer!'
-              : [
-                  model.next[1] + ' is coming!',
-                  route
-                    ? (route.from === id ? 'Bound for ' : 'A ship from ') +
-                      projectName(route.partner) +
-                      '!'
-                    : 'A fair wind today!',
-                  'Meet me at the compass rose.',
-                  model.n ? 'We built this place together.' : 'Every city starts with one cottage.',
-                ][person.variant % 4]
-      return say(line, person.x, person.y - person.height, speakerCell(person, model.place))
+      const n = taps++
+      const speaker = speakerCell(person, model.place)
+      if (rumors.length && n % 2)
+        return say(rumors[(n >> 1) % rumors.length], person.x, person.y - person.height, speaker)
+      const [line, reply] = chatter(model.n + (rumors.length ? n >> 1 : n), person, {
+        goods: route ? goods(route.from, game) : goods(id, game),
+        latest: model.events.at(-1)?.title,
+        next: model.next[1],
+        left: model.next[0] - model.n,
+        city: projectName(id),
+      })
+      return say(line, person.x, person.y - person.height, speaker, () => answer(reply, person))
     }
     if (hit?.kind === 'plot') {
       const { plot } = hit
       sound?.play('townTap', { variant: plot.at })
       ping(plot.x, plot.y - plot.size * 0.45, 38)
-      return say(plot.name + ' · ' + model.events[plot.at - 1].title, x, y)
+      const ev = model.events[plot.at - 1]
+      return say(
+        ev ? raised(plot.name, ev.title) : `${plot.name} stands proud over ${projectName(id)}.`,
+        x,
+        y,
+        'ashlar',
+      )
+    }
+    if (hit?.kind === 'water') {
+      life.splashWater(x, y, time)
+      sound?.play('splash', { pan })
+      if (paused) draw()
+      return
+    }
+    if (hit?.kind === 'sky') {
+      life.releaseLantern(x, Math.max(140, y + 60), time)
+      sound?.play('ember', { pan })
+      if (paused) draw()
+      return
     }
     balloon.hidden = true
   }
@@ -498,7 +934,8 @@ export function visitTown({
       const r = canvas.getBoundingClientRect()
       const sx = view.x + (e.clientX - r.left - view.w / 2) / view.sx
       const sy = view.y + (e.clientY - r.top - view.h / 2) / view.sy
-      canvas.style.cursor = hitTest(sx, sy) ? 'pointer' : ''
+      const hit = hitTest(sx, sy)
+      canvas.style.cursor = hit && !['water', 'sky'].includes(hit.kind) ? 'pointer' : ''
     },
     { signal },
   )
@@ -520,13 +957,31 @@ export function visitTown({
     select,
     signal,
   )
+  function switchEra(val) {
+    eraPreview = val === 'now' ? null : +val
+    const targetN = activeN()
+    const framePos = eraFraming(targetN)
+    const needBg = backdropFor(model.place, targetN)
+    loadNamedArt([needBg]).then((loaded) => {
+      if (signal.aborted) return
+      Object.assign(images, loaded)
+      camera.glideTo(framePos.x, framePos.y, framePos.zoom, 480)
+      renderStageBar()
+      draw()
+    })
+    sound?.play('steer')
+  }
   function command(key) {
     if (['center', 'in', 'out'].includes(key)) follow = false
     if (key === 'motion') play(paused)
-    if (key === 'center') camera.center()
+    if (key === 'center') {
+      const f = eraFraming(activeN())
+      camera.glideTo(f.x, f.y, f.zoom, 420)
+    }
     if (key === 'in') camera.zoom(1.32)
     if (key === 'out') camera.zoom(1 / 1.32)
     if (key === 'build' && model.n) {
+      eraPreview = null
       camera.center()
       buildSequence(true)
       play(true)
@@ -536,6 +991,30 @@ export function visitTown({
       revealManifest()
     }
     if (key === 'dismiss') hideManifest()
+    if (key === 'closeDrawer') closeDrawer()
+    if (key === 'board' || key === 'craft' || key === 'mood') {
+      openDrawer = openDrawer === key ? null : key
+      sound?.play('tick', { done: !!openDrawer })
+      renderDrawer()
+    }
+    if (key === 'sanctuary') {
+      sanctuary = !sanctuary
+      sound?.play(sanctuary ? 'focusStart' : 'unplan')
+      renderSanctuaryBar()
+      draw()
+    }
+    if (key === 'postcard') {
+      sound?.play('camera')
+      const profile = cityProfile(game, id)
+      exportPostcard(canvas, {
+        city: projectName(id),
+        motto: profile.motto,
+        stage: stageName(activeN()),
+        level: 1 + Math.floor(model.n / 3),
+        date: dateOf(game),
+      })
+      ping(width / 2, height / 2, 120)
+    }
     if (key === 'next') {
       manifest.hidden = true
       sailing = (Math.floor(sailing / voyageLength) + 1) * voyageLength + (paused ? 10 : 5.8)
@@ -544,16 +1023,138 @@ export function visitTown({
       control('next')?.focus({ preventScroll: true })
     }
   }
-  root.addEventListener('click', (e) => command(e.target.closest('[data-town]')?.dataset.town), {
-    signal,
-  })
+  root.addEventListener(
+    'click',
+    (e) => {
+      const townBtn = e.target.closest('[data-town]')
+      if (townBtn) return command(townBtn.dataset.town)
+      const eraBtn = e.target.closest('[data-era]')
+      if (eraBtn) return switchEra(eraBtn.dataset.era)
+      const viewBtn = e.target.closest('[data-view]')
+      if (viewBtn) {
+        const vp = VIEWPOINTS.find((v) => v.id === viewBtn.dataset.view)
+        if (vp) {
+          follow = false
+          sound?.play('tick')
+          camera.glideTo(vp.x, vp.y, vp.zoom, 480)
+        }
+        return
+      }
+      const navBtn = e.target.closest('[data-nav]')
+      if (navBtn && onNavigate) return onNavigate(navBtn.dataset.nav, navBtn.dataset.id)
+      const compBtn = e.target.closest('[data-board-complete]')
+      if (compBtn && onComplete) {
+        onComplete(compBtn.dataset.boardComplete)
+        life.celebrate(time)
+        renderDrawer()
+        return
+      }
+      const planBtn = e.target.closest('[data-board-plan]')
+      if (planBtn && onPlan) {
+        onPlan(planBtn.dataset.boardPlan)
+        renderDrawer()
+        return
+      }
+      const focusBtn = e.target.closest('[data-board-focus]')
+      if (focusBtn && onFocus) {
+        onFocus(focusBtn.dataset.boardFocus)
+        sanctuary = true
+        closeDrawer()
+        renderSanctuaryBar()
+        draw()
+        return
+      }
+      const commBtn = e.target.closest('[data-commission]')
+      if (commBtn && onCommission) {
+        if (onCommission(commBtn.dataset.commission)) {
+          life.celebrate(time)
+          sound?.play('milestone')
+          ping(width / 2, 540, 90)
+          labels()
+          renderDrawer()
+          draw()
+        }
+        return
+      }
+      const sigilBtn = e.target.closest('[data-sigil]')
+      if (sigilBtn && onCustomize) {
+        onCustomize({ sigil: sigilBtn.dataset.sigil })
+        sound?.play('tick')
+        labels()
+        renderDrawer()
+        draw()
+        return
+      }
+      const colorBtn = e.target.closest('[data-color]')
+      if (colorBtn && onCustomize) {
+        onCustomize({ color: colorBtn.dataset.color })
+        sound?.play('tick')
+        labels()
+        renderDrawer()
+        draw()
+        return
+      }
+      const moodBtn = e.target.closest('[data-mood]')
+      if (moodBtn && onCustomize) {
+        onCustomize({ mood: moodBtn.dataset.mood })
+        sound?.play('steer')
+        renderDrawer()
+        draw()
+        return
+      }
+      const weatherBtn = e.target.closest('[data-weather]')
+      if (weatherBtn && onCustomize) {
+        onCustomize({ weather: weatherBtn.dataset.weather })
+        sound?.play('steer')
+        renderDrawer()
+        draw()
+        return
+      }
+      const mixBtn = e.target.closest('[data-mix]')
+      if (mixBtn && sound?.setMix) {
+        const key = mixBtn.dataset.mix
+        const current = sound.mix?.()[key]
+        sound.setMix({ [key]: !current })
+        sound.play('tick', { done: !current })
+        renderDrawer()
+        return
+      }
+    },
+    { signal },
+  )
+  root.addEventListener(
+    'change',
+    (e) => {
+      const field = e.target.dataset?.idField
+      if (!field || !onCustomize) return
+      onCustomize({ [field]: e.target.value })
+      labels()
+      draw()
+    },
+    { signal },
+  )
   root.addEventListener(
     'keydown',
     (e) => {
-      if (e.ctrlKey || e.altKey || e.metaKey) return
-      if (e.key === 'Escape' && !manifest.hidden) {
-        e.preventDefault()
-        return hideManifest()
+      if (e.ctrlKey || e.altKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
+      if (e.key === 'Escape') {
+        if (!manifest.hidden) {
+          e.preventDefault()
+          e.stopPropagation()
+          return hideManifest()
+        }
+        if (openDrawer) {
+          e.preventDefault()
+          e.stopPropagation()
+          return closeDrawer()
+        }
+        if (sanctuary) {
+          e.preventDefault()
+          e.stopPropagation()
+          sanctuary = false
+          renderSanctuaryBar()
+          return
+        }
       }
       const action = { '+': 'in', '=': 'in', '-': 'out', 0: 'center' }[e.key]
       if (action) {
@@ -565,23 +1166,33 @@ export function visitTown({
   )
   document.addEventListener('visibilitychange', () => play(!paused), { signal })
   motion.addEventListener('change', () => play(!motion.matches), { signal })
+  timerInterval = setInterval(() => {
+    if (sanctuary && !signal.aborted) renderSanctuaryBar()
+  }, 1000)
   labels()
-  if (!paused) buildSequence(false)
+  if (!paused && model.n >= 3) buildSequence(false)
   else currentWork = null
   play(!paused)
-  loadArt(model.place)
+  const startFrame = eraFraming(model.n)
+  camera.center(startFrame.x, startFrame.y, startFrame.zoom)
+  loadArt(model.place, model.n)
     .then((loaded) => {
       if (signal.aborted) return
       images = loaded
       draw()
       $('.townLoading').remove()
       schedule()
+      if (game.chatter === false || stage() !== 'misted') return
+      const greeting = $('.townGreeting')
+      greeting.innerHTML = aside('maud', townMist)
+      greeting.hidden = false
+      greetingTimer = setTimeout(() => (greeting.hidden = true), 8000)
     })
     .catch((err) => {
       if (signal.aborted) return
       console.error(err)
       $('.townLoading').innerHTML =
-        'Could not load the square. ' + button('town', 'Try again', 'small', id)
+        'Could not load the city. ' + button('town', 'Try again', 'small', id)
     })
   return {
     refresh(nextTasks, nextProjects) {
@@ -601,18 +1212,38 @@ export function visitTown({
       if (keep >= 0) sailing = keep * voyageLength + (sailing % voyageLength)
       else if (!manifest.hidden) hideManifest()
       labels()
+      if (openDrawer) renderDrawer()
       if (model.n !== before.n) {
+        eraPreview = null
         currentWork = null
-        queue = paused ? [] : construction(model.place, model.n).filter((b) => b.at > before.n)
+        life.celebrate(time)
+        const needBg = backdropFor(model.place, model.n)
+        if (images && !images[needBg]) {
+          loadNamedArt([needBg]).then((loaded) => {
+            if (!signal.aborted) {
+              Object.assign(images, loaded)
+              draw()
+            }
+          })
+        }
+        queue = paused || model.n < 3 ? [] : construction(model.place, model.n).filter((b) => b.at > before.n)
         start = time
       } else if (currentWork && queue.length > 1) {
         visible = { ...model, land: plots(model.place, currentWork.at), n: currentWork.at }
       }
       draw()
     },
+    celebrate() {
+      life.ringBell(time)
+      life.celebrate(time)
+      renderSanctuaryBar()
+      draw()
+    },
     stop() {
       controller.abort()
       clearTimeout(speechTimer)
+      clearTimeout(greetingTimer)
+      clearInterval(timerInterval)
       cancelAnimationFrame(frame)
     },
   }

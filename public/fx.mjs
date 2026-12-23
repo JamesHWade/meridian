@@ -62,9 +62,11 @@ export function createFx() {
   }
 
   function cheerFox(root = globalThis.document) {
-    if (!root || reducedMotion()) return
-    const fox = root.querySelector?.('.fold img')
-    fox?.animate?.(
+    nod(root?.querySelector?.('.fox img'))
+  }
+  function nod(portrait) {
+    if (reducedMotion()) return
+    portrait?.animate?.(
       [
         { transform: 'translateY(0) rotate(0deg) scale(1)' },
         { transform: 'translateY(-7px) rotate(-4deg) scale(1.06)', offset: 0.38 },
@@ -143,6 +145,7 @@ export function createFx() {
   return {
     cityBurst,
     cheerFox,
+    nod,
     syncCounters,
     queue,
     flush,

@@ -357,7 +357,7 @@ dialog.town {
   pointer-events: none;
   overflow-wrap: anywhere;
 }
-.townSpeech.withPortrait {
+.townSpeech:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -625,5 +625,301 @@ dialog.town {
   .townCamera button {
     min-height: 32px;
     min-width: 32px;
+  }
+}
+
+/* Era lens, viewpoint switcher, interactive drawers, and Focus Sanctuary. */
+.townNav .townAction,
+.townNav .townIcon {
+  padding: 5px 10px;
+  border-radius: 6px;
+}
+.townNav .townIcon {
+  padding: 5px 8px;
+}
+.townStageBar {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 99px;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+.eraGroup,
+.viewGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.viewGroup {
+  padding-left: 8px;
+  border-left: 1px solid #e7c27944;
+}
+.townStageBar button,
+.eraSingle {
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #cddce2;
+  white-space: nowrap;
+}
+.eraSingle {
+  color: #ffe8b0;
+}
+.townStageBar button:hover {
+  color: #fff2cf;
+  background: #ffffff14;
+}
+.townStageBar button.active {
+  background: var(--gild);
+  color: #2c1e0c;
+}
+
+.townDrawer {
+  position: absolute;
+  z-index: 5;
+  top: 64px;
+  right: clamp(14px, 2.4vw, 38px);
+  width: min(390px, calc(100vw - 28px));
+  max-height: calc(100% - 140px);
+  overflow: auto;
+  padding: 14px 18px 18px;
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+}
+.townDrawer[hidden] {
+  display: none;
+}
+.drawerHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bright);
+}
+.drawerHead strong {
+  font: 700 18px var(--serif);
+}
+.drawerHead [data-town='closeDrawer'] {
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+}
+.drawerGold {
+  margin-left: 4px;
+  font-weight: 700;
+  color: #ffe399;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.drawerSub {
+  font-size: 14px;
+  color: #bed1da;
+  line-height: 1.35;
+}
+.townDrawer h4 {
+  margin: 4px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #e7c47d;
+}
+.drawerList,
+.commissionGrid {
+  display: grid;
+  gap: 7px;
+}
+.boardRow,
+.commRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #10263788;
+  border: 1px solid #d6ae682d;
+}
+.commRow.owned {
+  border-color: #79d8ba55;
+  background: #17383f77;
+}
+.boardTitle,
+.commRow > div {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  display: block;
+}
+.boardTitle strong,
+.commRow strong {
+  display: block;
+  color: #fff2d2;
+  font-size: 14.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.boardTitle small,
+.commRow small {
+  display: block;
+  color: #afc5cf;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.commOwned {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #96f0d0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.drawerFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 4px;
+}
+.drawerEmpty {
+  color: #a8bec9;
+  font-size: 14px;
+}
+.chipGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.chipGrid button {
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #d3e2e8;
+  background: #102637aa;
+  border: 1px solid #d6ae6838;
+}
+.chipGrid button.chosen {
+  background: var(--gild);
+  color: #2b1d0b;
+  border-color: #ffe399;
+}
+.identityForm {
+  display: grid;
+  gap: 9px;
+}
+.identityForm label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: #c5d6de;
+}
+.identityForm input,
+.identityForm select {
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid #d6ae6855;
+  background: #0a1b28;
+  color: #fff4d8;
+}
+.pickerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #c5d6de;
+}
+.pickerRow > span {
+  width: 52px;
+  flex: none;
+}
+.swatchList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.swatchList button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: #102637;
+  border: 1px solid #d6ae6844;
+  color: #ffe5a8;
+}
+.swatchList button.chosen {
+  border: 2px solid #fff2be;
+  box-shadow: 0 0 8px #ffd77888;
+}
+.swatchList .colorDot {
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+}
+
+/* Focus Sanctuary zen overlay */
+dialog.town.inSanctuary .heading,
+dialog.town.inSanctuary .townStageBar,
+dialog.town.inSanctuary .townHud {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s;
+}
+dialog.town.inSanctuary .heading {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+}
+.sanctuaryBar {
+  position: absolute;
+  z-index: 4;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 99px;
+  max-width: calc(100vw - 24px);
+}
+.sanctuaryBar[hidden] {
+  display: none;
+}
+.sanctuaryClock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffe399;
+  font-variant-numeric: tabular-nums;
+}
+.sanctuaryTask {
+  color: #eff5f3;
+  font-weight: 600;
+  font-size: 15px;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 800px) {
+  .townStageBar {
+    top: 8px;
+    padding: 3px 4px;
+  }
+  .viewGroup {
+    display: none;
+  }
+  .sanctuaryTask {
+    max-width: 140px;
   }
 }

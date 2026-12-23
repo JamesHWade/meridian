@@ -85,9 +85,46 @@ export function lens(canvas, onChange, select, signal) {
     select(view.x + (x - view.w / 2) / view.sx, view.y + (y - view.h / 2) / view.sy)
   })
   bind('lostpointercapture', (e) => touches.delete(e.pointerId))
+  let flight = 0
+  const stopFlight = () => {
+    cancelAnimationFrame(flight)
+    flight = 0
+  }
+  signal.addEventListener('abort', stopFlight, { once: true })
+  const glideTo = (x = width / 2, y = height / 2, zoom = 1, ms = 520) => {
+    stopFlight()
+    if (!view || ms <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return center(x, y, zoom)
+    }
+    const from = { x: view.x, y: view.y, zoom: view.zoom }
+    let t0
+    const step = (now) => {
+      t0 ??= now
+      const p = Math.min(1, (now - t0) / ms)
+      const e = p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2
+      set(
+        framing(
+          view.w,
+          view.h,
+          from.zoom + (zoom - from.zoom) * e,
+          from.x + (x - from.x) * e,
+          from.y + (y - from.y) * e,
+        ),
+      )
+      if (p < 1 && !signal.aborted) flight = requestAnimationFrame(step)
+      else flight = 0
+    }
+    flight = requestAnimationFrame(step)
+  }
+  bind('pointerdown', () => stopFlight())
+  bind('wheel', () => stopFlight())
   return {
     center,
-    zoom: (factor) => set(magnify(view, factor)),
+    glideTo,
+    zoom: (factor) => {
+      stopFlight()
+      set(magnify(view, factor))
+    },
     track(x) {
       return (view = framing(view.w, view.h, view.zoom, x, view.y))
     },
