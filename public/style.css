@@ -312,6 +312,10 @@ nav .active::before {
   background: #b2dafa54;
   mix-blend-mode: screen;
 }
+#landmarks,
+#towns {
+  isolation: isolate;
+}
 #hud {
   z-index: 2;
 }
@@ -463,8 +467,8 @@ nav .active::before {
     transform-origin: left bottom;
   }
 }
-.slot0 {
-  z-index: 1;
+.site:has(:hover, :focus-visible) {
+  z-index: 120 !important;
 }
 .slot0 .plate {
   font-size: 22px;
@@ -2212,6 +2216,7 @@ dialog #save-error:not(:empty) {
 }
 .lines {
   position: absolute;
+  z-index: 0;
   width: 100%;
   height: 100%;
   inset: 0;
@@ -2283,9 +2288,6 @@ dialog #save-error:not(:empty) {
   top: auto;
 }
 @media (hover: hover) and (min-width: 681px) {
-  .site:has(.city:hover, .city:focus-visible) {
-    z-index: 3;
-  }
   .city:is(:hover, :focus-visible) .peek {
     display: block;
   }
@@ -2390,6 +2392,7 @@ body:has(#time) .routeList {
   height: 100%;
   pointer-events: none;
   z-index: 3;
+  isolation: isolate;
 }
 .fxBurst {
   position: absolute;

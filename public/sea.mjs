@@ -60,8 +60,32 @@ export function ocean(game, button, reveal = []) {
     )
   })
   const [sx, sy] = target ? leg(target).at(miles / islands[target].miles) : islands[6].port
-  const bx = Math.max(12, Math.min(88, sx + (sx > 55 ? -9 : 9)))
-  const by = Math.max(16, Math.min(84, sy + (sy > 55 ? -9 : 10)))
+  // Keep the floating drift bottle in clear open water, away from island markers.
+  let bx = Math.max(12, Math.min(88, sx + (sx > 55 ? -9 : 9)))
+  let by = Math.max(16, Math.min(84, sy + (sy > 55 ? -9 : 10)))
+  const clearOfIslands = (x, y) =>
+    islands.every((p, n) => {
+      const my = ports.has(n) ? (n === 0 ? 58 : n % 2 ? 31 : 74) : p.y
+      return Math.hypot(x - p.x, y - my) > 9.5
+    })
+  if (!clearOfIslands(bx, by)) {
+    for (const [dx, dy] of [
+      [-11, -11],
+      [11, -11],
+      [-11, 11],
+      [11, 11],
+      [0, -13],
+      [0, 13],
+    ]) {
+      const cx = Math.max(12, Math.min(88, sx + dx))
+      const cy = Math.max(16, Math.min(84, sy + dy))
+      if (clearOfIslands(cx, cy)) {
+        bx = cx
+        by = cy
+        break
+      }
+    }
+  }
   const bottle = button(
     'bottle',
     `<span class="bottleGlow"></span>${i('flask', 17)}`,

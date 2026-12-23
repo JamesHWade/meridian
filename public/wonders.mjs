@@ -104,7 +104,7 @@ export function landmarks(game, region) {
         `wonder kind${typeOf(index)} ${view.rising ? 'rising' : ''}`,
         view.rising ? '' : index,
         name + ' at ' + ground.name + ' · ' + state,
-        `data-key="wonder-${index}" style="left:${ground.at[0]}%;top:${ground.at[1]}%;--span:${span(ground.at)}%"`,
+        `data-key="wonder-${index}" style="left:${ground.at[0]}%;top:${ground.at[1]}%;--span:${span(ground.at)}%;z-index:${Math.round(ground.at[1] * 10)}"`,
       )
     })
     .join('')

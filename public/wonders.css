@@ -9,6 +9,9 @@
 .wonder:hover .figure {
   filter: saturate(0.95) brightness(1.08) drop-shadow(0 0 5px #fff3a8);
 }
+.wonder:is(:hover, :focus-visible) {
+  z-index: 1200 !important;
+}
 .figure {
   position: absolute;
   aspect-ratio: 1;
@@ -294,6 +297,8 @@
 .stakes {
   position: absolute;
   inset: 0;
+  z-index: 4;
+  isolation: isolate;
   pointer-events: none;
 }
 .ghost {
