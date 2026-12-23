@@ -3,10 +3,11 @@ import { gitCleanup } from './cleanup.mjs'
 // Errands are work the game can see in a repository. Nobody ticks them off.
 // They clear when the next survey finds the work done.
 export const DAY = 24 * 60 * 60 * 1000
+export const MAX_SHOWN = 12
+export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent'])
 export const count = (n, word, many = word + 's') => n.toLocaleString('en') + ' ' + (n === 1 ? word : many)
 export const days = (from, now) => Math.max(0, Math.floor((now - from) / DAY))
 const ago = (from, now) => (days(from, now) ? count(days(from, now), 'day') + ' ago' : 'today')
-const more = (list, total) => (total > list.length ? [`and ${total - list.length} more`] : [])
 
 export const kinds = {
   quiet: {
@@ -28,7 +29,7 @@ export const kinds = {
     title: (e) => 'Commit or clear ' + count(e.left, 'change'),
     story: (e, now) => `Crates have sat on the quay for ${count(days(e.since, now), 'day')}.`,
     reason: (e, now) => 'Loose for ' + count(days(e.since, now), 'day'),
-    done: (e) => 'Put away ' + count(e.n, 'change'),
+    done: (e) => 'Put away ' + count(e.cleared ?? e.n, 'change'),
     clears: () => 'The working tree is clean.',
     advice:
       'Read the changes before deciding. Commit finished work in small, described commits. Ask before discarding anything you cannot account for.',
@@ -40,7 +41,7 @@ export const kinds = {
     title: (e) => 'Push ' + count(e.left, 'commit'),
     story: (e, now) => `Letters written ${ago(e.since, now)} are still at the dock.`,
     reason: (e, now) => 'Unsent for ' + count(days(e.since, now), 'day'),
-    done: (e) => 'Sent ' + count(e.n, 'commit'),
+    done: (e) => 'Sent ' + count(e.cleared ?? e.n, 'commit'),
     clears: () => 'Every tracked branch is level with its remote.',
     advice:
       'Check that each commit is ready to share and contains no secrets, then push it. Do not force-push. If a branch has diverged, explain the options first.',
@@ -66,11 +67,15 @@ export const kinds = {
       e.goal
         ? `Scaffolding from ${e.n} old projects still stands. Five will do for now.`
         : 'Scaffolding from old projects still stands.',
-    reason: (e) =>
-      e.left < e.n
-        ? `${e.left - e.goal} of ${e.n - e.goal} to go`
-        : count(e.n, 'old branch', 'old branches'),
-    done: (e) => 'Cleared ' + count(e.n - e.goal, 'old branch', 'old branches'),
+    reason: (e) => {
+      const target = e.target ?? e.n - e.goal
+      const gone = e.removed ?? Math.max(0, e.n - e.left)
+      const need = Math.max(0, Math.min(e.left, target - gone))
+      return gone > 0
+        ? `${need} of ${target} to go`
+        : count(e.n, 'old branch', 'old branches')
+    },
+    done: (e) => 'Cleared ' + count(e.cleared ?? e.n - e.goal, 'old branch', 'old branches'),
     clears: (e) =>
       (e.goal ? `No more than ${count(e.goal, 'branch has', 'branches have')}` : 'No branch has') +
       ' gone a month without a commit.',
@@ -122,22 +127,53 @@ export function errandTask(id, e, now) {
 }
 
 // What the survey actually saw, in the words an agent or a person can check.
-export function evidence(kind, city, now = Date.now()) {
-  if (!city || city.error) return []
-  if (kind === 'loose')
-    return [...city.loose.files, ...more(city.loose.files, city.loose.count)]
-  if (kind === 'unsent')
-    return city.unsent.branches.map((b) => `${b.name} · ${count(b.count, 'commit')} to push`)
-  if (kind === 'idle')
-    return [
-      ...city.idle.branches.map(
-        (b) =>
-          `${b.name} · ${ago(b.at * 1000, now)} · ${b.merged ? 'already merged' : b.subject || 'not merged'}`,
-      ),
-      ...more(city.idle.branches, city.idle.count),
-    ]
+export function evidenceItems(kind, city, now = Date.now(), kept = null) {
+  if (!city || city.error) return { items: [], extra: 0 }
+  const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
+  if (kind === 'loose') {
+    const raw = city.loose.files || []
+    const keptCount = skip ? raw.filter((f) => skip.has(f)).length : 0
+    const open = skip ? raw.filter((f) => !skip.has(f)) : raw
+    const total = Math.max(open.length, (city.loose.count || 0) - keptCount)
+    const shown = open.slice(0, MAX_SHOWN)
+    return { items: shown.map((f) => ({ key: f, text: f })), extra: Math.max(0, total - shown.length) }
+  }
+  if (kind === 'unsent') {
+    const raw = city.unsent.branches || []
+    const open = skip ? raw.filter((b) => !skip.has(b.name)) : raw
+    const shown = open.slice(0, MAX_SHOWN)
+    return {
+      items: shown.map((b) => ({ key: b.name, text: `${b.name} · ${count(b.count, 'commit')} to push` })),
+      extra: Math.max(0, open.length - shown.length),
+    }
+  }
+  if (kind === 'idle') {
+    const raw = city.idle.branches || []
+    const keptCount = skip ? raw.filter((b) => skip.has(b.name)).length : 0
+    const open = skip ? raw.filter((b) => !skip.has(b.name)) : raw
+    const total = Math.max(open.length, (city.idle.count || 0) - keptCount)
+    const shown = open.slice(0, MAX_SHOWN)
+    return {
+      items: shown.map((b) => ({
+        key: b.name,
+        text: `${b.name} · ${ago(b.at * 1000, now)} · ${b.merged ? 'already merged' : b.subject || 'not merged'}`,
+      })),
+      extra: Math.max(0, total - shown.length),
+    }
+  }
   if (kind === 'behind')
-    return [`${city.branch} is ${count(city.behind, 'commit')} behind ${city.upstream} at the last fetch`]
-  if (kind === 'beacon') return ['No Git remote is configured']
-  return city.last ? ['Last commit ' + ago(city.last * 1000, now)] : ['No commits yet']
+    return {
+      items: [{ key: '', text: `${city.branch} is ${count(city.behind, 'commit')} behind ${city.upstream} at the last fetch` }],
+      extra: 0,
+    }
+  if (kind === 'beacon') return { items: [{ key: '', text: 'No Git remote is configured' }], extra: 0 }
+  return {
+    items: [{ key: '', text: city.last ? 'Last commit ' + ago(city.last * 1000, now) : 'No commits yet' }],
+    extra: 0,
+  }
+}
+
+export function evidence(kind, city, now = Date.now(), kept = null) {
+  const { items, extra } = evidenceItems(kind, city, now, kept)
+  return [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
 }

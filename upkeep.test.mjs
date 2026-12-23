@@ -1,8 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
-import { applySurvey, lights, realmLight, waive, frontier, household } from './public/upkeep.mjs'
-import { DAY, evidence, kinds } from './public/errands.mjs'
+import {
+  applySurvey,
+  errandCheck,
+  frontier,
+  household,
+  keepItems,
+  keptOf,
+  lights,
+  realmLight,
+  unwaive,
+  waive,
+  waivedList,
+} from './public/upkeep.mjs'
+import { DAY, evidence, evidenceItems, kinds } from './public/errands.mjs'
 import { counsel, decree, proclaim } from './public/decrees.mjs'
 
 const NOW = Date.parse('2026-12-21T12:00:00Z')
@@ -330,4 +342,185 @@ test('every kind of errand can show its evidence and says how it clears', () => 
   assert.deepEqual(evidence('loose', city, NOW), ['a.md', 'b.md', 'and 12 more'])
   assert.deepEqual(evidence('idle', city, NOW), ['x · 40 days ago · already merged', 'and 2 more'])
   assert.deepEqual(evidence('loose', { error: 'x' }), [])
+})
+
+test('keeping remaining old branches after real cleanup pays once and never returns for them', () => {
+  const b = (name, daysAgo, merged = false) => ({ name, at: sec(daysAgo), subject: name, merged })
+  const r = realm({
+    crucible: tidy({
+      idle: {
+        count: 4,
+        since: sec(90),
+        branches: [b('fix/a', 90, true), b('fix/b', 80, true), b('release/v1', 70), b('wip/idea', 60)],
+      },
+    }),
+  })
+  const id = 'errand:crucible/idle'
+  assert.deepEqual(r.look().posted, [id])
+  // Agent deletes the 2 merged branches and leaves the 2 intentional ones.
+  r.survey.cities.crucible.idle = {
+    count: 2,
+    since: sec(70),
+    branches: [b('release/v1', 70), b('wip/idea', 60)],
+  }
+  const check = errandCheck(r.game, id, r.survey, r.projects(), 'player', NOW + 1000)
+  assert.equal(check.ready, false)
+  assert.equal(check.removed, 2)
+  assert.equal(check.remainingCount, 2)
+  assert.equal(check.canKeep, true)
+  assert.deepEqual(check.items.map((x) => x.key), ['release/v1', 'wip/idea'])
+
+  // Keeping the remaining 2 proves real work happened and clears the errand.
+  const settled = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 2000)
+  assert.equal(settled.cleared.length, 1)
+  assert.equal(settled.cleared[0].title, 'Cleared 2 old branches')
+  assert.equal(settled.waived, false)
+  assert.ok(r.game.gold > 25)
+  assert.deepEqual([...keptOf(r.game, id)], ['release/v1', 'wip/idea'])
+
+  // Ending the turn and re-surveying never brings the errand back for the kept branches.
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.deepEqual(r.look(NOW + 3000).posted, [])
+  assert.equal(r.game.errands[id], undefined)
+
+  // A brand-new branch going stale later posts ONLY for that branch.
+  r.survey.cities.crucible.idle = {
+    count: 3,
+    since: sec(70),
+    branches: [b('release/v1', 70), b('wip/idea', 60), b('feat/new-stale', 35)],
+  }
+  assert.deepEqual(r.look(NOW + 4000).posted, [id])
+  assert.equal(r.tasks().get(id).title, 'Finish or delete 1 old branch')
+  assert.deepEqual(
+    evidenceItems('idle', r.survey.cities.crucible, NOW + 4000, keptOf(r.game, id)).items.map((x) => x.key),
+    ['feat/new-stale'],
+  )
+
+  // Deleting a kept branch from Git prunes it from the kept list automatically.
+  r.survey.cities.crucible.idle = {
+    count: 2,
+    since: sec(60),
+    branches: [b('wip/idea', 60), b('feat/new-stale', 35)],
+  }
+  r.look(NOW + 5000)
+  assert.deepEqual([...keptOf(r.game, id)], ['wip/idea'])
+})
+
+test('keeping branches without removing any earns no gold and cannot game a batch', () => {
+  const b = (name) => ({ name, at: sec(60), subject: name, merged: false })
+  const names = Array.from({ length: 10 }, (_, n) => `keep-${n}`)
+  const r = realm({
+    a: tidy({ idle: { count: 10, since: sec(60), branches: names.map(b) } }),
+  })
+  const id = 'errand:a/idle'
+  r.look()
+  const goldBefore = r.game.gold
+  // Keeping 5 of 10 without deleting any must NOT clear the 5-branch errand.
+  const half = keepItems(r.game, id, names.slice(0, 5), r.survey, r.projects(), 'player', NOW + 1000)
+  assert.equal(half.cleared.length, 0)
+  assert.equal(half.waived, false)
+  assert.equal(r.game.gold, goldBefore)
+  assert.equal(r.game.errands[id].left, 5)
+  assert.equal(r.game.errands[id].goal, 0)
+
+  // Keeping the remaining 5 with 0 deletions waives cleanly with 0 gold.
+  const rest = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 2000)
+  assert.equal(rest.cleared.length, 0)
+  assert.equal(rest.waived, true)
+  assert.equal(r.game.gold, goldBefore)
+  assert.equal(r.game.errands[id], undefined)
+  assert.deepEqual(r.look(NOW + 3000).posted, [])
+})
+
+test('waiving with city evidence remembers exact items and unwaive restores them', () => {
+  const r = realm({
+    a: tidy({
+      loose: { count: 2, oldest: sec(6), newest: sec(4), files: ['local.env', 'notes.txt'] },
+    }),
+  })
+  const id = 'errand:a/loose'
+  r.look()
+  assert.ok(waive(r.game, id, r.survey.cities.a))
+  assert.deepEqual([...keptOf(r.game, id)], ['local.env', 'notes.txt'])
+  assert.equal(waivedList(r.game, 'a').length, 2)
+  assert.deepEqual(r.look(NOW + 1000).posted, [])
+
+  // Adding a new stale dirty file triggers an errand only for the new file.
+  r.survey.cities.a.loose = {
+    count: 3,
+    oldest: sec(6),
+    newest: sec(3),
+    files: ['local.env', 'notes.txt', 'src/app.js'],
+  }
+  assert.deepEqual(r.look(NOW + 2000).posted, [id])
+  assert.equal(r.tasks().get(id).title, 'Commit or clear 1 change')
+
+  // Committing that one file clears and pays even while kept local files remain.
+  r.survey.cities.a.loose = {
+    count: 2,
+    oldest: sec(6),
+    newest: sec(4),
+    files: ['local.env', 'notes.txt'],
+  }
+  const { cleared } = r.look(NOW + 3000)
+  assert.equal(cleared.length, 1)
+  assert.equal(cleared[0].title, 'Put away 1 change')
+
+  // Restoring one kept file via unwaive brings it back into the survey.
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.ok(unwaive(r.game, id, 'notes.txt'))
+  assert.deepEqual([...keptOf(r.game, id)], ['local.env'])
+  assert.deepEqual(r.look(NOW + 4000).posted, [id])
+  assert.equal(r.tasks().get(id).title, 'Commit or clear 1 change')
+})
+
+test('unsent commits only count as removed when a branch is actually pushed', () => {
+  const r = realm({
+    a: tidy({
+      unsent: {
+        count: 3,
+        since: sec(3),
+        branches: [
+          { name: 'main', count: 2 },
+          { name: 'local-wip', count: 1 },
+        ],
+      },
+    }),
+  })
+  const id = 'errand:a/unsent'
+  r.look()
+  // Amending main from 2 commits to 1 without pushing is NOT pushing.
+  r.survey.cities.a.unsent.branches[0].count = 1
+  r.survey.cities.a.unsent.count = 2
+  assert.equal(errandCheck(r.game, id, r.survey, r.projects(), 'player', NOW + 1000).removed, 0)
+
+  // Pushing main removes it from unsent.branches; keeping local-wip clears & pays.
+  r.survey.cities.a.unsent = { count: 1, since: sec(3), branches: [{ name: 'local-wip', count: 1 }] }
+  const check = errandCheck(r.game, id, r.survey, r.projects(), 'player', NOW + 2000)
+  assert.equal(check.removed, 2)
+  const settled = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 2000)
+  assert.equal(settled.cleared.length, 1)
+  assert.equal(settled.cleared[0].title, 'Sent 2 commits')
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.deepEqual(r.look(NOW + 3000).posted, [])
+})
+
+test('5-at-a-time batch cleared with remaining kept never returns on the next turn', () => {
+  const b = (name) => ({ name, at: sec(50), subject: name, merged: false })
+  const all = ['d1', 'd2', 'd3', 'd4', 'd5', 'keep1', 'keep2']
+  const r = realm({
+    a: tidy({ idle: { count: 7, since: sec(50), branches: all.map(b) } }),
+  })
+  const id = 'errand:a/idle'
+  r.look()
+  r.survey.cities.a.idle = { count: 2, since: sec(50), branches: ['keep1', 'keep2'].map(b) }
+  const check = errandCheck(r.game, id, r.survey, r.projects(), 'player', NOW + 1000)
+  assert.equal(check.ready, true)
+  assert.equal(check.remainingCount, 2)
+  assert.equal(check.canKeep, true)
+  const settled = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 1000)
+  assert.equal(settled.cleared.length, 1)
+  assert.equal(settled.cleared[0].title, 'Cleared 5 old branches')
+  G.endTurn(r.game, r.tasks(), '', r.lights())
+  assert.deepEqual(r.look(NOW + 2000).posted, [])
 })

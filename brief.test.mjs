@@ -196,6 +196,13 @@ test('an errand brief carries the evidence, the finish line, and a safe approach
   assert.match(output, /squash merges/)
   assert.doesNotMatch(output, /wait for a yes/)
   assert.match(turnBrief({ plan: [t.id] }, projects, tasks, survey), /1 open task\n[\s\S]*spike\/cache/)
+  // Branches the player chose to keep stay out of errand and turn briefs.
+  const filtered = brief(t, projects, tasks, survey, { kept: new Set(['spike/cache']) })
+  assert.doesNotMatch(filtered, /spike\/cache/)
+  assert.match(filtered, /fix\/typo/)
+  const filteredTurn = turnBrief({ plan: [t.id], waived: { [t.id]: ['spike/cache'] } }, projects, tasks, survey)
+  assert.doesNotMatch(filteredTurn, /spike\/cache/)
+  assert.match(filteredTurn, /fix\/typo/)
   // A brief still works before the first survey arrives.
   assert.doesNotMatch(brief(t, projects, tasks), /Seen:|undefined/)
 })

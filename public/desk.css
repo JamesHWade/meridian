@@ -50,6 +50,30 @@ dialog.desk { width: min(1080px, 96vw); }
 .deskFinish code { padding: 1px 5px; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; background: #07182499; border-radius: 4px; }
 .proposed { margin: 4px 0 10px; padding-left: 20px; color: #d9e1e4; line-height: 1.45; }
 .proposed li { padding: 3px 0; overflow-wrap: anywhere; }
+.deskEvidence {
+  margin: 10px 0 12px;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: 7px;
+  background: #071521a6;
+  font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace;
+  color: #cfdbe2;
+  display: grid;
+  gap: 4px;
+}
+.deskEvidence li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.deskEvidence li > span { flex: 1; min-width: 0; }
+.deskEvidence button.text {
+  flex: none;
+  font: 600 13px/1.2 Source, sans-serif;
+  padding: 2px 6px;
+}
 
 /* What the agent wrote, in its own shape but in our type. */
 .prose { color: #d9e1e4; line-height: 1.5; overflow-wrap: anywhere; }

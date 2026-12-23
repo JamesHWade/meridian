@@ -71,7 +71,31 @@ test('Hostile text from a pull request, a diff or an agent stays text', () => {
     const t = { id: bad, notes: bad, checklist: [{ text: bad, done: true }] }
     safe(finishView(t), 'finish line')
     safe(finishView({ ...t, checklist: [] }), 'no finish line')
-    safe(finishView({ ...t, source: 'errand', clears: bad }), 'errand')
+    safe(finishView({ ...t, source: 'errand', kind: 'idle', clears: bad }), 'errand')
+    safe(
+      finishView(
+        { ...t, source: 'errand', kind: 'idle', clears: bad },
+        {
+          check: {
+            kind: 'idle',
+            ready: false,
+            removed: 1,
+            remainingCount: 1,
+            canKeep: true,
+            items: [{ key: bad, text: bad }],
+            extra: 2,
+          },
+        },
+      ),
+      'errand items',
+    )
+    safe(
+      checksView({
+        errand: true,
+        check: { kind: 'idle', ready: false, removed: 0, remainingCount: 1, canKeep: true, error: bad },
+      }),
+      'errand check error',
+    )
     safe(finishView({ id: 'x' }, { scout: true, proposed: [bad] }), 'proposed')
   }
 })
@@ -136,6 +160,18 @@ test('Checks that are missing, unfinished or unreadable never read as a pass', (
   assert.equal(looks(checksView({ error: 'Timed out.' })), 'unknown')
   assert.equal(looks(checksView({ facts: { source: 'branch' } })), 'none')
   assert.equal(looks(checksView({ facts: facts({ checks: undefined, problems: { checks: 'No access.' } }) })), 'unknown')
+  // Errands without a PR show a live Git repository check instead of PR checks.
+  assert.equal(looks(checksView({ errand: true, check: { loading: true, kind: 'idle' } })), 'wait')
+  assert.equal(looks(checksView({ errand: true, check: { ready: true, kind: 'idle', remainingCount: 0 } })), 'passed')
+  assert.equal(
+    looks(checksView({ errand: true, check: { ready: false, removed: 2, remainingCount: 1, canKeep: true, kind: 'idle' } })),
+    'running',
+  )
+  assert.equal(
+    looks(checksView({ errand: true, check: { ready: false, removed: 0, remainingCount: 2, canKeep: true, kind: 'idle' } })),
+    'none',
+  )
+  assert.equal(looks(checksView({ errand: true, check: { error: 'Unreadable' } })), 'unknown')
 })
 
 test('A failed check is named and leads somewhere on GitHub', () => {
@@ -198,12 +234,20 @@ test('The draft holds unticked points, failed checks and the player’s own word
   // Nothing is claimed that was not read.
   assert.equal(sendBack({ task: {} }), 'This is not ready yet. Keep going on the same branch.\n\nWhen you are done, say how you checked each point.')
   assert.equal(sendBack({ task, notes: 'Why?', scout: true }), 'I read your report and need more before I decide.\n\nMy notes:\nWhy?')
+  // Errands include the remaining items still seen in Git.
+  const errandDraft = sendBack({
+    task: { source: 'errand', kind: 'idle' },
+    check: { remaining: ['release/v1 · 90 days ago · Keep'] },
+  })
+  assert.match(errandDraft, /Keep going in this checkout\./)
+  assert.match(errandDraft, /The repository still shows:\n- release\/v1 · 90 days ago · Keep/)
 })
 
 test('The main button fits the state of the work', () => {
-  const last = (e, f) => choices({ mode: 'build', phase: 'back', ...e }, f).at(-1)
+  const last = (e, f, c) => choices({ mode: 'build', phase: 'back', ...e }, f, c).at(-1)
   assert.equal(last({}, facts()), 'pull')
-  assert.equal(last({}), 'session')
+  // Local work without a PR can be marked complete right on the desk.
+  assert.equal(last({}), 'complete')
   assert.equal(last({ phase: 'asking' }, facts()), 'answer')
   assert.equal(last({ phase: 'failed' }, facts()), 'session')
   assert.equal(last({ mode: 'scout' }), 'build')
@@ -211,7 +255,15 @@ test('The main button fits the state of the work', () => {
   assert.deepEqual(choices({ phase: 'lost', mode: 'build' }), ['aside'])
   // A merged or closed pull request has nothing left to send back.
   for (const state of ['merged', 'closed']) assert.deepEqual(choices({ mode: 'build', phase: 'back' }, facts({ pull: pull({ state }) })), ['aside', 'pull'])
-  // The desk never merges, approves, comments or marks work done.
+  // Errands without a PR adapt to the live Git survey check.
+  const errand = { mode: 'build', phase: 'back', task: { source: 'errand', kind: 'idle' } }
+  assert.deepEqual(choices(errand, null, { ready: true, remainingCount: 0, canKeep: false }), ['aside', 'verify'])
+  assert.deepEqual(choices(errand, null, { ready: true, remainingCount: 2, canKeep: true }), ['aside', 'keep-complete', 'verify'])
+  assert.deepEqual(choices(errand, null, { ready: false, removed: 2, remainingCount: 2, canKeep: true }), ['aside', 'back', 'keep-complete'])
+  assert.deepEqual(choices(errand, null, { ready: false, removed: 0, remainingCount: 2, canKeep: true }), ['aside', 'waive', 'back', 'check'])
+  // An errand that did open a PR (e.g. a quiet city improvement) keeps the PR actions.
+  assert.deepEqual(choices(errand, facts()), ['aside', 'second', 'back', 'pull'])
+  // The desk never merges, approves or comments on GitHub.
   const every = ['back', 'asking', 'failed', 'lost', 'working'].flatMap((phase) => ['build', 'scout'].flatMap((mode) => choices({ phase, mode }, facts())))
   assert.deepEqual([...new Set(every)].sort(), ['answer', 'aside', 'back', 'build', 'pull', 'second', 'session'])
 })

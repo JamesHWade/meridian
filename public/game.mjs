@@ -169,6 +169,19 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   const { day, was } = game.morning || {}
   if (/^\d{4}-\d{2}-\d{2}$/.test(day) && ['sent', 'dismissed'].includes(was)) game.morning = { day, was }
   else delete game.morning
+  if (game.waived && typeof game.waived === 'object' && !Array.isArray(game.waived)) {
+    const clean = {}
+    for (const [id, value] of Object.entries(game.waived)) {
+      if (value === true) clean[id] = true
+      else if (Array.isArray(value)) {
+        const items = [...new Set(value.filter((x) => typeof x === 'string' && x))]
+        if (items.length) clean[id] = items
+      }
+    }
+    game.waived = clean
+  } else if ('waived' in game) {
+    delete game.waived
+  }
   tidy(game)
   return game
 }

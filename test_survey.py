@@ -129,6 +129,20 @@ def test_idle_branches_skip_the_default_current_and_recent_ones(city: Path) -> N
     assert idle["count"] == 2
 
 
+def test_many_old_branches_and_loose_files_are_tracked_beyond_display_limit(
+    city: Path,
+) -> None:
+    commit(city, "a", 400)
+    for idx in range(15):
+        git(city, "branch", f"old-{idx:02d}")
+        (city / f"loose-{idx:02d}.txt").write_text("x", encoding="utf-8")
+    result = survey.inspect(city, NOW)
+    assert result["idle"]["count"] == 15
+    assert len(result["idle"]["branches"]) == 15
+    assert result["loose"]["count"] == 15
+    assert len(result["loose"]["files"]) == 15
+
+
 def test_the_roadmap_reports_its_last_change_and_skips_ignored_copies(
     city: Path,
 ) -> None:

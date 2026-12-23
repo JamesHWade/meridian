@@ -563,6 +563,53 @@
     monospace;
   color: #cfdbe2;
   overflow-wrap: anywhere;
+  display: grid;
+  gap: 4px;
+}
+.evidence li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence li > span {
+  flex: 1;
+  min-width: 0;
+}
+.evidence button.text {
+  flex: none;
+  font: 600 13px/1.2 Source, sans-serif;
+  padding: 2px 6px;
+}
+.waivedBox {
+  margin-top: 8px;
+}
+.waivedList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.waivedList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #07152177;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.waivedList li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.waivedList button.text {
+  flex: none;
+  font-size: 13px;
 }
 .townMist {
   position: absolute;

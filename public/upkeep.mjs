@@ -1,5 +1,5 @@
 import * as G from './game.mjs'
-import { DAY, days, errandId, errandTask, kinds } from './errands.mjs'
+import { DAY, ITEM_KINDS, days, errandId, errandTask, evidenceItems, kinds } from './errands.mjs'
 
 // How often a city should hear from you. Resting is a decision, not a failure.
 export const rhythms = {
@@ -7,6 +7,26 @@ export const rhythms = {
   monthly: { name: 'Monthly', days: 30 },
   quarterly: { name: 'Quarterly', days: 90 },
   resting: { name: 'Resting', days: Infinity },
+}
+
+const waivedLabels = {
+  quiet: 'Quiet city reminder',
+  loose: 'Uncommitted changes',
+  unsent: 'Unpushed commits',
+  beacon: 'Missing remote backup',
+  idle: 'Old branches',
+  behind: 'Branch behind remote',
+}
+const keptItemLabels = {
+  idle: 'Kept branch',
+  loose: 'Kept file',
+  unsent: 'Unpushed branch',
+}
+
+// Specific branches or files the player chose to leave alone for this errand.
+export function keptOf(game, id) {
+  const entry = game?.waived?.[id]
+  return Array.isArray(entry) && entry.length ? new Set(entry) : null
 }
 
 // Without a GitHub account to go by, the most common owner is probably you.
@@ -57,46 +77,172 @@ export function realmLight(game, lights) {
 
 const ms = (seconds) => seconds * 1000
 
+// Filter one finding against the items the player already decided to keep.
+function errandView(kind, city, kept) {
+  if (kind === 'idle') {
+    const raw = city.idle || { count: 0, since: 0, branches: [] }
+    const list = raw.branches || []
+    const allNames = new Set(list.map((b) => b.name))
+    const complete = list.length >= (raw.count || 0)
+    const keptPresent = kept ? list.filter((b) => kept.has(b.name)) : []
+    const open = kept ? list.filter((b) => !kept.has(b.name)) : list
+    const count = Math.max(0, (raw.count || 0) - keptPresent.length)
+    const since = open[0]?.at || (count ? raw.since || 0 : 0)
+    return { count, rawCount: raw.count || 0, since, items: open.map((b) => b.name), allNames, complete }
+  }
+  if (kind === 'loose') {
+    const raw = city.loose || { count: 0, oldest: 0, newest: 0, files: [] }
+    const list = raw.files || []
+    const allNames = new Set(list)
+    const complete = list.length >= (raw.count || 0)
+    const keptPresent = kept ? list.filter((f) => kept.has(f)) : []
+    const open = kept ? list.filter((f) => !kept.has(f)) : list
+    const count = Math.max(0, (raw.count || 0) - keptPresent.length)
+    return {
+      count,
+      rawCount: raw.count || 0,
+      since: raw.newest || 0,
+      oldest: raw.oldest || 0,
+      items: open,
+      allNames,
+      complete,
+    }
+  }
+  if (kind === 'unsent') {
+    const raw = city.unsent || { count: 0, since: 0, branches: [] }
+    const list = raw.branches || []
+    const allNames = new Set(list.map((b) => b.name))
+    const listedCommits = list.reduce((sum, b) => sum + (b.count || 0), 0)
+    const complete = listedCommits >= (raw.count || 0)
+    const keptPresent = kept ? list.filter((b) => kept.has(b.name)) : []
+    const keptCommits = keptPresent.reduce((sum, b) => sum + (b.count || 0), 0)
+    const open = kept ? list.filter((b) => !kept.has(b.name)) : list
+    const count = Math.max(0, (raw.count || 0) - keptCommits)
+    const commits = Object.fromEntries(open.map((b) => [b.name, b.count || 1]))
+    return {
+      count,
+      rawCount: raw.count || 0,
+      since: raw.since || 0,
+      items: open.map((b) => b.name),
+      commits,
+      allNames,
+      complete,
+    }
+  }
+  if (kind === 'beacon')
+    return { count: city.remote ? 0 : 1, rawCount: city.remote ? 0 : 1, items: [], allNames: new Set(), complete: true }
+  if (kind === 'behind')
+    return { count: city.behind || 0, rawCount: city.behind || 0, items: [], allNames: new Set(), complete: true }
+  return { count: 0, rawCount: 0, items: [], allNames: new Set(), complete: true }
+}
+
 // Work in progress is not an errand. Each of these has been left for a while.
-function findings(city, light, now) {
-  const found = {}
-  const { loose, unsent, idle } = city
-  if (loose.count && now - ms(loose.newest) >= 2 * DAY)
-    found.loose = { n: loose.count, since: ms(loose.newest) }
-  if (unsent.count && now - ms(unsent.since) >= DAY)
-    found.unsent = { n: unsent.count, since: ms(unsent.since) }
-  if (!city.remote && (city.last || loose.count)) found.beacon = { n: 1 }
-  // A long list is easier to face five branches at a time.
-  if (idle.count) found.idle = { n: idle.count, since: ms(idle.since), goal: Math.max(0, idle.count - 5) }
-  if (city.behind >= 5) found.behind = { n: city.behind }
+function findingFor(kind, city, light, view, now) {
+  if (kind === 'loose') {
+    if (view.count && now - ms(view.since) >= 2 * DAY)
+      return { n: view.count, since: ms(view.since), seen: view.items, raw: view.rawCount }
+    return undefined
+  }
+  if (kind === 'unsent') {
+    if (view.count && now - ms(view.since) >= DAY)
+      return { n: view.count, since: ms(view.since), seen: view.items, commits: view.commits, raw: view.rawCount }
+    return undefined
+  }
+  if (kind === 'beacon')
+    return !city.remote && (city.last || city.loose.count) ? { n: 1 } : undefined
+  if (kind === 'idle') {
+    // A long list is easier to face five branches at a time.
+    if (view.count) {
+      const target = Math.min(5, view.count)
+      return {
+        n: view.count,
+        since: ms(view.since),
+        goal: Math.max(0, view.count - 5),
+        target,
+        seen: view.items,
+        raw: view.rawCount,
+      }
+    }
+    return undefined
+  }
+  if (kind === 'behind') return city.behind >= 5 ? { n: city.behind } : undefined
   if (['fading', 'misted'].includes(light.stage))
-    found.quiet = {
+    return {
       n: light.days,
       tended: light.tended,
       since: light.tended + rhythms[light.rhythm].days * DAY,
     }
-  return found
+  return undefined
 }
 
-const size = (kind, city) =>
-  ({
-    loose: city.loose.count,
-    unsent: city.unsent.count,
-    beacon: city.remote ? 0 : 1,
-    idle: city.idle.count,
-    behind: city.behind,
-  })[kind]
+// Measure real progress proven by Git since this errand was posted.
+// Keeping an item never counts as removing it on disk.
+function removedCount(e, view) {
+  if (e.kind === 'idle' || e.kind === 'loose') {
+    if (Array.isArray(e.seen) && e.seen.length) {
+      const byName = e.seen.filter((name) => !view.allNames.has(name)).length
+      if (e.seen.length < (e.n || 0))
+        return Math.max(byName, Math.max(0, (e.raw ?? e.n) - view.rawCount))
+      return byName
+    }
+    return Math.max(0, (e.raw ?? e.n) - view.rawCount)
+  }
+  if (e.kind === 'unsent') {
+    if (Array.isArray(e.seen) && e.seen.length) {
+      const gone = e.seen.filter((name) => !view.allNames.has(name))
+      if (!gone.length) return 0
+      return e.commits ? gone.reduce((sum, name) => sum + (e.commits[name] || 1), 0) : gone.length
+    }
+    return Math.max(0, (e.raw ?? e.n) - view.rawCount)
+  }
+  return 0
+}
 
 // Ask whether the original work is done, even if new work has started since.
-function finished(e, city, light) {
-  const { loose, unsent, idle } = city
+function finished(e, city, light, view, removed) {
   if (e.kind === 'loose')
-    return !loose.count || (ms(loose.oldest) > e.at && ms(city.last) > e.at)
-  if (e.kind === 'unsent') return !unsent.count || ms(unsent.since) > e.at
-  if (e.kind === 'beacon') return city.remote
-  if (e.kind === 'idle') return idle.count <= e.goal
+    return (
+      !city.loose.count ||
+      (view.count === 0 && removed > 0) ||
+      (ms(city.loose.oldest) > e.at && ms(city.last) > e.at)
+    )
+  if (e.kind === 'unsent')
+    return !city.unsent.count || (view.count === 0 && removed > 0) || ms(city.unsent.since) > e.at
+  if (e.kind === 'beacon') return !!city.remote
+  if (e.kind === 'idle') {
+    const target = e.target ?? Math.max(1, e.n - e.goal)
+    return !city.idle.count || removed >= target || (view.count === 0 && removed > 0)
+  }
   if (e.kind === 'behind') return city.behind < 5
   return light.tended > e.at
+}
+
+function clearErrand(game, id, e, now, clearedAmount = null) {
+  if (clearedAmount != null) e.cleared = clearedAmount
+  const t = { ...errandTask(id, e, now), unlocks: [] }
+  const gold = G.reward(game, t, now)
+  game.gold += gold
+  e.done = now
+  delete game.changes[id]
+  delete game.envoys?.[id]
+  if (game.timer?.id === id) game.timer = null
+  G.record(game, 'complete', kinds[e.kind].done(e, now), {
+    time: now,
+    task: t.receipt,
+    project: e.project,
+    gold,
+    origin: 'errand',
+    errand: e.kind,
+  })
+  return game.history[0]
+}
+
+function dropErrand(game, id) {
+  delete game.errands[id]
+  delete game.changes[id]
+  delete game.envoys?.[id]
+  game.plan = game.plan.filter((x) => x !== id)
+  if (game.timer?.id === id) game.timer = null
 }
 
 // Compare a survey with the errands already posted. Only cities on the map
@@ -109,11 +255,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now()) {
   const waived = (game.waived ||= {})
   const pinned = new Set(game.pins.flat().filter(Boolean))
   const drop = (id) => {
-    delete errands[id]
-    delete game.changes[id]
-    delete game.envoys?.[id]
-    game.plan = game.plan.filter((x) => x !== id)
-    if (game.timer?.id === id) game.timer = null
+    dropErrand(game, id)
     changed = true
   }
   for (const [id, e] of Object.entries(errands)) if (!e.done && !pinned.has(e.project)) drop(id)
@@ -124,39 +266,60 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now()) {
     for (const kind of [...Object.keys(kinds).filter((k) => k !== 'quiet'), 'quiet']) {
       const light = lights(game, survey, new Map([[project, projects.get(project)]]), household(projects, viewer), now).get(project)
       const awake = light.rhythm !== 'resting'
-      const finding = awake ? findings(city, light, now)[kind] : undefined
       const id = errandId(project, kind)
       const e = errands[id]
       if (e?.done) continue
-      if (e && awake && finished(e, city, light)) {
-        const t = { ...errandTask(id, e, now), unlocks: [] }
-        const gold = G.reward(game, t)
-        game.gold += gold
-        e.done = now
-        delete game.changes[id]
-        delete game.envoys?.[id]
-        if (game.timer?.id === id) game.timer = null
-        G.record(game, 'complete', kinds[kind].done(e, now), {
-          time: now,
-          task: t.receipt,
-          project,
-          gold,
-          origin: 'errand',
-          errand: kind,
-        })
-        cleared.push(game.history[0])
-        changed = true
-      } else if (e) {
-        // A new rhythm can call off an errand. Picking up the work can't: the
-        // finding may fade while you edit, but the errand waits for the result.
-        if (!awake || (kind === 'quiet' && !finding)) drop(id)
-        else if (kind !== 'quiet' && e.left !== size(kind, city)) {
-          e.left = size(kind, city)
-          e.n = Math.max(e.n, kind === 'idle' ? e.n : e.left)
-          changed = true
+      // Prune kept items that have since left the repository.
+      if (Array.isArray(waived[id]) && ITEM_KINDS.has(kind)) {
+        const rawView = errandView(kind, city, null)
+        if (rawView.complete || rawView.rawCount === 0) {
+          const next = waived[id].filter((name) => rawView.allNames.has(name))
+          if (next.length !== waived[id].length) {
+            if (next.length) waived[id] = next
+            else delete waived[id]
+            changed = true
+          }
         }
-      } else if (id in waived) {
-        if (kind === 'quiet' ? light.stage === 'lit' : !size(kind, city)) {
+      }
+      const kept = keptOf(game, id)
+      const view = errandView(kind, city, kept)
+      const finding = awake ? findingFor(kind, city, light, view, now) : undefined
+      if (e) {
+        const removed = removedCount(e, view)
+        if (awake && finished(e, city, light, view, removed)) {
+          let amount = null
+          if (kind === 'idle') {
+            const target = e.target ?? Math.max(1, e.n - e.goal)
+            if (removed > 0 && removed < target) amount = removed
+          } else if (ITEM_KINDS.has(kind) && view.count === 0 && view.rawCount > 0 && removed > 0) {
+            amount = removed
+          }
+          cleared.push(clearErrand(game, id, e, now, amount))
+          changed = true
+        } else if (!awake || (kind === 'quiet' && !finding) || (ITEM_KINDS.has(kind) && view.count === 0)) {
+          // A new rhythm can call off an errand, and keeping every remaining
+          // item without removing anything drops it cleanly with no pay.
+          drop(id)
+        } else if (kind !== 'quiet') {
+          if (kind === 'idle') {
+            const target = e.target ?? Math.max(1, e.n - e.goal)
+            const need = Math.max(1, target - removed)
+            const nextGoal = Math.max(0, view.count - need)
+            if (e.left !== view.count || e.removed !== removed || e.goal !== nextGoal) {
+              e.left = view.count
+              e.removed = removed
+              e.goal = nextGoal
+              changed = true
+            }
+          } else if (e.left !== view.count || (ITEM_KINDS.has(kind) && e.removed !== removed)) {
+            e.left = view.count
+            if (ITEM_KINDS.has(kind)) e.removed = removed
+            e.n = Math.max(e.n, e.left)
+            changed = true
+          }
+        }
+      } else if (waived[id] === true) {
+        if (kind === 'quiet' ? light.stage === 'lit' : !view.rawCount) {
           delete waived[id]
           changed = true
         }
@@ -170,16 +333,166 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now()) {
   return { posted, cleared, changed }
 }
 
-// Leave a finding alone until it goes away by itself and comes back.
-export function waive(game, id) {
-  if (!game.errands?.[id] || game.errands[id].done) return false
-  ;(game.waived ||= {})[id] = true
-  delete game.errands[id]
-  delete game.changes[id]
-  delete game.envoys?.[id]
-  game.plan = game.plan.filter((x) => x !== id)
-  if (game.timer?.id === id) game.timer = null
+// Read-only live status of an open errand for the Review desk and errand page.
+export function errandCheck(game, id, survey, projects, viewer, now = Date.now()) {
+  const e = game?.errands?.[id]
+  if (!e || e.done) return null
+  const t = { ...errandTask(id, e, now), unlocks: [] }
+  const reward = G.reward(game, t, now)
+  const city = survey?.cities?.[e.project]
+  if (!city)
+    return {
+      loading: true,
+      kind: e.kind,
+      ready: false,
+      removed: e.removed || 0,
+      remainingCount: e.left || 0,
+      remaining: [],
+      items: [],
+      extra: 0,
+      canKeep: false,
+      complete: false,
+      reward,
+      clears: t.clears,
+      error: '',
+    }
+  if (city.error)
+    return {
+      loading: false,
+      kind: e.kind,
+      ready: false,
+      removed: e.removed || 0,
+      remainingCount: e.left || 0,
+      remaining: [],
+      items: [],
+      extra: 0,
+      canKeep: false,
+      complete: false,
+      reward,
+      clears: t.clears,
+      error: city.error,
+    }
+  const project = projects.get(e.project)
+  const light = project
+    ? lights(game, survey, new Map([[e.project, project]]), household(projects, viewer), now).get(e.project)
+    : null
+  const kept = keptOf(game, id)
+  const view = errandView(e.kind, city, kept)
+  const removed = removedCount(e, view)
+  const ready = !!light && light.rhythm !== 'resting' && finished(e, city, light, view, removed)
+  const { items, extra } = evidenceItems(e.kind, city, now, kept)
+  const remaining = [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
+  return {
+    loading: false,
+    kind: e.kind,
+    ready,
+    removed,
+    remainingCount: view.count,
+    remaining,
+    items,
+    extra,
+    canKeep: ITEM_KINDS.has(e.kind) && view.count > 0,
+    complete: view.complete,
+    reward,
+    clears: t.clears,
+    error: '',
+  }
+}
+
+// Mark specific branches or files (or all remaining ones) as intentionally kept.
+// If Git already proves real cleanup happened and nothing unkept remains, the
+// errand clears and pays; otherwise it narrows or waives cleanly with no pay.
+export function keepItems(game, id, keys, survey, projects, viewer, now = Date.now()) {
+  const e = game?.errands?.[id]
+  if (!e || e.done || !ITEM_KINDS.has(e.kind))
+    return { cleared: [], waived: false, kept: 0, changed: false }
+  const city = survey?.cities?.[e.project]
+  if (!city || city.error) return { cleared: [], waived: false, kept: 0, changed: false }
+  const waived = (game.waived ||= {})
+  const existing = keptOf(game, id)
+  const view = errandView(e.kind, city, existing)
+  const all = !keys || !keys.length
+  if (all && !view.complete) {
+    const removed = removedCount(e, view)
+    if (removed > 0) {
+      const target = e.kind === 'idle' ? e.target ?? Math.max(1, e.n - e.goal) : e.n
+      const entry = clearErrand(game, id, e, now, removed < target ? removed : null)
+      waived[id] = true
+      return { cleared: [entry], waived: false, kept: view.count, changed: true }
+    }
+    waive(game, id)
+    return { cleared: [], waived: true, kept: view.count, changed: true }
+  }
+  const chosen = (all ? view.items : keys).filter((k) => k && view.allNames.has(k))
+  if (!chosen.length) return { cleared: [], waived: false, kept: 0, changed: false }
+  const merged = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...chosen])]
+  waived[id] = merged
+  if (Array.isArray(e.seen)) e.seen = e.seen.filter((k) => !chosen.includes(k))
+  const after = errandView(e.kind, city, new Set(merged))
+  const removed = removedCount(e, after)
+  if (after.count === 0 && removed === 0) {
+    dropErrand(game, id)
+    return { cleared: [], waived: true, kept: chosen.length, changed: true }
+  }
+  if (after.count > 0) {
+    if (e.raw == null) e.raw = e.n
+    e.n = Math.max(after.count + removed, after.count)
+    if (e.kind === 'idle') {
+      const target = Math.min(e.target ?? 5, e.n)
+      e.target = target
+      e.goal = Math.max(0, after.count - Math.max(1, target - removed))
+    }
+  }
+  const { cleared } = applySurvey(game, survey, projects, viewer, now)
+  return { cleared, waived: false, kept: chosen.length, changed: true }
+}
+
+// Leave a finding alone. For item-based errands, remember the exact items
+// currently present so they stay quiet while new ones still appear.
+export function waive(game, id, city = null) {
+  const e = game.errands?.[id]
+  if (!e || e.done) return false
+  const waived = (game.waived ||= {})
+  if (city && !city.error && ITEM_KINDS.has(e.kind)) {
+    const view = errandView(e.kind, city, keptOf(game, id))
+    if (view.complete && view.items.length) {
+      waived[id] = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...view.items])]
+    } else {
+      waived[id] = true
+    }
+  } else {
+    waived[id] = true
+  }
+  dropErrand(game, id)
   return true
+}
+
+export function unwaive(game, id, key = '') {
+  const entry = game?.waived?.[id]
+  if (!entry) return false
+  if (key && Array.isArray(entry)) {
+    const next = entry.filter((x) => x !== key)
+    if (next.length === entry.length) return false
+    if (next.length) game.waived[id] = next
+    else delete game.waived[id]
+    return true
+  }
+  delete game.waived[id]
+  return true
+}
+
+export function waivedList(game, project) {
+  const prefix = 'errand:' + project + '/'
+  const rows = []
+  for (const [id, entry] of Object.entries(game?.waived || {})) {
+    if (!id.startsWith(prefix)) continue
+    const kind = id.slice(prefix.length)
+    if (!kinds[kind]) continue
+    if (entry === true) rows.push({ id, kind, key: '', label: waivedLabels[kind] })
+    else if (Array.isArray(entry))
+      for (const key of entry) rows.push({ id, kind, key, label: `${keptItemLabels[kind]} · ${key}` })
+  }
+  return rows
 }
 
 // Your attention moves before the map does. Offer the busiest project without

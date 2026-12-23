@@ -28,6 +28,7 @@ DAY = 86400
 WEEKS = 12
 IDLE_DAYS = 30
 MAX_LISTED = 12
+MAX_TRACKED = 200
 MAX_STAT = 400
 WORKERS = 8
 
@@ -200,7 +201,7 @@ def _idle(
                 "subject": b["subject"][:120],
                 "merged": b["name"] in merged,
             }
-            for b in old[:MAX_LISTED]
+            for b in old[:MAX_TRACKED]
         ],
     }
 
@@ -278,7 +279,7 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
             "count": len(files),
             "oldest": oldest,
             "newest": newest,
-            "files": sorted(files)[:MAX_LISTED],
+            "files": sorted(files)[:MAX_TRACKED],
         },
         "unsent": _unsent(path, branches),
         "idle": _idle(path, branches, _default_branch(path, names), now),
