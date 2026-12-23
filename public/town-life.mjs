@@ -56,9 +56,9 @@ export function eraFraming(n) {
 }
 
 export const VIEWPOINTS = [
-  { id: 'plaza', name: 'Square', x: 836, y: 470, zoom: 1 },
+  { id: 'plaza', name: 'Overview', x: 836, y: 470, zoom: 1 },
   { id: 'terrace', name: 'Terrace', x: 836, y: 310, zoom: 1.55 },
-  { id: 'quay', name: 'Quay', x: 836, y: 690, zoom: 1.5 },
+  { id: 'quay', name: 'Harbor', x: 836, y: 690, zoom: 1.5 },
 ]
 
 // Decide which 1–2 council advisors are physically visiting this square right now.

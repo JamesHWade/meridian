@@ -226,6 +226,7 @@ export function visitTown({
   onFocus = null,
   onCommission = null,
   onCustomize = null,
+  onMix = null,
   onNavigate = null,
   sanctuaryStart = false,
 }) {
@@ -234,12 +235,12 @@ export function visitTown({
   const local = (key, content, title, cls = '', extra = '') =>
     `<button type="button" data-town="${key}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}" ${extra}>${content}</button>`
   const head = `
-    <div class="townNav">
-      ${back ? button('back', icon('left', 20), 'townBack', '', 'Back') : ''}
-      ${button('close', icon(atSea ? 'compass' : 'map', 20) + '<span>' + (atSea ? 'Sea chart' : 'World map') + '</span>', 'townMap', '', atSea ? 'Sea chart' : 'World map')}
+    <div class="townNav townNavLeft">
+      ${back || atSea ? button(back ? 'back' : 'close', icon('left', 19), 'townBack', '', back ? 'Back' : 'Back to Sea chart') : ''}
+      ${button('world', icon('map', 18) + '<span>World map</span>', 'townMap', '', 'Return to World map')}
     </div>
     <div class="townName">${crest(id, 25)}<div><h1 id="heading" tabindex="-1" autofocus>${name}</h1><small></small></div></div>
-    <div class="townNav">
+    <div class="townNav townNavRight">
       ${local('board', icon('board', 18) + '<span>Board</span>', 'Town notice board (tasks & errands)', 'townAction')}
       ${local('craft', icon('palette', 18) + '<span>Craft</span>', 'Civic commissions & city identity', 'townAction')}
       ${local('scrapbook', icon('book', 18), 'City scrapbook (milestones built here)', 'townIcon')}
@@ -255,7 +256,10 @@ export function visitTown({
       <canvas aria-label="The city of ${name}"></canvas>
       <div class="townMist" aria-hidden="true" hidden></div>
       <div class="townLoading" role="status">Approaching ${name}…</div>
-      <div class="townStageBar frame" aria-label="Era lens and viewpoints"></div>
+      <div class="townControls" aria-label="Era preview and camera viewpoints">
+        <div class="townStageBar"></div>
+        <div class="eraNotice frame" hidden></div>
+      </div>
       <div class="arrangeBar frame" hidden></div>
       <div class="sanctuaryBar frame" hidden></div>
       <div class="townCamera frame">
@@ -320,9 +324,10 @@ export function visitTown({
     pings = [],
     hammerBeat = -1,
     eraPreview = null, // null = present day, or number (0, 1, 3, 12, 24, 36)
+    activeView = 'plaza', // 'plaza' | 'terrace' | 'quay' | ''
     openDrawer = null, // null | 'board' | 'craft' | 'mood' | 'scrapbook'
     arranging = null, // null | placeable prop id being repositioned on the plaza
-    sanctuary = !!sanctuaryStart || game.timer?.id && tasks.get(game.timer.id)?.project === id,
+    sanctuary = !!sanctuaryStart,
     timerInterval = null
 
   const activeN = () => (eraPreview === null ? visible.n : eraPreview)
@@ -357,6 +362,7 @@ export function visitTown({
   }
 
   function renderArrangeBar() {
+    root.classList.toggle('inArrange', !!arranging)
     const bar = $('.arrangeBar')
     bar.hidden = !arranging
     if (!arranging) return
@@ -370,20 +376,34 @@ export function visitTown({
   function renderStageBar() {
     const unlocked = ERAS.filter((e) => e.min <= model.n)
     const currentEra = eraFor(eraPreview === null ? model.n : eraPreview)
+    const presentEra = eraFor(model.n)
     const erasHtml =
       unlocked.length > 1
-        ? `<div class="eraGroup" role="group" aria-label="Era lens">${unlocked
-            .map((e) => {
-              const isNow = e.id === eraFor(model.n).id
-              const active = e.id === currentEra.id
-              return `<button type="button" data-era="${isNow ? 'now' : e.min}" class="${active ? 'active' : ''}" aria-pressed="${active}">${esc(e.name)}</button>`
-            })
-            .join('')}</div>`
-        : `<span class="eraSingle">${esc(currentEra.name)}</span>`
-    const viewsHtml = `<div class="viewGroup" role="group" aria-label="Viewpoints">${VIEWPOINTS.map(
-      (v) => `<button type="button" data-view="${v.id}" title="View ${esc(v.name)}">${esc(v.name)}</button>`,
-    ).join('')}</div>`
+        ? `<div class="stagePill frame" role="group" aria-label="Preview earlier development stages" title="Preview how this city looked at earlier development stages">
+            <span class="pillTag">${icon('repeat', 13)}Era</span>
+            <div class="eraGroup">${unlocked
+              .map((e) => {
+                const isNow = e.id === presentEra.id
+                const active = e.id === currentEra.id
+                return `<button type="button" data-era="${isNow ? 'now' : e.min}" class="${active ? 'active' : ''}" aria-pressed="${active}" title="${isNow ? 'Present stage (' + esc(e.name) + ')' : 'Preview ' + esc(e.name) + ' stage'}">${esc(e.name)}</button>`
+              })
+              .join('')}</div>
+          </div>`
+        : ''
+    const viewsHtml = `<div class="stagePill frame" role="group" aria-label="Camera viewpoints" title="Glide the camera to a part of the city">
+      <span class="pillTag">${icon('eye', 13)}View</span>
+      <div class="viewGroup">${VIEWPOINTS.map((v) => {
+        const active = activeView === v.id
+        return `<button type="button" data-view="${v.id}" class="${active ? 'active' : ''}" aria-pressed="${active}" title="Move camera to ${esc(v.name)}">${esc(v.name)}</button>`
+      }).join('')}</div>
+    </div>`
     $('.townStageBar').innerHTML = erasHtml + viewsHtml
+    const notice = $('.eraNotice')
+    const previewing = eraPreview !== null && currentEra.id !== presentEra.id
+    notice.hidden = !previewing
+    if (previewing) {
+      notice.innerHTML = `<span>Previewing <strong>${esc(currentEra.name)}</strong> era</span>${local('returnNow', 'Return to ' + esc(presentEra.name), 'Return to current city stage', 'small')}`
+    }
   }
 
   function renderSanctuaryBar() {
@@ -398,7 +418,8 @@ export function visitTown({
       <span class="sanctuaryClock">${icon('clock', 16)}<b>${clock}</b></span>
       <span class="sanctuaryTask">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
       ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape & mood', 'small')}
-      ${local('sanctuary', icon('collapse', 16) + '<span>Exit</span>', 'Exit focus sanctuary', 'small')}
+      ${local('sanctuary', icon('collapse', 16) + '<span>Exit zen</span>', 'Exit focus sanctuary', 'small')}
+      ${button('world', icon('map', 15) + '<span>World map</span>', 'small', '', 'Return to World map')}
     `
   }
 
@@ -1058,11 +1079,13 @@ export function visitTown({
   )
   function switchEra(val) {
     eraPreview = val === 'now' ? null : +val
+    activeView = 'plaza'
+    renderStageBar()
     const targetN = activeN()
     const framePos = eraFraming(targetN)
     const needBg = backdropFor(model.place, targetN)
     loadNamedArt([needBg]).then((loaded) => {
-      if (signal.aborted) return
+      if (signal.aborted || !images) return
       Object.assign(images, loaded)
       camera.glideTo(framePos.x, framePos.y, framePos.zoom, 480)
       renderStageBar()
@@ -1074,13 +1097,18 @@ export function visitTown({
     if (['center', 'in', 'out'].includes(key)) follow = false
     if (key === 'motion') play(paused)
     if (key === 'center') {
+      activeView = 'plaza'
+      renderStageBar()
       const f = eraFraming(activeN())
       camera.glideTo(f.x, f.y, f.zoom, 420)
     }
+    if (key === 'returnNow') return switchEra('now')
     if (key === 'in') camera.zoom(1.32)
     if (key === 'out') camera.zoom(1 / 1.32)
     if (key === 'build' && model.n) {
       eraPreview = null
+      activeView = 'plaza'
+      renderStageBar()
       camera.center()
       buildSequence(true)
       play(true)
@@ -1112,6 +1140,7 @@ export function visitTown({
       draw()
     }
     if (key === 'postcard') {
+      if (!images || !canvas.width || !canvas.height) return
       sound?.play('camera')
       const profile = cityProfile(game, id)
       exportPostcard(canvas, {
@@ -1143,6 +1172,8 @@ export function visitTown({
         const vp = VIEWPOINTS.find((v) => v.id === viewBtn.dataset.view)
         if (vp) {
           follow = false
+          activeView = vp.id
+          renderStageBar()
           sound?.play('tick')
           camera.glideTo(vp.x, vp.y, vp.zoom, 480)
         }
@@ -1186,8 +1217,10 @@ export function visitTown({
       }
       const arrangeBtn = e.target.closest('[data-arrange]')
       if (arrangeBtn) {
+        eraPreview = null
         arranging = arrangeBtn.dataset.arrange
         closeDrawer()
+        renderStageBar()
         renderArrangeBar()
         sound?.play('steer')
         camera.glideTo(836, 510, 1, 380)
@@ -1229,11 +1262,15 @@ export function visitTown({
         return
       }
       const mixBtn = e.target.closest('[data-mix]')
-      if (mixBtn && sound?.setMix) {
+      if (mixBtn && (onMix || sound?.setMix)) {
         const key = mixBtn.dataset.mix
-        const current = sound.mix?.()[key]
-        sound.setMix({ [key]: !current })
-        sound.play('tick', { done: !current })
+        if (onMix) {
+          onMix(key)
+        } else {
+          const current = sound.mix?.()[key]
+          sound.setMix({ [key]: !current })
+          sound.play('tick', { done: !current })
+        }
         renderDrawer()
         return
       }
@@ -1251,37 +1288,33 @@ export function visitTown({
     },
     { signal },
   )
+  function dismiss() {
+    if (arranging) {
+      arranging = null
+      renderArrangeBar()
+      draw()
+      return true
+    }
+    if (!manifest.hidden) {
+      hideManifest()
+      return true
+    }
+    if (openDrawer) {
+      closeDrawer()
+      return true
+    }
+    if (sanctuary) {
+      sanctuary = false
+      renderSanctuaryBar()
+      draw()
+      return true
+    }
+    return false
+  }
   root.addEventListener(
     'keydown',
     (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
-      if (e.key === 'Escape') {
-        if (arranging) {
-          e.preventDefault()
-          e.stopPropagation()
-          arranging = null
-          renderArrangeBar()
-          draw()
-          return
-        }
-        if (!manifest.hidden) {
-          e.preventDefault()
-          e.stopPropagation()
-          return hideManifest()
-        }
-        if (openDrawer) {
-          e.preventDefault()
-          e.stopPropagation()
-          return closeDrawer()
-        }
-        if (sanctuary) {
-          e.preventDefault()
-          e.stopPropagation()
-          sanctuary = false
-          renderSanctuaryBar()
-          return
-        }
-      }
       const action = { '+': 'in', '=': 'in', '-': 'out', 0: 'center' }[e.key]
       if (action) {
         e.preventDefault()
@@ -1290,7 +1323,20 @@ export function visitTown({
     },
     { signal },
   )
-  document.addEventListener('visibilitychange', () => play(!paused), { signal })
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) {
+        cancelAnimationFrame(frame)
+        frame = null
+        last = undefined
+      } else if (!paused) {
+        last = undefined
+        schedule()
+      }
+    },
+    { signal },
+  )
   motion.addEventListener('change', () => play(!motion.matches), { signal })
   timerInterval = setInterval(() => {
     if (sanctuary && !signal.aborted) renderSanctuaryBar()
@@ -1302,9 +1348,15 @@ export function visitTown({
   const startFrame = eraFraming(model.n)
   camera.center(startFrame.x, startFrame.y, startFrame.zoom)
   loadArt(model.place, model.n)
-    .then((loaded) => {
+    .then(async (loaded) => {
       if (signal.aborted) return
       images = loaded
+      const wantBg = backdropFor(model.place, activeN())
+      if (!images[wantBg]) {
+        const extra = await loadNamedArt([wantBg]).catch(() => ({}))
+        if (signal.aborted) return
+        Object.assign(images, extra)
+      }
       draw()
       $('.townLoading').remove()
       schedule()
@@ -1365,6 +1417,7 @@ export function visitTown({
       renderSanctuaryBar()
       draw()
     },
+    dismiss,
     stop() {
       controller.abort()
       clearTimeout(speechTimer)
