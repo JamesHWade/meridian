@@ -73,6 +73,16 @@ void main() {
   vec2 uv = strike(s, 0.);
   vec2 p = vec2(uv.x, uv.y * A);
   vec2 hi = vec2(1., A);
+  vec2 q = clamp(uv, 0., 1.);
+  float inside = step(0., uv.x) * step(uv.x, 1.) * step(0., uv.y) * step(uv.y, 1.);
+  vec3 paint = texture2D(land, q).rgb;
+  float stroke = texture2D(ink, q).r;
+
+  // Once the paint is dry and it is broad daylight, everything below comes to nothing.
+  if (inside * settle * day * (1. - blank) > .9999 && mist <= .002) {
+    gl_FragColor = vec4(paint, 1.);
+    return;
+  }
 
   // Old oak, and the shadow the sheet throws on it.
   float grain = fbm(vec2(p.x * 2.2, p.y * 26.) + fbm(p * 3.) * 1.4);
@@ -85,8 +95,6 @@ void main() {
   float ragged = (fbm(p * 21.) - .5) * .019 + (fbm(p * 70.) - .5) * .006;
   float sheet = box(p, vec2(-.05), hi + .05) + ragged;
   float on = 1. - smoothstep(-.0012, .0012, sheet);
-  vec2 q = clamp(uv, 0., 1.);
-  float inside = step(0., uv.x) * step(uv.x, 1.) * step(0., uv.y) * step(uv.y, 1.);
 
   if (on > 0.) {
     float cloud = fbm(p * 4.2 + 3.);
@@ -102,7 +110,7 @@ void main() {
 
     vec3 sepia = vec3(.215, .125, .07), wet = vec3(.06, .05, .085);
     float at = texture2D(order, q).r;
-    float line = texture2D(ink, q).r * inside;
+    float line = stroke * inside;
     float shown = smoothstep(at, at + .016, drawn * 1.03);
     float fresh = (1. - smoothstep(.0, .07, drawn * 1.03 - at)) * step(drawn, .999);
     float edge = box(p, vec2(0.), hi);
@@ -115,7 +123,6 @@ void main() {
     sketch = mix(sketch, word.rgb / max(word.a, .001), word.a);
 
     // Watercolour finds its own edge and leaves the most pigment there.
-    vec3 paint = texture2D(land, q).rgb;
     float reach = bloom.z - length((uv - bloom.xy) * vec2(1., A));
     float bleed = fbm(p * 17.) * .62 + fbm(p * 58.) * .38;
     vec2 creep = vec2(fbm(p * 9. + 2.), fbm(p * 9. + 31.)) - .48;
@@ -219,7 +226,8 @@ const scratch = (w, h) => Object.assign(document.createElement('canvas'), { widt
 export function createTable(canvas, art) {
   let gl
   try {
-    gl = canvas.getContext('webgl', { alpha: false, antialias: true, powerPreference: 'high-performance' })
+    const wish = { alpha: false, antialias: true, powerPreference: 'high-performance' }
+    gl = canvas.getContext('webgl2', wish) || canvas.getContext('webgl', wish)
   } catch {}
   if (!gl) return null
 
@@ -235,11 +243,19 @@ export function createTable(canvas, art) {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, alpha)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
   }
-  const texture = (source, alpha) => {
+  // Paintings are often shown smaller than they are, and shimmer without mipmaps.
+  // The first WebGL only has those for square ones.
+  const mipmaps = 'texStorage2D' in gl
+  const slant = gl.getExtension('EXT_texture_filter_anisotropic')
+  const texture = (source, alpha, painted = false) => {
     const made = gl.createTexture()
     upload(made, source, alpha)
+    if (painted && mipmaps) {
+      gl.generateMipmap(gl.TEXTURE_2D)
+      if (slant) gl.texParameterf(gl.TEXTURE_2D, slant.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(slant.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+    }
     for (const [key, value] of [
-      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+      [gl.TEXTURE_MIN_FILTER, painted && mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR],
       [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
       [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
@@ -250,25 +266,34 @@ export function createTable(canvas, art) {
 
   // Two sheets the prologue may write on: names in ink, and where the mist has
   // been swept away.
-  const letters = scratch(WIDE, HIGH)
+  const crisp = art.crisp ? 2 : 1
+  const letters = scratch(WIDE * crisp, HIGH * crisp)
   const wash = scratch(270, 162)
   const ink = { letters: letters.getContext('2d'), wash: wash.getContext('2d') }
+  ink.letters.scale(crisp, crisp)
   ink.wash.fillStyle = '#000'
   ink.wash.fillRect(0, 0, wash.width, wash.height)
   const sheets = {
-    ink: texture(art.ink),
+    ink: texture(art.ink, false, true),
     order: texture(art.order),
-    land: texture(art.land),
+    land: texture(art.land, false, true),
     letters: texture(letters, true),
     wash: texture(wash),
   }
   const stale = new Set()
-  const made = new Map()
+  // Sent ahead, because sending one takes longer than a frame and they go up on the beat.
+  const made = new Map((art.cutouts || []).map((source) => [source, texture(source, true, true)]))
 
-  let detail = 1
+  // Mist is slow to draw, parchment less so, and dry paint is nearly free. Each gets as
+  // many pixels as this machine can manage, and a slow one doesn't blur the others.
+  const LEAST = 2.6e6
+  const kinds = { mist: { room: LEAST, detail: 1 }, paper: { room: LEAST, detail: 1 }, paint: { room: LEAST, detail: 1 } }
+  const kindOf = (look) => (look.mist > 0.002 ? 'mist' : look.settle > 0.999 && look.day > 0.999 ? 'paint' : 'paper')
+  let kind = kinds.paper
   let slow = 0
+  const sharpest = () => Math.min(globalThis.devicePixelRatio || 1, 2)
   function resize(width, height) {
-    const ratio = Math.min(globalThis.devicePixelRatio || 1, 2, Math.sqrt(2.6e6 / (width * height))) * detail
+    const ratio = Math.min(sharpest(), Math.sqrt(kind.room / (width * height))) * kind.detail
     const [w, h] = [Math.max(2, Math.round(width * ratio)), Math.max(2, Math.round(height * ratio))]
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
@@ -279,9 +304,33 @@ export function createTable(canvas, art) {
   // at 30 frames a second to save its battery is not struggling.
   function pace(dt) {
     slow = dt > 0.037 ? slow + 1 : Math.max(0, slow - 0.5)
-    if (slow > 30 && detail > 0.5) {
-      detail *= 0.8
+    if (slow > 30 && kind.detail > 0.5) {
+      kind.detail *= 0.8
       slow = 0
+    }
+  }
+  // Time a few frames of each kind behind the title, and leave half of every
+  // sixtieth of a second for everybody else.
+  function rehearse(width, height) {
+    if (width * height * sharpest() ** 2 <= LEAST) return
+    const view = { x: 0.5, y: 0.45, span: 0.6, pitch: 0.6, yaw: 0 }
+    const pixel = new Uint8Array(4)
+    for (const [name, look] of Object.entries({
+      mist: { mist: 1, day: 0.3, settle: 0 },
+      paper: { mist: 0, day: 0.6, settle: 0 },
+      paint: { mist: 0, day: 1, settle: 1 },
+    })) {
+      let best = Infinity
+      for (let k = 0; k < 7; k++) {
+        const from = performance.now()
+        draw(view, { time: k, drawn: 1, frame: 1, bloom: [0.5, 0.5, 0.3, 0.45], lamp: [0.5, 0.45, 0.2, 1], ...look }, [], width, height)
+        // Reading a pixel back waits for the drawing to finish.
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+        best = Math.min(best, performance.now() - from)
+        // The first frame is always slow. If the second is too, this machine has no room.
+        if (k && best > 40) return
+      }
+      kinds[name].room = Math.max(LEAST, Math.min(16e6, (LEAST * 8) / Math.max(best, 0.1)))
     }
   }
 
@@ -294,6 +343,7 @@ export function createTable(canvas, art) {
 
   function draw(view, look, stand, width, height) {
     if (gl.isContextLost()) return
+    kind = kinds[kindOf(look)]
     resize(width, height)
     for (const name of stale) upload(sheets[name], name === 'letters' ? letters : wash, name === 'letters')
     stale.clear()
@@ -317,7 +367,8 @@ export function createTable(canvas, art) {
     if (stand.length) raise(view, look, stand, width, height)
   }
 
-  // A cutout is `art` cropped to `from`, standing on the map at `on`. The whole
+  // A cutout is `art` cropped to `from`, standing on the map at `on`. `size` is what
+  // `from` was measured on, in case the art is a larger copy. The whole
   // city shares one hinge, so its pieces still meet when the page tilts.
   function raise(view, look, stand, width, height) {
     gl.enable(gl.BLEND)
@@ -336,10 +387,10 @@ export function createTable(canvas, art) {
     const lean = (view.pitch || 0) * 0.82
     const [c, s] = [Math.cos(lean), Math.sin(lean)]
     const aspect = view.aspect ?? ASPECT
-    for (const { art: source, from, on, hinge, grow = 1, wide = grow, alpha = 1 } of stand) {
+    for (const { art: source, size, from, on, hinge, grow = 1, wide = grow, alpha = 1 } of stand) {
       if (alpha <= 0 || grow <= 0.001) continue
-      if (!made.has(source)) made.set(source, texture(source, true))
-      const [W, H] = [source.width, source.height]
+      if (!made.has(source)) made.set(source, texture(source, true, true))
+      const [W, H] = size || [source.width, source.height]
       const [x, y, w, h] = on
       const base = y + h
       const points = (shade) => {
@@ -373,6 +424,8 @@ export function createTable(canvas, art) {
   return {
     draw,
     pace,
+    rehearse,
+    crisp,
     letters: ink.letters,
     wash: ink.wash,
     touch: (name) => stale.add(name),
