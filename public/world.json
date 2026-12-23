@@ -25,7 +25,17 @@
       "audio/town.mp3",
       "audio/town-02.mp3",
       "audio/town-03.mp3"
-    ]
+    ],
+    "overture": "audio/overture.mp3",
+    "anthem": "audio/anthem.mp3"
+  },
+  "anthem": {
+    "tent": 7.5,
+    "castle": 19.5,
+    "cities": 22.5,
+    "hush": 33,
+    "golden": 35.25,
+    "end": 45
   },
   "seasons": [
     {

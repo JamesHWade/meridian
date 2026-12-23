@@ -1,0 +1,676 @@
+/* The opening. It covers the whole window, header and all. */
+.prologue {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  /* Not hidden, which can still be scrolled by moving the focus. The portraits
+     stand partly below the window. */
+  overflow: clip;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+  background: #0b0705;
+  color: #fff6de;
+  outline: none;
+  opacity: 1;
+  transition: opacity 0.85s ease;
+  user-select: none;
+  touch-action: none;
+}
+.prologue::backdrop {
+  background: #0b0705;
+}
+.prologue.leaving::backdrop,
+.prologue.gone::backdrop {
+  background: transparent;
+}
+.prologue.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+.prologue > canvas,
+.prologue .brochure,
+.prologue .cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.prologue [hidden] {
+  display: none !important;
+}
+.prologue .table {
+  opacity: 0;
+  transition: opacity 1.4s;
+}
+.prologue.ready .table {
+  opacity: 1;
+}
+.prologue .air {
+  pointer-events: none;
+}
+.prologue .plainMap {
+  position: absolute;
+}
+.prologue[data-scene='sweep'] {
+  cursor: none;
+}
+
+/* Title card. */
+.prologue .cover {
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 46%, #0a0503b0, #0a050366 46%, #0a050300 72%);
+  transition:
+    opacity 0.7s 0.15s,
+    transform 0.9s 0.1s cubic-bezier(0.5, 0, 0.8, 0.4);
+}
+.prologue .needleBox {
+  width: clamp(104px, 19vh, 178px);
+  filter: drop-shadow(0 14px 22px #000b);
+  animation: prologue-coverIn 1.2s both cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+.prologue .needleBox svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.prologue .needle {
+  transform-origin: 40px 40px;
+  transition: transform 0.7s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.prologue .cover h1 {
+  margin: 10px 0 0;
+  overflow: visible; /* The page's headings scroll, and a scrollable one takes the focus. */
+  padding-left: 0.2em;
+  font: 700 clamp(44px, 9.4vmin, 104px) / 1 var(--serif);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(180deg, #fffbd9 12%, #ffe39c 48%, #d3933c 86%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  filter: drop-shadow(0 3px 0 #3a1d08) drop-shadow(0 10px 22px #000c);
+  animation: prologue-coverIn 1.2s 0.12s both cubic-bezier(0.2, 0.9, 0.3, 1.06);
+}
+.prologue .cover p {
+  font: 600 clamp(16px, 2.3vmin, 23px) / 1.3 var(--serif);
+  letter-spacing: 0.05em;
+  color: #f3e1b5;
+  text-shadow: 0 2px 10px #000;
+  animation: prologue-coverIn 1.2s 0.24s both;
+}
+.prologue .starts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  margin: 24px 0 12px;
+  animation: prologue-coverIn 1.2s 0.36s both;
+}
+.prologue .starts .gold {
+  min-width: 236px;
+  min-height: 54px;
+  padding: 13px 34px;
+  font: 700 20px var(--serif);
+  letter-spacing: 0.06em;
+}
+.prologue .starts .text {
+  padding: 6px 12px;
+  color: #e8d3a4;
+}
+.prologue .cover small {
+  color: #cdb98d;
+  font-size: 14px;
+  text-shadow: 0 1px 6px #000;
+  animation: prologue-coverIn 1.2s 0.5s both;
+}
+@keyframes prologue-coverIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+.prologue.begun .cover {
+  opacity: 0;
+  transform: scale(1.16);
+  pointer-events: none;
+}
+.prologue.begun .needle {
+  transform: rotate(1260deg) !important;
+  transition: transform 1s cubic-bezier(0.5, 0, 0.9, 0.5);
+}
+
+/* Two dark bars come in for the story and leave with it. */
+.prologue .bar {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: linear-gradient(180deg, #080403, #080403 62%, #08040300);
+  transition: transform 1.1s cubic-bezier(0.3, 0, 0.2, 1);
+  transform: translateY(-101%);
+  pointer-events: none;
+}
+.prologue .bar.top {
+  top: 0;
+}
+.prologue .bar.low {
+  bottom: 0;
+  height: 24vh;
+  background: linear-gradient(0deg, #080403f2, #080403c4 40%, #08040300);
+  transform: translateY(101%);
+}
+.prologue.begun:not(.leaving) .bar {
+  transform: none;
+}
+
+/* Everybody stands in the wings. The puppets come and go inside their canvas, see
+   draw() in prologue-cast.mjs. Without them a still portrait steps in. */
+.prologue .teller {
+  position: absolute;
+  z-index: 3;
+  inset: auto 0 0;
+  height: 24vh;
+  pointer-events: none;
+}
+.prologue .who {
+  position: absolute;
+  --wide: min(51vh, 32vw);
+  bottom: calc(var(--wide) * -0.19);
+  width: var(--wide);
+  aspect-ratio: 1;
+  filter: brightness(var(--lit, 1)) drop-shadow(0 6px 16px #000a);
+}
+/* Antlers take up half of Hartley, so he stands closer. */
+.prologue .who.left {
+  --wide: min(60vh, 37vw);
+  left: max(-3vw, calc(50vw - 94vh));
+}
+.prologue .who.right {
+  right: max(-1vw, calc(50vw - 92vh));
+}
+.prologue .who :is(img, canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+/* The puppet has room around it to lean into. See PAD in puppet.mjs. */
+.prologue .who canvas {
+  display: none;
+  inset: auto auto -13.557% -13.557%;
+  width: 127.113%;
+}
+.prologue .who.acting canvas {
+  display: block;
+}
+.prologue .who.acting img {
+  display: none;
+}
+.prologue .who img {
+  opacity: 0;
+  transform-origin: 50% 100%;
+  transition: opacity 0.22s;
+}
+.prologue .who.on img {
+  opacity: 1;
+}
+.prologue .who.right img {
+  transform: scaleX(-1);
+}
+/* These two already look at you. */
+.prologue .who:is(.burnt, .shrug) img {
+  transform: none;
+}
+.prologue .who:is(.ashlar, .mason) img {
+  transform: scale(0.86);
+}
+.prologue .line {
+  position: absolute;
+  bottom: 4.6vh;
+  left: 50%;
+  width: min(720px, 41vw, 82vh);
+  translate: -50% 0;
+  opacity: 0;
+  font-size: clamp(18px, 3.05vh, 30px);
+  line-height: 1.32;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow:
+    0 2px 4px #000,
+    0 0 18px #000c;
+  transition: opacity 0.2s;
+}
+.prologue .line.on {
+  opacity: 1;
+}
+/* Between the two of them, and a little away from whoever is talking. */
+.prologue .line.left {
+  left: 53%;
+}
+.prologue .line.right {
+  left: 50%;
+}
+.prologue .line b {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--gold);
+  font: 700 0.66em var(--serif);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.prologue .line small {
+  margin-left: 0.35em;
+  color: #f3e1b5;
+  font: 600 0.92em var(--serif);
+  letter-spacing: 0.05em;
+  text-transform: none;
+}
+.prologue .line small::before {
+  content: '·';
+  margin-right: 0.45em;
+}
+.prologue .line i {
+  display: inline-block;
+  font-style: normal;
+  animation: prologue-say 0.26s var(--at) both ease-out;
+}
+@keyframes prologue-say {
+  from {
+    opacity: 0;
+    transform: translateY(0.32em);
+  }
+}
+
+/* The lamp. */
+.prologue .lampHint {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 5vh;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  font: 700 clamp(19px, 3vh, 28px) var(--serif);
+  color: var(--bright);
+  text-align: center;
+  text-shadow: 0 2px 10px #000;
+  animation: prologue-coverIn 0.8s 0.3s both;
+}
+.prologue .lampHint button {
+  cursor: pointer;
+  padding: 7px 15px;
+  border: 1px solid #d5b06a80;
+  border-radius: 4px;
+  background: #160d08b8;
+  color: #f3e1b5;
+  font: 600 15px Source, sans-serif;
+  opacity: 0;
+  animation: prologue-coverIn 0.8s 4s forwards;
+}
+.prologue .lampHint button:focus-visible {
+  opacity: 1;
+}
+
+/* The brochure. */
+.prologue .brochure {
+  z-index: 2;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: #ffe9b0;
+  transform-origin: 34% 120%;
+}
+.prologue .brochure .view {
+  position: absolute;
+  inset: 0;
+}
+.prologue .brochure img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 40%;
+}
+.prologue .brochure.on {
+  opacity: 1;
+  transition: opacity 0.28s;
+}
+.prologue .brochure.on .view {
+  animation: prologue-drift 13s linear both;
+}
+@keyframes prologue-drift {
+  from {
+    transform: scale(1.22) translate(-3.5%, 3%);
+  }
+  to {
+    transform: scale(1.04) translate(1%, -0.5%);
+  }
+}
+.prologue .brochure.on::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff3cc;
+  animation: prologue-flash 1.5s ease-out both;
+}
+@keyframes prologue-flash {
+  to {
+    opacity: 0;
+  }
+}
+.prologue .sunbeams {
+  position: absolute;
+  inset: -40%;
+  background: repeating-conic-gradient(from 0deg at 50% 38%, #fff2bd52 0 3deg, #fff2bd00 7deg 15deg, #fff2bd30 18deg 19deg, #fff2bd00 24deg);
+  mask: radial-gradient(circle at 50% 38%, #000 6%, #0000 46%);
+  mix-blend-mode: soft-light;
+  animation: prologue-wheel 90s linear infinite;
+}
+@keyframes prologue-wheel {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.prologue .mark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4vh;
+  padding-bottom: 15vh;
+  background: radial-gradient(ellipse at 50% 42%, #2a120696, #2a120600 62%);
+  opacity: 0;
+}
+.prologue .brochure.titled .mark {
+  opacity: 1;
+  transition: opacity 0.7s;
+}
+.prologue .mark b {
+  padding-left: 0.18em;
+  font: 700 clamp(46px, 14vmin, 168px) / 1 var(--serif);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: transparent;
+  background:
+    linear-gradient(105deg, #fff0 42%, #fff 50%, #fff0 58%) 160% 0 / 260% 100% no-repeat,
+    linear-gradient(180deg, #fffde2 8%, #ffe59d 46%, #dc9a3f 88%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  filter: drop-shadow(0 3px 0 #5a2d0c) drop-shadow(0 14px 26px #2a0f00b0);
+}
+.prologue .brochure.titled .mark b {
+  animation:
+    prologue-strike 0.95s cubic-bezier(0.16, 1, 0.3, 1),
+    prologue-gleam 2.2s 0.7s ease-in-out both;
+}
+@keyframes prologue-strike {
+  from {
+    letter-spacing: 0.62em;
+    scale: 1.18;
+  }
+}
+@keyframes prologue-gleam {
+  to {
+    background-position:
+      -70% 0,
+      0 0;
+  }
+}
+.prologue .mark i {
+  font: 600 clamp(17px, 3.1vmin, 33px) var(--serif);
+  letter-spacing: 0.05em;
+  color: #fff3cf;
+  text-shadow:
+    0 2px 3px #4a2206,
+    0 0 22px #2a0f00;
+}
+/* It was a postcard all along. */
+.prologue .brochure.dropped {
+  overflow: visible;
+  box-shadow:
+    0 0 0 18px #fdf6e3,
+    0 30px 80px #0009;
+  animation: prologue-dropped 1s cubic-bezier(0.55, 0, 0.85, 0.45) both;
+}
+.prologue .brochure.dropped .view,
+.prologue .brochure.dropped .sunbeams {
+  overflow: hidden;
+  clip-path: inset(0);
+  inset: 0;
+}
+@keyframes prologue-dropped {
+  26% {
+    transform: scale(0.72) rotate(-4deg);
+  }
+  42% {
+    transform: scale(0.7) rotate(-2.5deg);
+  }
+  100% {
+    transform: translateY(150vh) scale(0.66) rotate(19deg);
+  }
+}
+
+/* Six places to begin. */
+.prologue .plots {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.prologue .plot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  gap: 0;
+}
+.prologue .plot .pole,
+.prologue .plot .nameplate {
+  position: absolute;
+  animation: prologue-plotIn 0.5s calc(var(--n) * 90ms + 0.15s) both cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.prologue .plot .pole {
+  bottom: -6%;
+  left: 0;
+  translate: -20% 0;
+  width: clamp(24px, min(6.4vh, 6.2vw), 60px);
+  transform-origin: 20% 100%;
+  transition: transform 0.25s cubic-bezier(0.2, 1.8, 0.4, 1);
+  filter: drop-shadow(3px 4px 3px #0005);
+}
+.prologue .plot svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.prologue .plot .cloth {
+  transform-origin: 14px 26px;
+  animation: prologue-ripple 2.6s calc(var(--n) * -0.7s) ease-in-out infinite alternate;
+}
+@keyframes prologue-ripple {
+  from {
+    transform: skewY(-5deg) scaleX(0.94);
+  }
+  to {
+    transform: skewY(6deg) scaleX(1.03);
+  }
+}
+@keyframes prologue-plotIn {
+  from {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+.prologue .plot .nameplate {
+  top: 7px;
+  left: 0;
+  translate: -50% 0;
+  padding: 7px 15px;
+  border: 1px solid #d8b36c;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #17303fee, #0c1b28f2);
+  box-shadow: 0 3px 10px #0008;
+  color: #fff2cf;
+  font: 700 clamp(13px, 2vh, 18px) var(--serif);
+  white-space: nowrap;
+}
+.prologue .plot:hover .pole,
+.prologue .plot:focus-visible .pole {
+  transform: scale(1.22) rotate(-3deg);
+}
+.prologue .plot:hover .nameplate,
+.prologue .plot:focus-visible .nameplate {
+  background: var(--gild);
+  color: #2b1a08;
+}
+.prologue .plot:focus-visible {
+  outline: none;
+}
+.prologue .plot:focus-visible .nameplate {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.prologue .settled {
+  pointer-events: none;
+}
+.prologue .settled .plot:not(.planted),
+.prologue .settled .rather {
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.prologue .planted .pole {
+  animation: prologue-planted 0.55s cubic-bezier(0.3, 0, 0.3, 1) both;
+}
+@keyframes prologue-planted {
+  0% {
+    transform: scale(1.22);
+  }
+  45% {
+    transform: translateY(-46px) scale(1.5) rotate(-7deg);
+  }
+  72% {
+    transform: translateY(5px) scale(1.5, 1.34);
+  }
+  100% {
+    transform: scale(1.45);
+  }
+}
+.prologue .rather {
+  position: absolute;
+  top: 5vh;
+  left: 50%;
+  translate: -50% 0;
+}
+.prologue .rather button {
+  padding: 9px 18px;
+  border: 1px solid #d5b06a80;
+  border-radius: 4px;
+  background: #0c1b28d9;
+  color: #f7e6bb;
+}
+
+.prologue .skipIt {
+  position: absolute;
+  z-index: 6;
+  top: max(16px, env(safe-area-inset-top));
+  right: 20px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid #d5b06a5c;
+  border-radius: 4px;
+  background: #160d0899;
+  color: #f0dcae;
+  cursor: pointer;
+}
+.prologue .onward {
+  display: none;
+}
+.prologue:is([data-scene='choose'], [data-scene='home']) .skipIt {
+  display: none;
+}
+
+/* The map keeps its own furniture back until the story is over. */
+#top,
+#hud {
+  transition:
+    transform 0.9s cubic-bezier(0.2, 0.9, 0.3, 1),
+    opacity 0.7s;
+}
+.inPrologue #top {
+  transform: translateY(-110%);
+}
+.inPrologue #hud,
+.inPrologue #towns {
+  opacity: 0;
+}
+#towns {
+  transition: opacity 0.7s;
+}
+
+@media (max-width: 680px) {
+  .prologue .who,
+  .prologue .who.left {
+    --wide: min(56vw, 30vh);
+    bottom: 14vh;
+  }
+  /* Here the portrait ends above the caption instead of below the window. */
+  .prologue .who img {
+    mask-image: linear-gradient(#000 84%, #0000);
+  }
+  .prologue .who canvas {
+    mask-image: linear-gradient(#000 76%, #0000 89%);
+  }
+  .prologue .line.on {
+    left: 50%;
+    bottom: 3vh;
+    width: 90vw;
+    min-height: 11vh;
+    font-size: 18px;
+  }
+  .prologue .bar.low {
+    height: 34vh;
+  }
+  .prologue .plot .nameplate {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    white-space: normal;
+    max-width: 104px;
+    width: max-content;
+    line-height: 1.15;
+  }
+}
+
+/* Without motion the story becomes pages, turned by hand. */
+.prologue.still .onward {
+  position: absolute;
+  z-index: 4;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+}
+.prologue.still:is([data-scene='chart'], [data-scene='ideas'], [data-scene='mist'], [data-scene='rise'], [data-scene='yours']) .onward {
+  display: inline-flex;
+}
+.prologue.still .lampHint button {
+  opacity: 1;
+}
+.prologue.still .brochure.dropped {
+  display: none;
+}

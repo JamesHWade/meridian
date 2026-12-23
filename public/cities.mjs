@@ -78,7 +78,7 @@ export const sheetOf = (place) => art(place)?.url
 
 // A finished stage hides everything it was built over. Until then, new
 // districts stand among the old ones.
-function standing(pieces, n) {
+export function standing(pieces, n) {
   const up = pieces.filter(([at]) => at <= n)
   const whole = (rank) => up.some((p) => p[1] === rank) && !pieces.some((p) => p[1] === rank && p[0] > n)
   const floor = Math.max(0, ...[1, 2, 3, 4].filter(whole))

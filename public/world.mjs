@@ -128,6 +128,7 @@ export function compileWorld(data) {
             Object.entries(data.music).map(([k, v]) => [k, Array.isArray(v) ? [...v] : [v]]),
           )
         : {},
+    anthem: data.anthem || {},
     sea: data.sea,
     islands: data.sea.islands,
     fare: data.sea.fare,
@@ -146,6 +147,7 @@ export const {
   vehicles,
   festivals,
   musicTracks,
+  anthem,
   sea,
   islands,
   fare,

@@ -33,6 +33,61 @@ The script extracts audio (including from `.mp4` downloads via `-vn`), trims dea
 
 ---
 
+## The opening
+
+The film that opens a new game has two pieces of music. The ones in `public/audio/` now are stand-ins, written in `prologue/score.py` and played by a sound bank. Replacing them takes two prompts and no code.
+
+| File | Where it plays | What it has to do |
+| --- | --- | --- |
+| `overture.mp3` | Ink, ideas and mist, for as long as the player takes | Loop quietly. It is muffled when the mist comes in and opens up as the lamp clears it |
+| `anthem.mp3` | From the moment the mist lifts to the title | Play once, about 45 seconds. The cities go up in time with it |
+
+1. In the Gemini App choose **Instrumental**. Attach `trailer/stems/score.wav` for the tune and the board named with each prompt for the picture.
+2. Make three or four takes of the anthem and keep the one with the best stop before the finish. It matters more than the exact timing.
+3. Save the takes you like as `.private/music-raw/overture.mp3` and `.private/music-raw/anthem.mp3`.
+4. Master them, then let the game find the big moments in your recording:
+
+```sh
+python3 master_music.py overture anthem --sync-world
+python3 prologue/marks.py --write
+```
+
+5. Open [#prologue](http://127.0.0.1:7842/#prologue) and watch it with the sound on.
+
+The anthem gets one volume change from end to end and no crossfade, so its silence stays silent. `marks.py` listens for the landmarks below and writes them to `"anthem"` in `public/world.json`. The story then stretches to fit, so a take that reaches the castle at 24 seconds is as good as one that gets there at 19.5. If a picture lands early or late, change that number by hand.
+
+The cast talk over both pieces, and the game turns the music down under them. A take much quicker than the stand-in leaves them short of time, and `node --test prologue.test.mjs` names any line that no longer fits.
+
+| Mark | In the stand-in | On screen |
+| --- | --- | --- |
+| (start) | 0:00 | Colour floods the map. The music starts on the first beat |
+| `tent` | 0:07.5 | One tent goes up in an enormous meadow. Then a village, a town and scaffolding |
+| `castle` | 0:19.5 | The castle stands up. The biggest chord so far |
+| `cities` | 0:22.5 | Five more cities, one every bar, then balloons, a ship and the wonders |
+| `hush` | 0:33 | “Not one of them has ever caught fire.” Silence. The singed fox says “Once.” |
+| `golden` | 0:35.25 | The golden age and the title, everyone playing |
+| `end` | 0:45 | The last chord has rung. The picture turns out to be a postcard and falls off the wall |
+
+### `public/audio/overture.mp3` — Ink and mist
+
+*Attach `trailer/stems/score.wav` and `prologue/board-overture.jpg`.*
+
+> Purely instrumental opening music for a cozy fantasy strategy game, about 90 seconds long. A mapmaker inks a coastline by candlelight on a wooden table at night. Slow, hushed 6/8 in D major, with a fragment of the folk melody from the attached reference that starts, stops to think and starts again, like a pen lifting from the page. Solo Celtic harp and soft felt piano, a breathy low wooden flute, one warm cello underneath, a single celesta note here and there. Curious, intimate and a little amused, as if somebody is about to tell you a very good story. Plenty of silence between phrases. No vocals, no choir, no drums or percussion of any kind, no swells and no climax. Keep it quiet and even from start to finish, and end on an open D-major chord that leads back to the beginning so it loops seamlessly.
+
+If it feels too sleepy, follow up with: *"Keep the same quiet dynamics, but give the harp a little more forward motion and one playful grace note in each phrase."*
+
+### `public/audio/anthem.mp3` — Tent to golden age
+
+*Attach `trailer/stems/score.wav` and `prologue/board-anthem.jpg`.*
+
+> Purely instrumental main title for a cozy fantasy strategy game, about 45 seconds long, in D major, 6/8 at 80 dotted-quarter beats per minute. It is a proud, sunlit, joyful fanfare built on the folk jig in the attached reference, in the spirit of a classic Civilization opening with a storybook sense of humor. Begin on the very first beat with no intro. 0:00–0:07: warm strings and harp bloom like sunrise. 0:07: everything drops away to one tiny, very proud glockenspiel note and light pizzicato. 0:08–0:19: the jig starts small on flute, lute and pizzicato strings and gains players every few bars, then snare and timpani lean in. 0:19: the biggest chord so far, full orchestra with horns, cymbal and wordless choir. 0:19–0:33: the melody at full stride in brass and strings, a new color joining every bar. 0:33: an abrupt, complete stop for two seconds, a comic held breath with only two dry pizzicato plucks. 0:35: the whole orchestra and choir return in glory, louder and wider than before, for a broad final statement of the theme. 0:41–0:45: one long, ringing D-major chord with a timpani roll and a clean final hit. No lyrics, no sung words, no electronic drums, no dark or menacing trailer sounds, no fade-out.
+
+Useful follow-ups:
+
+- *"Make the stop at 0:33 total silence for two full seconds before the finale."*
+- *"Start smaller after 0:07 so the arrival at 0:19 feels twice as big."*
+- *"End with a clean final chord instead of a fade."*
+
 ## Prompts
 
 ### `public/audio/crownlands.mp3` — The Crownlands

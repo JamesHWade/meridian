@@ -255,6 +255,16 @@ Meridian remembers the identities of completions seen in this browser, separatel
 - **Let detail emerge from a simple action.** The [Townscaper development interview](https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making) describes how simple inputs produce varied architecture. In Meridian, terrain determines the building sites, and existing work determines how they develop.
 - **Keep the player in control.** [Ryan, Rigby and Przybylski’s research on motivation in games](https://selfdeterminationtheory.org/SDT/documents/2006_RyanRigbyPrzybylski_MandE.pdf) associates autonomy and competence with enjoyment. Meridian makes progress visible, keeps the tour optional and leaves cities standing during quiet weeks. Mist marks a neglected project without taking anything away, and resting a project is always an option.
 
+## Watch the opening
+
+A new game starts with a short film you can put your hands in. It is dark until Maud, the lamplighter, brings a lamp. Tolliver inks the map by it while Hartley narrates over him. Your own projects are lettered onto the map, Maud lights a lamp for each one, and Ashlar, the master builder, asks where to start. Before anyone can answer, Tuesday arrives as a bank of mist. Maud lends you her own lamp to sweep it away, and Ashlar's terms are simple: you finish things and she builds things. What follows is the brochure. Then the map is yours, and where you plant the flag is where Ashlar starts.
+
+It takes about two minutes. Click, or press **Space**, to move along to the next line. **Esc** skips the rest. To see it again, choose **Settings → How to play → Watch the opening** or open [#prologue](http://127.0.0.1:7842/#prologue). A replay changes nothing in your game, and any city you have already built stays standing when the brochure folds away.
+
+**Begin** turns the sound on, voices included, and **Begin without sound** leaves it off. On a new game this sets the sound switch, too. With reduced motion enabled, the story becomes pages you turn yourself. Without WebGL, it skips to the brochure.
+
+The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others. Each one is [voiced and lip-synced](VOICES.md), so changing the words means recording them again. The music has [a brief of its own](MUSIC.md#the-opening).
+
 ## Your first turn
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
