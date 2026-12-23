@@ -11,8 +11,8 @@ const lane = (fields) => handoff({ source: 'github', title: 'Add an export', ...
 function setup(fields = {}) {
   const inventory = {
     projects: [
-      { id: 'port', name: 'Port', path: 'atelier/port', repo: 'owner/port' },
-      { id: 'cove', name: 'Cove', path: 'atelier/cove' },
+      { id: 'port', name: 'Port', path: 'lab/port', repo: 'owner/port' },
+      { id: 'cove', name: 'Cove', path: 'lab/cove' },
     ],
     tasks: ['1', '2', '3'].map((n) => ({
       id: 'gh:owner/port#' + n,

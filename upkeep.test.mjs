@@ -67,20 +67,20 @@ test('a tidy city posts nothing, and work in progress is left alone', () => {
 })
 
 test('loose files pay once, when the tree is clean, even if you edit them first', () => {
-  const r = realm({ rill: tidy({ loose: { count: 23, oldest: sec(8), newest: sec(5), files: ['a.md'] } }) })
-  assert.deepEqual(r.look().posted, ['errand:rill/loose'])
-  const t = r.tasks().get('errand:rill/loose')
+  const r = realm({ brook: tidy({ loose: { count: 23, oldest: sec(8), newest: sec(5), files: ['a.md'] } }) })
+  assert.deepEqual(r.look().posted, ['errand:brook/loose'])
+  const t = r.tasks().get('errand:brook/loose')
   assert.equal(t.title, 'Commit or clear 23 changes')
   assert.equal(t.bounty, 16)
   assert.equal(G.complete(r.game, t), false, 'nobody can tick an errand off by hand')
 
   // Picking the work back up is not finishing it.
-  r.survey.cities.rill.loose = { count: 23, oldest: sec(8), newest: sec(-0.1), files: ['a.md'] }
+  r.survey.cities.brook.loose = { count: 23, oldest: sec(8), newest: sec(-0.1), files: ['a.md'] }
   const later = NOW + DAY / 10
   assert.equal(r.look(later).cleared.length, 0)
-  assert.ok(r.game.errands['errand:rill/loose'])
+  assert.ok(r.game.errands['errand:brook/loose'])
 
-  r.survey.cities.rill.loose = { count: 0, oldest: 0, newest: 0, files: [] }
+  r.survey.cities.brook.loose = { count: 0, oldest: 0, newest: 0, files: [] }
   const { cleared } = r.look(later + 1000)
   assert.equal(cleared.length, 1)
   assert.equal(cleared[0].title, 'Put away 23 changes')
@@ -90,37 +90,37 @@ test('loose files pay once, when the tree is clean, even if you edit them first'
 })
 
 test('new work does not hide that the old work was committed', () => {
-  const r = realm({ rill: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
+  const r = realm({ brook: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
   r.look()
   const later = NOW + DAY
-  Object.assign(r.survey.cities.rill, {
+  Object.assign(r.survey.cities.brook, {
     last: sec(0, NOW + DAY / 2),
     loose: { count: 2, oldest: sec(0, NOW + DAY / 2), newest: sec(0, later), files: [] },
   })
   assert.equal(r.look(later).cleared.length, 1)
   // Touching every file without a commit is not enough.
-  const s = realm({ rill: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
+  const s = realm({ brook: tidy({ loose: { count: 5, oldest: sec(8), newest: sec(5), files: [] } }) })
   s.look()
-  s.survey.cities.rill.loose = { count: 5, oldest: sec(0, NOW + DAY / 2), newest: sec(0, later), files: [] }
+  s.survey.cities.brook.loose = { count: 5, oldest: sec(0, NOW + DAY / 2), newest: sec(0, later), files: [] }
   assert.equal(s.look(later).cleared.length, 0)
 })
 
 test('silence brings the mist, and a commit lifts it for a bounty that grew', () => {
-  const r = realm({ suppose: tidy({ last: sec(102), mine: sec(102) }), graft: tidy({ last: sec(45) }) })
-  assert.equal(r.lights().get('suppose').stage, 'misted')
-  assert.equal(r.lights().get('graft').stage, 'fading')
+  const r = realm({ pebble: tidy({ last: sec(102), mine: sec(102) }), moth: tidy({ last: sec(45) }) })
+  assert.equal(r.lights().get('pebble').stage, 'misted')
+  assert.equal(r.lights().get('moth').stage, 'fading')
   assert.deepEqual(realmLight(r.game, r.lights()), { awake: 2, lit: 0 })
   r.look()
-  const t = r.tasks().get('errand:suppose/quiet')
+  const t = r.tasks().get('errand:pebble/quiet')
   assert.equal(t.notes, 'No sign of you for 102 days. The mist came in behind you.')
-  assert.ok(t.bounty > r.tasks().get('errand:graft/quiet').bounty)
-  r.survey.cities.suppose.last = sec(0, NOW + DAY)
+  assert.ok(t.bounty > r.tasks().get('errand:moth/quiet').bounty)
+  r.survey.cities.pebble.last = sec(0, NOW + DAY)
   const { cleared } = r.look(NOW + DAY)
   assert.deepEqual(
     cleared.map((e) => [e.project, e.errand, e.gold]),
-    [['suppose', 'quiet', t.bounty]],
+    [['pebble', 'quiet', t.bounty]],
   )
-  assert.equal(r.lights(NOW + DAY).get('suppose').stage, 'lit')
+  assert.equal(r.lights(NOW + DAY).get('pebble').stage, 'lit')
 })
 
 test('clearing an old errand counts as a visit, but only pulling does not', () => {
@@ -138,15 +138,15 @@ test('clearing an old errand counts as a visit, but only pulling does not', () =
 })
 
 test('old branches come five at a time, and only again after the turn ends', () => {
-  const r = realm({ tempest: tidy({ idle: { count: 54, since: sec(300), branches: [] } }) })
+  const r = realm({ saltmarsh: tidy({ idle: { count: 54, since: sec(300), branches: [] } }) })
   r.look()
-  const id = 'errand:tempest/idle'
+  const id = 'errand:saltmarsh/idle'
   assert.equal(r.tasks().get(id).title, 'Finish or delete 5 old branches')
-  r.survey.cities.tempest.idle = { count: 51, since: sec(200), branches: [] }
+  r.survey.cities.saltmarsh.idle = { count: 51, since: sec(200), branches: [] }
   assert.equal(r.look(NOW + 1000).cleared.length, 0)
   assert.equal(r.tasks().get(id).hint, '2 of 5 to go')
   assert.match(r.tasks().get(id).clears, /^No more than 49 branches have/)
-  r.survey.cities.tempest.idle = { count: 40, since: sec(200), branches: [] }
+  r.survey.cities.saltmarsh.idle = { count: 40, since: sec(200), branches: [] }
   assert.equal(r.look(NOW + 2000).cleared.length, 1)
   assert.deepEqual(r.look(NOW + 3000).posted, [])
   G.endTurn(r.game, r.tasks(), '', r.lights())
@@ -199,20 +199,20 @@ test('only cities on the map post errands', () => {
 
 test('someone else’s repository rests until you have worked in it', () => {
   const projects = new Map([
-    ['ragnar', { id: 'ragnar', repo: 'tidyverse/ragnar' }],
-    ['ellmer', { id: 'ellmer', repo: 'tidyverse/ellmer' }],
+    ['bramble', { id: 'bramble', repo: 'tidyverse/bramble' }],
+    ['thistle', { id: 'thistle', repo: 'tidyverse/thistle' }],
     ['mine', { id: 'mine', repo: 'player/mine' }],
     ['idea', { id: 'idea', founded: NOW - 3 * DAY }],
   ])
   const survey = {
-    cities: { ragnar: tidy({ mine: 0 }), ellmer: tidy({ mine: sec(12) }), mine: tidy({ mine: 0 }) },
+    cities: { bramble: tidy({ mine: 0 }), thistle: tidy({ mine: sec(12) }), mine: tidy({ mine: 0 }) },
   }
   const seen = lights({ history: [] }, survey, projects, 'Player', NOW)
   assert.deepEqual(
     [...seen].map(([id, l]) => [id, l.stage, l.days]),
     [
-      ['ragnar', 'resting', null],
-      ['ellmer', 'lit', 12],
+      ['bramble', 'resting', null],
+      ['thistle', 'lit', 12],
       ['mine', 'lit', 1],
       ['idea', 'lit', 3],
     ],
@@ -347,7 +347,7 @@ test('every kind of errand can show its evidence and says how it clears', () => 
 test('keeping remaining old branches after real cleanup pays once and never returns for them', () => {
   const b = (name, daysAgo, merged = false) => ({ name, at: sec(daysAgo), subject: name, merged })
   const r = realm({
-    kilnhouse: tidy({
+    inkwell: tidy({
       idle: {
         count: 4,
         since: sec(90),
@@ -355,10 +355,10 @@ test('keeping remaining old branches after real cleanup pays once and never retu
       },
     }),
   })
-  const id = 'errand:kilnhouse/idle'
+  const id = 'errand:inkwell/idle'
   assert.deepEqual(r.look().posted, [id])
   // Agent deletes the 2 merged branches and leaves the 2 intentional ones.
-  r.survey.cities.kilnhouse.idle = {
+  r.survey.cities.inkwell.idle = {
     count: 2,
     since: sec(70),
     branches: [b('release/v1', 70), b('wip/idea', 60)],
@@ -384,7 +384,7 @@ test('keeping remaining old branches after real cleanup pays once and never retu
   assert.equal(r.game.errands[id], undefined)
 
   // A brand-new branch going stale later posts ONLY for that branch.
-  r.survey.cities.kilnhouse.idle = {
+  r.survey.cities.inkwell.idle = {
     count: 3,
     since: sec(70),
     branches: [b('release/v1', 70), b('wip/idea', 60), b('feat/new-stale', 35)],
@@ -392,12 +392,12 @@ test('keeping remaining old branches after real cleanup pays once and never retu
   assert.deepEqual(r.look(NOW + 4000).posted, [id])
   assert.equal(r.tasks().get(id).title, 'Finish or delete 1 old branch')
   assert.deepEqual(
-    evidenceItems('idle', r.survey.cities.kilnhouse, NOW + 4000, keptOf(r.game, id)).items.map((x) => x.key),
+    evidenceItems('idle', r.survey.cities.inkwell, NOW + 4000, keptOf(r.game, id)).items.map((x) => x.key),
     ['feat/new-stale'],
   )
 
   // Deleting a kept branch from Git prunes it from the kept list automatically.
-  r.survey.cities.kilnhouse.idle = {
+  r.survey.cities.inkwell.idle = {
     count: 2,
     since: sec(60),
     branches: [b('wip/idea', 60), b('feat/new-stale', 35)],

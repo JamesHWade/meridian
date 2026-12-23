@@ -5,7 +5,7 @@ import { button, esc } from './public/dom.mjs'
 
 const DAY = 86400000
 const now = Date.parse('2026-12-22T12:00:00Z')
-const port = { id: 'port', name: 'Port', path: 'atelier/port', repo: 'owner/port' }
+const port = { id: 'port', name: 'Port', path: 'lab/port', repo: 'owner/port' }
 const answers = { goal: 'Clerks book berths', next: 'v0.4', proof: 'Complete when booked', later: 'Tides' }
 const road = (fields = {}) => ({
   path: 'docs/roadmap.md', section: '', parts: answers, links: ['owner/port#12', '.scratch/ledger'],

@@ -204,7 +204,7 @@ Existing saves keep their gold, wonders, levels and discoveries. City-days and d
 
 ## Walk the streets
 
-Select the land or skyline above any city name—or choose **Visit clearing / camp / village / city** in its task panel—to step inside at every development stage. Try [Heron](http://127.0.0.1:7842/#city/heron), [Kilnhouse](http://127.0.0.1:7842/#city/kilnhouse) and [Millrace](http://127.0.0.1:7842/#city/millrace). The nameplate on the map still opens tasks directly.
+Select the land or skyline above any city name—or choose **Visit clearing / camp / village / city** in its task panel—to step inside at every development stage. To go straight to one, add its folder name to the address, as in `http://127.0.0.1:7842/#city/my-project`. The nameplate on the map still opens tasks directly.
 
 - Every city has distinct close-up views as it grows: an open wildflower clearing with surveyor stakes (`0`), a lantern-lit frontier campfire (`1–2`), a timber hamlet (`3–11`), a royal cobblestone market square with rising scaffolding (`12–23`), a crowned grand capital (`24–35`), and a twilight lantern festival (`36+`). Use the **Era lens** pill at the top to revisit earlier stages or glide between **Square**, **Terrace** and **Quay** viewpoints.
 - Tap residents (they wave and answer each other), visiting council advisors, the plaza **Board** (to plan, focus or finish real tasks right inside the square), glowing quay errands, returned agent satchels, the harbor bell, the fountain, the bay water, campfires, market stalls, airships or the harbor cat. On entry, the masons replay the most recent building. **History** opens the timeline with source links, and the camera icon saves a framed PNG postcard.
@@ -259,7 +259,7 @@ Meridian remembers the identities of completions seen in this browser, separatel
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
 2. **Read the gold path.** It leads from your next planned project to cities where finishing that task will open work. **Routes → Inspect project links** shows cross-project prerequisites across the whole portfolio. **Tasks → Unlocks work** also includes dependencies within a project.
-3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The initial plan uses Heron first-outing 02 and 05 and Millrace first-outing 01 when available. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
+3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
 5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
 6. **End the turn** whenever you choose. Review gains by project and optionally record a note, or let Hartley write one. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
@@ -283,9 +283,22 @@ Every project can keep open work in two places, and Meridian counts both. A city
 
 If the same work is written down in both places, it appears twice. Close one of them.
 
+## Your portfolio
+
+Every checkout directly under `~/Projects` is a project, and a new game settles the first 18 on the maps. An optional `.private/portfolio.json` changes how they appear. Git ignores it, so nothing about your own projects belongs in the game's code.
+
+```json
+{
+  "groups": ["work"],
+  "names": { "my-api": "My API" }
+}
+```
+
+`groups` lists folders inside `~/Projects` that hold more checkouts. Each one gets its own filter on the Projects page. `names` gives a project a proper name, by its folder. Restart Meridian or refresh a project's issues to see a change.
+
 ## Sources and privacy
 
-- Meridian reads local Git metadata in immediate checkouts under `~/Projects` and `~/Projects/atelier`. It prefers atelier when multiple checkouts share an origin. Open work comes from `.scratch` tickets and GitHub issues, as described in [Where the backlog comes from](#where-the-backlog-comes-from).
+- Meridian reads local Git metadata in immediate checkouts under `~/Projects`, and in any folders of projects you name in [your portfolio file](#your-portfolio). When several checkouts share an origin, it prefers one in a named folder. Open work comes from `.scratch` tickets and GitHub issues, as described in [Where the backlog comes from](#where-the-backlog-comes-from).
 - The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to T3 can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
 - **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. The import keeps a short excerpt, any acceptance checks it finds in the issue text, and its parent, sub-issues and blockers. A failed refresh retains the previous cache. While the GitHub watch is on, mapped projects you own refresh by themselves once their issues are an hour old. So do other mapped projects you have refreshed before. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
 - Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.

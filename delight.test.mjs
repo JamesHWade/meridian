@@ -35,6 +35,7 @@ import { chartPanel, islandPanel, ocean } from './public/sea.mjs'
 import * as W from './public/wonders.mjs'
 import { islands } from './public/voyage.mjs'
 import { button } from './public/dom.mjs'
+import { pins } from './fixtures.mjs'
 
 function mockCanvas() {
   const ops = []
@@ -72,7 +73,7 @@ function mockCanvas() {
 }
 
 test('Veiled Sea discoveries unlock keepsake souvenirs and appear on island postcards', () => {
-  const game = G.initial({ projects: [{ id: 'heron', name: 'Heron' }], tasks: [] })
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
   assert.deepEqual(unlockedSouvenirs(game), [])
   assert.equal(hasSouvenir(game, 'rain'), false)
 
@@ -102,22 +103,22 @@ test('Veiled Sea discoveries unlock keepsake souvenirs and appear on island post
 })
 
 test('civic commissions spend real gold once, host one-turn festivals, and survive save migration', () => {
-  const game = G.initial({ projects: [{ id: 'heron', name: 'Heron' }], tasks: [] })
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
   game.gold = 100
-  assert.equal(buyCommission(game, 'heron', 'benches', 'Heron'), true)
+  assert.equal(buyCommission(game, 'tidepool', 'benches', 'Tidepool'), true)
   assert.equal(game.gold, 88)
-  assert.equal(hasCommission(game, 'heron', 'benches'), true)
-  assert.equal(buyCommission(game, 'heron', 'benches', 'Heron'), false, 'cannot buy same prop twice')
+  assert.equal(hasCommission(game, 'tidepool', 'benches'), true)
+  assert.equal(buyCommission(game, 'tidepool', 'benches', 'Tidepool'), false, 'cannot buy same prop twice')
   assert.equal(game.history[0].kind, 'commission')
 
-  assert.equal(isFestivalActive(game, 'heron', 5), false)
-  assert.equal(buyCommission(game, 'heron', 'festival', 'Heron'), true)
-  assert.equal(isFestivalActive(game, 'heron', 5), true)
+  assert.equal(isFestivalActive(game, 'tidepool', 5), false)
+  assert.equal(buyCommission(game, 'tidepool', 'festival', 'Tidepool'), true)
+  assert.equal(isFestivalActive(game, 'tidepool', 5), true)
   game.turn = 2
-  assert.equal(isFestivalActive(game, 'heron', 5), false, 'one-turn festival expires next turn')
-  assert.equal(isFestivalActive(game, 'heron', 36), true, '36+ city is always festive')
+  assert.equal(isFestivalActive(game, 'tidepool', 5), false, 'one-turn festival expires next turn')
+  assert.equal(isFestivalActive(game, 'tidepool', 36), true, '36+ city is always festive')
 
-  customizeCity(game, 'heron', {
+  customizeCity(game, 'tidepool', {
     motto: 'Measure twice, ship once',
     ware: 'Porcelain',
     sigil: 'compass',
@@ -126,26 +127,26 @@ test('civic commissions spend real gold once, host one-turn festivals, and survi
     weather: 'clear',
   })
   // Locked souvenir moods/weathers are refused until discovered.
-  customizeCity(game, 'heron', { mood: 'night', weather: 'rain' })
-  const profile = cityProfile(game, 'heron')
+  customizeCity(game, 'tidepool', { mood: 'night', weather: 'rain' })
+  const profile = cityProfile(game, 'tidepool')
   assert.equal(profile.mood, 'morning')
   assert.equal(profile.weather, 'clear')
   assert.equal(profile.motto, 'Measure twice, ship once')
-  assert.equal(goods('heron', game), 'Porcelain')
+  assert.equal(goods('tidepool', game), 'Porcelain')
 
-  assert.equal(buyCommission(game, 'heron', 'trees', 'Heron'), true)
-  assert.equal(buyCommission(game, 'heron', 'sundial', 'Heron'), true)
-  assert.equal(buyCommission(game, 'heron', 'gazebo', 'Heron'), true)
-  assert.equal(hasCommission(game, 'heron', 'gazebo'), true)
+  assert.equal(buyCommission(game, 'tidepool', 'trees', 'Tidepool'), true)
+  assert.equal(buyCommission(game, 'tidepool', 'sundial', 'Tidepool'), true)
+  assert.equal(buyCommission(game, 'tidepool', 'gazebo', 'Tidepool'), true)
+  assert.equal(hasCommission(game, 'tidepool', 'gazebo'), true)
 
   // Spatial plaza arrangement moves props, swaps cleanly on collision, and survives migration.
-  assert.equal(propSpot(cityProfile(game, 'heron'), 'cat').id, 'west-quay')
-  customizeCity(game, 'heron', { layout: { cat: 'east-plaza' } })
-  assert.equal(propSpot(cityProfile(game, 'heron'), 'cat').id, 'east-plaza')
-  assert.equal(propSpot(cityProfile(game, 'heron'), 'gazebo').id, 'west-quay', 'swapped cleanly with displaced prop')
+  assert.equal(propSpot(cityProfile(game, 'tidepool'), 'cat').id, 'west-quay')
+  customizeCity(game, 'tidepool', { layout: { cat: 'east-plaza' } })
+  assert.equal(propSpot(cityProfile(game, 'tidepool'), 'cat').id, 'east-plaza')
+  assert.equal(propSpot(cityProfile(game, 'tidepool'), 'gazebo').id, 'west-quay', 'swapped cleanly with displaced prop')
 
   const migrated = G.migrate(structuredClone(game))
-  assert.deepEqual(cityProfile(migrated, 'heron'), cityProfile(game, 'heron'))
+  assert.deepEqual(cityProfile(migrated, 'tidepool'), cityProfile(game, 'tidepool'))
   assert.ok(COMMISSIONS.every((c) => c.cost > 0))
   assert.equal(PLAZA_SPOTS.length, 8)
 })
@@ -157,26 +158,26 @@ test('driftBottle surfaces Chronicle memories and degrades cleanly on a fresh sa
 
   fresh.history.push({
     kind: 'complete',
-    project: 'heron',
+    project: 'tidepool',
     title: 'Ship living cities',
     turn: 4,
     time: Date.UTC(2026, 5, 1),
   })
-  const mem = driftBottle(fresh, (id) => (id === 'heron' ? 'Heron' : id), 0)
+  const mem = driftBottle(fresh, (id) => (id === 'tidepool' ? 'Tidepool' : id), 0)
   assert.equal(mem.title, 'Ship living cities')
-  assert.match(mem.note, /Heron/)
-  assert.equal(mem.project, 'heron')
+  assert.match(mem.note, /Tidepool/)
+  assert.equal(mem.project, 'tidepool')
 })
 
 test('stage backdrops, eras, framing, mood, and council visitors adapt across development stages', () => {
-  const game = { pins: G.maps.map((m) => m.cities), history: [] }
+  const game = { pins, history: [] }
   const expected = {
-    heron: 'crownlands',
-    graft: 'skyreach',
-    deputy: 'citadel',
-    dsprrr: 'coast',
-    kilnhouse: 'blossom',
-    millrace: 'harbor',
+    tidepool: 'crownlands',
+    moth: 'skyreach',
+    foxglove: 'citadel',
+    birdsong: 'coast',
+    inkwell: 'blossom',
+    lanternfish: 'harbor',
   }
   for (const [cityId, family] of Object.entries(expected)) {
     const place = site(game, cityId)
@@ -249,14 +250,14 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
   life.hover(500, 760, 5.2, { n: 24, profile: { props: [], layout: {} } })
   assert.equal(life.ripples.length, wakesBefore + 1)
 
-  const game = { pins: G.maps.map((m) => m.cities), history: [], built: [0, 1, 2] }
-  const place = site(game, 'heron')
+  const game = { pins, history: [], built: [0, 1, 2] }
+  const place = site(game, 'tidepool')
   for (const n of [0, 1, 5, 14, 26, 40]) {
-    const model = { id: 'heron', place, n, land: plots(place, n), routes: [] }
+    const model = { id: 'tidepool', place, n, land: plots(place, n), routes: [] }
     const env = {
       n,
       place,
-      name: 'Heron',
+      name: 'Tidepool',
       season: n % 4,
       upkeepStage: n === 5 ? 'misted' : 'lit',
       festival: n >= 36,
@@ -294,8 +295,8 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
 })
 
 test('hosted Lantern Night lights up early-stage cities on the world map without changing default renders', () => {
-  const game = { pins: G.maps.map((m) => m.cities), history: [] }
-  const place = site(game, 'heron')
+  const game = { pins, history: [] }
+  const place = site(game, 'tidepool')
   assert.doesNotMatch(buildings(place, 5), /skyLight/)
   assert.match(buildings(place, 5, 5, 0, { festival: true }), /skyLight/)
   assert.match(buildings(place, 5, 5, 0, { festival: true }), /lamplight/)
@@ -318,14 +319,14 @@ test('city camera viewpoints and era lenses have distinct, clear names', () => {
 })
 
 test('2.5D city painter depth-sorts characters, advisors, stalls, gazebo roof, seawall props, swans, ships, and arrange pads', () => {
-  const game = { pins: G.maps.map((m) => m.cities), history: [], built: [] }
-  const place = site(game, 'heron')
+  const game = { pins, history: [], built: [] }
+  const place = site(game, 'tidepool')
   const model = {
-    id: 'heron',
+    id: 'tidepool',
     place,
     n: 16,
     land: plots(place, 16),
-    routes: [{ from: 'heron', to: 'kilnhouse', partner: 'kilnhouse', kind: 'activity' }],
+    routes: [{ from: 'tidepool', to: 'inkwell', partner: 'inkwell', kind: 'activity' }],
   }
   const customCrowd = [
     { id: 'behind-ashlar-front', x: 740, y: 420, height: 42, facing: 1, variant: 0, time: 1, action: 'idle' },
@@ -341,7 +342,7 @@ test('2.5D city painter depth-sorts characters, advisors, stalls, gazebo roof, s
   const env = {
     n: 16,
     place,
-    name: 'Heron',
+    name: 'Tidepool',
     season: 0,
     upkeepStage: 'lit',
     festival: true,
@@ -418,7 +419,7 @@ test('2.5D city painter depth-sorts characters, advisors, stalls, gazebo roof, s
 })
 
 test('world map wonders depth-sort by y and Veiled Sea drift bottle avoids overlapping islands', () => {
-  const game = G.initial({ projects: [{ id: 'heron', name: 'Heron' }], tasks: [] })
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
   game.built = [2, 0]
   game.grounds = { 2: 'harborhead', 0: 'snowmeadow' } // y = 64.8 (south) vs y = 18.6 (north)
   const html = W.landmarks(game, 0)

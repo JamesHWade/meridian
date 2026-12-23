@@ -59,28 +59,40 @@ def _t3_db(home: Path, rows: list[tuple[object, ...]]) -> Path:
 def test_checkout_accepts_only_direct_non_symlinked_git_checkouts(
     tmp_path: Path,
 ) -> None:
-    _git_checkout(tmp_path, "heron")
-    _git_checkout(tmp_path, "atelier/kilnhouse")
+    _git_checkout(tmp_path, "tidepool")
+    _git_checkout(tmp_path, "lab/inkwell")
 
     assert (
-        checkout(tmp_path, [{"id": "heron", "path": "heron"}], "heron")
-        == tmp_path / "heron"
+        checkout(tmp_path, [{"id": "tidepool", "path": "tidepool"}], "tidepool")
+        == tmp_path / "tidepool"
     )
     assert (
-        checkout(tmp_path, [{"id": "kilnhouse", "path": "atelier/kilnhouse"}], "kilnhouse")
-        == tmp_path / "atelier" / "kilnhouse"
+        checkout(
+            tmp_path,
+            [{"id": "inkwell", "path": "lab/inkwell", "group": "lab"}],
+            "inkwell",
+        )
+        == tmp_path / "lab" / "inkwell"
     )
+    # Only a folder the scanner calls a group may hold a checkout.
+    for group in (None, "Projects", "other"):
+        with pytest.raises(ValueError):
+            checkout(
+                tmp_path,
+                [{"id": "inkwell", "path": "lab/inkwell", "group": group}],
+                "inkwell",
+            )
 
 
 @pytest.mark.parametrize("key", ["", " ", ".", "..", "a/b", "a\\b"])
 def test_checkout_rejects_invalid_keys(tmp_path: Path, key: str) -> None:
     with pytest.raises(ValueError):
-        checkout(tmp_path, [{"id": "heron", "path": "heron"}], key)
+        checkout(tmp_path, [{"id": "tidepool", "path": "tidepool"}], key)
 
 
 @pytest.mark.parametrize(
     "relative",
-    ["", ".", "../heron", "heron/child", "atelier/../heron"],
+    ["", ".", "../tidepool", "tidepool/child", "lab/../tidepool"],
 )
 def test_checkout_rejects_stale_or_traversal_paths(
     tmp_path: Path, relative: str
@@ -105,15 +117,15 @@ def test_checkout_rejects_symlinked_checkout_and_git_marker(tmp_path: Path) -> N
 
 
 def test_linked_projects_matches_exact_active_workspace_only(tmp_path: Path) -> None:
-    heron = _git_checkout(tmp_path, "heron")
-    kilnhouse = _git_checkout(tmp_path, "atelier/kilnhouse")
+    tidepool = _git_checkout(tmp_path, "tidepool")
+    inkwell = _git_checkout(tmp_path, "lab/inkwell")
     _git_checkout(tmp_path, "stale")
     home = tmp_path / "t3-home"
     _t3_db(
         home,
         [
-            ("t3-heron", str(heron), None, None, '{"model":"x"}'),
-            ("t3-kilnhouse", str(kilnhouse), None, None),
+            ("t3-tidepool", str(tidepool), None, None, '{"model":"x"}'),
+            ("t3-inkwell", str(inkwell), None, None),
             ("t3-stale", str(tmp_path / "missing"), None, None),
             ("t3-archived", str(tmp_path / "stale"), None, "2026-01-01"),
             ("t3-deleted", str(tmp_path / "stale"), "2026-01-01", None),
@@ -125,15 +137,15 @@ def test_linked_projects_matches_exact_active_workspace_only(tmp_path: Path) -> 
         home,
         tmp_path,
         [
-            {"id": "heron", "path": "heron"},
-            {"id": "kilnhouse", "path": "atelier/kilnhouse"},
+            {"id": "tidepool", "path": "tidepool"},
+            {"id": "inkwell", "path": "lab/inkwell", "group": "lab"},
             {"id": "stale", "path": "stale"},
         ],
-    ) == {"heron": ("t3-heron", True), "kilnhouse": ("t3-kilnhouse", False)}
+    ) == {"tidepool": ("t3-tidepool", True), "inkwell": ("t3-inkwell", False)}
 
 
 def test_linked_projects_fails_closed_on_duplicate_t3_rows(tmp_path: Path) -> None:
-    project = _git_checkout(tmp_path, "heron")
+    project = _git_checkout(tmp_path, "tidepool")
     home = tmp_path / "t3-home"
     database = home / "userdata" / "statev2.sqlite"
     database.parent.mkdir(parents=True)
@@ -168,19 +180,19 @@ def test_linked_projects_fails_closed_on_duplicate_t3_rows(tmp_path: Path) -> No
     connection.close()
 
     assert (
-        linked_projects(home, tmp_path, [{"id": "heron", "path": "heron"}]) == {}
+        linked_projects(home, tmp_path, [{"id": "tidepool", "path": "tidepool"}]) == {}
     )
 
 
 def test_linked_projects_raises_friendly_error_for_missing_or_incompatible_db(
     tmp_path: Path,
 ) -> None:
-    _git_checkout(tmp_path, "heron")
+    _git_checkout(tmp_path, "tidepool")
     with pytest.raises(T3Error, match="^T3 project metadata is unavailable\\.$"):
         linked_projects(
             tmp_path / "missing-home",
             tmp_path,
-            [{"id": "heron", "path": "heron"}],
+            [{"id": "tidepool", "path": "tidepool"}],
         )
 
     home = tmp_path / "broken-home"
@@ -188,7 +200,7 @@ def test_linked_projects_raises_friendly_error_for_missing_or_incompatible_db(
     database.parent.mkdir(parents=True)
     database.write_text("not sqlite", encoding="utf-8")
     with pytest.raises(T3Error, match="^T3 project metadata is unavailable\\.$"):
-        linked_projects(home, tmp_path, [{"id": "heron", "path": "heron"}])
+        linked_projects(home, tmp_path, [{"id": "tidepool", "path": "tidepool"}])
 
 
 def test_default_provider_is_empty_unless_the_project_names_one(

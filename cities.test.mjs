@@ -17,11 +17,11 @@ import {
   vista,
 } from './public/cities.mjs'
 import { cityPortrait, firstSight, homecoming, replaySet } from './public/homecoming.mjs'
+import { pins } from './fixtures.mjs'
 
 const districts = JSON.parse(fs.readFileSync('public/districts.json', 'utf8'))
-const pins = maps.map((m) => m.cities)
 const game = { pins, region: 0, history: [] }
-const event = (n, id = 'heron') => ({
+const event = (n, id = 'tidepool') => ({
   project: id,
   kind: 'complete',
   title: 'Finished work',
@@ -65,7 +65,7 @@ test('a finished stage replaces the one before it', () => {
 })
 
 test('milestones follow the paintings', () => {
-  const p = site(game, 'heron')
+  const p = site(game, 'tidepool')
   assert.deepEqual(
     milestones(p).map(([at]) => at),
     [1, 3, 6, 9, 12, 18, 24, 36],
@@ -78,14 +78,14 @@ test('milestones follow the paintings', () => {
   assert.equal(milestone(p, 0), undefined)
   assert.deepEqual(milestone(p, 1), [1, 'First camp'])
   assert.equal(milestone(p, 24)[1], 'Celestial Palace')
-  assert.equal(milestone(site(game, 'kilnhouse'), 24)[1], 'Lantern Temple')
-  assert.equal(milestone(site(game, 'millrace'), 9)[1], 'Treasure fleet')
+  assert.equal(milestone(site(game, 'inkwell'), 24)[1], 'Lantern Temple')
+  assert.equal(milestone(site(game, 'lanternfish'), 9)[1], 'Treasure fleet')
   assert.equal(hasSquare(2), false)
   assert.equal(hasSquare(3), true)
 })
 
 test('new pieces rise only once and the festival changes without erasing the city', () => {
-  const p = site(game, 'heron')
+  const p = site(game, 'tidepool')
   assert.match(buildings(p, 1, 0), /district rising tents/)
   assert.match(buildings(p, 12, 11), /class="works/)
   // Only the new district moves. Its neighbours stay as they are.
@@ -103,7 +103,7 @@ test('new pieces rise only once and the festival changes without erasing the cit
 
 test('a visit starts at the existing save, handles undo, and never writes the game', () => {
   const original = { ...game, history: [event(1), event(2)] }
-  const now = { ...game, history: [...original.history, event(3), event(4, 'deputy')] }
+  const now = { ...game, history: [...original.history, event(3), event(4, 'foxglove')] }
   const copy = structuredClone(now)
   const v = homecoming(original, 'offline')
   assert.equal(v.recent(now).length, 2)
@@ -125,21 +125,21 @@ test('an unplaced project keeps its own count and never adds buildings to anothe
 
 test('the portrait of open land says what one task will do', () => {
   const button = (action, body, cls, id) => `<button data-action="${action}" data-id="${id}">${body}</button>`
-  const bare = cityPortrait(game, 'graft', button)
+  const bare = cityPortrait(game, 'moth', button)
   assert.match(bare, /Open land/)
   assert.match(bare, /Finish one task here to pitch the first camp/)
   assert.doesNotMatch(bare, /<button/)
-  const camp = cityPortrait({ ...game, history: finished(1, 'graft') }, 'graft', button)
+  const camp = cityPortrait({ ...game, history: finished(1, 'moth') }, 'moth', button)
   assert.match(camp, /Village in 2 tasks/)
   assert.match(camp, /data-action="growth"/)
-  assert.match(cityPortrait({ ...game, history: finished(2, 'graft') }, 'graft', button), /Village in 1 task</)
+  assert.match(cityPortrait({ ...game, history: finished(2, 'moth') }, 'moth', button), /Village in 1 task</)
 })
 
 test('the open land is explained once, and only to a player who has built something', () => {
   const kept = new Map()
   const store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }
-  const history = [...finished(4, 'rill'), ...finished(7, 'heron')]
-  assert.equal(firstSight({ ...game, history }, store).id, 'heron')
+  const history = [...finished(4, 'brook'), ...finished(7, 'tidepool')]
+  assert.equal(firstSight({ ...game, history }, store).id, 'tidepool')
   assert.equal(firstSight({ ...game, history }, store), null)
   kept.clear()
   assert.equal(firstSight(game, store), null)

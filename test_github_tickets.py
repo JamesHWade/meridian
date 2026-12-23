@@ -6,22 +6,22 @@ from unittest.mock import patch
 from github_tickets import fetch
 
 
-PROJECTS = [{"id": "heron", "repo": "JamesHWade/heron"}]
+PROJECTS = [{"id": "tidepool", "repo": "Someone/tidepool"}]
 TASKS = [
     {
-        "id": "local:heron/first-outing/02",
-        "project": "heron",
-        "title": "Start a draft from a page and reopen it by ID",
+        "id": "local:tidepool/first-voyage/02",
+        "project": "tidepool",
+        "title": "Start a voyage from a harbor and reopen it by ID",
         "source": "local",
-        "ref": ".scratch/first-outing/issues/02-start-and-reopen.md",
+        "ref": ".scratch/first-voyage/issues/02-start-and-reopen.md",
     }
 ]
 EVENT = {
     "kind": "pr",
-    "project": "heron",
-    "repo": "JamesHWade/heron",
+    "project": "tidepool",
+    "repo": "Someone/tidepool",
     "number": 7,
-    "url": "https://github.com/JamesHWade/heron/pull/7",
+    "url": "https://github.com/Someone/tidepool/pull/7",
     "at": "2026-12-19T12:00:00Z",
     "personal": True,
 }
@@ -36,7 +36,7 @@ def completed(payload, *, returncode=0):
 class GitHubTicketsTests(unittest.TestCase):
     def test_batches_changed_files_then_reads_only_matching_ticket(self):
         calls = []
-        ticket = """# 02. Start a draft from a page and reopen it by ID
+        ticket = """# 02. Start a voyage from a harbor and reopen it by ID
 
 **Status:** ready-for-agent
 
@@ -58,9 +58,9 @@ class GitHubTicketsTests(unittest.TestCase):
                                     "files": {
                                         "nodes": [
                                             {
-                                                "path": ".scratch/first-outing/issues/02-start-and-reopen.md"
+                                                "path": ".scratch/first-voyage/issues/02-start-and-reopen.md"
                                             },
-                                            {"path": "src/heron/worker.py"},
+                                            {"path": "src/tidepool/worker.py"},
                                         ],
                                         "pageInfo": {
                                             "hasNextPage": False,
@@ -83,8 +83,8 @@ class GitHubTicketsTests(unittest.TestCase):
             [
                 {
                     "id": TASKS[0]["id"],
-                    "project": "heron",
-                    "repo": "JamesHWade/heron",
+                    "project": "tidepool",
+                    "repo": "Someone/tidepool",
                     "ref": TASKS[0]["ref"],
                     "pr": 7,
                     "at": "2026-12-19T12:00:00Z",
@@ -107,14 +107,14 @@ class GitHubTicketsTests(unittest.TestCase):
         self.assertIn("object(expression:", object_query)
         self.assertEqual(
             object_variables["expression0"],
-            "HEAD:.scratch/first-outing/issues/02-start-and-reopen.md",
+            "HEAD:.scratch/first-voyage/issues/02-start-and-reopen.md",
         )
         self.assertNotIn(ticket, object_query)
         self.assertNotIn(ticket, json.dumps(object_variables))
 
     def test_uses_latest_pr_and_paginates_changed_files(self):
         calls = []
-        ticket = """# 02. Start a draft from a page and reopen it by ID
+        ticket = """# 02. Start a voyage from a harbor and reopen it by ID
 **Status:** done
 ## Acceptance criteria
 - [x] Finished.
@@ -204,7 +204,7 @@ class GitHubTicketsTests(unittest.TestCase):
         self.assertEqual(calls[1][1]["cursor0"], "cursor-7")
 
     def test_rejects_unchecked_mismatch_wontfix_and_nonpersonal_events(self):
-        ticket = """# 02. Start a draft from a page and reopen it by ID
+        ticket = """# 02. Start a voyage from a harbor and reopen it by ID
 **Status:** wontfix
 ## Acceptance criteria
 - [x] This cannot receive credit.

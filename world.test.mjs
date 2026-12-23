@@ -10,6 +10,9 @@ test('public/world.json passes schema validation and references real map art', (
   assert.equal(world.wonders.length, 3)
   assert.equal(world.seasons.length, 4)
   assert.equal(world.islands.length, 7)
+  const bland = structuredClone(world.raw)
+  bland.regions[0].slots[0].ware = ' '
+  assert.match(validateWorld(bland).join(), /invalid ware/)
 
   const artDir = path.resolve('public/art')
   for (const region of world.maps) {

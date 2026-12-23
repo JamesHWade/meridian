@@ -40,6 +40,8 @@ export function validateWorld(data) {
           if (!point(slot?.site)) errors.push(`Region ${region.id} slot ${s} has invalid site coordinates.`)
           if (!Number.isInteger(slot?.style) || slot.style < 0 || slot.style >= data.styles.length)
             errors.push(`Region ${region.id} slot ${s} has invalid style index.`)
+          if (slot?.ware !== undefined && (typeof slot.ware !== 'string' || !slot.ware.trim()))
+            errors.push(`Region ${region.id} slot ${s} has an invalid ware.`)
           for (const key of ['keep', 'west', 'east', 'lane']) {
             if (!box(slot?.[key])) errors.push(`Region ${region.id} slot ${s} has invalid ${key} bounds.`)
           }
@@ -93,7 +95,6 @@ export function compileWorld(data) {
     wonderSheet: region.wonderSheet || 'wonders',
     music: region.music || region.id,
     defaultScenery: region.defaultScenery || 'town',
-    cities: region.slots.map((s) => s.city),
     sites: region.slots.map((s) => s.site),
     grounds: region.grounds,
     slots: region.slots,

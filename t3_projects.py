@@ -17,18 +17,18 @@ def _project_paths(root: Path, projects: list[dict]) -> dict[str, Path]:
     """Only the scanner chooses paths. Ignore ambiguous or malformed entries."""
     base = root.expanduser().resolve()
     entries = [
-        (p.get("id"), p.get("path"))
+        (p.get("id"), p.get("path"), p.get("group"))
         for p in projects
         if isinstance(p.get("id"), str) and isinstance(p.get("path"), str)
     ]
-    keys = Counter(key for key, _ in entries)
-    paths = Counter(path for _, path in entries)
+    keys = Counter(key for key, _, _ in entries)
+    paths = Counter(path for _, path, _ in entries)
     result = {}
-    for key, relative in entries:
+    for key, relative, group in entries:
         if keys[key] != 1 or paths[relative] != 1 or not key.strip():
             continue
         parts = relative.split("/")
-        if len(parts) != 1 and not (len(parts) == 2 and parts[0] == "atelier"):
+        if len(parts) != 1 and not (len(parts) == 2 and parts[0] == group):
             continue
         if any(
             part in ("", ".", "..") or "\x00" in part or "\\" in part for part in parts

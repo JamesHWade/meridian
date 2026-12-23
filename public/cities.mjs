@@ -33,6 +33,7 @@ export function site(game, id) {
     region,
     slot,
     style,
+    ware: n < 0 ? '' : plot.ware || '',
     keep,
     west,
     east,

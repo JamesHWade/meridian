@@ -39,7 +39,7 @@ def test_a_second_click_joins_the_start_already_under_way():
     results: list[dict] = []
 
     def click() -> None:
-        results.append(starts.run("task", "build", "rill", begin, nothing))
+        results.append(starts.run("task", "build", "brook", begin, nothing))
 
     threads = [threading.Thread(target=click)]
     threads[0].start()
@@ -58,12 +58,12 @@ def test_a_second_click_joins_the_start_already_under_way():
 def test_a_reloaded_page_learns_what_started_until_the_save_has_it():
     clock = Clock()
     starts = Starts(clock)
-    starts.run("task", "scout", "rill", lambda: {"id": "one"}, nothing)
+    starts.run("task", "scout", "brook", lambda: {"id": "one"}, nothing)
     clock.now += 4
     assert starts.waiting() == [
         {
             "task": "task",
-            "project": "rill",
+            "project": "brook",
             "mode": "scout",
             "thread": "one",
             "state": "started",
@@ -71,7 +71,7 @@ def test_a_reloaded_page_learns_what_started_until_the_save_has_it():
         }
     ]
     # A stale tab repeats the request. It gets the same session.
-    again = starts.run("task", "scout", "rill", lambda: {"id": "two"}, nothing)
+    again = starts.run("task", "scout", "brook", lambda: {"id": "two"}, nothing)
     assert again["id"] == "one"
 
     starts.file("task", "another session")
@@ -79,7 +79,7 @@ def test_a_reloaded_page_learns_what_started_until_the_save_has_it():
     starts.file("task", "one")
     assert starts.waiting() == []
     # Once it is filed and set aside, sending the task again is deliberate.
-    later = starts.run("task", "scout", "rill", lambda: {"id": "two"}, nothing)
+    later = starts.run("task", "scout", "brook", lambda: {"id": "two"}, nothing)
     assert later["id"] == "two"
 
 
@@ -98,7 +98,7 @@ def test_a_start_that_timed_out_is_looked_for_before_another_begins():
         return found[0] if found else None
 
     def click(again: bool = False) -> dict:
-        return starts.run("task", "build", "rill", slow, find, again)
+        return starts.run("task", "build", "brook", slow, find, again)
 
     assert click() == {"id": "", "unsure": "T3 did not say whether it started."}
     assert starts.waiting()[0]["state"] == "unsure"
@@ -125,7 +125,7 @@ def test_an_unknown_start_begins_again_only_when_the_player_asks():
         return reply
 
     def click(again: bool = False) -> dict:
-        return starts.run("task", "build", "rill", begin, nothing, again)
+        return starts.run("task", "build", "brook", begin, nothing, again)
 
     assert click()["unsure"]
     # A whole day of ordinary clicks changes nothing. One clear request does.
@@ -147,9 +147,9 @@ def test_a_clear_failure_can_simply_be_sent_again():
         return reply
 
     with pytest.raises(T3Error, match="start failed"):
-        starts.run("task", "build", "rill", begin, nothing)
+        starts.run("task", "build", "brook", begin, nothing)
     assert starts.waiting() == []
-    assert starts.run("task", "build", "rill", begin, nothing)["id"] == "two"
+    assert starts.run("task", "build", "brook", begin, nothing)["id"] == "two"
 
 
 def test_checking_finds_a_session_and_never_starts_one():
@@ -159,7 +159,7 @@ def test_checking_finds_a_session_and_never_starts_one():
     def slow() -> dict:
         raise T3Timeout("T3 thread start timed out.")
 
-    starts.run("task", "build", "rill", slow, nothing)
+    starts.run("task", "build", "brook", slow, nothing)
     assert "no session" in starts.check("task", None, nothing)["unsure"]
     assert starts.check("task", None, lambda since: "late")["id"] == "late"
     assert starts.waiting()[0]["thread"] == "late"
@@ -189,10 +189,10 @@ def test_a_refused_retry_leaves_the_first_try_in_doubt():
     def refused() -> dict:
         raise ValueError("Choose an effort level this model supports.")
 
-    starts.run("task", "build", "rill", slow, nothing)
+    starts.run("task", "build", "brook", slow, nothing)
     clock.now += 120
     with pytest.raises(ValueError):
-        starts.run("task", "build", "rill", refused, nothing, True)
+        starts.run("task", "build", "brook", refused, nothing, True)
     assert starts.waiting()[0]["state"] == "unsure"
 
 
@@ -209,7 +209,7 @@ def test_a_retry_never_guesses_when_t3_cannot_say_what_happened():
         raise T3Error("T3 thread list failed.")
 
     for again in (False, False, True):
-        assert starts.run("task", "build", "rill", begin, closed, again)["unsure"]
+        assert starts.run("task", "build", "brook", begin, closed, again)["unsure"]
         clock.now += 300
     assert len(begun) == 1
 
@@ -218,7 +218,7 @@ def test_a_lost_confirmation_still_counts_as_started():
     def begin() -> dict:
         raise T3Error("T3 returned invalid JSON.")
 
-    result = Starts().run("task", "build", "rill", begin, lambda since: "found")
+    result = Starts().run("task", "build", "brook", begin, lambda since: "found")
     assert result == {"id": "found", "delivery": "started"}
 
 
@@ -229,7 +229,7 @@ def test_a_refused_start_leaves_nothing_behind():
         raise ValueError("Choose a workspace for the session.")
 
     with pytest.raises(ValueError):
-        starts.run("task", "build", "rill", refused, nothing)
+        starts.run("task", "build", "brook", refused, nothing)
     assert starts.waiting() == []
 
 
@@ -237,7 +237,7 @@ def test_a_refused_start_leaves_nothing_behind():
 def test_ordinary_sessions_are_not_recorded(task):
     starts = Starts()
     for thread in ("one", "two"):
-        assert starts.run(task, "", "rill", lambda t=thread: {"id": t}, nothing) == {
+        assert starts.run(task, "", "brook", lambda t=thread: {"id": t}, nothing) == {
             "id": thread
         }
     assert starts.waiting() == []
