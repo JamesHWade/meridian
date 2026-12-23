@@ -302,6 +302,8 @@ node --test ./*.test.mjs
 pytest -q
 ```
 
+GitHub runs both on Linux for every pull request and every push to `main`, with the oldest and newest Python the game supports.
+
 For a second instance alongside a running game, start a separate server with `python3 server.py --port 7843 --root /path/to/test-projects --data "$(mktemp -d)" --open`. This keeps test progress separate from your save and leaves the GitHub watch off. To test Sessions, also set `T3CODE_HOME` to a fresh temporary directory and use a disconnected test provider. A separate Meridian save does not isolate T3.
 
 See the [trailer and production notes](trailer/README.md), [art prompts](ART.md) and bundled font licenses in [public/fonts](public/fonts/).
