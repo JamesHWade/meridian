@@ -146,6 +146,16 @@ Bottom MIDDLE: an attractive group of three individual townhouses with two littl
 Bottom RIGHT: one standalone lovely cream limestone windmill with a red tiled roof, four big canvas sails on dark wood lattice, a few flowers and one little house against its round base, tiny tufts of grass. No ground except immediate foundation.
 Each sprite must be 100% independent on true clear alpha. NO surrounding landscape, NO sky, NO cast shadows outside the tiny immediate foundation, NO white outlines, NO background, NO words, NO lettering, NO UI, NO logos, NO borders, NO overlap between cells, never cropped or touching. No black baselines. Fill each cell with the sprite.
 
+## The opening
+
+The film in `public/prologue.mjs` stands on art the game already has. The land, the city pieces, the wonders, the ship and the balloons are the same files the live map uses, so the last frame of the film is the first frame of the game. These were added for it:
+
+- **`public/art/chart.webp`** and **`public/art/chart-order.webp`** — the Crownlands as an ink chart, and the order in which it is drawn. Both are traced from `kingdom-wild.webp` by `prologue/ink.py`, which also writes the path of the nib in `public/chart.json`. If the painting changes, run it again and the chart will match.
+- **`public/art/quill.svg`** and **`public/art/lantern.svg`** — Tolliver’s pen and Maud’s lamp, drawn by hand.
+- **`public/art/cast/`** — everybody who speaks, at rest, saying ah, ee and oh, and with their eyes shut. The puppet blends them as they talk. Most of the foxes, the first owl and the first badger are the trailer's [paintings](trailer/mostly-grass/cast/). Hartley and everybody's other poses were painted for the opening and are in [prologue/cast](prologue/cast/) with [their prompts](prologue/cast/prompts.md). `prologue/cast.py` shrinks them all and keeps only the mouth or the eyelids where that is all a painting is for. See [VOICES.md](VOICES.md) for who says what.
+
+The parchment, the table, the watercolour and the mist are a shader in `public/prologue-table.mjs`. The boards beside `prologue/score.py` are stills for the [music brief](MUSIC.md#the-opening).
+
 ## Life in the city
 
 I used the built-in image generator for the quay, two regional variations and a transparent sheet of goods, merchant boats and a dock crane. These are the final prompts and paths. The two variations used the original quay as a reference. The game draws its own people, scaffolds, rigging, water effects and activity over the paintings.

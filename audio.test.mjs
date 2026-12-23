@@ -125,6 +125,13 @@ test('audio stays silent when muted and synthesizes all named cues when enabled'
     ['bell', { pan: -0.2 }],
     ['purr', { pan: -0.3 }],
     ['ember', { pan: 0 }],
+    ['quill', { step: 1 }],
+    ['lamp', { step: 2, pan: 0.3 }],
+    ['lamp', { big: true }],
+    ['idea', { step: 3 }],
+    ['sweep', { step: 7 }],
+    ['popup', { step: 24, big: true }],
+    ['fold', { step: 2 }],
     ['flutter', { pan: 0.1 }],
     ['airship', { pan: 0.3 }],
     ['whale', { pan: -0.4 }],
@@ -234,4 +241,87 @@ test('audio degrades safely when Web Audio is unavailable', () => {
   assert.equal(audio.play('complete'), false)
   assert.equal(audio.chime(), false)
   audio.dispose()
+})
+
+test('a reel tells the scene what time it is, waits politely and picks up where it left off', async () => {
+  const { MockContext } = fakeAudioContext()
+  let clock
+  class Reel extends MockContext {
+    constructor() {
+      super()
+      clock = this
+    }
+    createBiquadFilter() {
+      const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} })
+      return { connect: (n) => n, type: '', frequency: param(), Q: param(), gain: param() }
+    }
+    createGain() {
+      return { connect: (n) => n, gain: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} } }
+    }
+    decodeAudioData() {
+      return Promise.resolve({ duration: 48 })
+    }
+  }
+  const sound = createAudio({
+    AudioContext: Reel,
+    document: null,
+    fetch: () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }),
+  })
+  assert.equal(sound.reel('audio/anthem.mp3'), null, 'a muted game makes no music')
+  sound.configure({ sound: true, music: false, ambience: false })
+  assert.equal(sound.reel(''), null)
+  const reel = sound.reel('audio/anthem.mp3')
+  assert.equal(reel.time(), null)
+  assert.equal(reel.play(), false, 'the scene keeps its own time while the recording loads')
+  assert.equal(await reel.ready, true)
+  assert.equal(reel.play({ at: 10 }), true)
+  clock.currentTime += 5
+  assert.equal(reel.time(), 15)
+  reel.pause()
+  clock.currentTime += 60
+  assert.equal(reel.time(), null)
+  reel.resume()
+  assert.equal(reel.time(), 15)
+  // A short recording must not leave the story waiting for a note that never comes.
+  clock.currentTime += 40
+  assert.equal(reel.time(), null)
+  assert.equal(reel.play({ at: 50 }), false)
+  // Wireless headphones play everything late, and lips have to wait for them.
+  assert.equal(reel.heard(), reel.time())
+  clock.outputLatency = 0.2
+  reel.play({ at: 10 })
+  clock.currentTime += 1
+  assert.ok(Math.abs(reel.heard() - 10.8) < 1e-9)
+  reel.stop()
+  assert.equal(reel.heard(), null)
+})
+
+test('a voice is as loud as it is asked to be, and the music can step back for it', async () => {
+  const { MockContext } = fakeAudioContext()
+  const gains = []
+  class Reel extends MockContext {
+    createGain() {
+      const node = { connect: (n) => n, sent: [], gain: { value: 0, setTargetAtTime: (...v) => node.sent.push(v), setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} } }
+      gains.push(node)
+      return node
+    }
+    createBiquadFilter() {
+      const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {} })
+      return { connect: (n) => n, type: '', frequency: param(), Q: param(), gain: param() }
+    }
+    decodeAudioData() {
+      return Promise.resolve({ duration: 3 })
+    }
+  }
+  const sound = createAudio({ AudioContext: Reel, document: null, fetch: () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }) })
+  sound.configure({ sound: true, music: false, ambience: false })
+  sound.reel('audio/voices/t-once.mp3', { gain: 1.35 })
+  const voice = gains.at(-1)
+  assert.equal(voice.gain.value, 1.35)
+  const music = sound.reel('audio/anthem.mp3')
+  const out = gains.at(-1)
+  assert.equal(out.gain.value, 0.66)
+  music.dip(0.3, 0.3)
+  music.dip(0.3, 0.3)
+  assert.deepEqual(out.sent.map(([to, , tau]) => [to, tau]), [[0.66 * 0.3, 0.3 / 3]], 'asking twice changes nothing')
 })

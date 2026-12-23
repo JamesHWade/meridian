@@ -1,5 +1,5 @@
 import * as G from './game.mjs'
-import { sea as seaData, musicTracks } from './world.mjs'
+import { sea as seaData, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
@@ -11,7 +11,7 @@ import { envoys, handoff, lanes, phases, REVIEW_LIMIT, send, yours } from './han
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
-import { firstSight, homecoming, opening, cityPortrait, replaySet, playback } from './homecoming.mjs'
+import { firstSight, homecoming, opening as grewLink, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
 import { clearDesk, openDesk, waiting } from './desk.mjs'
@@ -31,6 +31,8 @@ import * as C from './campaigns.mjs'
 import * as J from './journey.mjs'
 import * as D from './dialogue.mjs'
 import { advisorBar, bubble, cast, face } from './cast.mjs'
+import { createPrologue } from './prologue.mjs'
+import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
 import { admireWonderFX, bindWorldToys, goldArc, sendCaravans } from './world-toys.mjs'
 
@@ -51,11 +53,12 @@ function audioTheme() {
 }
 function syncAudio() {
   if (!game) return
+  // The prologue brings its own music and keeps the harbor quiet.
   sound.configure({
-    sound: game.sound,
-    ambience: game.ambience !== false,
-    music: game.music !== false,
-    scene: audioScene(),
+    sound: opening ? opening.loud : game.sound,
+    ambience: !opening && game.ambience !== false,
+    music: !opening && game.music !== false,
+    scene: opening ? 'none' : audioScene(),
     musicTheme: audioTheme(),
     season: G.season(game),
     focus: !!game.timer,
@@ -95,6 +98,7 @@ let inventory,
   cleanup,
   noticeTimer,
   undoGame,
+  opening = null,
   saveBlock = false,
   saving = Promise.resolve(),
   busy = false
@@ -194,7 +198,7 @@ const marvels = W.createWonders({
   stage,
   sound,
   game: () => game,
-  onMap: () => !!game && !dialog.open && !state.sea,
+  onMap: () => !!game && !dialog.open && !state.sea && !opening,
   save,
   store,
   render: () => renderWorld(),
@@ -341,7 +345,7 @@ function greet(since = Date.now()) {
   // Someone who has already asked him something needs no greeting.
   if (asks.land || greeted === day || game.chatter === false) return
   const occupied =
-    dialog.open || state.sea || document.hidden || undoGame || $('#notice.visible, .ceremony, .siting') || document.body.classList.contains('ceremony')
+    opening || dialog.open || state.sea || document.hidden || undoGame || $('#notice.visible, .ceremony, .siting') || document.body.classList.contains('ceremony')
   // Once the day's work has begun, a greeting would only interrupt it.
   if (!occupied && (survey || Date.now() - since > 15000) && !state.folded) {
     greeted = day
@@ -908,7 +912,7 @@ function seaWorld() {
       easing: 'ease-in-out',
     })
   }
-  morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)) + opening(visits.recent(game), button, 'atPort'))
+  morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)) + grewLink(visits.recent(game), button, 'atPort'))
   fx.syncCounters($('#hud'))
   syncAudio()
   if (pendingLandfalls.length && !entering) center([islands[pendingLandfalls.at(-1)].x])
@@ -1261,7 +1265,7 @@ function renderWorld(remember = true) {
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${opening(gains, button) || watchLink()}
+    ${grewLink(gains, button) || watchLink()}
     ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
@@ -1767,8 +1771,9 @@ function show() {
         key,
         entry('Project name', 'name', '', 'required autofocus maxlength="65"') +
           entry('What would success look like?', 'goal', '', 'maxlength="240"') +
-          '<p>Create a personal project in Meridian. You can place it on any map.</p>' +
+          `<p>Create a personal project in Meridian. ${id === '' ? 'You can place it on any map.' : 'It will go up on the spot you picked.'}</p>` +
           submit('Create project'),
+        id,
       ),
     )
   if (key === 'chronicle') return chronicle()
@@ -2820,6 +2825,8 @@ async function handle(a, id) {
     }
     case 'new':
       return go('new', ['tasks', 'pick'].includes(state.page) ? state.project : id)
+    case 'prologue':
+      return playPrologue()
     case 'back':
       return back()
     case 'close':
@@ -3075,6 +3082,8 @@ dialog.addEventListener('submit', (e) => {
     })
     save()
     renderWorld()
+    // The opening lets a new player choose the ground before there is a project.
+    if (id !== '' && !slots()[+id]) move(key, +id)
     return go('city', key, true)
   }
   if (!data.title.trim()) return notify('Please enter a task title.')
@@ -3141,6 +3150,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (
     !game ||
+    opening ||
     e.metaKey ||
     e.ctrlKey ||
     e.altKey ||
@@ -3172,6 +3182,78 @@ document.addEventListener('keydown', (e) => {
   }
 })
 document.addEventListener('fullscreenchange', () => renderWorld())
+// Play the opening over the map it is about to become. A new game sees it once.
+// Later it is in the guide and at #prologue.
+const PROLOGUE = 'meridian.prologue.1'
+const unseen = () => {
+  // The survey can save a new game before anyone has played it.
+  if (game.turn > 1 || game.history.length || game.built.length) return false
+  try {
+    return !localStorage.getItem(PROLOGUE)
+  } catch {
+    return false
+  }
+}
+async function playPrologue(first = false) {
+  if (opening) return
+  if (dialog.open) go('world')
+  if (state.sea) switchSea(false)
+  hush()
+  dismissNotice()
+  const from = game.region
+  opening = { loud: false }
+  // The chart is the Crownlands, so that is where it has to land.
+  game.region = 0
+  renderWorld(false)
+  home()
+  document.body.classList.add('inPrologue')
+  const pinned = new Set(slots())
+  // Count what the map draws, so nothing changes size when the sheet lifts.
+  const raised = new Map(snapshot(game).projects.map((p) => [p.project, p.completions.length]))
+  const choice = await createPrologue({
+    cities: game.pins[0].map((id, n) => ({
+      id: projects.has(id) ? id : '',
+      name: projects.get(id)?.name,
+      tint: (id && cityProfile(game, id).color) || colors[n],
+    })),
+    ideas: [...projects.values()].filter((p) => !pinned.has(p.id) || game.pins.slice(1).flat().includes(p.id)).map((p) => p.name),
+    deeds: (id) => raised.get(id) || 0,
+    sound,
+    stage,
+    tracks: musicTracks,
+    marks: anthem,
+    music: game.music !== false,
+    // A phone shows part of the map. Make it the part that was picked.
+    onChoose: (slot) => center(G.maps[0].sites[slot]),
+    onSound(loud) {
+      // The first choice is the setting. A repeat performance only borrows it.
+      if (first && loud !== game.sound) {
+        game.sound = loud
+        store()
+      }
+      opening.loud = loud
+      syncAudio()
+      if (loud) sound.unlock()
+    },
+  }).play()
+  opening = null
+  document.body.classList.remove('inPrologue')
+  try {
+    localStorage.setItem(PROLOGUE, 'seen')
+    localStorage.setItem('meridian.hello.1', (greeted = G.today()))
+  } catch {}
+  if (location.hash === '#prologue') history.replaceState(null, '', location.pathname + location.search)
+  if (choice == null && !first) game.region = from
+  renderWorld()
+  const skipped = choice == null
+  if (skipped && !first) return
+  const placed = !skipped && choice >= 0
+  const id = placed ? game.pins[0][choice] : ''
+  if (placed && !projects.has(id)) return go(projects.size ? 'choose' : 'new-project', choice)
+  const next = id && openWork(id).find((t) => t.status !== 'blocked' && !t.missing)
+  speak(D.firstStep(id && { id, name: projectName(id), built: deeds(id) }, next && { id: next.id, title: short(next) }), 26000)
+  fx.cheerFox()
+}
 function linkedCity() {
   if (!location.hash.startsWith('#city/')) return
   return [...projects.keys()].find((key) => location.hash === '#city/' + encodeURIComponent(key))
@@ -3213,6 +3295,8 @@ async function start() {
     state.sea = location.hash === '#explore'
     const city = linkedCity()
     renderWorld(!city && location.hash !== '#sessions')
+    if (location.hash === '#prologue') playPrologue()
+    else if (!location.hash && unseen()) playPrologue(true)
     if (city) go('town', city)
     else if (location.hash === '#sessions') go('sessions')
     // Let other news finish first, but don't leave the open land unexplained.
@@ -3220,7 +3304,7 @@ async function start() {
     const welcome = () => {
       // The first survey usually brings news of its own.
       const early = !survey && Date.now() - opened < 15000
-      if (early || dialog.open || state.sea || document.hidden || $('#notice.visible') || document.body.classList.contains('ceremony'))
+      if (early || opening || dialog.open || state.sea || document.hidden || $('#notice.visible') || document.body.classList.contains('ceremony'))
         return setTimeout(welcome, 2000)
       const news = firstSight(game)
       if (news) notify(news.text, button('growth', 'Watch ' + esc(projectName(news.id)) + ' rise', 'small', news.id))
@@ -3251,6 +3335,7 @@ async function start() {
     window.addEventListener('hashchange', () => {
       const id = linkedCity()
       if (id) go('town', id, true)
+      else if (location.hash === '#prologue') playPrologue()
       else if (location.hash === '#sessions') go('sessions', '', true)
       else switchSea(location.hash === '#explore')
     })
