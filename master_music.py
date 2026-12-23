@@ -27,6 +27,8 @@ DEFAULT_WORLD = Path(__file__).resolve().parent / "public" / "world.json"
 DEFAULT_CROSSFADE = 3.5
 DEFAULT_LUFS = -18.0
 DEFAULT_BITRATE = "128k"
+# Played once, to picture. These keep their first beat, their silences and their ending.
+ONE_SHOTS = {"anthem"}
 
 
 def theme_of(stem: str) -> str:
@@ -149,6 +151,18 @@ def build_loop_filter(duration: float, crossfade: float, lufs: float) -> str:
     )
 
 
+def build_cue_filter(src: Path, lufs: float) -> str:
+    """Level a one-shot with a single gain, so quiet passages stay quiet."""
+    report = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-nostats", "-i", str(src), "-af", "ebur128", "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stderr
+    heard = float(re.findall(r"I:\s*(-?[\d.]+) LUFS", report)[-1])
+    return f"[0:a]volume={lufs - heard:.2f}dB,alimiter=limit=0.8:level=false,aresample=48000[out]"
+
+
 def master_track(
     src: Path,
     dst: Path,
@@ -157,6 +171,7 @@ def master_track(
     lufs: float = DEFAULT_LUFS,
     bitrate: str = DEFAULT_BITRATE,
     dry_run: bool = False,
+    one_shot: bool = False,
 ) -> dict[str, object]:
     """Trim silence, loop-crossfade, normalize, and encode one audio track."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -172,6 +187,9 @@ def master_track(
             "silenceremove=start_periods=1:start_silence=0.12:start_threshold=-52dB,"
             "areverse"
         )
+        if one_shot:
+            # Start on the first beat. Leave the tail to ring.
+            trim_filter = "silenceremove=start_periods=1:start_silence=0:start_threshold=-46dB"
         subprocess.run(
             [
                 "ffmpeg",
@@ -194,7 +212,7 @@ def master_track(
             check=True,
         )
         duration = probe_duration(trimmed)
-        graph = build_loop_filter(duration, crossfade, lufs)
+        graph = build_cue_filter(trimmed, lufs) if one_shot else build_loop_filter(duration, crossfade, lufs)
         temp_out = dst.with_suffix(".tmp.mp3")
         try:
             subprocess.run(
@@ -276,8 +294,11 @@ def main(argv: list[str] | None = None) -> int:
 
     for stem, src in items:
         dst = args.output / f"{stem}.mp3"
+        one_shot = theme_of(stem) in ONE_SHOTS
         fade = (
-            args.crossfade
+            0.0
+            if one_shot
+            else args.crossfade
             if args.crossfade is not None
             else (0.0 if theme_counts.get(theme_of(stem), 1) > 1 else DEFAULT_CROSSFADE)
         )
@@ -285,9 +306,11 @@ def main(argv: list[str] | None = None) -> int:
             src,
             dst,
             crossfade=fade,
-            lufs=args.lufs,
+            # The anthem is a moment, not a background. It may stand a little proud.
+            lufs=args.lufs + (3 if one_shot else 0),
             bitrate=args.bitrate,
             dry_run=args.dry_run,
+            one_shot=one_shot,
         )
         if args.dry_run:
             print(f"[dry-run] {src.name} -> {dst} (crossfade={fade}s)")
