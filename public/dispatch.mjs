@@ -4,7 +4,8 @@ import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
 import { handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
-import { advisorBar } from './realm.mjs'
+import { advisorBar } from './cast.mjs'
+import { pages } from './dialogue.mjs'
 import {
   agentSelection,
   dispatchable,
@@ -763,12 +764,12 @@ export function createMorning(app) {
       return `${failed === 1 ? 'One' : failed} did not start.${others}`
     }
     if (sent().length) return `${sent().length} away, and ${unsent().length} still here.`
-    if (list.note) return esc(list.note)
+    if (list.note) return list.note
     if (!list.rows.length)
       return list.passed.size
         ? 'Nothing left on the list. Add a task, or leave it for today.'
         : 'Nothing is ready for an agent today. A checklist on a task helps it get there.'
-    return (new Date().getHours() < 12 ? 'Good morning. ' : '') + 'Change what you like, then send it all at once.'
+    return (new Date().getHours() < 12 ? 'Good morning! ' : '') + pages.dispatch
   }
 
   function agentLine() {
@@ -845,7 +846,7 @@ export function createMorning(app) {
     const body =
       finding !== null
         ? finder()
-        : `${advisorBar('harbormaster', `<p>${greeting()}</p>`)}
+        : `${advisorBar('dabney', greeting())}
       ${backView()}
       ${section('send', lanes('send'))}
       ${section('scout', lanes('scout'))}

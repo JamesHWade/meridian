@@ -3,6 +3,8 @@ import { icon as i } from './icons.mjs'
 import { count } from './errands.mjs'
 import { finishLine, phases } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
+import { aside } from './cast.mjs'
+import { pages } from './dialogue.mjs'
 
 // Review is the slow step now, so one page holds everything a judgment needs.
 // Everything on it that an agent, a diff or GitHub wrote is untrusted text.
@@ -318,7 +320,8 @@ export function finishView(t, { scout = false, proposed } = {}) {
 export function clearDesk({ out, finished, ready }) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
-    <p>You have judged everything that came back.${finished ? ` ${count(finished, 'task')} finished today.` : ''}</p>
+    ${aside('wren', pages.desk())}
+    ${finished ? `<p>${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
     <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
 }

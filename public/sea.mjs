@@ -1,6 +1,9 @@
 import { icon as i, coin } from './icons.mjs'
 import { count } from './errands.mjs'
 import { voyage, islands } from './voyage.mjs'
+import { aside } from './cast.mjs'
+import { shores } from './dialogue.mjs'
+import { souvenirForIsland } from './delight.mjs'
 
 const total = islands.length - 1
 const leagues = (n) => count(n, 'league')
@@ -57,15 +60,26 @@ export function ocean(game, button, reveal = []) {
     )
   })
   const [sx, sy] = target ? leg(target).at(miles / islands[target].miles) : islands[6].port
+  const bx = Math.max(12, Math.min(88, sx + (sx > 55 ? -9 : 9)))
+  const by = Math.max(16, Math.min(84, sy + (sy > 55 ? -9 : 10)))
+  const bottle = button(
+    'bottle',
+    `<span class="bottleGlow"></span>${i('flask', 17)}`,
+    'driftBottle',
+    '',
+    'Open drift bottle · A memory from your Chronicle',
+    `data-key="drift-bottle" style="left:${bx}%;top:${by}%"`,
+  )
   return (
     fog.join('') +
     `<svg data-key="sea-paths" class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${routes.join('')}</svg>
    <div data-key="vessel" class="vessel" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
+    bottle +
     marks.join('')
   )
 }
 
-export function seaControls(game, button, ib) {
+export function seaControls(game, button, ib, says = '') {
   const { lap, log, target, miles, missing } = voyage(game),
     dest = islands[target]
   return `<div data-key="sea-head" class="seaHeader">
@@ -74,7 +88,7 @@ export function seaControls(game, button, ib) {
   ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
  </div>
  <div data-key="sea-journey" class="frame journey">
-  <img alt="" src="art/guide.webp" draggable="false">
+  ${says}${button('ask', '<img alt="" src="art/guide.webp" draggable="false">', 'fox', '', 'Ask Tolliver how far it is')}
   <div class="course">
    <small>${dest ? 'Sailing to ' + dest.hint.toLowerCase() : lapName(lap) + ' complete'}</small>
    <strong>${dest ? leagues(missing) + ' to landfall' : 'Master of the Veiled Sea'}</strong>
@@ -129,18 +143,22 @@ export function islandPanel(game, n, button) {
   const p = islands[n],
     known = ports.has(n)
   const entry = log.find((e) => e.island === n)
+  const keepsake = souvenirForIsland(n)
+  const keepsakeBox = keepsake
+    ? `<div class="souvenirBox ${known ? 'earned' : ''}">${i(keepsake.icon || 'sparkle', 18)}<div><strong>${known ? 'Keepsake unlocked · ' : 'Island keepsake · '}${keepsake.name}</strong><small>${keepsake.description}</small></div></div>`
+    : ''
   if (known)
     return [
       p.name,
       `<div class="postcard"><img src="art/isle-${n}.webp" alt="${p.name}" draggable="false"></div>
-  <p>${p.text}</p>${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${leagues(entry.sailed)} sailed · ${coin} ${loot(n)} found</p>` : ''}
+  <p>${p.text}</p>${keepsakeBox}${game.chatter === false ? '' : aside('tolliver', shores[n])}${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${leagues(entry.sailed)} sailed · ${coin} ${loot(n)} found</p>` : ''}
   <div class="row">${button('close', 'Back to sea', 'gold')}${button('chart', 'View atlas', 'text')}</div>`,
       'Port of call',
     ]
   if (!available.includes(n))
     return [
       'Uncharted waters',
-      `<p>The mist is too thick to pass. First follow the trail to ${islands[p.from].hint.toLowerCase()}.</p>${button('chart', 'View routes', 'gold')}`,
+      `<p>The mist is too thick to pass. First follow the trail to ${islands[p.from].hint.toLowerCase()}.</p>${keepsakeBox}${button('chart', 'View routes', 'gold')}`,
       'Beyond the mist',
     ]
   const left = Math.max(0, p.miles - miles)
@@ -149,6 +167,7 @@ export function islandPanel(game, n, button) {
     p.hint,
     `<div class="sailView"><img alt="" src="art/caravel.webp"><div><h3>${miles} / ${p.miles} leagues</h3><p>${coin} ${loot(n)} gold at landfall</p></div></div>
  <p>${!left ? 'The winds are with you. This island is within reach.' : `${active ? 'Your crew is already on course.' : 'Changing course keeps the distance you’ve sailed.'} ${pace(lap)}`}</p>
+ ${keepsakeBox}
  ${active ? `<p>You have ${game.gold} gold. Charter a faster ship for ${price} gold to land now.</p>` : ''}
  <div class="row">${active ? button('charter', 'Charter · ' + price + ' ' + coin, 'gold', n, '', game.gold < price ? 'disabled' : '') : button('steer', i('compass', 18) + (left ? 'Set course' : 'Make landfall'), 'gold', n)}
  ${button('close', active ? 'Keep sailing' : 'Cancel', 'text')}</div>`,

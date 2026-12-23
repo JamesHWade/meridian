@@ -204,11 +204,30 @@ Existing saves keep their gold, wonders, levels and discoveries. City-days and d
 
 ## Walk the streets
 
-Select the buildings above a city name or choose **Visit city** in its task panel. Try [Heron](http://127.0.0.1:7842/#city/heron), [Kilnhouse](http://127.0.0.1:7842/#city/kilnhouse) and [Millrace](http://127.0.0.1:7842/#city/millrace). The nameplate on the map still opens tasks directly.
+Select the land or skyline above any city name—or choose **Visit clearing / camp / village / city** in its task panel—to step inside at every development stage. Try [Heron](http://127.0.0.1:7842/#city/heron), [Kilnhouse](http://127.0.0.1:7842/#city/kilnhouse) and [Millrace](http://127.0.0.1:7842/#city/millrace). The nameplate on the map still opens tasks directly.
 
-- Tap a resident for local gossip or a building to see the work that raised it. On entry, the masons replay the most recent building. The lower left button replays construction from the start. **History** opens the timeline with source links. New GitHub activity can arrive while you watch.
-- Select a ship or its cargo in the lower right to inspect the manifest. A **Project route** follows a real prerequisite and opens the two linked tasks. **Merchant ships** connect projects through recent completions, with a coastal trip to a neighbor if a trading city has no other partners. At least one end of each route needs nine completions. The goods are fictional. Sailing and watching construction earn no extra rewards and never change task status.
+- Every city has distinct close-up views as it grows: an open wildflower clearing with surveyor stakes (`0`), a lantern-lit frontier campfire (`1–2`), a timber hamlet (`3–11`), a royal cobblestone market square with rising scaffolding (`12–23`), a crowned grand capital (`24–35`), and a twilight lantern festival (`36+`). Use the **Era lens** pill at the top to revisit earlier stages or glide between **Square**, **Terrace** and **Quay** viewpoints.
+- Tap residents (they wave and answer each other), visiting council advisors, the plaza **Board** (to plan, focus or finish real tasks right inside the square), glowing quay errands, returned agent satchels, the harbor bell, the fountain, the bay water, campfires, market stalls, airships or the harbor cat. On entry, the masons replay the most recent building. **History** opens the timeline with source links, and the camera icon saves a framed PNG postcard.
+- Open **Craft** to commission cozy civic details (benches, brass harbor lamps, a harbor cat, bay swans, a square lute player, banner walks or a one-turn lantern night) and customize a city's motto, specialty ware, crest and banner color. Open the **Atmosphere** button for lighting moods, weather and a procedural ambient soundscape mixer, or enter **Focus Sanctuary** while a 25-minute timer runs. Discovering islands in the Veiled Sea unlocks new lighting, weather and harbor keepsakes—and clicking drift bottles at sea surfaces memories from your Chronicle.
+- Select a ship or its cargo in the lower right to inspect the manifest. A **Project route** follows a real prerequisite and opens the two linked tasks. **Merchant ships** connect projects through recent completions, with a coastal trip to a neighbor if a trading city has no other partners. At least one end of each route needs nine completions. The goods are fictional. Sailing, commissions and interactive toys never earn extra gold or renown and never alter task status on their own.
 - Select the ship's nameplate to visit its trading partner. The arrow next to the cargo brings the next ship into view. Drag to pan, scroll or pinch to zoom, and press **0** to recenter. The pause control stops city motion. With reduced motion enabled, the city opens on its finished skyline and waits for you to press play.
+
+## Meet the council
+
+Six advisors keep the realm running while you work. Two of them open each turn with a short exchange about what happened last turn, or about each other. None repeats until you have heard them all.
+
+| Who | Role | Where to find them |
+| --- | --- | --- |
+| Tolliver, a fox | Mapmaker | On the turn panel and aboard the ship. Select him to ask what he would do next |
+| Maud, an owl | Lamplighter | With the cities that have gone quiet |
+| Dabney, an otter | Harbormaster | With errands, cargo and the morning dispatch |
+| Ashlar, a badger | Master builder | At **Build wonders**, and behind every building in a square |
+| Wren, a falcon | Courier | On project routes, and back with whatever your agents send |
+| Hartley, a stag | Chronicler | In **Chronicle**, and at the end of a turn, where he will write your note if you ask |
+
+They speak up when something happens that is their business, and each then keeps quiet for ten minutes. Ordinary completions pass without comment. Tolliver says hello once a day. Errors and save problems are always plain. **Settings → Chatter** stops them speaking unasked.
+
+Names and roles live in [public/cast.mjs](public/cast.mjs) and every line in [public/dialogue.mjs](public/dialogue.mjs).
 
 ## Watch the cities grow
 
@@ -243,7 +262,7 @@ Meridian remembers the identities of completions seen in this browser, separatel
 3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The initial plan uses Heron first-outing 02 and 05 and Millrace first-outing 01 when available. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
 5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
-6. **End the turn** whenever you choose. Review gains by project and optionally record a note. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
+6. **End the turn** whenever you choose. Review gains by project and optionally record a note, or let Hartley write one. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
 
 Choose a region name to replace a city. A displaced project remains in **Projects**. Use **New project** there for personal projects without repositories. To link work across projects, edit a task and set **Wait for another task**. Archive and restore items from their task details and the **Archived** filter.
 

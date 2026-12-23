@@ -475,13 +475,6 @@
   border: 1px solid #d6ae6852;
   background: linear-gradient(105deg, #2d4d635c, #13283844);
 }
-.advisorBar img {
-  width: 68px;
-  height: 68px;
-  flex: none;
-  object-fit: contain;
-  filter: drop-shadow(0 3px 5px #041320aa);
-}
 .advisorBar > div {
   flex: 1;
   min-width: 0;
@@ -496,8 +489,7 @@
 }
 .decrees .counsel {
   flex: 1;
-  color: var(--muted);
-  font-size: 14px;
+  color: #cbd9df;
 }
 .decrees button {
   width: 100%;

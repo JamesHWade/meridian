@@ -1,3 +1,5 @@
+import { counsels } from './dialogue.mjs'
+
 // One decree per turn. Each rewards a different way of spending your attention.
 export const decrees = {
   lamps: {
@@ -62,23 +64,21 @@ export function decreeBonus(game, t, wins) {
   return 0
 }
 
-const some = (n, one, many) => n + ' ' + (n === 1 ? one : many)
-
 // The fox reads the realm and puts its favorite first. The previous decree
 // drops down the list, so two turns rarely feel the same.
 export function counsel(game, { misted = 0, errands = 0, roads = 0, busiest = '' } = {}) {
   const views = [
-    ['lamps', misted * 4, `${some(misted, 'city has', 'cities have')} gone quiet. One commit brings a city back.`],
-    ['harbor', errands * 2, `${some(errands, 'errand is', 'errands are')} waiting in your repositories.`],
-    ['roads', Math.min(6, roads) * 2, `${some(roads, 'ready task', 'ready tasks')} would unblock other work.`],
-    ['tour', 7, busiest ? `Most of your recent work went to ${busiest}. Visit someone else.` : 'A little work everywhere goes a long way.'],
-    ['focus', 6, 'Pick one city and finish something you will be proud of.'],
-    ['wager', 5, 'Three orders and no more. Choose them with care.'],
+    ['lamps', misted * 4, misted],
+    ['harbor', errands * 2, errands],
+    ['roads', Math.min(6, roads) * 2, roads],
+    ['tour', 7, busiest],
+    ['focus', 6],
+    ['wager', 5],
   ]
   const last = game.decree?.turn === game.turn - 1 ? game.decree.id : ''
   return views
     .filter(([, score]) => score)
-    .map(([id, score, why]) => ({ id, ...decrees[id], why, score: id === last ? score / 4 : score }))
+    .map(([id, score, about]) => ({ id, ...decrees[id], why: counsels[id](about), score: id === last ? score / 4 : score }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
 }

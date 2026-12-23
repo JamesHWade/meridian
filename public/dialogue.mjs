@@ -1,0 +1,686 @@
+// Everything the cast says. Edit the words here.
+//
+// House rules. A line takes the place of help text or a plain notice, and never
+// adds a click. Facts stay plain: no joke carries the only copy of an error or a
+// number. Nobody scolds. Ordinary completions pass without comment, so that a
+// remark still means something happened.
+
+const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+export const few = (n) => words[n] ?? String(n)
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1)
+const Few = (n) => capital(few(n))
+const plural = (n, word) => word + (n === 1 ? '' : 's')
+const clip = (text, size = 64) => {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  return clean.length > size ? clean.slice(0, size - 1).trimEnd() + '…' : clean
+}
+const quoted = (title) => `“${clip(title).replace(/[.]$/, '')}”`
+const list = (names) =>
+  names.length < 2 ? names[0] || '' : names.slice(0, -1).join(', ') + ' and ' + names.at(-1)
+
+// ---------------------------------------------------------------------------
+// At the council table. One exchange opens each turn. It prefers what happened
+// last turn, and nothing repeats until everything has been heard.
+
+// What happened in one turn, as the history has it.
+export function turnOf(game, turn, name = (id) => id) {
+  const was = game.history.filter((e) => e.turn === turn)
+  const wins = was.filter((e) => e.kind === 'complete')
+  const of = (kind) => was.find((e) => e.kind === kind)
+  const back = wins.find((e) => e.errand === 'quiet')
+  return {
+    ended: !!of('turn'),
+    wins: wins.length,
+    // Chores come last, so a title worth telling comes first.
+    titles: [...wins].sort((a, b) => (a.origin === 'errand') - (b.origin === 'errand')).map((e) => e.title),
+    cities: [...new Set(wins.map((e) => e.project))].filter(Boolean).map(name),
+    full: !!of('turn')?.full,
+    wager: game.decree?.id === 'wager' && game.decree.turn === turn,
+    errands: wins.filter((e) => e.origin === 'errand' && e.errand !== 'quiet').length,
+    back: back && name(back.project),
+    age: of('age')?.title.replace(/^The | began$/g, ''),
+    wonder: of('build')?.title.split(' · ')[0],
+    campaign: of('campaign')?.title,
+    island: of('discovery')?.title.replace(/^(Discovered|Returned to) /, ''),
+  }
+}
+
+const always = () => true
+const mid = (place) => place.replace(/^The /, 'the ')
+const scenes = [
+  ['hello', (t) => t.first, () => [
+    ['tolliver', 'There you are! Tolliver. Maps. I’ve told everyone you know exactly what you’re doing.'],
+    ['ashlar', 'Ashlar. Walls. He says that about himself, too.'],
+  ]],
+
+  ['age-1', (t) => t.age, (t) => [
+    ['hartley', `So begins the ${t.age}. I bought a new quill.`],
+    ['tolliver', 'What was wrong with the old one?'],
+    ['hartley', 'It was from the old age.'],
+  ]],
+  ['age-2', (t) => t.age, (t) => [
+    ['maud', `I’ve lit the good lamps for the ${t.age}.`],
+    ['dabney', 'What were the other ones?'],
+    ['maud', 'Also the good lamps.'],
+  ]],
+  ['age-3', (t) => t.age, (t) => [
+    ['dabney', `Who decided this is the ${t.age}?`],
+    ['hartley', 'I did.'],
+    ['dabney', 'Is there a form for that?'],
+  ]],
+  ['wonder-1', (t) => t.wonder, (t) => [
+    ['ashlar', `The ${t.wonder} is up. Nobody clap. It’s still settling.`],
+    ['dabney', 'I clapped. Sorry.'],
+  ]],
+  ['wonder-2', (t) => t.wonder, (t) => [
+    ['tolliver', `Is the ${t.wonder} meant to lean?`],
+    ['ashlar', 'It isn’t leaning.'],
+    ['tolliver', 'Oh. I’m leaning.'],
+  ]],
+  ['wonder-3', (t) => t.wonder, (t) => [
+    ['maud', `I can see the ${t.wonder} from my window.`],
+    ['ashlar', 'That’s what it’s for.'],
+    ['maud', 'I can see it from my bed.'],
+  ]],
+  ['campaign', (t) => t.campaign, (t) => [
+    ['hartley', `${quoted(t.campaign)} is finished. I gave it a whole chapter.`],
+    ['wren', 'What’s the short version?'],
+    ['hartley', 'It’s finished.'],
+  ]],
+  ['back-1', (t) => t.back, (t) => [
+    ['maud', `${t.back} is lit again. I’ve aired the rooms.`],
+    ['dabney', 'Did they say where they’d been?'],
+    ['maud', 'We don’t ask. We put the kettle on.'],
+  ]],
+  ['back-2', (t) => t.back, (t) => [
+    ['dabney', `The mist’s gone from ${t.back}! How did you do it?`],
+    ['maud', 'Somebody came back and did one small thing.'],
+    ['dabney', 'That’s all it takes?'],
+    ['maud', 'It’s all it ever takes.'],
+  ]],
+  ['back-3', (t) => t.back, (t) => [
+    ['wren', `${t.back} is back on my route.`],
+    ['maud', 'You never took it off.'],
+    ['wren', 'I flew over. In case.'],
+  ]],
+  ['wager-won', (t) => t.wager && t.full, () => [
+    ['tolliver', 'Sixty gold. A fox pays his debts.'],
+    ['maud', 'You’re smiling.'],
+    ['tolliver', 'I had a hundred with Dabney that they’d do it.'],
+  ]],
+  ['wager-lost', (t) => t.wager && t.ended && !t.full, () => [
+    ['tolliver', 'So I keep the medals.'],
+    ['ashlar', 'You look disappointed.'],
+    ['tolliver', 'They clash with the cape.'],
+  ]],
+  ['landfall-1', (t) => t.island, (t) => [
+    ['tolliver', `${t.island}. Exactly where I drew it.`],
+    ['dabney', 'You drew it this morning.'],
+    ['tolliver', 'Exactly.'],
+  ]],
+  ['landfall-2', (t) => t.island, (t) => [
+    ['wren', `You took a boat to ${mid(t.island)}?`],
+    ['tolliver', 'The journey is the best part.'],
+    ['wren', 'I flew. Nice beach.'],
+  ]],
+  ['landfall-3', (t) => t.island, (t) => [
+    ['dabney', `We brought back treasure from ${mid(t.island)}, and some sand.`],
+    ['tolliver', 'How much sand?'],
+    ['dabney', 'It’s mostly sand.'],
+  ]],
+  ['full-1', (t) => t.full, () => [
+    ['tolliver', 'Three planned, three finished. Who bet on two?'],
+    ['ashlar', 'You did.'],
+    ['tolliver', 'I’ve never been so happy to be wrong.'],
+  ]],
+  ['full-2', (t) => t.full, () => [
+    ['maud', 'The whole plan! Did they rest?'],
+    ['dabney', 'They’re already looking at the next one.'],
+    ['maud', 'The list will keep. It’s what lists do.'],
+  ]],
+  ['full-3', (t) => t.full, () => [
+    ['hartley', 'All three, done! I may use an exclamation mark.'],
+    ['wren', 'You just did.'],
+  ]],
+  ['errands-1', (t) => t.errands >= 3, (t) => [
+    ['dabney', `${Few(t.errands)} errands off my quay! I can see the floor!`],
+    ['wren', 'It’s stone.'],
+    ['dabney', 'It’s lovely stone.'],
+  ]],
+  ['errands-2', (t) => t.errands >= 2, () => [
+    ['dabney', 'I’ve filed the empty space.'],
+    ['ashlar', 'It’s empty.'],
+    ['dabney', 'Under E.'],
+  ]],
+  ['busy', (t) => t.wins >= 8, (t) => [
+    ['hartley', `${Few(t.wins)} things finished in one turn. I’m out of ink.`],
+    ['dabney', 'There’s ink in the hold. Try under I.'],
+  ]],
+  ['quiet-1', (t) => t.ended && !t.wins, () => [
+    ['maud', 'A quiet turn. How nice.'],
+    ['tolliver', 'I redrew a hill.'],
+    ['maud', 'How is it?'],
+    ['tolliver', 'Hillier.'],
+  ]],
+  ['quiet-2', (t) => t.ended && !t.wins, () => [
+    ['dabney', 'Nothing came in, so I polished the bell.'],
+    ['wren', 'I heard.'],
+  ]],
+  ['quiet-3', (t) => t.ended && !t.wins, () => [
+    ['hartley', 'I have nothing to write down.'],
+    ['maud', 'Write that the tea was good.'],
+    ['hartley', 'Was it?'],
+    ['maud', 'It was very good.'],
+  ]],
+
+  ['name', always, () => [
+    ['hartley', 'For the record, your name?'],
+    ['wren', 'Wren.'],
+    ['hartley', 'You’re a falcon.'],
+    ['wren', 'It’s a family name.'],
+  ]],
+  ['oranges', always, () => [
+    ['maud', 'Have you eaten?'],
+    ['dabney', 'I had a crate of oranges.'],
+    ['maud', 'That was cargo.'],
+    ['dabney', 'It was breakfast.'],
+  ]],
+  ['road', always, () => [
+    ['ashlar', 'You’ve drawn a road through my wall.'],
+    ['tolliver', 'It’s a suggestion.'],
+    ['ashlar', 'It’s a wall.'],
+  ]],
+  ['odds', always, () => [
+    ['tolliver', 'Two to one they start with something small.'],
+    ['maud', 'Small counts.'],
+    ['tolliver', 'That’s why I bet on it.'],
+  ]],
+  ['coast', always, () => [
+    ['tolliver', 'It’s three days to the coast.'],
+    ['wren', 'I went this morning.'],
+    ['tolliver', 'How was it?'],
+    ['wren', 'Still there.'],
+  ]],
+  ['tower', always, () => [
+    ['hartley', 'How would you describe your tower?'],
+    ['ashlar', 'Forty feet.'],
+    ['hartley', 'I’ve put “soaring”.'],
+  ]],
+  ['dragon', always, () => [
+    ['maud', 'There’s a dragon on this map.'],
+    ['tolliver', 'That’s where I ran out of map.'],
+    ['maud', 'It’s a good dragon.'],
+    ['tolliver', 'Thank you.'],
+  ]],
+  ['forms', always, () => [
+    ['dabney', 'Sign here. And here. And here.'],
+    ['wren', 'It’s one letter.'],
+    ['dabney', 'And here.'],
+  ]],
+  ['ladder', always, () => [
+    ['ashlar', 'Who moved my ladder?'],
+    ['dabney', 'It’s filed under L.'],
+  ]],
+  ['onions', always, () => [
+    ['maud', 'You’ve written that I wept.'],
+    ['hartley', 'You did weep.'],
+    ['maud', 'I was slicing onions.'],
+    ['hartley', 'For the lamps?'],
+  ]],
+  ['long', always, () => [
+    ['wren', 'How long will it take?'],
+    ['ashlar', 'Three tasks.'],
+    ['wren', 'How long is that?'],
+    ['ashlar', 'Ask the one reading this.'],
+  ]],
+  ['alone', always, () => [
+    ['hartley', 'Page nine says you charted the coast “single-handed”.'],
+    ['tolliver', 'Who wrote that?'],
+    ['hartley', 'You did. In my book.'],
+  ]],
+].map(([id, when, lines]) => ({ id, when, lines }))
+
+// Choose this turn's exchange and keep it, so it stays put when the page is
+// drawn again. The save remembers what has been heard.
+export function stage(game, name) {
+  if (game.talk?.turn === game.turn) return false
+  const heard = game.talk?.heard || []
+  const t = { ...turnOf(game, game.turn - 1, name), first: !heard.length }
+  const ready = scenes.filter((s) => s.when(t))
+  const next =
+    ready.find((s) => !heard.includes(s.id)) || ready.sort((a, b) => heard.indexOf(a.id) - heard.indexOf(b.id))[0]
+  game.talk = {
+    turn: game.turn,
+    lines: next.lines(t),
+    heard: [...heard.filter((id) => id !== next.id), next.id],
+  }
+  return true
+}
+
+// Keep only what a scene could have written.
+export function tidyTalk(talk) {
+  if (!talk || typeof talk !== 'object') return undefined
+  const line = (l) => Array.isArray(l) && l.length === 2 && Object.hasOwn(pokes, l[0]) && typeof l[1] === 'string'
+  const ids = new Set(scenes.map((s) => s.id))
+  const heard = Array.isArray(talk.heard) ? [...new Set(talk.heard)].filter((id) => ids.has(id)) : []
+  const sound = Number.isInteger(talk.turn) && Array.isArray(talk.lines) && talk.lines.length && talk.lines.every(line)
+  return { ...(sound ? { turn: talk.turn, lines: talk.lines } : {}), heard }
+}
+
+// ---------------------------------------------------------------------------
+// Each advisor argues for their own decree, with the reason in front of them.
+
+export const counsels = {
+  lamps: (n) => `${n === 1 ? '1 city has' : n + ' cities have'} gone quiet. One commit brings a city back. The kettle’s on.`,
+  harbor: (n) =>
+    n === 1
+      ? '1 errand is sitting on my quay. I’ve given it a name.'
+      : `${n} errands are sitting on my quay. I’ve started giving them names.`,
+  roads: (n) => `${n === 1 ? '1 ready task' : n + ' ready tasks'} would unblock other work. I’d go now.`,
+  tour: (busiest) =>
+    busiest
+      ? `Most of your recent work went to ${busiest}. The other cities have asked me to mention it.`
+      : 'A little work everywhere. It makes for better reading.',
+  focus: () => 'Pick one city and finish something. Then finish the thing next to it.',
+  wager: () => 'Three orders and no more. I’ll hold the medals. I’m good at that part.',
+}
+
+// ---------------------------------------------------------------------------
+// When something happens on the map. Whoever's job it is brings the news.
+
+const remarks = {
+  lifted: ['maud', [
+    'There you are. I kept a lamp in the window.',
+    'Welcome back. Nobody moved your things.',
+    'You go on in. I’ll do the shutters.',
+  ]],
+  landmark: ['ashlar', [
+    'It’ll stand.',
+    'Level on every side. I checked twice.',
+    'Don’t lean on it yet.',
+  ]],
+  full: ['tolliver', [
+    'Three for three! I’m going to need a bigger map.',
+    'All of it? I’d only drawn as far as two.',
+    'That’s the plan, done. Go and look at a tree.',
+  ]],
+  landfall: ['dabney', [
+    'Land! Everybody act like we meant it.',
+    'Anchor’s down. I love saying that.',
+    'Mind the rope. Mind the other rope.',
+  ]],
+  returned: ['wren', [
+    'Back already. It’s on your desk.',
+    'Delivered. I didn’t read it. I skimmed it.',
+    'There was a headwind, if anyone asks.',
+  ]],
+  rest: ['maud', [
+    'Look at something far away for a minute, dear.',
+    'Stand up. Shake your wings out.',
+  ]],
+  ground: ['ashlar', [
+    'Good ground. I’d have picked it myself.',
+    'Mind the string. The string is important.',
+  ]],
+  'errand:loose': ['dabney', ['Crates gone! You could dance on that quay.', 'I do love an empty shelf.']],
+  'errand:unsent': ['dabney', ['Letters away! Some of those were going yellow.', 'Posted. I even found a stamp.']],
+  'errand:beacon': ['dabney', ['Now if the tide takes one, there’s another. I’ll sleep tonight.']],
+  'errand:idle': ['dabney', ['Scaffolding’s down. Ashlar has already asked for the planks.', 'So that’s what was behind there!']],
+  'errand:behind': ['dabney', ['All caught up. It was mostly weather.']],
+  'decree:lamps': ['maud', ['Good. I’ll trim the wicks.', 'Take a coat. Mist gets in everywhere.']],
+  'decree:harbor': ['dabney', ['Right! Brooms out!', 'Clear the quay! Not you. You’re helping.']],
+  'decree:roads': ['wren', ['Good. Point me at the first one.', 'I’m already packed.']],
+  'decree:tour': ['hartley', ['A tour! I shall need a taller carriage.', 'Every city gets a verse. I’ve warned them.']],
+  'decree:focus': ['ashlar', ['One thing, done properly. I could get used to you.', 'Pick a wall. Finish it.']],
+  'decree:wager': ['tolliver', ['Sixty says you can’t. I’d love to be wrong.', 'You’re on. No typos. Typos are mine.']],
+}
+export const occasions = Object.keys(remarks)
+
+// Lines take turns. A character who has just spoken up unasked keeps quiet for
+// a while, however much is going on.
+export function createVoices({ now = Date.now, rest = 10 * 60000 } = {}) {
+  const spoke = new Map()
+  const turns = new Map()
+  return {
+    remark(key, { seed = 0, asked = false } = {}) {
+      const [who, lines] = remarks[key] || []
+      if (!who || (!asked && now() - (spoke.get(who) ?? -Infinity) < rest)) return null
+      const n = turns.get(key) ?? seed
+      turns.set(key, n + 1)
+      spoke.set(who, now())
+      return { who, line: lines[n % lines.length] }
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The fox on the turn panel. Ask him, and he says what he would do next.
+
+const piece = (at, name, city) => {
+  const own = name.replace(/^The /, '')
+  if (at === 1) return `One task in ${city} pitches the first camp. I’ll bring a pot.`
+  if (at === 3) return `One more task makes ${city} a village.`
+  if (at === 6) return `One more task in ${city} lays out the village green.`
+  if (at === 9) return `One more task in ${city} launches the ${own.toLowerCase()}.`
+  if (at === 12) return `One more task makes ${city} a market town.`
+  if (at === 18) return `One more task in ${city} opens the ${own}.`
+  if (at === 24) return `One more task in ${city} finishes the ${own}.`
+  return `One more task in ${city} and there’s a festival. I’m wearing the good cape.`
+}
+
+// `f` holds what is true right now. The most useful thing comes first.
+export function hints(f) {
+  const said = []
+  const add = (text, act, label, id = '') => said.push({ text, act, label, id })
+  if (f.back)
+    add(
+      f.back === 1
+        ? 'Wren left something on your desk. It wants a proper look.'
+        : `Wren left ${few(f.back)} things on your desk. Start at the top.`,
+      'desk',
+      'Review',
+    )
+  if (f.age) add(`That’s everything the ${f.age} asks for. I’d like to be awake for this one.`, 'build', 'Begin it')
+  if (f.done === 3) add('Three for three. End the turn before somebody finds a fourth.', 'review', 'End turn')
+  if (f.wonder)
+    add(`You can afford the ${f.wonder.name}. Ashlar’s standing on the spot, not asking.`, 'site', 'Choose ground', f.wonder.id)
+  if (f.near) add(piece(f.near.at, f.near.name, f.near.city), 'city', 'Go to ' + f.near.city, f.near.id)
+  if (f.sea && f.sea.missing <= 2)
+    add(`${Few(f.sea.missing)} ${plural(f.sea.missing, 'league')} to landfall. I can smell it. That may be Dabney.`, 'explore', 'Look')
+  if (f.mist) add(`One small thing in ${f.mist.city} lifts the mist. Maud’s left a lamp on.`, 'city', 'Go to ' + f.mist.city, f.mist.id)
+  if (f.campaign)
+    add(
+      `${quoted(f.campaign.title)} is ${few(f.campaign.left)} ${plural(f.campaign.left, 'step')} from the end. I’ve inked the last one in.`,
+      'campaign',
+      'See the road',
+      f.campaign.id,
+    )
+  if (f.next?.unlocks)
+    add(`${quoted(f.next.title)} first. It opens ${few(f.next.unlocks)} more.`, 'task', 'Open it', f.next.id)
+  else if (f.next) add(`${quoted(f.next.title)} is next. I’ve cleared a space for it on the map.`, 'task', 'Open it', f.next.id)
+  else if (!f.planned) add('Pick one thing. Small is fine. I got an observatory out of a typo once.', 'pick', 'Choose a task')
+  if (!said.length) add('Nothing’s on fire. It’s unsettling.', '', '')
+  return said
+}
+
+export const foxIdle = [
+  'If you’re stuck, do the smallest one. I won’t tell Ashlar.',
+  'That’s the map. That’s my ear. That’s the map again.',
+  'I know a lovely little beach.',
+  'Yes, still me. I live here.',
+]
+// Three good ideas are plenty. After that he is only a fox being prodded.
+export function askFox(n, f) {
+  const ideas = hints(f).slice(0, 3)
+  const round = ideas.length + 1
+  return ideas[n % round] || { text: foxIdle[Math.floor(n / round) % foxIdle.length], act: '', label: '', id: '' }
+}
+
+// Once a day he says hello first.
+export function hello(hour, grew, f) {
+  const time = hour < 5 ? 'Still up?' : hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon!' : 'Evening!'
+  const news = !grew.length
+    ? ''
+    : grew.length === 1
+      ? ` ${grew[0]} grew while you were out.`
+      : ` ${Few(grew.length)} cities grew while you were out.`
+  const [idea] = hints(f)
+  return { ...idea, text: `${time}${news} ${idea.text}` }
+}
+
+export function askAtSea(n, { target, missing, price, gold, lap }) {
+  const { hint, id } = target || {}
+  const lines = target
+    ? [
+        {
+          text: `${Few(missing)} ${plural(missing, 'league')} to go. ${lap > 1 ? 'Finish something in a city you haven’t touched today, and I’ll call it wind.' : 'Finish something, and I’ll call it wind.'}`,
+        },
+        gold >= price
+          ? { text: `Or charter the rest for ${price} gold. I know a captain. It’s Dabney.`, act: 'island', label: 'Charter', id }
+          : { text: `That’s ${hint.toLowerCase()} ahead. I’ve drawn a question mark, but a confident one.` },
+        { text: 'I know a lovely little beach.' },
+        { text: 'If I’m quiet, I’m navigating. Or asleep.' },
+      ]
+    : [
+        { text: 'That’s all of it. Shall we lose it and find it again?' },
+        { text: 'I know a lovely little beach. I know all of them now.' },
+      ]
+  return { act: '', label: '', id: '', ...lines[n % lines.length] }
+}
+
+// ---------------------------------------------------------------------------
+// Prod anyone long enough.
+
+export const pokes = {
+  tolliver: foxIdle,
+  maud: [
+    'Yes, dear?',
+    'I was resting my eyes. It takes a while. There’s a lot of them.',
+    'It’s the middle of the night. It’s always the middle of the night.',
+    'That’s four times you’ve pressed me. Have you eaten?',
+    'Hoot. There. Is that what you wanted?',
+  ],
+  dabney: [
+    'Harbormaster! How can I help?',
+    'For returns, you want the other window.',
+    'This is the other window.',
+    'I’m going to need you to take a number.',
+    'One more and I’ll have to file you. Under Y.',
+  ],
+  ashlar: [
+    'What.',
+    'I’m measuring.',
+    'Now I have to measure again.',
+    'Forty-one. Forty-tw— no.',
+    'You’ve got good hands. Go and use them on something.',
+  ],
+  wren: [
+    'Letter?',
+    'No letter. All right.',
+    'Somewhere, something is late.',
+    'I’ve been to the coast and back since you started this.',
+    'It’s a family name.',
+  ],
+  hartley: [
+    'Speak! The quill is wet.',
+    'And how are you spelling that?',
+    'Chapter nine. The poking.',
+    'I’ve described you as “persistent”. Fondly.',
+    'This page is now mostly about you.',
+  ],
+}
+
+// ---------------------------------------------------------------------------
+// Pages that belong to someone open in their voice, with the same facts.
+
+export const pages = {
+  build: (courses) =>
+    `Bring me the gold and I’ll break the ground. Finish ${courses} tasks, in any city, and I’ll raise the rest. The bonus starts when it opens. Each one costs more than the last.`,
+  routes: () =>
+    'Each route starts at a prerequisite and ends at the task waiting for it. Pick either end, and I’ll show you what it needs.',
+  needs: (n) =>
+    n
+      ? 'These want a lamp or a steady hand. Do the work in Git, and I’ll see it on my next round. Then you get paid.'
+      : 'Every lamp is lit. There’s nothing for me to do. It’s wonderful.',
+  roadmap: (n, all) =>
+    `${n} of ${all} mapped ${plural(all, 'project')} ${n === 1 ? 'has' : 'have'} a compelling roadmap. ${n >= all ? 'I read them twice, for pleasure.' : 'A good story says where it’s going. Open one to see what’s missing, and give your verdict.'}`,
+  chronicle: (n) =>
+    n
+      ? `${Few(n)} finished ${plural(n, 'task')}, all written down. I’ve only embellished the weather.`
+      : 'A blank page! Finish something. Anything. The quill is wet.',
+  desk: () => 'That’s everything I carried in, and you’ve judged all of it.',
+  dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
+  frontier: 'I’ve already sharpened the pencil.',
+}
+
+// ---------------------------------------------------------------------------
+// Hartley will write the turn's entry, if you let him. He makes nothing up
+// except the bells, the gulls and the kettle.
+
+export function entry(date, turn, n = 0) {
+  const { titles, cities, back, full, wonder, island } = turn
+  const [season, year] = date.split(', ')
+  const when = `In the ${season.toLowerCase()} of ${year}`
+  const place = cities.length > 3 ? few(cities.length) + ' cities' : list(cities)
+  const told = []
+  if (wonder)
+    told.push(`${when}, the ${wonder} opened its doors. The badger said it would stand. It is the kindest thing she has ever said.`)
+  if (back) told.push(`${when}, ${back} came out of the mist. The owl says it was only onions.`)
+  if (full)
+    told.push(`${when}, three orders were given and three were finished. The fox has asked for a recount.`)
+  if (island)
+    told.push(`${when}, the ship reached ${mid(island)}. The fox says he meant to. The otter has asked me to write “eventually”.`)
+  if (titles.length > 1) {
+    told.push(`${when}, ${few(titles.length)} works were finished in ${place}. Bells were rung. It was one bell, but it was rung with feeling.`)
+    told.push(`Let it be written that ${place} gained ${quoted(titles[0])} and ${few(titles.length - 1)} more besides, and that the gulls, who approve of nothing, said nothing.`)
+  } else if (titles.length) {
+    told.push(`${when}, one thing was finished in ${place}, and it was ${quoted(titles[0])}. Great cities have been built on less. This one was.`)
+    told.push(`Let it be written that ${quoted(titles[0])} was finished in ${place}, and that the badger was seen to nod.`)
+  } else {
+    told.push(`A quiet turn. Nothing was finished, and the kettle performed admirably.`)
+    told.push(`${when}, the realm rested. The owl approved. The falcon did not, but she sat down for a moment, and I have written down the time.`)
+  }
+  return told[n % told.length]
+}
+
+// ---------------------------------------------------------------------------
+// In the square. Say something to one resident and another may answer.
+
+export function chatter(n, person, { goods, latest, next, left, city }) {
+  // People at work shout about it half the time.
+  const shout = {
+    hammer: ['Mind the hammer!', 'Mind the thumb.'],
+    carry: goods && [goods + ' for the market!', 'Careful. That’s the good one.'],
+    sell: ['Fresh from the morning market!', 'You said that yesterday.'],
+  }[person.action]
+  if (shout && n % 2 === 0) return shout
+  const talk = [
+    ['The badger measured my front door.', 'She does that when she likes you.'],
+    latest && [`Have you heard? ${quoted(latest)} is finished.`, 'So that’s what the cheering was.'],
+    ['The owl knew my name.', 'She knows everyone’s name. It’s the windows.'],
+    ['The stag read me my own story.', 'Were you taller in it?'],
+    next && [`${Few(left)} more, and we get this: ${next}.`, 'I’ve already told my mother.'],
+    ['The otter inspected my boat.', 'You haven’t got a boat.'],
+    ['I saw the falcon sitting down.', 'You did not.'],
+    ['The fox put my street on the map.', 'Is it the right way round?'],
+    [`I’ve lived in ${city} all my life.`, 'It’s only been here since the camp.'],
+  ].filter(Boolean)
+  return talk[n % talk.length]
+}
+
+export const townMist = 'Mind the step. The mist’s in, but I’ve kept a lamp going.'
+export const raised = (name, title) => `${name}. It went up when you finished ${quoted(title)}.`
+
+const cargo = {
+  'Star charts': 'Star charts. Tolliver says they’re upside down. They’re stars.',
+  'Blown glass': 'Blown glass. I’ve asked everyone to breathe quietly.',
+  Instruments: 'Instruments. One of them is ticking, and nobody will say which.',
+  'Sealed letters': 'Sealed letters. I never read them. The warm ones are love letters.',
+  Saplings: 'Saplings. One of them is already taller than me.',
+  'Printing blocks': 'Printing blocks. Every letter but Q. We’re looking into it.',
+  Silk: 'Silk. I’ve washed my paws. Twice.',
+  Sailcloth: 'Sailcloth. We may have used some. There was weather.',
+  'Brass scales': 'Brass scales. They weigh exactly what they say.',
+  Miniatures: 'Miniatures. I’ve put the smallest ones somewhere very safe.',
+  Indigo: 'Indigo. It doesn’t come off. Look at my paws.',
+  Spices: 'Spices. The whole hold is sneezing.',
+  Porcelain: 'Porcelain. Nobody run.',
+  Tea: 'Tea. It’s a little short. It was a long crossing.',
+  Wool: 'Wool. It was a very warm crossing.',
+  Saffron: 'Saffron. That little box is worth more than the boat.',
+  Honey: 'Honey. Don’t lean on the crates.',
+}
+export const cargoLine = (good) => cargo[good] || `${good}. It’s all on the form.`
+
+// ---------------------------------------------------------------------------
+// Ashore, and at an unveiling.
+
+export const shores = [
+  'I didn’t leave the map behind. I placed it.',
+  'It hums! I’ve written that on the map. “It hums.”',
+  'I told you I knew a lovely little beach.',
+  'I can’t feel my tail. Worth it.',
+  'One of those lanterns is ours. There’s something in my eye. It’s a petal.',
+  'It’s a dry heat.',
+  'That’s the edge of the paper. I’ll need more paper.',
+]
+
+const unveilings = [
+  ['tolliver', 'You finished some tasks and bought me an observatory. I’ll never get used to this.'],
+  ['dabney', 'Somewhere to put everything! I’ve already put something in it.'],
+  ['maud', 'I can see every lamp from up here.'],
+]
+export const unveiling = (type, rank) =>
+  rank > 1 ? ['ashlar', 'Higher. On the same footings. This is why we dig deep footings.'] : unveilings[type]
+
+// ---------------------------------------------------------------------------
+// Council cameos & playful micro-interactions inside a city square.
+
+export function streetAdvisor(who, reason, city) {
+  const lines = {
+    tolliver: {
+      focus: `I’ll keep watch over ${city} while you focus. No peeking at the other maps.`,
+      survey: `Good turf here. Finish one task and I’ll pitch the first tent myself.`,
+      planned: `${city} is on your turn plan. I’ve brought my better compass.`,
+      visit: `Just checking whether my map matches the actual cobbles. Close enough.`,
+    },
+    maud: {
+      mist: `The mist drifted into ${city}, dear, so I trimmed the seawall lamps for you.`,
+      visit: `Every window here is warm. Take a breath while you’re in town.`,
+    },
+    dabney: {
+      errands: `There’s real harbor business on ${city}’s quay—tap the glowing crates or mailbags.`,
+      visit: `Manifests balanced, bollards dry, and only one missing crate of oranges.`,
+    },
+    ashlar: {
+      building: `Mind the scaffolding. Every task you finish raises another course of stone.`,
+      camp: `Solid ground for a camp. Bring two more tasks and I’ll lay a real village green.`,
+      visit: `Still plumb. Still level. I checked twice.`,
+    },
+    wren: {
+      returned: `Your agent sent word back to ${city}. Tap the sealed satchel on the quay to review it.`,
+      working: `An envoy is out working for ${city}. I’m watching the horizon for their return.`,
+      visit: `Flew in from the coast. Good updraft off this harbor.`,
+    },
+    hartley: {
+      pennant: `I’m polishing the chapter on ${city}’s finished campaign. The pennant suits the skyline.`,
+      visit: `Taking notes for the Chronicle. The light on the water today is positively heroic.`,
+    },
+  }
+  return lines[who]?.[reason] || lines[who]?.visit || `Fine day in ${city}.`
+}
+
+export const fountainWishes = [
+  'A silver splash—and a quiet wish for clean merges and green tests.',
+  'The coin glints on the bottom. Somebody wished for fewer meetings.',
+  'Ripples across the compass rose. May your next branch merge on the first try.',
+  'The water chimes softly. Tolliver definitely fished one out yesterday.',
+  'A bright ripple! One small finished thing beats a grand unfinished plan.',
+]
+
+export const toyLines = {
+  cat: [
+    'Mrrrp… The harbor cat stretches a paw toward the sun.',
+    'A warm rumble rises from the basket. You have been formally approved.',
+    'Slow amber blink. Even the council respects the harbor cat’s schedule.',
+  ],
+  bell: [
+    'The bronze harbor bell rings clear across the bay—the doves take flight!',
+    'Clang! Half the square glances toward the quay to see what sailed in.',
+  ],
+  campfire: [
+    'You nudge the logs. Golden sparks spiral up into the clearing sky.',
+    'The frontier campfire crackles warmly. One more task will bring the first cottages.',
+  ],
+  stakes: [
+    'Surveyor twine marks out the future town. Finish one task here to pitch camp.',
+  ],
+  musician: [
+    'A cheerful 6/8 jig ripples across the cobbles.',
+    'The lute player winks and bends the melody toward the harbor breeze.',
+  ],
+  airship: [
+    'A bright brass whistle answers from overhead!',
+    'The sky-crew dips their pennant in salute.',
+  ],
+}

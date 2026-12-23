@@ -5,6 +5,8 @@ import * as G from './game.mjs'
 import { icon as i, coin } from './icons.mjs'
 import { button, esc } from './dom.mjs'
 import { laurel } from './realm.mjs'
+import { aside } from './cast.mjs'
+import { unveiling } from './dialogue.mjs'
 import { horizon, nearest } from './ages.mjs'
 import { glide, view } from './camera.mjs'
 import { reducedMotion, theatre } from './fx.mjs'
@@ -97,10 +99,10 @@ export function landmarks(game, region) {
         ? (view.rank ? 'Rising to rank ' + G.numeral(view.rank + 1) : 'Under construction') + ' · ' + tasks(view.left) + ' to go'
         : 'Rank ' + G.numeral(view.rank)
       return button(
-        'build',
+        view.rising ? 'build' : 'wonder-admire',
         `<i class="shade"></i>${portrait(index, view)}${view.rising ? courses(view.left) : laurel(view.rank)}`,
         `wonder kind${typeOf(index)} ${view.rising ? 'rising' : ''}`,
-        '',
+        view.rising ? '' : index,
         name + ' at ' + ground.name + ' · ' + state,
         `data-key="wonder-${index}" style="left:${ground.at[0]}%;top:${ground.at[1]}%;--span:${span(ground.at)}%"`,
       )
@@ -188,7 +190,7 @@ export function drape(type) {
 // `reach(region)` brings the map of a region to the front and `turn(region)`
 // changes it under an open page. `store` saves without touching the notice, and
 // `crowned` runs once a finished wonder has been seen.
-export function createWonders({ stage, sound, game: state, onMap, save, store, render, notify, reach, turn, crowned }) {
+export function createWonders({ stage, sound, game: state, onMap, save, store, render, notify, remark = () => null, reach, turn, crowned }) {
   const world = stage.parentElement
   let siting = null,
     show = null,
@@ -420,7 +422,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     const rank = G.rank(state(), index)
     return `<small>${esc(G.maps[regionOf(index)].name)}${rank > 1 ? ' · Rank ' + G.numeral(rank) : ''}</small>
       <strong>${esc(G.wonders[typeOf(index)].name)}</strong>
-      <p>${esc(gives(state(), index))}</p>`
+      <p>${esc(gives(state(), index))}</p>${state().chatter === false ? '' : aside(...unveiling(typeOf(index), rank))}`
   }
   function proclaim(index) {
     // Take the half of the screen that the wonder leaves free.
@@ -615,6 +617,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
       `Ground broken for the ${name} · ${reducedMotion() ? tasks(G.COURSES) + ' will raise it' : '−' + cost + ' gold'}`,
       button('undo', 'Undo', 'text'),
       prior,
+      remark('ground'),
     )
   }
 

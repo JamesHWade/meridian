@@ -2,6 +2,8 @@ import { errandTask } from './errands.mjs'
 import { decree, decreeBonus } from './decrees.mjs'
 import { handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
+import { tidyTalk } from './dialogue.mjs'
+import { tidyCities } from './delight.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
@@ -95,6 +97,7 @@ export function initial(inventory) {
     turn: 1,
     gold: 25,
     region: 0,
+    chatter: true,
     custom: [],
     changes: {},
     copies: {},
@@ -157,6 +160,12 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.sound = !!game.sound
   game.ambience = game.ambience !== false
   game.music = game.music !== false
+  game.chatter = game.chatter !== false
+  game.talk = tidyTalk(game.talk)
+  if (!game.talk) delete game.talk
+  const cities = tidyCities(game.cities)
+  if (cities) game.cities = cities
+  else delete game.cities
   const { day, was } = game.morning || {}
   if (/^\d{4}-\d{2}-\d{2}$/.test(day) && ['sent', 'dismissed'].includes(was)) game.morning = { day, was }
   else delete game.morning

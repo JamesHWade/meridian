@@ -6,6 +6,7 @@ import * as G from './public/game.mjs'
 import { sea as seaData } from './public/world.mjs'
 import { site, buildings, land, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
+import { backdropFor } from './public/town-life.mjs'
 import { goods, wareCell, speakerCell } from './public/town.mjs'
 import { islandPanel } from './public/sea.mjs'
 import { islands } from './public/voyage.mjs'
@@ -42,6 +43,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
       .map((id) => sheetOf(site({ pins: G.maps.map((m) => m.cities) }, id))?.slice(4)),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
+    ...['crownlands', 'skyreach', 'coast'].flatMap((r) => [`clearing-${r}.webp`, `village-${r}.webp`]),
     ...islands.map((_, n) => `isle-${n}.webp`),
     ...Object.values(decrees).map((d) => `${d.advisor}.webp`),
     'guild.webp',
@@ -80,6 +82,10 @@ test('all six Crownlands cities use distinct town squares and regional growth sh
   for (const id of game.pins.flat()) {
     const place = site(game, id)
     assert.ok(['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].includes(scenery(place)))
+    for (const n of [0, 1, 3, 12, 24, 36]) {
+      const bg = `${backdropFor(place, n)}.webp`
+      assert.ok(fs.existsSync(path.join(artDir, bg)), `Stage backdrop missing: ${bg}`)
+    }
     const own = `art/${G.maps[place.region].art}-${place.slot}.webp`
     for (const n of [1, 3, 12, 24]) assert.ok(buildings(place, n).includes(own), `${id} at ${n}`)
 

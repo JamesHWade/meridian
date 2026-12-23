@@ -50,6 +50,9 @@ export function createAudio({
   let focused = false
   let ambient = null
   let gullTimer = null
+  let mixNodes = new Map()
+  let mixTimers = new Map()
+  let mixState = { waves: false, rain: false, hearth: false, birds: false }
 
   const music = createMusic({
     getContext: () => ctx,
@@ -331,8 +334,125 @@ export function createAudio({
     }, wait)
   }
 
+  function stopMixLayer(key, immediate = false) {
+    const t = mixTimers.get(key)
+    if (t != null && cancel) cancel(t)
+    mixTimers.delete(key)
+    const entry = mixNodes.get(key)
+    if (!entry) return
+    mixNodes.delete(key)
+    if (!ctx) return
+    const now = ctx.currentTime
+    try {
+      entry.gain.gain.cancelScheduledValues?.(now)
+      if (immediate) {
+        entry.gain.gain.setValueAtTime(0.0001, now)
+        entry.src?.stop(now + 0.02)
+        entry.lfo?.stop(now + 0.02)
+      } else {
+        entry.gain.gain.setValueAtTime(Math.max(0.0001, entry.gain.gain.value || 0.0001), now)
+        entry.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35)
+        entry.src?.stop(now + 0.4)
+        entry.lfo?.stop(now + 0.4)
+      }
+    } catch {}
+  }
+
+  function stopAllMix(immediate = false) {
+    for (const key of [...mixNodes.keys(), ...mixTimers.keys()]) stopMixLayer(key, immediate)
+  }
+
+  function syncMix() {
+    if (!shouldRunAmbience() || !ctx) {
+      stopAllMix(true)
+      return
+    }
+    const specs = {
+      waves: { type: 'lowpass', hz: 420, q: 0.7, level: 0.026, lfoHz: 0.13, lfoDepth: 0.013 },
+      rain: { type: 'bandpass', hz: 1950, q: 0.55, level: 0.02, lfoHz: 0.22, lfoDepth: 0.004 },
+      hearth: { type: 'lowpass', hz: 220, q: 1.1, level: 0.02, lfoHz: 0.35, lfoDepth: 0.007 },
+    }
+    for (const key of ['waves', 'rain', 'hearth']) {
+      if (!mixState[key]) {
+        stopMixLayer(key)
+        continue
+      }
+      if (mixNodes.has(key) || !noiseBuffer || typeof ctx.createBufferSource !== 'function') continue
+      const spec = specs[key]
+      const now = ctx.currentTime
+      const src = ctx.createBufferSource()
+      src.buffer = noiseBuffer
+      src.loop = true
+      const filter = ctx.createBiquadFilter()
+      filter.type = spec.type
+      filter.frequency.setValueAtTime(spec.hz, now)
+      filter.Q.setValueAtTime(spec.q, now)
+      const swell = ctx.createGain()
+      swell.gain.setValueAtTime(spec.level, now)
+      const lfo = ctx.createOscillator()
+      lfo.type = 'sine'
+      lfo.frequency.setValueAtTime(spec.lfoHz, now)
+      const lfoGain = ctx.createGain()
+      lfoGain.gain.setValueAtTime(spec.lfoDepth, now)
+      lfo.connect(lfoGain)
+      lfoGain.connect(swell.gain)
+      const fade = ctx.createGain()
+      fade.gain.setValueAtTime(0.0001, now)
+      fade.gain.exponentialRampToValueAtTime(1, now + 0.65)
+      src.connect(filter)
+      filter.connect(swell)
+      swell.connect(fade)
+      fade.connect(master)
+      src.start(now, Math.random() * 1.1)
+      lfo.start(now)
+      mixNodes.set(key, { src, lfo, gain: fade })
+      if (key === 'hearth' && later) {
+        const crackle = () => {
+          if (!mixState.hearth || !shouldRunAmbience() || !ctx || ctx.state === 'suspended') return
+          noiseBurst({
+            duration: 0.024,
+            gain: 0.012 + Math.random() * 0.012,
+            type: 'highpass',
+            fromHz: 2400 + Math.random() * 1800,
+            q: 1.8,
+            attack: 0.001,
+            pan: Math.random() * 0.8 - 0.4,
+            wet: 0.08,
+          })
+          mixTimers.set('hearth', later(crackle, 900 + Math.floor(Math.random() * 2400)))
+        }
+        mixTimers.set('hearth', later(crackle, 700))
+      }
+    }
+    if (mixState.birds && later && !mixTimers.has('birds')) {
+      const chirp = () => {
+        if (!mixState.birds || !shouldRunAmbience() || !ctx || ctx.state === 'suspended') {
+          mixTimers.delete('birds')
+          return
+        }
+        const pan = Math.random() * 1.2 - 0.6
+        const base = 1760 + Math.random() * 620
+        pluck(base, { duration: 0.09, gain: 0.016, pan, wet: 0.24 })
+        pluck(base * 1.18, { delay: 0.09, duration: 0.11, gain: 0.014, pan, wet: 0.24 })
+        mixTimers.set('birds', later(chirp, 4800 + Math.floor(Math.random() * 5600)))
+      }
+      mixTimers.set('birds', later(chirp, 1600))
+    } else if (!mixState.birds) {
+      stopMixLayer('birds', true)
+    }
+  }
+
+  function setMix(partial = {}) {
+    for (const key of Object.keys(mixState)) {
+      if (partial[key] !== undefined) mixState[key] = !!partial[key]
+    }
+    if (ctx) syncMix()
+    return { ...mixState }
+  }
+
   function stopAmbience(immediate = false) {
     clearGullTimer()
+    stopAllMix(immediate)
     if (!ambient) return
     const { src, lfo, gain } = ambient
     ambient = null
@@ -413,6 +533,7 @@ export function createAudio({
     lfo.start(now)
     ambient = { scene, src, lfo, gain: fade }
     scheduleGull()
+    syncMix()
   }
 
   function chime(notes = [392, 587], length = 0.5) {
@@ -546,6 +667,23 @@ export function createAudio({
         coins({ delay: 0.14, count: 4, gain: 0.058 })
         return true
       }
+      // A few notes each, so you know who is talking.
+      case 'voice': {
+        const { who } = opts
+        if (who === 'maud') [329.63, 261.63].forEach((hz, k) => bell(hz, { delay: k * 0.17, duration: 0.5, gain: 0.05 }))
+        else if (who === 'dabney')
+          [440, 523.25, 493.88, 659.25].forEach((hz, k) => pluck(hz, { delay: k * 0.055, duration: 0.16, gain: 0.05 }))
+        else if (who === 'ashlar') {
+          woodTap({ gain: 0.06, brightness: 0.8 })
+          woodTap({ delay: 0.12, gain: 0.05, brightness: 0.7 })
+          thud({ delay: 0.13, gain: 0.07, pitch: 88, duration: 0.2 })
+        } else if (who === 'wren')
+          [1174.66, 1567.98].forEach((hz, k) => pluck(hz, { delay: k * 0.07, duration: 0.1, gain: 0.035 }))
+        else if (who === 'hartley')
+          [261.63, 392].forEach((hz, k) => bell(hz, { delay: k * 0.13, duration: 0.6, gain: 0.05, ratios: [[1, 1], [2, 0.4], [3, 0.2]] }))
+        else [493.88, 587.33, 783.99].forEach((hz, k) => pluck(hz, { delay: k * 0.075, duration: 0.18, gain: 0.05 }))
+        return true
+      }
       case 'decree': {
         noiseBurst({ delay: 0, duration: 0.24, gain: 0.045, fromHz: 900, toHz: 3400, attack: 0.03 })
         thud({ delay: 0.11, gain: 0.13, pitch: 76, duration: 0.28 })
@@ -644,6 +782,106 @@ export function createAudio({
         pluck(392, { delay: 0.065, gain: 0.048, duration: 0.24 })
         return true
       }
+      case 'splash': {
+        const pan = opts.pan || 0
+        noiseBurst({ duration: 0.14, gain: 0.036, type: 'bandpass', fromHz: 1400, toHz: 650, q: 1.1, pan, wet: 0.24 })
+        bell(1046.5 + (opts.step || 0) * 60, { delay: 0.025, duration: 0.34, gain: 0.042, pan, wet: 0.3 })
+        return true
+      }
+      case 'bell': {
+        const pan = opts.pan || 0
+        bell(opts.pitch || 587.33, {
+          duration: 1.55,
+          gain: 0.075,
+          pan,
+          wet: 0.42,
+          ratios: [
+            [1, 1],
+            [2.0, 0.36],
+            [2.98, 0.18],
+            [4.12, 0.08],
+          ],
+        })
+        return true
+      }
+      case 'purr': {
+        const pan = opts.pan || 0
+        ;[210, 248, 224].forEach((hz, k) =>
+          pluck(hz, { delay: k * 0.08, duration: 0.14, gain: 0.044, pan, wet: 0.12 }),
+        )
+        return true
+      }
+      case 'ember': {
+        const pan = opts.pan || 0
+        noiseBurst({ duration: 0.09, gain: 0.038, type: 'highpass', fromHz: 2100, q: 1.2, pan })
+        ;[783.99, 987.77, 1174.66].forEach((hz, k) =>
+          bell(hz, { delay: 0.03 + k * 0.055, duration: 0.35, gain: 0.035, pan, wet: 0.26 }),
+        )
+        return true
+      }
+      case 'flutter': {
+        const pan = opts.pan || 0
+        for (let k = 0; k < 4; k++)
+          noiseBurst({
+            delay: k * 0.055,
+            duration: 0.075,
+            gain: 0.03 - k * 0.004,
+            type: 'bandpass',
+            fromHz: 950 + k * 220,
+            toHz: 1700,
+            q: 1.3,
+            pan: pan + (k - 1.5) * 0.15,
+          })
+        return true
+      }
+      case 'airship': {
+        const pan = opts.pan || 0
+        bell(329.63, { duration: 0.65, gain: 0.048, pan, wet: 0.3, ratios: [[1, 1], [1.5, 0.35], [2, 0.2]] })
+        noiseBurst({ delay: 0.05, duration: 0.26, gain: 0.028, type: 'bandpass', fromHz: 1600, toHz: 800, pan })
+        return true
+      }
+      case 'whale': {
+        const start = ctx.currentTime
+        const osc = ctx.createOscillator()
+        const env = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(196, start)
+        osc.frequency.exponentialRampToValueAtTime(293.66, start + 0.55)
+        osc.frequency.exponentialRampToValueAtTime(164.81, start + 1.45)
+        env.gain.setValueAtTime(0.0001, start)
+        env.gain.exponentialRampToValueAtTime(0.055, start + 0.28)
+        env.gain.exponentialRampToValueAtTime(0.0001, start + 1.55)
+        osc.connect(env)
+        route(env, opts.pan || 0, 0.45)
+        osc.start(start)
+        osc.stop(start + 1.6)
+        return true
+      }
+      case 'bottle': {
+        woodTap({ gain: 0.068, brightness: 1.45, pan: opts.pan || 0 })
+        bell(880, { delay: 0.06, duration: 0.55, gain: 0.05, pan: opts.pan || 0, wet: 0.35 })
+        bell(1318.5, { delay: 0.14, duration: 0.65, gain: 0.042, pan: opts.pan || 0, wet: 0.35 })
+        return true
+      }
+      case 'bard': {
+        const pan = opts.pan || 0
+        ;[587.33, 739.99, 880, 1174.66, 987.77].forEach((hz, k) =>
+          pluck(hz, { delay: k * 0.085, duration: 0.32, gain: 0.054, pan, wet: 0.25 }),
+        )
+        return true
+      }
+      case 'camera': {
+        woodTap({ gain: 0.065, brightness: 1.55 })
+        bell(1174.66, { delay: 0.05, duration: 0.38, gain: 0.046, wet: 0.28 })
+        return true
+      }
+      case 'sunbeam': {
+        const pan = opts.pan || 0
+        ;[440, 554.37, 659.25, 880, 1108.73].forEach((hz, k) =>
+          bell(hz, { delay: k * 0.075, duration: 1.1, gain: 0.05, pan: pan * 0.5 + (k - 2) * 0.12, wet: 0.42 }),
+        )
+        return true
+      }
       default:
         return chime()
     }
@@ -704,6 +942,8 @@ export function createAudio({
     chime,
     configure,
     unlock,
+    setMix,
+    mix: () => ({ ...mixState }),
     state: () => ({
       enabled,
       ambience: ambienceEnabled,
@@ -712,6 +952,7 @@ export function createAudio({
       musicTheme: music.state().theme,
       scene,
       activeAmbience: ambient?.scene || null,
+      mix: { ...mixState },
     }),
     dispose() {
       stopAmbience(true)

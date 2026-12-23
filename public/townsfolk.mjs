@@ -563,6 +563,73 @@ function drawSellFingers(ctx, p, handX, handY, outline) {
   oval(ctx, handX + 1.95, handY - 0.46, 0.27, 0.25, p.skinLight, null)
 }
 
+function drawLantern(ctx, handX, handY, time, outline) {
+  const sway = Math.sin(time * 2.7) * 0.9
+  const lx = handX + 1.2 + sway
+  const ly = handY + 4.4
+  line(ctx, handX, handY, lx, ly - 2.6, '#5c3c22', 0.7)
+  ctx.save()
+  ctx.globalAlpha = 0.42 + 0.14 * Math.sin(time * 5.2)
+  oval(ctx, lx, ly, 6.2, 6.2, '#ffcf6e')
+  ctx.globalAlpha = 0.85
+  oval(ctx, lx, ly, 2.7, 3.1, '#fff2b0')
+  ctx.restore()
+  poly(
+    ctx,
+    [
+      [lx - 1.6, ly - 2.2],
+      [lx + 1.6, ly - 2.2],
+      [lx + 1.9, ly + 2.0],
+      [lx - 1.9, ly + 2.0],
+    ],
+    '#ffda79',
+    outline,
+    0.55,
+  )
+  line(ctx, lx - 2.1, ly - 2.3, lx + 2.1, ly - 2.3, '#5c3a21', 0.9)
+  line(ctx, lx - 2.1, ly + 2.1, lx + 2.1, ly + 2.1, '#5c3a21', 0.9)
+}
+
+function drawLute(ctx, time, outline) {
+  const strum = Math.sin(time * 8.5)
+  ctx.save()
+  ctx.translate(1.5, -18.5)
+  ctx.rotate(-0.34 + strum * 0.04)
+  oval(ctx, -1.8, 1.8, 3.6, 4.4, '#b86c34', outline, 0.75)
+  oval(ctx, -2.5, 1.3, 1.9, 2.7, '#d88e4b', null)
+  oval(ctx, -1.6, 1.9, 1.15, 1.15, '#4b2817', null)
+  line(ctx, 1.2, -0.5, 7.6, -5.2, '#6f3e21', 1.7)
+  line(ctx, 1.2, -0.5, 7.6, -5.2, '#e8c488', 0.55)
+  ctx.restore()
+  // Soft floating music note when strumming.
+  const p = (time * 0.72) % 1
+  const nx = 6 + p * 6 + Math.sin(time * 4) * 1.4
+  const ny = -27 - p * 12
+  ctx.save()
+  ctx.globalAlpha = Math.sin(p * Math.PI) * 0.9
+  oval(ctx, nx, ny, 1.25, 0.95, '#ffdf86', outline, 0.35)
+  line(ctx, nx + 1.0, ny, nx + 1.0, ny - 4.2, '#ffdf86', 0.65)
+  line(ctx, nx + 1.0, ny - 4.2, nx + 3.0, ny - 3.3, '#ffdf86', 0.65)
+  ctx.restore()
+}
+
+function drawScroll(ctx, outline) {
+  poly(
+    ctx,
+    [
+      [2.6, -21.2],
+      [8.6, -20.1],
+      [8.1, -14.2],
+      [2.1, -15.3],
+    ],
+    '#f7e6bf',
+    outline,
+    0.65,
+  )
+  line(ctx, 3.3, -19.2, 7.2, -18.5, '#8a6940', 0.45)
+  line(ctx, 3.1, -17.4, 6.8, -16.8, '#8a6940', 0.45)
+}
+
 /**
  * Draw one animated villager with feet centred at (x, y).
  *
@@ -580,18 +647,47 @@ export function person(ctx, options = {}) {
   const time = number(params.time, 0)
   const variant = Math.abs(Math.trunc(number(params.variant, 0))) % PALETTES.length
   const requestedAction = typeof params.action === 'string' ? params.action : 'idle'
-  const action = ['walk', 'carry', 'hammer', 'idle', 'sell'].includes(requestedAction)
+  const action = [
+    'walk',
+    'carry',
+    'hammer',
+    'idle',
+    'sell',
+    'wave',
+    'sit',
+    'cheer',
+    'lantern',
+    'play',
+    'sketch',
+  ].includes(requestedAction)
     ? requestedAction
     : 'idle'
   const p = PALETTES[variant]
   const outline = '#202846'
   const scale = height / MODEL_HEIGHT
   const phase = variant * 0.83 + 0.37
+  const walking = action === 'walk' || action === 'lantern'
   const strideWave = Math.sin(time * (action === 'carry' ? 5.7 : 7.2) + phase)
-  const stride = action === 'walk' ? strideWave * 2.2 : action === 'carry' ? strideWave * 1.55 : 0
-  const bounce = action === 'walk' ? Math.max(0, Math.sin(time * 7.2 + phase)) * 0.38 : action === 'carry' ? Math.max(0, Math.sin(time * 5.7 + phase)) * 0.22 : 0
-  const look = action === 'idle' ? Math.sin(time * 1.55 + phase) * 0.85 : action === 'sell' ? Math.sin(time * 1.1 + phase) * 0.26 : 0
-  const tilt = action === 'idle' ? Math.sin(time * 1.18 + phase) * 0.045 : action === 'sell' ? Math.sin(time * 1.5 + phase) * 0.018 : 0
+  const stride = walking ? strideWave * 2.2 : action === 'carry' ? strideWave * 1.55 : 0
+  const cheerJump = action === 'cheer' ? Math.max(0, Math.sin(time * 6.8 + phase)) * 2.1 : 0
+  const bounce =
+    (walking ? Math.max(0, Math.sin(time * 7.2 + phase)) * 0.38 : action === 'carry' ? Math.max(0, Math.sin(time * 5.7 + phase)) * 0.22 : 0) +
+    cheerJump
+  const sitDrop = action === 'sit' ? 4.4 : 0
+  const look =
+    action === 'idle' || action === 'sit'
+      ? Math.sin(time * 1.55 + phase) * 0.85
+      : action === 'sell' || action === 'wave' || action === 'play'
+        ? Math.sin(time * 1.3 + phase) * 0.35
+        : 0
+  const tilt =
+    action === 'idle' || action === 'sit'
+      ? Math.sin(time * 1.18 + phase) * 0.045
+      : action === 'play' || action === 'cheer'
+        ? Math.sin(time * 3.2 + phase) * 0.06
+        : action === 'sell'
+          ? Math.sin(time * 1.5 + phase) * 0.018
+          : 0
 
   ctx.save()
   ctx.translate(x, y)
@@ -605,11 +701,17 @@ export function person(ctx, options = {}) {
   ctx.globalAlpha = 1
 
   ctx.save()
-  ctx.translate(0, -bounce)
+  ctx.translate(0, -bounce + sitDrop)
 
   // Feet and legs are drawn behind the coat, with opposite natural stride.
-  drawLeg(ctx, -1.8, -2.1 - stride * 0.45, -2.05 - stride, Math.max(0, -stride) * 0.18, p, outline)
-  drawLeg(ctx, 1.8, 2.1 + stride * 0.45, 2.08 + stride, Math.max(0, stride) * 0.18, p, outline)
+  if (action === 'sit') {
+    const swing = Math.sin(time * 2.2 + phase) * 0.9
+    drawLeg(ctx, -1.6, 1.8, 2.2 + swing, 1.8, p, outline)
+    drawLeg(ctx, 1.5, 4.1, 4.4 - swing, 1.6, p, outline)
+  } else {
+    drawLeg(ctx, -1.8, -2.1 - stride * 0.45, -2.05 - stride, Math.max(0, -stride) * 0.18, p, outline)
+    drawLeg(ctx, 1.8, 2.1 + stride * 0.45, 2.08 + stride, Math.max(0, stride) * 0.18, p, outline)
+  }
 
   // The rear arm disappears under the torso, which makes the pose read as a
   // body with joints rather than a set of disconnected lines.
@@ -619,6 +721,13 @@ export function person(ctx, options = {}) {
     drawArm(ctx, [-3.55, -23.15], [-4.8, -19.25], [-4.55, -15.75], p, outline, p.coatShadow)
   } else if (action === 'sell') {
     drawArm(ctx, [-3.55, -23.15], [0.8, -21.05], [3.35, -18.9], p, outline, p.coatShadow)
+  } else if (action === 'cheer') {
+    const wave = Math.sin(time * 8.4 + phase) * 1.4
+    drawArm(ctx, [-3.55, -23.15], [-5.8, -27.2], [-4.9 + wave, -32.4], p, outline, p.coatShadow)
+  } else if (action === 'play') {
+    drawArm(ctx, [-3.55, -23.15], [1.2, -21.4], [5.8, -22.2], p, outline, p.coatShadow)
+  } else if (action === 'sketch') {
+    drawArm(ctx, [-3.55, -23.15], [0.5, -20.8], [3.6, -18.4], p, outline, p.coatShadow)
   } else {
     drawArm(ctx, [-3.55, -23.15], [-4.7 - stride * 0.36, -19.05], [-4.45 - stride * 0.65, -15.95], p, outline, p.coatShadow)
   }
@@ -639,6 +748,25 @@ export function person(ctx, options = {}) {
     drawTray(ctx, p, outline)
     drawArm(ctx, [3.55, -23.15], [5.45, -22.25], [7.25, -18.4], p, outline)
     drawSellFingers(ctx, p, 7.25, -18.4, outline)
+  } else if (action === 'wave') {
+    const w = Math.sin(time * 9.5 + phase) * 2.1
+    drawArm(ctx, [3.55, -23.15], [5.9, -26.8], [6.4 + w, -32.2], p, outline)
+  } else if (action === 'cheer') {
+    const w = Math.sin(time * 8.4 + phase + 0.5) * 1.6
+    drawArm(ctx, [3.55, -23.15], [6.1, -27.5], [5.3 + w, -33.0], p, outline)
+  } else if (action === 'lantern') {
+    const hx = 6.9 + stride * 0.25
+    const hy = -20.6
+    drawArm(ctx, [3.55, -23.15], [5.2, -21.2], [hx, hy], p, outline)
+    drawLantern(ctx, hx, hy, time + phase, outline)
+  } else if (action === 'play') {
+    drawLute(ctx, time + phase, outline)
+    const strum = Math.sin(time * 8.5 + phase) * 1.2
+    drawArm(ctx, [3.55, -23.15], [3.6, -19.2], [1.2, -16.8 + strum], p, outline)
+  } else if (action === 'sketch') {
+    drawScroll(ctx, outline)
+    const scribble = Math.sin(time * 7.5 + phase) * 0.8
+    drawArm(ctx, [3.55, -23.15], [5.2, -20.6], [6.2 + scribble, -18.2], p, outline)
   } else {
     const armSwing = stride * 0.72
     drawArm(ctx, [3.55, -23.15], [4.7 + armSwing, -19.25], [4.55 + armSwing * 1.25, -15.55], p, outline)
@@ -665,4 +793,223 @@ export function person(ctx, options = {}) {
 
   ctx.restore()
 }
+
+// A sleepy ginger harbor cat curled on a cushion or seawall.
+export function cat(ctx, { x = 0, y = 0, time = 0, petted = 0, scale = 1 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
+  const outline = '#242038'
+  const purr = petted > 0 ? Math.min(1, petted) : 0
+  const breathe = Math.sin(time * 2.4) * 0.45
+  const tail = Math.sin(time * (purr ? 7 : 2.1)) * (purr ? 4.2 : 2.6)
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  // Woven cushion / basket rim.
+  ctx.globalAlpha = 0.28
+  oval(ctx, 0, 2, 16, 4.5, '#182541')
+  ctx.globalAlpha = 1
+  oval(ctx, 0, 0, 14.5, 5.2, '#b97e46', outline, 1.1)
+  oval(ctx, 0, -1, 11.8, 3.8, '#8a3542', outline, 0.7)
+  // Curled tail.
+  stroke(ctx, outline, 4.5, (p) => {
+    p.moveTo(7, -3)
+    p.quadraticCurveTo(15, -6 + tail * 0.5, 12.5, -13 + tail)
+  })
+  stroke(ctx, '#df823c', 2.8, (p) => {
+    p.moveTo(7, -3)
+    p.quadraticCurveTo(15, -6 + tail * 0.5, 12.5, -13 + tail)
+  })
+  // Warm ginger body.
+  oval(ctx, 0, -4.5 - breathe * 0.4, 9.4, 5.8 + breathe * 0.35, '#e88b43', outline, 1.1)
+  oval(ctx, -2.5, -6.2, 4.5, 2.5, '#f6b36b')
+  // Head & pointed ears.
+  const hy = -9.6 - purr * 2.2 - breathe * 0.4
+  poly(ctx, [[-8.8, hy - 2.5], [-7.5, hy - 8.2], [-3.8, hy - 4.4]], '#df7d35', outline, 0.9)
+  poly(ctx, [[-1.8, hy - 4.4], [1.4, hy - 8.2], [2.2, hy - 2.5]], '#df7d35', outline, 0.9)
+  oval(ctx, -3.4, hy, 5.6, 4.6, '#ee9449', outline, 1.05)
+  oval(ctx, -3.4, hy + 1.5, 2.5, 1.7, '#fae1bd')
+  // Eyes: happy crescents when petted or blinking, amber slits otherwise.
+  const blink = purr > 0 || Math.sin(time * 0.9) > 0.94
+  if (blink) {
+    stroke(ctx, outline, 0.95, (p) => {
+      p.moveTo(-6.2, hy - 0.5)
+      p.quadraticCurveTo(-5.1, hy - 1.7, -4.0, hy - 0.5)
+      p.moveTo(-2.4, hy - 0.5)
+      p.quadraticCurveTo(-1.3, hy - 1.7, -0.2, hy - 0.5)
+    })
+  } else {
+    oval(ctx, -5.1, hy - 0.6, 0.9, 1.0, '#2a2238')
+    oval(ctx, -1.5, hy - 0.6, 0.9, 1.0, '#2a2238')
+    oval(ctx, -5.3, hy - 0.9, 0.3, 0.3, '#fff')
+    oval(ctx, -1.7, hy - 0.9, 0.3, 0.3, '#fff')
+  }
+  oval(ctx, -3.4, hy + 0.9, 0.75, 0.5, '#c95c6b')
+  if (purr > 0) {
+    ctx.globalAlpha = Math.min(1, purr * 1.4)
+    const lift = (1 - purr) * 18
+    oval(ctx, -3 - 1.8, hy - 10 - lift, 2.1, 2.1, '#ff7d95')
+    oval(ctx, -3 + 1.8, hy - 10 - lift, 2.1, 2.1, '#ff7d95')
+    poly(
+      ctx,
+      [
+        [-3 - 3.6, hy - 9.2 - lift],
+        [-3 + 3.6, hy - 9.2 - lift],
+        [-3, hy - 4.5 - lift],
+      ],
+      '#ff7d95',
+    )
+    ctx.globalAlpha = 1
+  }
+  ctx.restore()
+}
+
+// A white swan gliding across the turquoise bay.
+export function swan(ctx, { x = 0, y = 0, time = 0, facing = 1, scale = 1 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
+  const outline = '#26435a'
+  const bob = Math.sin(time * 2.3) * 1.1
+  ctx.save()
+  ctx.translate(x, y + bob)
+  ctx.scale(facing * scale, scale)
+  // Soft water ripple behind the swan.
+  stroke(ctx, 'rgba(218, 255, 252, 0.55)', 1.4, (p) => {
+    p.moveTo(-26, 3)
+    p.quadraticCurveTo(-12, 6, 12, 2.5)
+  })
+  oval(ctx, -2, 3.2, 13, 3.1, '#083a5455')
+  // Body & folded wing.
+  oval(ctx, -2, -2.5, 11.5, 5.2, '#fffdf6', outline, 0.95)
+  shape(ctx, '#e9f2f7', outline, 0.75, (p) => {
+    p.moveTo(-10, -3.5)
+    p.quadraticCurveTo(-2, -10.5, 6, -4.5)
+    p.quadraticCurveTo(-1, -1, -10, -3.5)
+  })
+  // Graceful S-curve neck.
+  stroke(ctx, outline, 4.2, (p) => {
+    p.moveTo(6.5, -3)
+    p.bezierCurveTo(10, -7, 6.5, -14.5, 10.2, -16)
+  })
+  stroke(ctx, '#fffdf6', 2.6, (p) => {
+    p.moveTo(6.5, -3)
+    p.bezierCurveTo(10, -7, 6.5, -14.5, 10.2, -16)
+  })
+  oval(ctx, 10.8, -16.2, 2.4, 1.9, '#fffdf6', outline, 0.8)
+  poly(ctx, [[12.6, -16.6], [16.2, -15.6], [12.5, -14.9]], '#ee8d33', outline, 0.6)
+  oval(ctx, 11.4, -16.5, 0.48, 0.48, outline)
+  ctx.restore()
+}
+
+// A plaza pigeon / dove that hops on cobbles and flutters away when startled.
+export function pigeon(ctx, { x = 0, y = 0, time = 0, facing = 1, flying = false, lift = 0 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
+  const outline = '#27314a'
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.globalAlpha = Math.max(0.08, 0.24 - lift * 0.004)
+  oval(ctx, 0, 0, 5.2, 1.4, '#182541')
+  ctx.globalAlpha = 1
+  ctx.translate(0, -lift)
+  ctx.scale(facing, 1)
+  if (flying) {
+    const flap = Math.sin(time * 22) * 8
+    shape(ctx, '#d7e1ec', outline, 0.75, (p) => {
+      p.moveTo(-2, -3)
+      p.quadraticCurveTo(-7, -10 - flap, -11, -4 - flap)
+      p.quadraticCurveTo(-5, -2, -2, -3)
+    })
+    oval(ctx, 0, -3.2, 5.2, 2.6, '#f4f7fb', outline, 0.8)
+    shape(ctx, '#ffffff', outline, 0.75, (p) => {
+      p.moveTo(0, -3)
+      p.quadraticCurveTo(2, -11 + flap, -6, -9 + flap)
+      p.quadraticCurveTo(-3, -3, 0, -3)
+    })
+    oval(ctx, 5.2, -4.6, 2.0, 1.7, '#eef3f9', outline, 0.7)
+    poly(ctx, [[6.8, -4.9], [9.1, -4.2], [6.8, -3.7]], '#e7a047')
+  } else {
+    const peck = Math.sin(time * 3.1) > 0.72 ? 2.4 : 0
+    const hop = Math.max(0, Math.sin(time * 5.2)) * 1.3
+    ctx.translate(0, -hop)
+    line(ctx, -1, 0, -1, -3, '#c86c4a', 0.9)
+    line(ctx, 1.2, 0, 1.2, -3, '#c86c4a', 0.9)
+    oval(ctx, -0.5, -5.2, 5.2, 3.2, '#dde5ef', outline, 0.8)
+    oval(ctx, -2.5, -5.2, 3.2, 1.8, '#aebcd0')
+    oval(ctx, 3.6 + peck * 0.4, -8.0 + peck, 2.2, 2.0, '#f3f7fc', outline, 0.75)
+    poly(
+      ctx,
+      [
+        [5.4 + peck * 0.4, -8.2 + peck],
+        [7.5 + peck * 0.4, -7.5 + peck],
+        [5.4 + peck * 0.4, -7.0 + peck],
+      ],
+      '#e7a047',
+    )
+    oval(ctx, 4.2 + peck * 0.4, -8.3 + peck, 0.45, 0.45, outline)
+  }
+  ctx.restore()
+}
+
+// Crackling frontier campfire with radial firelight and rising sparks.
+export function campfire(ctx, { x = 0, y = 0, time = 0, stoked = 0, night = false } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
+  const outline = '#321e18'
+  const boost = 1 + Math.min(1.4, stoked) * 0.65
+  const flicker = 0.92 + 0.08 * Math.sin(time * 11.3) + 0.05 * Math.cos(time * 17.1)
+  ctx.save()
+  ctx.translate(x, y)
+  // Warm firelight pool on the grass.
+  const glowR = (night ? 115 : 68) * boost * flicker
+  if (typeof ctx.createRadialGradient === 'function') {
+    const g = ctx.createRadialGradient(0, -8, 2, 0, -4, glowR)
+    g.addColorStop(0, night ? 'rgba(255, 206, 102, 0.62)' : 'rgba(255, 198, 96, 0.34)')
+    g.addColorStop(0.5, night ? 'rgba(255, 134, 48, 0.24)' : 'rgba(255, 138, 52, 0.1)')
+    g.addColorStop(1, 'rgba(255, 110, 30, 0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ovalPath(ctx, 0, -4, glowR, glowR * 0.56)
+    ctx.fill()
+  }
+  // Ring of fieldstones.
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU
+    oval(ctx, Math.cos(a) * 18, Math.sin(a) * 8.5, 4.8, 3.2, k % 2 ? '#8d8c86' : '#71716d', outline, 0.85)
+  }
+  // Crossed logs.
+  line(ctx, -14, 3, 14, -4, '#5a321e', 4.6)
+  line(ctx, -13, -4, 13, 3, '#724126', 4.4)
+  // Multi-layered animated flame.
+  const h = 24 * boost * flicker
+  const lean = Math.sin(time * 7.4) * 3.5
+  shape(ctx, '#ef5d26', '#8d2a12', 0.9, (p) => {
+    p.moveTo(-11, 0)
+    p.quadraticCurveTo(-13, -h * 0.55, lean, -h)
+    p.quadraticCurveTo(13, -h * 0.55, 11, 0)
+    p.closePath()
+  })
+  shape(ctx, '#ffaf34', null, 0, (p) => {
+    p.moveTo(-7, 0)
+    p.quadraticCurveTo(-8, -h * 0.45, lean * 0.7, -h * 0.76)
+    p.quadraticCurveTo(8, -h * 0.45, 7, 0)
+    p.closePath()
+  })
+  shape(ctx, '#fff3b0', null, 0, (p) => {
+    p.moveTo(-3.5, 0)
+    p.quadraticCurveTo(-4, -h * 0.28, lean * 0.4, -h * 0.45)
+    p.quadraticCurveTo(4, -h * 0.28, 3.5, 0)
+    p.closePath()
+  })
+  // Rising sparks.
+  const sparkCount = stoked > 0 ? 11 : 5
+  for (let k = 0; k < sparkCount; k++) {
+    const p = (time * (0.55 + (k % 3) * 0.12) + k * 0.23) % 1
+    const sx = Math.sin(k * 9 + time * 3.2) * (10 + p * 14)
+    const sy = -10 - p * (54 * boost)
+    ctx.globalAlpha = (1 - p) * 0.95
+    oval(ctx, sx, sy, 1.8 * (1 - p * 0.4), 1.8 * (1 - p * 0.4), k % 2 ? '#fff4b4' : '#ff9f38')
+  }
+  ctx.globalAlpha = 1
+  ctx.restore()
+}
+
 

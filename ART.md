@@ -176,6 +176,11 @@ Generated with Nano Banana 3 (`image-generator`) referencing the original atlas 
 - **`public/art/skyport.webp`** — Skyreach highland observatory variant of `town.webp` (referencing `reach.webp`) with white limestone and cobalt/amethyst academy domes, brass armillary finials, jacaranda trees, and cascading sky-mesa waterfalls and suspension bridges behind.
 - **`public/art/harbor.webp`** — Golden-hour maritime port variant of `town.webp` (referencing `coast.webp`) with whitewashed harbor guildhouses, ochre and teal roofs, twin signal turrets with brass lanterns, and a distant lighthouse archipelago across the bay.
 
+### Early development stage city backdrops (1672x941, aligned to `town.webp`)
+
+- **`public/art/clearing-crownlands.webp`**, **`clearing-skyreach.webp`** and **`clearing-coast.webp`** — Open Land & Camp stage backdrops (0–2 completions) showing the exact same hillside terrace and 69% waterline before settlement: sunlit wildflower meadow clearings, natural rocky/sandy cove banks, framing trees and tiny rustic log moorings.
+- **`public/art/village-crownlands.webp`**, **`village-skyreach.webp`** and **`village-coast.webp`** — Timber Village stage backdrops (3–11 completions) showing humble beaten-earth village greens, split-rail fences, single-story thatched/alpine/whitewashed cottages along the edges, and timber-and-fieldstone fishing quays before the royal cobblestone square is earned at 12 completions.
+
 ### Veiled Sea island postcards (1024x576, referencing `isles.webp`)
 
 - **`public/art/isle-0.webp`** — Port Meridian: terraced emerald harbor town, red-roofed houses, timber shipyard with scaffolding and piers, cream stone watchtower lighthouse under morning light.

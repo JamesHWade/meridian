@@ -1,0 +1,376 @@
+/* The council. Speech is always dark ink on parchment, wherever it appears. */
+.castFace {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px #04132099);
+}
+.byline {
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.byline b {
+  margin-right: 5px;
+  color: var(--gold);
+  font: 700 15px var(--serif);
+  letter-spacing: 0.03em;
+}
+
+/* A page that belongs to someone. */
+.castPoke {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.castPoke .castFace {
+  width: 84px;
+  height: 84px;
+}
+.advisorBar .said {
+  margin: 2px 0 0;
+}
+.advisorBar .stats {
+  margin: 7px 0 0;
+}
+.advisorBar small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+}
+.castGallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+.castGallery .advisorBar {
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px;
+}
+.castGallery .castFace {
+  width: 72px;
+  height: 72px;
+}
+
+/* A remark inside a page or a banner. */
+.castAside {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+}
+.castAside p {
+  margin: 0;
+}
+.castAside b,
+#notice small b,
+.exchange b {
+  font-family: var(--serif);
+  letter-spacing: 0.02em;
+}
+.castAside b {
+  margin-right: 4px;
+  color: var(--gold);
+}
+.deskClear .castAside {
+  justify-content: center;
+}
+.proclaim .castAside {
+  max-width: 480px;
+  margin-top: 6px;
+}
+.proclaim .castAside p {
+  font-size: 15px;
+  text-wrap: balance;
+}
+
+/* A line under the news. */
+#notice.voiced {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  padding: 7px 16px 7px 10px;
+  text-align: left;
+}
+#notice.voiced > span {
+  flex: 0 1 auto;
+  max-width: 440px;
+}
+#notice.voiced small {
+  display: block;
+  margin-top: 2px;
+  color: #d6e2e6;
+  font-size: 15px;
+  font-weight: 400;
+}
+#notice small b {
+  margin-right: 3px;
+  color: var(--gold);
+  font-size: 14px;
+}
+
+/* Two of them at the council table. */
+.storyBanner.hall {
+  display: grid;
+  align-items: center;
+  height: auto;
+  min-height: clamp(178px, 27vh, 236px);
+}
+.hall .view {
+  position: absolute;
+  inset: 0;
+}
+.hall .player {
+  position: absolute;
+  z-index: 1;
+  bottom: -3px;
+  left: 1.5%;
+  width: clamp(120px, 18%, 172px);
+  height: auto;
+  filter: drop-shadow(0 4px 9px #04111cd9);
+}
+.hall .player.far {
+  right: 1.5%;
+  left: auto;
+  transform: scaleX(-1);
+}
+.exchange {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 7px;
+  margin: 0 auto;
+  padding: 15px 0;
+  width: 60%;
+  list-style: none;
+}
+.exchange li {
+  justify-self: start;
+  max-width: 88%;
+  padding: 7px 13px 8px;
+  border: 1px solid #805623;
+  border-radius: 12px 12px 12px 3px;
+  background: #fff3d2;
+  box-shadow: 0 3px 11px #0b0f1466;
+  color: #352519;
+  font-size: 15px;
+  line-height: 1.35;
+  animation: speak 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation-delay: calc(0.45s + var(--n) * 1.15s);
+  transform-origin: 0 100%;
+}
+.exchange li.far {
+  justify-self: end;
+  border-radius: 12px 12px 3px 12px;
+  transform-origin: 100% 100%;
+}
+.exchange b {
+  margin-right: 3px;
+  color: #7a4b16;
+  font-size: 14px;
+}
+@keyframes speak {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.94);
+  }
+}
+
+/* The fox sits on the corner of the turn panel. */
+.planhead {
+  position: relative;
+}
+.fox {
+  position: absolute;
+  z-index: 1;
+  bottom: 0;
+  left: -14px;
+  width: 93px;
+  padding: 0;
+  border: 0;
+  border-radius: 46px 46px 10px 10px;
+  background: none;
+  cursor: pointer;
+}
+.fox img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 2px 5px #05121f88);
+}
+.journey .fox {
+  bottom: 2px;
+  left: 3px;
+  width: 111px;
+}
+@media (hover: hover) {
+  .fox img,
+  .castPoke img {
+    transition: transform 0.18s;
+  }
+  .fox:hover img,
+  .castPoke:hover img {
+    transform: translateY(-2px) rotate(-2deg);
+  }
+}
+.foxSays:empty {
+  display: none;
+}
+.foxSays {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 9px);
+  left: 66px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0 6px;
+  width: max-content;
+  max-width: min(310px, calc(100% - 50px));
+  padding: 9px 7px 9px 15px;
+  border: 1px solid #805623;
+  border-radius: 13px 13px 13px 3px;
+  background: #fff3d2;
+  box-shadow: 0 4px 15px #0b0f1473;
+  color: #352519;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: normal;
+  animation: speak 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  transform-origin: 0 100%;
+}
+.foxSays p {
+  margin: 0;
+}
+.foxSays .bare {
+  width: 26px;
+  height: 24px;
+  color: #6d4518;
+}
+.foxSays .do {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  margin: 3px 0 -3px -7px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #8a3d0c;
+  font-weight: 700;
+}
+.foxSays .do:hover {
+  background: #8a3d0c1c;
+}
+.journey .foxSays {
+  bottom: calc(100% + 6px);
+  left: 92px;
+  max-width: 340px;
+}
+
+/* Hartley offers to write the entry. */
+.ghostwriter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 4px;
+}
+.ghostwriter .castFace {
+  width: 56px;
+  height: 56px;
+}
+
+/* Maud meets you at the gate of a misted city. */
+.townGreeting {
+  position: absolute;
+  z-index: 4;
+  top: 16px;
+  left: 50%;
+  width: max-content;
+  max-width: min(520px, 90vw);
+  padding: 7px 17px 7px 10px;
+  border-radius: 9px;
+  color: #f1e7d0;
+  transform: translateX(-50%);
+}
+
+@media (max-height: 740px) {
+  .fox {
+    width: 74px;
+    left: -10px;
+  }
+  .journey .fox {
+    width: 94px;
+  }
+}
+@media (max-width: 1150px) {
+  .fox {
+    width: 74px;
+    left: -10px;
+  }
+}
+@media (max-width: 940px) {
+  .journey .fox {
+    width: 80px;
+  }
+}
+@media (max-width: 680px) {
+  .journey .fox {
+    bottom: 56px;
+    left: 6px;
+    width: 75px;
+  }
+  .plan.folded .fox {
+    width: 51px;
+    left: -6px;
+  }
+  .foxSays {
+    left: 34px;
+    max-width: calc(100vw - 60px);
+  }
+  .plan.folded .foxSays {
+    width: calc(100vw - 60px);
+    max-width: 330px;
+  }
+  .castGallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The two of them stand below their words, where there is room. */
+  .storyBanner.hall {
+    align-items: start;
+    padding-bottom: 92px;
+  }
+  .hall .player {
+    width: 104px;
+  }
+  .exchange {
+    width: calc(100% - 24px);
+    padding: 12px 0 8px;
+  }
+  .castPoke .castFace {
+    width: 68px;
+    height: 68px;
+  }
+}
+@media (max-width: 360px) {
+  .plan:not(.folded) .fox {
+    width: 59px;
+  }
+  .plan.folded .fox {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exchange li,
+  .foxSays {
+    animation: none;
+  }
+}

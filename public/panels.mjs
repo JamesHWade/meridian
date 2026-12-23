@@ -10,6 +10,8 @@ import { ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
 import { thumbnail } from './cities.mjs'
 import { snapshot } from './visits.mjs'
+import * as D from './dialogue.mjs'
+import { advisorBar, aside, face, gallery, hall } from './cast.mjs'
 import * as R from './realm.mjs'
 import * as W from './wonders.mjs'
 
@@ -32,7 +34,10 @@ export function councilPanel({ game, dawn, survey, offers, crest, projectName })
   const cards = R.decreeCards(offers, current?.id, button, esc)
   const locked = current && game.decree.earned !== G.earned(game).length
   const settle = row(button('undecided', dawn || !current ? 'Decide later' : 'Back to map', 'text'))
-  const banner = `<div class="storyBanner"><img src="art/council-hall.webp" alt="" draggable="false"></div>`
+  const talk = game.chatter !== false && game.talk?.turn === game.turn && game.talk.lines
+  const banner = talk
+    ? hall(talk)
+    : `<div class="storyBanner"><img src="art/council-hall.webp" alt="" draggable="false"></div>`
   if (dawn) {
     return [
       G.date(game),
@@ -72,7 +77,7 @@ export function routePanel({ links, statuses, crest, projectName }) {
     )
   return [
     'Project routes',
-    `${R.advisorBar('courier', '<p>Each route begins at a prerequisite and ends at the task waiting for it. Select either task to inspect its requirements.</p>')}
+    `${advisorBar('wren', D.pages.routes())}
     ${
       links
         .map(([a, b]) => `<div class="routePair">${routeEnd(a)}${i('arrow', 17)}${routeEnd(b)}</div>`)
@@ -132,7 +137,7 @@ export function regionPanel({ key, id, game, projectName }) {
 export function chroniclePanel({ game, tasks, projectName, watchHtml }) {
   return [
     'Chronicle',
-    `${R.advisorBar('chronicler', `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
+    `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
     ${watchHtml}
     ${G.earned(game).length ? button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary') : ''}
     ${
@@ -140,7 +145,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml }) {
         .map(
           (
             e,
-          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', focus: 'clock', turn: 'flag', campaign: 'map', decree: decrees[e.decree]?.icon, complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', campaign: 'map', decree: decrees[e.decree]?.icon, complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
       <div><small>Turn ${e.turn} · ${new Date(e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.origin && /^https:\/\/github\.com\//i.test(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
@@ -208,7 +213,7 @@ export function buildPanel({ game }) {
   })
   return [
     'Build wonders',
-    `${R.advisorBar('architect', `<div class="stats">${coin} ${game.gold} gold · ${game.built.length} of ${G.totalWonders} wonders</div><p>Gold breaks the ground. The next ${G.COURSES} tasks you finish, in any city, raise the wonder. Its bonus begins when it opens. Each one makes the next dearer.</p>`)}
+    `${advisorBar('ashlar', D.pages.build(D.few(G.COURSES)), `<div class="stats">${coin} ${game.gold} gold · ${game.built.length} of ${G.totalWonders} wonders</div>`)}
     ${road.ready ? R.ageRoad(road, button) : ''}
     <div class="ledger">${ledger.join('')}</div>
     <div class="drafting">${G.wonders.map(sheet).join('')}</div>
@@ -231,7 +236,7 @@ export function agePanel({ game }) {
   return [
     'The ' + ageName(age) + ' begins',
     `<div class="storyBanner"><img src="art/golden-age.webp" alt="" draggable="false"></div>
-    <p>The ${ageName(age - 1)} is written down: ${count(wins.length, 'completion')} in ${count(cities, 'city', 'cities')} over ${count(dawns, 'city-day')}.</p>
+    ${aside('hartley', `The ${ageName(age - 1)} is written down: ${count(wins.length, 'completion')} in ${count(cities, 'city', 'cities')} over ${count(dawns, 'city-day')}. I’ve left room for this one.`)}
     <p>All ${G.totalWonders} wonders can now rise to rank ${G.numeral(age)}, and each will add its bonus again.</p>
     ${row(button('build', i('hammer', 16) + 'See the wonders', 'gold'), button('close', 'Back to map', 'text'))}`,
     'detail',
@@ -276,6 +281,7 @@ export function turnPanelView({ game, tasks, light, survey, crest, projectName, 
        'Chronicle entry · optional',
        `<textarea name="note" rows="3" placeholder="What changed? What comes next?"></textarea>`,
      ) +
+       `<div class="ghostwriter">${face('hartley')}${button('draft', 'Let Hartley write it', 'text')}</div>` +
        row(
          submit('Begin turn ' + (game.turn + 1) + ' ' + i('arrow', 17)),
          button('back', 'Keep working', 'text'),
@@ -295,11 +301,13 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Keep the lamps lit</h3><p>Each city has a rhythm: weekly, monthly, quarterly or resting. Commit, merge or finish a task within it and the city stays lit. Past it the light fades, and at twice the rhythm the mist rolls in. Mist takes nothing from you. The city stops sending tribute, and its bounty grows until you return. Change a rhythm from the city’s panel, or let a project rest.</p>
     <h3>Run errands</h3><p>The round badges beside a city are chores Meridian found in its checkout: old uncommitted changes, unpushed commits, stale branches, a missing remote or a branch that has fallen behind. There is nothing to tick. Do the work, come back to this window, and the errand pays when Git shows it is done. Draft in T3 or Copy brief hands an errand to an agent with the evidence attached. Leave it be puts one aside.</p>
     <h3>Issue a decree</h3><p>Each turn the council offers three decrees. Yours changes what pays best until the turn ends, and you can swap it until your first completion.</p>
+    <h3>Meet the council</h3><p>Six advisors keep the realm running while you work. Select a portrait to talk to one. Turn chatter off in Settings and they only speak when spoken to.</p>
+    ${gallery()}
     <h3>Watch a city grow</h3><p>Every city starts as open land. Finish one task to pitch a camp. Three make a village with a square to visit, twelve a town, and twenty-four complete the landmark. Select a city’s picture to replay its history or use Chronicle to review the last 24 hours. Drag the timeline to see the work behind each change.</p>
     <h3>Beyond the mist</h3><p>Open Explore to sail the Veiled Sea. Each first completion moves your ship one league. Pick a course, let your crew choose, or charter a ship with gold. Landfalls bring treasure and open new routes. When every shore is charted, sail again for richer treasure. Later voyages follow city-days.</p>
     <h3>Work on GitHub</h3><p>Every five minutes Meridian checks GitHub for PRs you authored or merged and issues you closed. Your activity grows cities and sails the ship even if the work was never on your turn plan. Chronicle links back to the evidence.</p>
     <h3>Know your backlog</h3><p>Open work comes from two places: the ticket files in each project’s .scratch folder and its open GitHub issues. A city’s panel says how many it has of each and where they were read. A ticket that is closed on a branch waits there until you merge it, and Meridian won’t suggest it again.</p>
-    <h3>Visit the market</h3><p>Select the buildings above a city name to enter its square. Tap a resident or a building, or use the hammer to replay construction. Inspect the ship for its cargo and select its flag to visit its trading partner. The merchants carry imaginary goods. Project routes show real prerequisites.</p>
+    <h3>Visit your cities</h3><p>Select the land or skyline above any city name to step inside—from an open clearing and frontier campfire to a timber village, royal market square, grand capital, and twilight festival city. Use the Era lens to revisit past stages, switch viewpoints, or enter Focus Sanctuary with an ambient soundscape mixer. Tap residents, visiting advisors, the plaza notice board, errands on the quay, the harbor bell, the fountain, the bay water, or the harbor cat. Commission benches, lamps, swans, a lute player, or a lantern night in Craft, and save a framed PNG postcard at any time. Discovering islands in the Veiled Sea unlocks new lighting moods, weather, and harbor keepsakes.</p>
     <h3>Choose your cities</h3><p>Each city is a project. The number on its nameplate counts open tasks. Select the region name to travel or replace a city with another project. Drag to explore and scroll to zoom. Routes shows work waiting on another project. Use the Unlocks work filter in Tasks to find your next move.</p>
     <h3>Plan a turn</h3><p>Pick up to three tasks with the flag or plus controls. The first plan follows your first-outing tickets. A turn lasts as long as you need. Use the first task’s buttons to focus or copy a brief. The copy icon above it includes the whole open plan. A gold path shows what the next task can unlock across cities. Suggestions fill empty slots only when you accept them.</p>
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and up to 10 gold, plus 5 if planned. A city pays full gold for three tasks a day, half for the next three and 2 after that. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one turn. End a turn with something finished and every lit city sends tribute, once a day. Larger cities send more, and a realm with no dark cities sends half as much again.</p>
@@ -342,6 +350,13 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
         '',
         'Gentle breeze and harbor soundscape when sound is on',
         game.sound ? '' : 'disabled',
+      ),
+      button(
+        'chatter',
+        i('sessions', 16) + (game.chatter !== false ? 'Chatter on' : 'Chatter off'),
+        'secondary',
+        '',
+        'Whether the council speaks up on its own',
       ),
     )}
     ${watchHtml}

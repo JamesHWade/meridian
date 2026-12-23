@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createAudio } from './public/audio.mjs'
+import { cast } from './public/cast.mjs'
 
 function fakeAudioContext() {
   const created = { oscillators: 0, buffers: 0, gains: 0, delays: 0, resumed: 0, started: 0, stopped: 0 }
@@ -104,6 +105,7 @@ test('audio stays silent when muted and synthesizes all named cues when enabled'
     ['mistLift', {}],
     ['errand', {}],
     ['decree', {}],
+    ...Object.keys(cast).map((who) => ['voice', { who }]),
     ['plan', {}],
     ['unplan', {}],
     ['tick', { allDone: true }],
@@ -119,6 +121,17 @@ test('audio stays silent when muted and synthesizes all named cues when enabled'
     ['townShip', {}],
     ['city', {}],
     ['undo', {}],
+    ['splash', { pan: 0.2, step: 1 }],
+    ['bell', { pan: -0.2 }],
+    ['purr', { pan: -0.3 }],
+    ['ember', { pan: 0 }],
+    ['flutter', { pan: 0.1 }],
+    ['airship', { pan: 0.3 }],
+    ['whale', { pan: -0.4 }],
+    ['bottle', { pan: 0.1 }],
+    ['bard', { pan: 0 }],
+    ['camera', {}],
+    ['sunbeam', { pan: 0.2 }],
   ]
   for (const [name, opts] of cues) {
     assert.equal(audio.play(name, opts), true)
@@ -186,6 +199,25 @@ test('ambience switches cleanly between scenes, respects toggle, and pauses when
   assert.equal(audio.state().musicPlaying, false)
   audio.dispose()
   assert.equal(listeners.size, 0)
+})
+
+test('ambient soundscape mixer layers waves, rain, hearth, and birds cleanly', () => {
+  const { MockContext } = fakeAudioContext()
+  const doc = { hidden: false, addEventListener() {}, removeEventListener() {} }
+  const audio = createAudio({
+    AudioContext: MockContext,
+    document: doc,
+    setTimeout: () => 1,
+    clearTimeout() {},
+  })
+  audio.configure({ sound: true, ambience: true, music: false, scene: 'town' })
+  assert.equal(audio.unlock(), true)
+  const mixed = audio.setMix({ waves: true, rain: true, hearth: true, birds: true })
+  assert.deepEqual(mixed, { waves: true, rain: true, hearth: true, birds: true })
+  assert.deepEqual(audio.mix(), { waves: true, rain: true, hearth: true, birds: true })
+  audio.setMix({ rain: false, birds: false })
+  assert.deepEqual(audio.mix(), { waves: true, rain: false, hearth: true, birds: false })
+  audio.dispose()
 })
 
 test('audio degrades safely when Web Audio is unavailable', () => {
