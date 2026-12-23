@@ -889,6 +889,60 @@ export function createAudio({
         bell(1174.66, { delay: 0.05, duration: 0.38, gain: 0.046, wet: 0.28 })
         return true
       }
+      // The prologue. A nib on parchment, a lamp through mist, paper standing up.
+      case 'quill': {
+        const n = opts.step || 0
+        for (let k = 0; k < 2 + (n % 2); k++)
+          noiseBurst({
+            delay: k * 0.085,
+            duration: 0.07 + ((n + k) % 3) * 0.025,
+            gain: 0.02,
+            type: 'bandpass',
+            fromHz: 3100 + ((n * 7 + k * 3) % 5) * 260,
+            toHz: 4300 - k * 500,
+            q: 2.4,
+            attack: 0.018,
+            pan: opts.pan || 0,
+            wet: 0.08,
+          })
+        return true
+      }
+      // A wick catching, and the light it makes.
+      case 'lamp': {
+        const pan = opts.pan || 0
+        const hz = PENTATONIC[(opts.step || 0) % PENTATONIC.length] / (opts.big ? 2 : 1)
+        noiseBurst({ duration: opts.big ? 0.42 : 0.2, gain: opts.big ? 0.03 : 0.016, type: 'bandpass', fromHz: 2400, toHz: 700, q: 0.9, attack: 0.02, pan })
+        bell(hz, { delay: 0.05, duration: opts.big ? 1.9 : 0.9, gain: opts.big ? 0.05 : 0.026, pan, wet: 0.5 })
+        if (opts.big) bell(hz * 1.5, { delay: 0.16, duration: 1.7, gain: 0.032, pan: pan * 0.6, wet: 0.55 })
+        return true
+      }
+      case 'idea': {
+        const hz = PENTATONIC[(opts.step || 0) % PENTATONIC.length]
+        pluck(hz, { gain: 0.034, duration: 0.34, pan: opts.pan || 0, wet: 0.3 })
+        noiseBurst({ duration: 0.12, gain: 0.014, type: 'bandpass', fromHz: 2900, toHz: 4100, q: 2, attack: 0.02, pan: opts.pan || 0 })
+        return true
+      }
+      case 'sweep': {
+        const n = Math.max(0, opts.step || 0)
+        const hz = PENTATONIC[n % PENTATONIC.length] * (n >= PENTATONIC.length ? 2 : 1)
+        bell(hz, { duration: 0.9, gain: 0.03, pan: opts.pan || 0, wet: 0.5 })
+        noiseBurst({ duration: 0.34, gain: 0.012, type: 'bandpass', fromHz: 900, toHz: 2100, q: 0.7, attack: 0.12, pan: opts.pan || 0 })
+        return true
+      }
+      case 'popup': {
+        const n = opts.step || 0
+        const pan = opts.pan || 0
+        noiseBurst({ duration: 0.09, gain: 0.05, type: 'bandpass', fromHz: 900, toHz: 3200, q: 0.8, attack: 0.012, pan })
+        woodTap({ delay: 0.05, gain: opts.big ? 0.1 : 0.062, brightness: 0.85 + (n % 4) * 0.12, pan })
+        if (opts.big) thud({ delay: 0.06, gain: 0.17, pitch: 66, duration: 0.5, pan: pan * 0.5 })
+        return true
+      }
+      case 'fold': {
+        const n = opts.step || 0
+        noiseBurst({ duration: 0.12, gain: 0.036, type: 'bandpass', fromHz: 2700 - n * 110, toHz: 700, q: 0.8, attack: 0.01, pan: opts.pan || 0 })
+        woodTap({ delay: 0.07, gain: 0.034, brightness: 0.95 - n * 0.02, pan: opts.pan || 0 })
+        return true
+      }
       case 'sunbeam': {
         const pan = opts.pan || 0
         ;[440, 554.37, 659.25, 880, 1108.73].forEach((hz, k) =>
@@ -898,6 +952,83 @@ export function createAudio({
       }
       default:
         return chime()
+    }
+  }
+
+  // A recording played to picture. The scene reads its clock, so what is seen
+  // stays with what is heard. It answers to the sound switch and nothing else.
+  function reel(url, { gain: loud = 0.66 } = {}) {
+    if (!url || !enabled || !ensureContext() || typeof ctx.decodeAudioData !== 'function' || !fetcher) return null
+    let buffer = null
+    let live = null
+    let held = null
+    let level = 1
+    const filter = ctx.createBiquadFilter()
+    const out = ctx.createGain()
+    filter.type = 'lowpass'
+    filter.frequency.value = 20000
+    out.gain.value = loud
+    filter.connect(out)
+    out.connect(master)
+    const ready = (async () => {
+      try {
+        const response = await fetcher(url)
+        if (response.ok) buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+      } catch {}
+      return !!buffer
+    })()
+    const time = () => (live ? live.at + (ctx.currentTime - live.began) : null)
+    function stop(fade = 0.5) {
+      held = null
+      if (!live) return
+      const { source, gain } = live
+      const now = ctx.currentTime
+      live = null
+      gain.gain.cancelScheduledValues(now)
+      gain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, fade / 4))
+      source.stop(now + fade + 0.05)
+    }
+    // Returns false while the recording is still loading. The scene then keeps
+    // its own time and the music joins it at the next cue.
+    function play({ at = 0, loop = false, fade = 0.02 } = {}) {
+      stop(0.18)
+      if (!buffer || at >= buffer.duration) return false
+      const now = ctx.currentTime
+      const source = ctx.createBufferSource()
+      const gain = ctx.createGain()
+      source.buffer = buffer
+      source.loop = loop
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.linearRampToValueAtTime(1, now + Math.max(0.005, fade))
+      source.connect(gain)
+      gain.connect(filter)
+      source.start(now, at)
+      live = { source, gain, began: now, at, loop }
+      return true
+    }
+    return {
+      ready,
+      play,
+      stop,
+      // Null once a recording has run out, so that a short one can't hold up the story.
+      time: () => (live && !live.loop && time() >= buffer.duration ? null : time()),
+      tone: (hz, seconds = 0.3) => filter.frequency.setTargetAtTime(hz, ctx.currentTime, seconds / 3),
+      // What has reached the ear. Wireless headphones can be a fifth of a second behind.
+      heard: () => (live ? time() - (ctx.outputLatency || 0) : null),
+      dip(to, seconds = 0.05) {
+        if (to === level) return
+        level = to
+        out.gain.setTargetAtTime(loud * to, ctx.currentTime, seconds / 3)
+      },
+      pause() {
+        if (!live) return
+        const was = { at: live.loop ? time() % buffer.duration : time(), loop: live.loop }
+        stop(0.05)
+        held = was
+      },
+      resume() {
+        if (held) play({ ...held, fade: 0.3 })
+      },
     }
   }
 
@@ -956,6 +1087,7 @@ export function createAudio({
     chime,
     configure,
     unlock,
+    reel,
     setMix,
     mix: () => ({ ...mixState }),
     state: () => ({

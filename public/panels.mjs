@@ -298,6 +298,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
       'How to play',
       `
     <div class="storyBanner"><img src="art/golden-age.webp" alt="A Golden Age in Meridian" draggable="false"></div>
+    ${row(button('prologue', i('scroll', 16) + 'Watch the opening', 'secondary'))}
     <h3>Keep the lamps lit</h3><p>Each city has a rhythm: weekly, monthly, quarterly or resting. Commit, merge or finish a task within it and the city stays lit. Past it the light fades, and at twice the rhythm the mist rolls in. Mist takes nothing from you. The city stops sending tribute, and its bounty grows until you return. Change a rhythm from the city’s panel, or let a project rest.</p>
     <h3>Run errands</h3><p>The round badges beside a city are chores Meridian found in its checkout: old uncommitted changes, unpushed commits, stale branches, a missing remote or a branch that has fallen behind. There is nothing to tick. Do the work, come back to this window, and the errand pays when Git shows it is done. Draft in T3 or Copy brief hands an errand to an agent with the evidence attached. Use Keep on branches or files you mean to keep so they don’t come back, or Leave it be to put an errand aside. Restore kept items from Left alone in the city’s panel.</p>
     <h3>Issue a decree</h3><p>Each turn the council offers three decrees. Yours changes what pays best until the turn ends, and you can swap it until your first completion.</p>

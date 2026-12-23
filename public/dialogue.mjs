@@ -696,3 +696,97 @@ export const toyLines = {
     'The lantern-lit gazebo hums with quiet conversation.',
   ],
 }
+
+// ---------------------------------------------------------------------------
+// The opening. Hartley tells it the way it should have happened. Everyone else
+// was there, and each does the job they do in the game: Tolliver draws the map,
+// Maud keeps a lamp lit for every city, and Ashlar builds when you finish things.
+//
+// Each line is [when it starts, when it ends, who, words], in seconds from the top
+// of its scene. The rising scene keeps time with the anthem. The names are roles
+// from prologue-cast.mjs, where one person can have several paintings.
+
+export const prologue = {
+  motto: 'Put your to-do list on the map.',
+  begin: 'Begin',
+  quiet: 'Begin without sound',
+  loading: 'Sharpening the quill…',
+  sweep: 'Sweep the mist away',
+  lift: 'Lift it for me',
+  rather: 'Just show me the map',
+  open: 'An empty spot',
+
+  // When each line starts and ends, in seconds. Every one has been recorded, and
+  // the words here must match the recording. See VOICES.md before changing them.
+  chart: [
+    [0.9, 4, 'hartley', 'In the beginning, there was darkness.'],
+    [4.15, 6.5, 'maud', 'Only until I got here, dear.'],
+    [6.7, 9.4, 'hartley', 'And the world was without form.'],
+    [9.5, 11.8, 'scribe', 'I’m drawing as fast as I can.'],
+    [12.1, 16.7, 'herald', 'Mountains rose. Rivers found their way to the sea.'],
+    [16.85, 18.4, 'tolliver', 'You’re welcome.'],
+  ],
+  ideas: (n) => [
+    [0.4, 6.1, 'hartley', 'Then came the ideas. Bold ones. Some of them at one in the morning.'],
+    [
+      6.2,
+      9.7,
+      'scribe',
+      n > 23
+        ? 'Dozens of them. I’ve run out of coastline.'
+        : n > 12
+          ? 'More than a dozen. I’ve run out of coastline.'
+          : n > 6
+            ? `${Few(n)} of them. I’ve run out of coastline.`
+            : n > 1
+              ? `${Few(n)} of them. I gave each one a view.`
+              : n
+                ? 'Just the one. I gave it the good ink.'
+                : 'Nobody’s sent me any yet, so I’ve guessed.',
+    ],
+    [10.35, 13.3, 'maud', n === 1 ? 'I’ve lit a lamp for it.' : 'I’ve lit a lamp for every one of them.'],
+    [13.45, 15.8, 'ashlar', 'Right. Where do I start building?'],
+  ],
+  // For a player who hasn’t brought any projects yet.
+  guesses: ['The Novel', 'The App', 'The Garden', 'The Shed', 'Learn Cello', 'The Big Email'],
+  warning: 'HERE BE DEADLINES',
+  mist: [
+    [0.5, 5.9, 'rue', 'And then, as it must to every great work, came Tuesday.'],
+    [6.05, 9.55, 'maud', 'It’s only mist, dear. The lamps are still lit.'],
+    [9.75, 12.4, 'offer', 'Here. Take mine, and have a look.'],
+  ],
+  rise: [
+    [0.3, 3.7, 'calm', 'There. It was underneath the whole time.'],
+    [3.95, 7.1, 'mason', 'You finish things. I build things.'],
+    [7.8, 9.35, 'tolliver', 'That’s a tent.'],
+    [9.4, 10.85, 'mason', 'That’s a start.'],
+    [11.3, 15.3, 'hartley', 'The tent became a village. The village got ideas.'],
+    [15.85, 17.3, 'ashlar', 'It will stand.'],
+    [19.7, 21.45, 'tolliver', 'Who ordered a castle?'],
+    [21.5, 23.5, 'mason', 'Nobody. It adds up.'],
+    [23.95, 28.75, 'herald', 'City after city, each raised by something somebody finished!'],
+    [28.85, 33.05, 'hartley', 'Wonders! And not one of them has ever caught fire.'],
+    [33.2, 35.1, 'burnt', 'Once.'],
+    [35.4, 39.2, 'herald', 'And, at last, a golden age!'],
+  ],
+  // One shrug, for the grass.
+  yours: (grown) => [
+    [0.3, 2.6, 'tolliver', 'That’s the brochure.'],
+    [5, 6.5, 'tolliver', 'This is yours.'],
+    grown ? [6.65, 8.5, 'tolliver', 'You’ve been busy.'] : [6.75, 8.75, 'shrug', 'It’s mostly grass.'],
+  ],
+  choose: (grown) => (grown ? 'Where to next?' : 'Good grass, though. Where shall we start?'),
+  chosen: ['Good spot.', 'I’d have picked that one.', 'Lovely view. Mind the goose.'],
+  // Ashlar has been waiting since the ideas came to be told where. Your first
+  // finished task there really does put up a tent.
+  builder: (built) => (built ? 'Finish one thing. I’ll bring the ladder.' : 'Finish one thing. I’ll bring the tent.'),
+}
+
+// What the fox says once the prologue hands the map over. It must be true.
+export function firstStep(city, next) {
+  if (!city) return { text: 'Have a look around. Pick any city and finish one small thing there. That’s the whole game.', act: 'pick', label: 'Choose a task', id: '' }
+  const prize = city.built ? 'It’s coming along nicely, that one.' : 'Finish it and you’ll get a tent. I’m told people like the tent.'
+  return next
+    ? { text: `${city.name} it is. ${quoted(next.title)} is ready. ${prize}`, act: 'task', label: 'Open it', id: next.id }
+    : { text: `${city.name} it is. Nothing’s written down there yet. Give it one small thing to finish.`, act: 'new', label: 'New task', id: city.id }
+}
