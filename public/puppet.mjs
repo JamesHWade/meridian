@@ -7,9 +7,9 @@
 // - Nearer parts of the head travel farther than the rest when it turns.
 //
 // Points are in the pixels of the 1254 px paintings. See rigs.mjs.
-const SIZE = 1254
-const PAD = 170
-const SPAN = SIZE + 2 * PAD
+export const SIZE = 1254
+export const PAD = 170
+export const SPAN = SIZE + 2 * PAD
 const STEP = 6
 const CURVE = 128
 export const SHAPES = ['ah', 'shut', 'ee', 'oh']
@@ -18,11 +18,11 @@ const vertex = `#version 300 es
 in vec2 at, dShut, dEe, dOh;
 in vec4 part; // painted once only, head, depth, prop
 in vec4 gaps; // how far apart the lips are here in ah, shut, ee, oh
-uniform vec4 shape; // ah, shut, ee, oh
+uniform vec4 bend; // how far towards ah, shut, ee, oh
 uniform vec2 pivot, turn, propPivot, propMove, squash, lean;
 uniform float tilt, breath, propTurn, press, tuck, neck;
 uniform vec4 earA, earB; // root, tip
-uniform vec2 flick;
+uniform vec2 flick, slim;
 uniform vec3 browA, browB; // x, y, reach
 uniform vec2 liftA, liftB; // height, slant
 uniform vec4 corners; // left, right
@@ -40,7 +40,7 @@ float ear(vec2 p, vec4 e) {
   vec2 d = e.zw - e.xy;
   float along = dot(p - e.xy, d) / dot(d, d);
   float off = length(p - e.xy - d * clamp(along, 0., 1.)) / length(d);
-  return smoothstep(-.05, .9, along) * (1. - smoothstep(.45, .95, off));
+  return smoothstep(-.05, .9, along) * (1. - smoothstep(slim.x, slim.y, off));
 }
 float blob(vec2 p, vec2 o, vec2 r) {
   vec2 d = (p - o) / r;
@@ -56,9 +56,9 @@ void main() {
   onEe = at + dEe;
   onOh = at + dOh;
   within = part.x;
-  gap = dot(gaps, shape);
+  gap = dot(gaps, bend);
   deep = gaps;
-  vec2 p = at + shape.y * dShut + shape.z * dEe + shape.w * dOh;
+  vec2 p = at + bend.y * dShut + bend.z * dEe + bend.w * dOh;
   vec2 q = p;
   // Lips press together on M, B and P. The lower one tucks in on F and V.
   float low = blob(q, lip.xy, vec2(lip.z, lip.w));
@@ -86,7 +86,7 @@ in vec2 onShut, onAh, onEe, onOh;
 in float within, gap;
 in vec4 deep;
 uniform sampler2D still, ah, ee, oh, lids, curves;
-uniform vec4 shape;
+uniform vec4 shape; // how much of the ah, shut, ee, oh paint
 uniform vec4 box[2]; // left, right, reach above, reach below
 uniform vec4 iris[2]; // centre, radii
 uniform float slant[2];
@@ -96,9 +96,14 @@ uniform vec4 white[2]; // colour, and how far to borrow colour from around the i
 uniform vec4 rim[2]; // spectacles: centre, outer radii
 uniform float hoop, sharp;
 uniform vec2 edge[2]; // where each eye starts and ends
+uniform vec4 cut[2]; // the part of the mouth and lid paintings that was kept
 out vec4 color;
 
-vec4 tex(sampler2D s, vec2 p) { return texture(s, p / ${SIZE}.); }
+// The eyes borrow paint from elsewhere. Without the true scale, a shrunken painting
+// shows a thin line wherever that jumps.
+vec2 across, down;
+const vec4 whole = vec4(0, 0, ${SIZE}, ${SIZE});
+vec4 tex(sampler2D s, vec4 k, vec2 p) { return textureGrad(s, (p - k.xy) / k.zw, across / k.zw, down / k.zw); }
 vec4 row(int e, float x) {
   float u = clamp((x - box[e].x) / (box[e].y - box[e].x), 0., 1.) * ${CURVE - 1}.;
   int i = int(floor(u));
@@ -110,21 +115,21 @@ vec2 ring(int e, vec2 p) {
   return vec2(c * d.x + s * d.y, -s * d.x + c * d.y) / iris[e].zw;
 }
 // Skin with the spectacles taken off, for when it slides under them.
-vec4 bare(sampler2D s, vec2 p) {
+vec4 bare(sampler2D s, vec4 k, vec2 p) {
   if (hoop > 0.)
     for (int e = 0; e < 2; e++) {
       vec2 d = (p - rim[e].xy) / rim[e].zw;
       float r = length(d), mid = (1. + hoop) * .5;
       if (r > hoop - .09 && r < 1.1) p = rim[e].xy + d / r * (r < mid ? hoop - .1 : 1.12) * rim[e].zw;
     }
-  return tex(s, p);
+  return tex(s, k, p);
 }
 // The painted eyeball, with the iris anywhere, including parts the lids once hid.
 vec4 eyeball(int e, vec2 p, float top, float low) {
   vec4 k = row(e, p.x);
   float opened = smoothstep(.5, 3., max(k.r - top, low - k.g));
   float moved = max(opened, smoothstep(.2, 1.4, length(gaze[e])));
-  vec4 still_ = tex(still, p);
+  vec4 still_ = tex(still, whole, p);
   if (moved < .001 && top <= k.r + .5) return still_;
   float seen = max(1. - opened, smoothstep(.5, 3.5, p.y - k.r) * smoothstep(.5, 2.5, k.g - p.y));
   vec4 fill = vec4(white[e].rgb, 1.);
@@ -137,7 +142,7 @@ vec4 eyeball(int e, vec2 p, float top, float low) {
       vec2 q = iris[e].xy + vec2(cos(b), sin(b)) * iris[e].zw * white[e].w;
       vec4 m = row(e, q.x);
       q.y = clamp(q.y, m.r + 4., m.g - 3.);
-      fill += bare(still, q) / 9.;
+      fill += bare(still, whole, q) / 9.;
     }
   } else fill.rgb *= mix(.8, 1., smoothstep(0., 16., p.y - top));
   vec4 c = mix(fill, still_, seen * smoothstep(1.06, 1.16, length(ring(e, p))));
@@ -152,8 +157,8 @@ vec4 eyeball(int e, vec2 p, float top, float low) {
     back.y = clamp(back.y, m.r + 4., m.g - 3.);
     m = row(e, s.x);
     s.y = clamp(s.y, m.r + 2.5, m.g - 2.);
-    vec4 eye = tex(still, s);
-    if (hidden > 0.) eye = mix(eye, vec4(tex(still, back).rgb * .5, 1.), hidden);
+    vec4 eye = tex(still, whole, s);
+    if (hidden > 0.) eye = mix(eye, vec4(tex(still, whole, back).rgb * .5, 1.), hidden);
     c = mix(eye, c, smoothstep(1. - .5 / iris[e].z, 1. + 1.6 / iris[e].z, now));
   }
   c = mix(still_, c, moved);
@@ -162,7 +167,7 @@ vec4 eyeball(int e, vec2 p, float top, float low) {
   return c;
 }
 vec4 face(vec2 p) {
-  vec4 plain = tex(still, p), c = plain;
+  vec4 plain = tex(still, whole, p), c = plain;
   for (int e = 0; e < 2; e++) {
     if (p.x < box[e].x || p.x > box[e].y) continue;
     vec4 k = row(e, p.x);
@@ -183,10 +188,10 @@ vec4 face(vec2 p) {
     vec4 lash;
     if (p.y < (top + low) * .5) {
       float f = 1. - smoothstep(0., box[e].z, top - p.y);
-      lash = mix(bare(still, p + vec2(0, (k.r - top) * f)), bare(lids, p + vec2(0, (k.b - top) * f)), known);
+      lash = mix(bare(still, whole, p + vec2(0, (k.r - top) * f)), bare(lids, cut[1], p + vec2(0, (k.b - top) * f)), known);
     } else {
       float f = 1. - smoothstep(0., box[e].w, p.y - low);
-      lash = mix(bare(still, p + vec2(0, (k.g - low) * f)), bare(lids, p + vec2(0, (k.b - low) * f)), known * smoothstep(.3, 1., shut));
+      lash = mix(bare(still, whole, p + vec2(0, (k.g - low) * f)), bare(lids, cut[1], p + vec2(0, (k.b - low) * f)), known * smoothstep(.3, 1., shut));
     }
     float ball = smoothstep(-.7, .7, p.y - top) * smoothstep(-.7, .7, low - p.y) * smoothstep(0., 2., low - top) * step(.5, open);
     vec4 made = mix(lash, eyeball(e, p, top, low), ball);
@@ -201,13 +206,15 @@ vec4 face(vec2 p) {
   return c;
 }
 void main() {
+  across = dFdx(onAh);
+  down = dFdy(onAh);
   vec4 w = max(shape, 0.);
   if (gap >= 0.) {
     // Inside the lips. One painting's teeth and tongue win, and it is dark in there
     // until the mouth is open enough to let the light in.
     w = pow(w * vec4(1, 0, 1.15, 1), vec4(6)) * smoothstep(1., 6., deep);
     w /= max(1e-9, w.x + w.z + w.w);
-    color = tex(ah, onAh) * w.x + tex(ee, onEe) * w.z + tex(oh, onOh) * w.w;
+    color = tex(ah, cut[0], onAh) * w.x + tex(ee, cut[0], onEe) * w.z + tex(oh, cut[0], onOh) * w.w;
     color.rgb *= mix(.34, 1., smoothstep(2., 20., gap));
     color *= within * smoothstep(1.6, 4.5, gap);
     return;
@@ -216,9 +223,9 @@ void main() {
   w /= max(1e-6, w.x + w.y + w.z + w.w);
   w = mix(w, vec4(0, 1, 0, 0), within);
   color = face(onShut) * w.y;
-  if (w.x > .001) color += tex(ah, onAh) * w.x;
-  if (w.z > .001) color += tex(ee, onEe) * w.z;
-  if (w.w > .001) color += tex(oh, onOh) * w.w;
+  if (w.x > .001) color += tex(ah, cut[0], onAh) * w.x;
+  if (w.z > .001) color += tex(ee, cut[0], onEe) * w.z;
+  if (w.w > .001) color += tex(oh, cut[0], onOh) * w.w;
 }`
 
 // Curves ----------------------------------------------------------------------
@@ -337,18 +344,19 @@ function build(rig) {
   const { skull, muzzle, prop } = rig
   // How much each spot follows the head, comes forward when it turns, and follows the hand.
   const weigh = (x, y) => {
-    const head = 1 - smooth(rig.neck - 90, rig.neck + 170, y)
-    const dome = Math.max(0, 1 - ((x - skull[0]) / skull[2]) ** 2 - ((y - skull[1]) / skull[3]) ** 2)
-    const snout = Math.exp(-(((x - muzzle[0]) / muzzle[2]) ** 2) - ((y - muzzle[1]) / muzzle[3]) ** 2)
-    const back = -0.35 * smooth(skull[1] - 0.5 * skull[3], skull[1] - 1.25 * skull[3], y)
-    const depth = head * (0.62 * Math.sqrt(dome) + 0.62 * snout + back)
+    let head = 1 - smooth(rig.neck - 90, rig.neck + 170, y)
     let held = 0
     if (prop) {
       for (const [px, py, a, c] of [prop.area, prop.also || prop.area]) held = Math.max(held, 1 - smooth(0.55, 1.05, Math.hypot((x - px) / a, (y - py) / c)))
       if (prop.over) held *= smooth(prop.over - 60, prop.over + 60, y)
+      if (prop.apart) head *= 1 - held
       // The bottom edge stays put, or lifting a hand would show there is nothing below it.
       held *= 1 - smooth(SIZE - 240, SIZE, y)
     }
+    const dome = Math.max(0, 1 - ((x - skull[0]) / skull[2]) ** 2 - ((y - skull[1]) / skull[3]) ** 2)
+    const snout = Math.exp(-(((x - muzzle[0]) / muzzle[2]) ** 2) - ((y - muzzle[1]) / muzzle[3]) ** 2)
+    const back = -0.35 * smooth(skull[1] - 0.5 * skull[3], skull[1] - 1.25 * skull[3], y)
+    const depth = head * (0.62 * Math.sqrt(dome) + 0.62 * snout + back)
     return [head, depth, held]
   }
   for (let j = 0, i = 0; j < across; j++)
@@ -361,7 +369,9 @@ function build(rig) {
         const within = inside(x, y) && known.reduce((a, b) => (Math.hypot(a.ah[0] - x, a.ah[1] - y) < Math.hypot(b.ah[0] - x, b.ah[1] - y) ? a : b))
         for (const s in bends) moves[s].set(within ? [within[s][0] - within.ah[0], within[s][1] - within.ah[1]] : bends[s](x, y).map((v) => v * hold * (1 - behind(x, y))), i * 2)
       }
-      part.set([beyond(x, y), ...weigh(x, y)], i * 4)
+      // Weighed where it rests with the mouth shut. The lips meet there, so they have to
+      // travel together, or they part and grind as the head turns.
+      part.set([beyond(x, y), ...weigh(x + moves.shut[i * 2], y + moves.shut[i * 2 + 1])], i * 4)
     }
   const faces = new Uint32Array((across - 1) ** 2 * 6)
   for (let j = 0, i = 0; j < across - 1; j++)
@@ -377,7 +387,7 @@ function build(rig) {
       lining.at.push(p.ah[0], p.ah[1])
       for (const s of SHAPES.slice(1)) lining[s].push(...(p[s] ? [p[s][0] - p.ah[0], p[s][1] - p.ah[1]] : [0, 0]))
       lining.gaps.push(...SHAPES.map((s) => p[s]?.[2] || 0))
-      lining.part.push(solid, ...weigh(p.ah[0], p.ah[1]))
+      lining.part.push(solid, ...weigh(...p.shut))
       if (i && j) {
         const a = i * rows.length + j, b = a - rows.length // prettier-ignore
         lining.faces.push(b - 1, a - 1, b, a - 1, a, b)
@@ -402,13 +412,28 @@ function build(rig) {
 // Drawing ---------------------------------------------------------------------
 
 let gl, program
+let px = SPAN
+let shrunk = false
 const where = new Map()
 const spot = (name) => (where.has(name) || where.set(name, gl.getUniformLocation(program, name)), where.get(name))
 const set = (name, ...v) => gl[`uniform${v.length}f`](spot(name), ...v)
 
+/** How wide a painting will be on screen, in pixels. Without this it is drawn at full size. */
+export function stage(width) {
+  px = Math.max(64, Math.min(SPAN, Math.ceil((width * SPAN) / SIZE)))
+  shrunk = true
+}
+
+/** Let go of the paintings and the graphics memory behind them. */
+export function strike() {
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  gl = null
+  for (const kept of [where, ready, images]) kept.clear()
+}
+
 function start() {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = SPAN
+  canvas.width = canvas.height = px
   gl = canvas.getContext('webgl2', { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: true })
   if (!gl) throw Error('The puppets need WebGL 2')
   program = gl.createProgram()
@@ -422,9 +447,32 @@ function start() {
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
   gl.useProgram(program)
-  gl.viewport(0, 0, SPAN, SPAN)
   gl.enable(gl.BLEND)
   for (const [i, name] of ['still', 'ah', 'ee', 'oh', 'lids', 'curves'].entries()) gl.uniform1i(spot(name), i)
+}
+
+// A mouth painting lends only its mouth and a shut one only its lids. In the game, where
+// memory matters, the rest never reaches the graphics card.
+const WHOLE = [0, 0, SIZE, SIZE]
+function keep(rig) {
+  if (!shrunk) return [WHOLE, WHOLE]
+  const around = (x0, y0, x1, y1) => {
+    const [left, top] = [Math.max(0, Math.floor(x0 - 46)), Math.max(0, Math.floor(y0 - 46))]
+    return [left, top, Math.min(SIZE, Math.ceil(x1 + 46)) - left, Math.min(SIZE, Math.ceil(y1 + 46)) - top]
+  }
+  const lids = rig.eyes.map((eye) => {
+    const all = [...eye.top, ...eye.low, ...(eye.lash || [])]
+    const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])]
+    return [Math.min(...xs) - (eye.spare ?? 4), Math.min(...ys) - (eye.above ?? 60) - 30, Math.max(...xs) + (eye.spare ?? 4), Math.max(...ys) + (eye.below ?? 34) + 10]
+  })
+  return [around(...rig.ring), around(...[0, 1].map((k) => Math.min(lids[0][k], lids[1][k])), ...[2, 3].map((k) => Math.max(lids[0][k], lids[1][k])))]
+}
+function trim(image, [x, y, w, h]) {
+  if (w === SIZE && h === SIZE) return image
+  const k = image.width / SIZE
+  const canvas = new OffscreenCanvas(Math.round(w * k), Math.round(h * k))
+  canvas.getContext('2d').drawImage(image, x * k, y * k, w * k, h * k, 0, 0, canvas.width, canvas.height)
+  return canvas
 }
 
 function texture(image) {
@@ -433,24 +481,28 @@ function texture(image) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
   for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  if (shrunk) gl.generateMipmap(gl.TEXTURE_2D)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, shrunk ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
   return made
 }
 
 // The average colour of the eyeball where neither lid nor iris covers it.
 function pale(image, eye) {
-  const c = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })
-  c.drawImage(image, 0, 0, SIZE, SIZE)
   const [cx, cy, a, b, slant] = eye.iris
   const [x0, x1] = [eye.top[0][0], eye.top.at(-1)[0]]
-  const all = c.getImageData(0, 0, SIZE, SIZE).data
+  const all = [...eye.top, ...eye.low].map((p) => p[1])
+  const [left, top] = [Math.floor(x0), Math.floor(Math.min(...all))]
+  const [wide, tall] = [Math.ceil(x1) - left + 1, Math.ceil(Math.max(...all)) - top + 1]
+  const c = new OffscreenCanvas(wide, tall).getContext('2d', { willReadFrequently: true })
+  c.drawImage(image, -left, -top, SIZE, SIZE)
+  const seen = c.getImageData(0, 0, wide, tall).data
   const sum = [0, 0, 0, 0]
   for (let x = Math.ceil(x0) + 5; x < x1 - 5; x++)
     for (let y = Math.ceil(height(eye.top, x)) + 9; y < height(eye.low, x) - 5; y++) {
       const [u, v] = [x - cx, y - cy]
       const away = Math.hypot((Math.cos(slant) * u + Math.sin(slant) * v) / a, (Math.cos(slant) * v - Math.sin(slant) * u) / b)
       if (away < 1.2) continue
-      for (let i = 0; i < 3; i++) sum[i] += all[(y * SIZE + x) * 4 + i] / 255
+      for (let i = 0; i < 3; i++) sum[i] += seen[((y - top) * wide + x - left) * 4 + i] / 255
       sum[3]++
     }
   return sum[3] > 12 ? sum.slice(0, 3).map((v) => v / sum[3]) : [0.94, 0.86, 0.78]
@@ -474,14 +526,27 @@ function prepare(art, rig) {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(layer.faces), gl.STATIC_DRAW)
     return [vao, layer.faces.length]
   })
-  const paint = (image) => (images.has(image) || images.set(image, texture(image)), images.get(image))
-  const skins = [art.still, art.ah || art.still, art.ee || art.ah || art.still, art.oh || art.ah || art.still, art.lids || art.still].map(paint)
+  const cuts = keep(rig)
+  const paint = (image, cut = WHOLE) => {
+    const kept = images.get(image) || images.set(image, new Map()).get(image)
+    if (!kept.has(cut.join())) kept.set(cut.join(), texture(trim(image, cut)))
+    return kept.get(cut.join())
+  }
+  const mouth = (image) => paint(image, cuts[0])
+  const skins = [paint(art.still), mouth(art.ah || art.still), mouth(art.ee || art.ah || art.still), mouth(art.oh || art.ah || art.still), paint(art.lids || art.still, cuts[1])]
   const curves = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, curves)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, CURVE, 2, 0, gl.RGBA, gl.FLOAT, made.curves)
   for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST)
-  return { layers, skins: [...skins, curves], box: made.box, whites: rig.eyes.map((eye) => pale(art.still, eye)) }
+  return { layers, cuts, skins: [...skins, curves], box: made.box, whites: rig.eyes.map((eye) => eye.white || pale(art.still, eye)) }
+}
+
+/** Get somebody ready before they are needed. It takes a moment. */
+export function dress(name, art, bones) {
+  if (!gl) start()
+  if (!ready.has(name)) ready.set(name, prepare(art, { ...plain, ...bones }))
+  return ready.get(name)
 }
 
 /**
@@ -492,9 +557,10 @@ function prepare(art, rig) {
  */
 export function puppet(c, name, art, bones, x, y, size, pose = {}, flip = false) {
   const rig = { ...plain, ...bones }
-  if (!gl) start()
-  if (!ready.has(name)) ready.set(name, prepare(art, rig))
-  const { layers, skins, box, whites } = ready.get(name)
+  const { layers, cuts, skins, box, whites } = dress(name, art, bones)
+  if (gl.isContextLost()) throw Error('The puppets lost their stage')
+  if (gl.canvas.width !== px) gl.canvas.width = gl.canvas.height = px
+  gl.viewport(0, 0, px, px)
   skins.forEach((skin, i) => {
     gl.activeTexture(gl.TEXTURE0 + i)
     gl.bindTexture(gl.TEXTURE_2D, skin)
@@ -504,6 +570,9 @@ export function puppet(c, name, art, bones, x, y, size, pose = {}, flip = false)
   let { ah = 0, ee = 0, oh = 0 } = mouth
   if (!rig.mouths.ee) (ah += ee * 0.3), (ee = 0)
   if (!rig.mouths.oh) (ah += oh * 0.55), (oh = 0)
+  set('bend', ah, 1 - ah - ee - oh, ee, oh)
+  // Without a painting of its own, an oh is the open mouth drawn in at the corners.
+  if (!art.oh) (ah += oh), (oh = 0)
   set('shape', ah, 1 - ah - ee - oh, ee, oh)
   const lower = rig.mouths.ah.lower
   const [mid, first, last] = [lower[Math.floor(lower.length / 2)], rig.mouths.shut.upper[0], rig.mouths.shut.upper.at(-1)]
@@ -522,6 +591,7 @@ export function puppet(c, name, art, bones, x, y, size, pose = {}, flip = false)
   set('earA', ...rig.ears[0])
   set('earB', ...rig.ears[1])
   set('flick', ...ears)
+  set('slim', ...(rig.slim || [0.45, 0.95]))
   set('browA', ...rig.brows[0])
   set('browB', ...rig.brows[1])
   set('liftA', ...brows[0])
@@ -540,6 +610,7 @@ export function puppet(c, name, art, bones, x, y, size, pose = {}, flip = false)
     set(`white[${e}]`, ...whites[e], eye.borrow || 0)
     set(`rim[${e}]`, ...(rig.rims?.[e] || [0, 0, 1, 1]))
   })
+  cuts.forEach((cut, i) => set(`cut[${i}]`, ...cut))
   set('hoop', rig.hoop || 0)
   set('sharp', rig.sharp || 1.5)
   gl.clearColor(0, 0, 0, 0)
@@ -554,6 +625,6 @@ export function puppet(c, name, art, bones, x, y, size, pose = {}, flip = false)
   c.save()
   c.translate(x, y)
   c.scale(flip ? -k : k, k)
-  c.drawImage(gl.canvas, -SIZE / 2 - PAD, -SIZE - PAD)
+  c.drawImage(gl.canvas, -SIZE / 2 - PAD, -SIZE - PAD, SPAN, SPAN)
   c.restore()
 }
