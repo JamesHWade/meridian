@@ -132,18 +132,8 @@ function visitLabel(n) {
   if (n < 12) return 'Visit village'
   return 'Visit city'
 }
-const short = (t) => {
-  // Errand titles repeat from city to city.
-  if (t.source === 'errand') return projectName(t.project) + ' · ' + t.title
-  const names = {
-    'parallax/02-start-and-reopen.md': 'Start and reopen an investigation',
-    'parallax/05-inspect-runner.md': 'Connect an Inspect agent',
-    'dowbench/01': 'Record candidate permissions',
-  }
-  if (!t.ref?.includes('first-investigation/issues/') || game.changes[t.id]?.title) return t.title
-  const base = t.ref.split('/').pop()
-  return names[t.project + '/' + base] || names[t.project + '/' + base.slice(0, 2)] || t.title
-}
+// Errand titles repeat from city to city.
+const short = (t) => (t.source === 'errand' ? projectName(t.project) + ' · ' : '') + t.title
 async function api(path, body) {
   const response = await fetch(
     '/api/' + path,
@@ -1790,10 +1780,12 @@ function show() {
   if (key === 'edit-plan' || key === 'swap') return planPage(key, id)
 }
 const active = (t) => !t.archived && t.status !== 'done'
+// Any folders of projects the player has named. See portfolio() in inventory.py.
+const folders = () => [...new Set([...projects.values()].map((p) => p.group))].filter((name) => name && !['Projects', 'Personal'].includes(name))
 function projectPage(key) {
   const scopes = {
     all: 'All projects',
-    ai4r: 'ai4r',
+    ...Object.fromEntries(folders().map((name) => ['in:' + name, name])),
     pinned: 'On the map',
     needs: 'Needs attention',
     roadmap: 'Needs a roadmap',
@@ -1845,12 +1837,12 @@ function projectCards() {
       found([p.name, p.path, p.repo, p.goal]) &&
       {
         all: true,
-        ai4r: p.group === 'ai4r',
         pinned: !!locationOf(p.id),
         needs: worth.has(p.id),
         roadmap: charted(p.id) && wanting(roads.get(p.id)),
         active: stats.has(p.id),
         personal: p.group === 'Personal',
+        ['in:' + p.group]: true,
       }[state.scope],
   )
   const rank = (id) => (locationOf(id) ? slots().indexOf(id) : stats.has(id) ? 19 : 20)

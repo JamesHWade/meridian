@@ -14,7 +14,7 @@ import {
   withRepoChecks,
 } from './public/sessions.mjs'
 
-const project = { id: 'port', name: 'Port', path: 'ai4r/port' }
+const project = { id: 'port', name: 'Port', path: 'lab/port' }
 const task = {
   project: project.id,
   title: 'Review the chart',
@@ -43,7 +43,7 @@ test('draft only available for actionable work in an imported checkout', () => {
 test('a T3 draft includes sources and acceptance without the private memo or task mutation', () => {
   const before = structuredClone(task)
   const draft = sessionBrief(task, new Map([[project.id, project]]), new Map())
-  assert.ok(draft.includes('ai4r/port/' + task.ref))
+  assert.ok(draft.includes('lab/port/' + task.ref))
   assert.match(draft, /\[ \] Check the scale/)
   assert.ok(!draft.includes(task.memo))
   assert.deepEqual(task, before)

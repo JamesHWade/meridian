@@ -10,8 +10,9 @@ import { islands } from './public/voyage.mjs'
 import * as P from './public/panels.mjs'
 import { seaControls } from './public/sea.mjs'
 import { button, ib } from './public/dom.mjs'
+import { pins } from './fixtures.mjs'
 
-const names = { parallax: 'Parallax', crucible: 'Crucible', deputy: 'Deputy' }
+const names = { tidepool: 'Tidepool', inkwell: 'Inkwell', foxglove: 'Foxglove' }
 const name = (id) => names[id] || id
 const win = (project, title, more = {}) => ({ kind: 'complete', project, title, time: 1, turn: 4, gold: 10, ...more })
 const ended = (more = {}) => ({ kind: 'turn', title: 'Turn 4', time: 2, turn: 4, ...more })
@@ -49,17 +50,17 @@ test('the council opens with hello, then talks about what happened', () => {
   const quiet = { origin: 'errand', errand: 'quiet' }
   const chore = { origin: 'errand', errand: 'loose' }
   const cases = [
-    ['age-1', [ended(), { kind: 'age', title: 'The Golden Age began', turn: 4 }, win('parallax', 'A')], /So begins the Golden Age\./],
-    ['wonder-1', [ended(), { kind: 'build', title: 'Observatory · The Crownlands · Rank II', turn: 4 }, win('parallax', 'A')], /The Observatory is up/],
-    ['campaign', [ended(), { kind: 'campaign', title: 'Ship the reader', turn: 4 }, win('parallax', 'A')], /“Ship the reader” is finished/],
-    ['back-1', [ended(), win('crucible', 'Ended 95 quiet days', quiet)], /Crucible is lit again/],
-    ['landfall-1', [ended(), { kind: 'discovery', title: 'Discovered Pearlstrand', turn: 4 }, win('parallax', 'A')], /^Pearlstrand\. Exactly/],
-    ['full-1', [ended({ full: true }), win('parallax', 'A'), win('parallax', 'B'), win('deputy', 'C')], /Three planned/],
-    ['errands-1', [ended(), win('parallax', 'A', chore), win('parallax', 'B', chore), win('parallax', 'C', chore)], /^Three errands off my quay/],
-    ['busy', [ended(), ...Array.from({ length: 9 }, (_, n) => win('parallax', 'T' + n))], /^Nine things finished/],
+    ['age-1', [ended(), { kind: 'age', title: 'The Golden Age began', turn: 4 }, win('tidepool', 'A')], /So begins the Golden Age\./],
+    ['wonder-1', [ended(), { kind: 'build', title: 'Observatory · The Crownlands · Rank II', turn: 4 }, win('tidepool', 'A')], /The Observatory is up/],
+    ['campaign', [ended(), { kind: 'campaign', title: 'Ship the reader', turn: 4 }, win('tidepool', 'A')], /“Ship the reader” is finished/],
+    ['back-1', [ended(), win('inkwell', 'Ended 95 quiet days', quiet)], /Inkwell is lit again/],
+    ['landfall-1', [ended(), { kind: 'discovery', title: 'Discovered Pearlstrand', turn: 4 }, win('tidepool', 'A')], /^Pearlstrand\. Exactly/],
+    ['full-1', [ended({ full: true }), win('tidepool', 'A'), win('tidepool', 'B'), win('foxglove', 'C')], /Three planned/],
+    ['errands-1', [ended(), win('tidepool', 'A', chore), win('tidepool', 'B', chore), win('tidepool', 'C', chore)], /^Three errands off my quay/],
+    ['busy', [ended(), ...Array.from({ length: 9 }, (_, n) => win('tidepool', 'T' + n))], /^Nine things finished/],
     ['quiet-1', [ended()], /quiet turn/],
     // One ordinary task is not an occasion, so they talk among themselves.
-    ['name', [ended(), win('parallax', 'A')], /your name/],
+    ['name', [ended(), win('tidepool', 'A')], /your name/],
   ]
   for (const [scene, history, opening] of cases) {
     const game = at(history)
@@ -67,13 +68,13 @@ test('the council opens with hello, then talks about what happened', () => {
     assert.match(game.talk.lines[0][1], opening)
   }
   // Older news is not news.
-  assert.equal(staged(at([win('crucible', 'Ended 95 quiet days', { ...quiet, turn: 3 }), ended(), win('parallax', 'A')])), 'name')
+  assert.equal(staged(at([win('inkwell', 'Ended 95 quiet days', { ...quiet, turn: 3 }), ended(), win('tidepool', 'A')])), 'name')
   // The fox settles his bet either way.
   const decree = { id: 'wager', turn: 4 }
-  assert.equal(staged(at([ended({ full: true }), win('parallax', 'A')], { decree })), 'wager-won')
-  assert.equal(staged(at([ended(), win('parallax', 'A')], { decree })), 'wager-lost')
+  assert.equal(staged(at([ended({ full: true }), win('tidepool', 'A')], { decree })), 'wager-won')
+  assert.equal(staged(at([ended(), win('tidepool', 'A')], { decree })), 'wager-lost')
   // Islands that start with “The” read naturally inside a sentence.
-  const back = at([ended(), { kind: 'discovery', title: 'Returned to The Sunspire', turn: 4 }, win('parallax', 'A')])
+  const back = at([ended(), { kind: 'discovery', title: 'Returned to The Sunspire', turn: 4 }, win('tidepool', 'A')])
   back.talk.heard.push('landfall-1')
   D.stage(back, name)
   assert.equal(back.talk.lines[0][1], 'You took a boat to the Sunspire?')
@@ -166,16 +167,16 @@ test('the fox mentions the most useful thing first and only what is true', () =>
   const all = {
     back: 2, age: 'Golden Age', done: 3, planned: 3,
     wonder: { id: 1, name: 'Guildhall' },
-    near: { at: 24, name: 'Celestial Palace', city: 'Parallax', id: 'parallax' },
+    near: { at: 24, name: 'Celestial Palace', city: 'Tidepool', id: 'tidepool' },
     sea: { missing: 1 },
-    mist: { city: 'Crucible', id: 'crucible' },
+    mist: { city: 'Inkwell', id: 'inkwell' },
     campaign: { id: 'c', title: 'Ship the reader', left: 1 },
     next: { id: 't', title: 'Name the parts', unlocks: 2 },
   }
   const said = D.hints(all)
   assert.deepEqual(said.map((h) => h.act), ['desk', 'build', 'review', 'site', 'city', 'explore', 'city', 'campaign', 'task'])
   assert.equal(said[0].text, 'Wren left two things on your desk. Start at the top.')
-  assert.equal(said[4].text, 'One more task in Parallax finishes the Celestial Palace.')
+  assert.equal(said[4].text, 'One more task in Tidepool finishes the Celestial Palace.')
   assert.match(said[5].text, /^One league to landfall/)
   assert.match(said[7].text, /is one step from the end/)
   for (const h of said) sound(h.text, 120)
@@ -186,22 +187,22 @@ test('the fox mentions the most useful thing first and only what is true', () =>
 
   // Every kind of milestone makes a sentence.
   for (const [at, name] of [[1, 'First camp'], [3, 'Village'], [6, 'Village green'], [9, 'Airship'], [12, 'Market town'], [18, 'Jade Quarter'], [24, 'The Clockwork Spire'], [36, 'Festival']]) {
-    const { text } = D.hints({ ...f, near: { at, name, city: 'Deputy', id: 'deputy' } })[0]
+    const { text } = D.hints({ ...f, near: { at, name, city: 'Foxglove', id: 'foxglove' } })[0]
     sound(text)
-    assert.match(text, /Deputy/)
+    assert.match(text, /Foxglove/)
     assert.doesNotMatch(text, /the The/)
   }
 })
 
 test('asking the fox runs through his ideas, then he is only a fox', () => {
-  const facts = { ...f, planned: 0, mist: { city: 'Crucible', id: 'crucible' } }
+  const facts = { ...f, planned: 0, mist: { city: 'Inkwell', id: 'inkwell' } }
   const acts = Array.from({ length: 6 }, (_, n) => D.askFox(n, facts))
   assert.deepEqual(acts.map((h) => h.act), ['city', 'pick', '', 'city', 'pick', ''])
   assert.notEqual(acts[2].text, acts[5].text)
 
   assert.match(D.hello(9, [], facts).text, /^Morning! One small thing/)
-  assert.match(D.hello(2, ['Deputy'], facts).text, /^Still up\? Deputy grew while you were out\. /)
-  assert.match(D.hello(20, ['Deputy', 'Parallax'], facts).text, /^Evening! Two cities grew/)
+  assert.match(D.hello(2, ['Foxglove'], facts).text, /^Still up\? Foxglove grew while you were out\. /)
+  assert.match(D.hello(20, ['Foxglove', 'Tidepool'], facts).text, /^Evening! Two cities grew/)
 
   const target = { id: 3, hint: 'The frozen signal' }
   const sea = (n, more) => D.askAtSea(n, { target, missing: 6, price: 60, gold: 100, lap: 1, ...more })
@@ -230,15 +231,15 @@ test('Hartley embellishes the weather and nothing else', () => {
   }
   const [none] = told([])
   assert.equal(none, 'A quiet turn. Nothing was finished, and the kettle performed admirably.')
-  const one = told([win('parallax', 'Name the parts.')])
-  assert.ok(one.every((text) => /“Name the parts”/.test(text) && /Parallax/.test(text)))
+  const one = told([win('tidepool', 'Name the parts.')])
+  assert.ok(one.every((text) => /“Name the parts”/.test(text) && /Tidepool/.test(text)))
   const many = told([
-    win('crucible', 'Ended 95 quiet days', { origin: 'errand', errand: 'quiet' }),
-    win('parallax', 'Name the parts'), win('deputy', 'Seal letters'),
+    win('inkwell', 'Ended 95 quiet days', { origin: 'errand', errand: 'quiet' }),
+    win('tidepool', 'Name the parts'), win('foxglove', 'Seal letters'),
   ], { full: true })
-  assert.match(many[0], /^In the spring of Year 3, Crucible came out of the mist/)
+  assert.match(many[0], /^In the spring of Year 3, Inkwell came out of the mist/)
   assert.match(many[1], /three orders were given and three were finished/)
-  assert.match(many[2], /three works were finished in Crucible, Parallax and Deputy/)
+  assert.match(many[2], /three works were finished in Inkwell, Tidepool and Foxglove/)
   // A chore never takes the place of a title worth telling.
   assert.match(many[3], /gained “Name the parts” and two more besides/)
   for (const text of [none, ...one, ...many]) sound(text, 230)
@@ -253,12 +254,12 @@ test('a page says the same facts in its owner’s voice', () => {
   assert.match(D.pages.chronicle(0), /blank page/)
   assert.match(D.counsels.lamps(1), /^1 city has gone quiet/)
   assert.match(D.counsels.harbor(1), /^1 errand is sitting on my quay\. I’ve given it a name/)
-  for (const [id, args] of Object.entries({ lamps: [1, 9], harbor: [1, 9], roads: [1, 9], tour: ['Parallax', ''], focus: [''], wager: [''] }))
+  for (const [id, args] of Object.entries({ lamps: [1, 9], harbor: [1, 9], roads: [1, 9], tour: ['Tidepool', ''], focus: [''], wager: [''] }))
     for (const about of args) sound(D.counsels[id](about))
 })
 
 test('the square, the hold and every shore have something to say', () => {
-  const facts = { goods: 'Tea', latest: 'Name the parts', next: 'Village green', left: 2, city: 'Deputy' }
+  const facts = { goods: 'Tea', latest: 'Name the parts', next: 'Village green', left: 2, city: 'Foxglove' }
   const heard = new Set()
   for (const action of ['idle', 'hammer', 'carry', 'sell'])
     for (let n = 0; n < 20; n++) {
@@ -271,11 +272,12 @@ test('the square, the hold and every shore have something to say', () => {
   assert.ok(heard.has('Mind the hammer!'))
   // An empty harbor or a new city leaves those lines out.
   for (let n = 0; n < 20; n++)
-    sound(D.chatter(n, { action: n % 2 ? 'carry' : 'idle' }, { left: 1, city: 'Deputy', next: 'First camp' })[0])
-  for (const id of ['parallax', 'crucible', 'dowbench', 'deputy', 'graft', 'dsprrr', 'rill', 'tempest', 'measure', '3d-printing-workshop', 'a', 'b', 'c', 'd', 'e', 'f', 'g']) {
-    const line = D.cargoLine(goods(id))
+    sound(D.chatter(n, { action: n % 2 ? 'carry' : 'idle' }, { left: 1, city: 'Foxglove', next: 'First camp' })[0])
+  for (const id of [...pins.flat(), 'a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+    const ware = goods(id, { pins })
+    const line = D.cargoLine(ware)
     sound(line)
-    assert.ok(line.startsWith(goods(id)) && !/on the form/.test(line), goods(id))
+    assert.ok(line.startsWith(ware) && !/on the form/.test(line), ware)
   }
   assert.equal(D.shores.length, islands.length)
   for (const line of D.shores) sound(line)

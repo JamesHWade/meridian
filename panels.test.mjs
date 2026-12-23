@@ -5,11 +5,11 @@ import * as P from './public/panels.mjs'
 
 test('extracted modal panels render expected content, escaping, and audio controls', () => {
   const inventory = {
-    projects: [{ id: 'parallax', name: 'Parallax <HQ>' }],
+    projects: [{ id: 'tidepool', name: 'Tidepool <HQ>' }],
     tasks: [
       {
         id: 't1',
-        project: 'parallax',
+        project: 'tidepool',
         source: 'local',
         title: 'Build <Observatory>',
         ref: 'issue.md',
@@ -73,7 +73,7 @@ test('extracted modal panels render expected content, escaping, and audio contro
 
   const [atlasTitle, atlasBody] = P.regionPanel({ key: 'regions', id: '', game, projectName })
   assert.equal(atlasTitle, 'World atlas')
-  assert.ok(atlasBody.includes('Parallax &lt;HQ&gt;'))
+  assert.ok(atlasBody.includes('Tidepool &lt;HQ&gt;'))
 
   const [chronTitle, chronBody] = P.chroniclePanel({
     game,

@@ -38,25 +38,13 @@ import {
 } from './delight.mjs'
 import { season as seasonOf, date as dateOf } from './game.mjs'
 
-const wares = new Map(
-  Object.entries({
-    parallax: 'Star charts',
-    crucible: 'Blown glass',
-    dowbench: 'Instruments',
-    deputy: 'Sealed letters',
-    graft: 'Saplings',
-    dsprrr: 'Printing blocks',
-    rill: 'Silk',
-    tempest: 'Sailcloth',
-    measure: 'Brass scales',
-    '3d-printing-workshop': 'Miniatures',
-  }),
-)
+// What a city sells: your choice, or what its land is known for, or a guess from its name.
 export function goods(id, game = null) {
-  const custom = game && cityProfile(game, id).ware
-  if (custom) return custom
+  return (game && cityProfile(game, id).ware) || localGoods(id, game)
+}
+function localGoods(id, game) {
   return (
-    wares.get(id) ||
+    (game?.pins && site(game, id).ware) ||
     ['Indigo', 'Spices', 'Porcelain', 'Tea', 'Wool', 'Saffron', 'Honey'][
       [...id].reduce((acc, c) => acc + c.codePointAt(0), 0) % 7
     ]
@@ -519,7 +507,7 @@ export function visitTown({
         <h4>City identity</h4>
         <div class="identityForm">
           <label>Motto<input type="text" data-id-field="motto" maxlength="72" placeholder="Carved on postcards and banners" value="${esc(profile.motto)}"></label>
-          <label>Specialty trade good<select data-id-field="ware"><option value="">Default (${esc(goods(id))})</option>${CUSTOM_WARES.map(
+          <label>Specialty trade good<select data-id-field="ware"><option value="">Default (${esc(localGoods(id, game))})</option>${CUSTOM_WARES.map(
             (w) => `<option value="${esc(w)}" ${profile.ware === w ? 'selected' : ''}>${esc(w)}</option>`,
           ).join('')}</select></label>
           <div class="pickerRow"><span>Crest</span><div class="swatchList">${CUSTOM_SIGILS.map(

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from inventory import purpose, scan
+import pytest
+
+from inventory import portfolio, purpose, scan
 
 
 def _git_project(
@@ -40,42 +43,83 @@ def _ticket(project: Path, feature: str, filename: str, body: str) -> None:
     (issues / filename).write_text(body, encoding="utf-8")
 
 
-def test_scan_discovers_projects_and_prefers_ai4r_duplicate(tmp_path: Path) -> None:
+def test_scan_discovers_projects_and_prefers_a_grouped_duplicate(tmp_path: Path) -> None:
     _git_project(
         tmp_path,
-        "parallax",
-        remote="https://github.com/JamesHWade/parallax.git",
+        "tidepool",
+        remote="https://github.com/Someone/tidepool.git",
         branch="main",
         updated=1797684465,
     )
     _git_project(
         tmp_path,
-        "ai4r/parallax",
-        remote="git@github.com:JamesHWade/parallax.git",
+        "lab/tidepool",
+        remote="git@github.com:Someone/tidepool.git",
         branch="feature/local",
     )
     _git_project(
         tmp_path,
-        "ai4r/crucible",
-        remote="https://github.com/JamesHWade/crucible.git",
+        "lab/inkwell",
+        remote="https://github.com/Someone/inkwell.git",
     )
     _git_project(tmp_path, "unrelated", remote="https://example.com/team/unrelated.git")
     (tmp_path / "broken-link").symlink_to(tmp_path / "does-not-exist")
-    (tmp_path / "parallax-link").symlink_to(
-        tmp_path / "parallax", target_is_directory=True
+    (tmp_path / "tidepool-link").symlink_to(
+        tmp_path / "tidepool", target_is_directory=True
     )
 
-    result = scan(tmp_path)
+    result = scan(tmp_path, groups=("lab", "nowhere"), names={"inkwell": "InkWell"})
     projects = {project["id"]: project for project in result["projects"]}
 
-    assert set(projects) == {"parallax", "crucible", "unrelated"}
-    assert projects["parallax"]["path"] == "ai4r/parallax"
-    assert projects["parallax"]["repo"] == "jameshwade/parallax"
-    assert projects["parallax"]["branch"] == "feature/local"
-    assert projects["parallax"]["updated"] == ""
-    assert projects["crucible"]["name"] == "Crucible"
-    assert projects["crucible"]["group"] == "ai4r"
+    assert set(projects) == {"tidepool", "inkwell", "unrelated"}
+    assert projects["tidepool"]["path"] == "lab/tidepool"
+    assert projects["tidepool"]["repo"] == "someone/tidepool"
+    assert projects["tidepool"]["branch"] == "feature/local"
+    assert projects["tidepool"]["updated"] == ""
+    assert projects["inkwell"]["name"] == "InkWell"
+    assert projects["tidepool"]["name"] == "Tidepool"
+    assert projects["inkwell"]["group"] == "lab"
     assert projects["unrelated"]["repo"] == ""
+
+
+def test_scan_leaves_folders_of_projects_alone_until_they_are_named(
+    tmp_path: Path,
+) -> None:
+    _git_project(tmp_path, "tidepool")
+    _git_project(tmp_path, "lab/inkwell")
+
+    assert [p["id"] for p in scan(tmp_path)["projects"]] == ["tidepool"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        (
+            {"groups": ["lab"], "names": {"InkWell": " Ink Well "}},
+            {"groups": ("lab",), "names": {"inkwell": "Ink Well"}},
+        ),
+        (
+            {
+                "groups": ["", ".", "..", "../up", "a/b", "a\\b", "Projects", 3, None],
+                "names": {"moth": "", "kite": 4},
+            },
+            {"groups": (), "names": {}},
+        ),
+        ({"groups": "lab", "names": ["moth"]}, {"groups": (), "names": {}}),
+        (["lab"], {}),
+    ],
+)
+def test_portfolio_keeps_only_plain_folders_and_real_names(
+    tmp_path: Path, stored: object, expected: object
+) -> None:
+    (tmp_path / "portfolio.json").write_text(json.dumps(stored), encoding="utf-8")
+    assert portfolio(tmp_path) == expected
+
+
+def test_portfolio_is_optional(tmp_path: Path) -> None:
+    assert portfolio(tmp_path) == {}
+    (tmp_path / "portfolio.json").write_text("{", encoding="utf-8")
+    assert portfolio(tmp_path) == {}
 
 
 def test_scan_reports_root_stack_markers_in_stable_order_and_omits_unknown(
@@ -126,7 +170,7 @@ def test_scan_uses_root_source_fallback_without_nested_or_symlink_reads(
 
 
 def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> None:
-    project = _git_project(tmp_path, "parallax")
+    project = _git_project(tmp_path, "tidepool")
     _ticket(
         project,
         "feature",
@@ -174,11 +218,11 @@ def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> 
     tasks = {task["id"]: task for task in result["tasks"]}
 
     assert set(tasks) == {
-        "local:parallax/feature/01",
-        "local:parallax/feature/02",
-        "local:parallax/feature/06",
+        "local:tidepool/feature/01",
+        "local:tidepool/feature/02",
+        "local:tidepool/feature/06",
     }
-    first = tasks["local:parallax/feature/01"]
+    first = tasks["local:tidepool/feature/01"]
     assert first["title"] == "First step"
     assert first["notes"] == "A concise first-step summary."
     assert first["source"] == "local"
@@ -190,10 +234,10 @@ def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> 
         {"text": "Preserve the input.", "done": True},
         {"text": "Verify the output.", "done": False},
     ]
-    second = tasks["local:parallax/feature/02"]
-    assert second["blockedBy"] == ["local:parallax/feature/01"]
+    second = tasks["local:tidepool/feature/02"]
+    assert second["blockedBy"] == ["local:tidepool/feature/01"]
     assert second["status"] == "blocked"
-    gate = tasks["local:parallax/feature/06"]
+    gate = tasks["local:tidepool/feature/06"]
     assert gate["requires"] == "An internal reviewer"
     assert gate["blockedBy"] == []
     assert gate["status"] == "blocked"
@@ -202,7 +246,7 @@ def test_scan_returns_active_tasks_and_resolves_dependencies(tmp_path: Path) -> 
 def test_scan_ignores_completed_blockers_and_keeps_cross_feature_blockers(
     tmp_path: Path,
 ) -> None:
-    project = _git_project(tmp_path, "parallax")
+    project = _git_project(tmp_path, "tidepool")
     _ticket(
         project,
         "one",
@@ -224,19 +268,19 @@ def test_scan_ignores_completed_blockers_and_keeps_cross_feature_blockers(
 
     result = scan(tmp_path)
     tasks = {task["id"]: task for task in result["tasks"]}
-    next_task = tasks["local:parallax/two/01"]
+    next_task = tasks["local:tidepool/two/01"]
 
-    assert next_task["blockedBy"] == ["local:parallax/one/02"]
+    assert next_task["blockedBy"] == ["local:tidepool/one/02"]
     assert next_task["status"] == "blocked"
 
 
 def test_scan_resolves_quoted_titles_and_preserves_unknown_blockers(
     tmp_path: Path,
 ) -> None:
-    project = _git_project(tmp_path, "crucible")
+    project = _git_project(tmp_path, "inkwell")
     _ticket(
         project,
-        "crucible",
+        "inkwell",
         "01-target.md",
         """# Shell: connect safely and keep context
 
@@ -252,7 +296,7 @@ The target ticket has an active acceptance item.
     )
     _ticket(
         project,
-        "crucible",
+        "inkwell",
         "02-complete.md",
         """# Finished and archived
 
@@ -271,7 +315,7 @@ Blocked by: None
         """# Pilot dependent
 
 Status: ready-for-agent
-Blocked by: "Shell: connect safely and keep context" in .scratch/crucible, "Finished and archived" in .scratch/crucible, "Unknown and important" in .scratch/missing, 99, None (can start immediately)
+Blocked by: "Shell: connect safely and keep context" in .scratch/inkwell, "Finished and archived" in .scratch/inkwell, "Unknown and important" in .scratch/missing, 99, None (can start immediately)
 
 Continue only after the dependencies are understood.
 
@@ -287,7 +331,7 @@ Continue only after the dependencies are understood.
     )
 
     assert dependent["blockedBy"] == [
-        "local:crucible/crucible/01",
+        "local:inkwell/inkwell/01",
         "Unknown and important in .scratch/missing",
         "99",
     ]
@@ -297,7 +341,7 @@ Continue only after the dependencies are understood.
 def test_scan_keeps_multiline_checklist_text_and_blocks_needs_info(
     tmp_path: Path,
 ) -> None:
-    project = _git_project(tmp_path, "crucible")
+    project = _git_project(tmp_path, "inkwell")
     _ticket(
         project,
         "pilot",
@@ -305,7 +349,7 @@ def test_scan_keeps_multiline_checklist_text_and_blocks_needs_info(
         """# Shell: retain the useful title
 
 Status: needs-info
-Tags: crucible, enhancement, shell
+Tags: inkwell, enhancement, shell
 Blocked by: None
 ADO: 123
 **Priority:** P1
@@ -340,10 +384,10 @@ A useful first sentence for this ticket.
 
 
 def test_cross_project_requirements_keep_human_approval(tmp_path):
-    first = _git_project(tmp_path, "parallax")
-    second = _git_project(tmp_path, "ai4r/crucible")
+    first = _git_project(tmp_path, "tidepool")
+    second = _git_project(tmp_path, "lab/inkwell")
     _ticket(first, "example", "01-prepare.md", "# Prepare\nStatus: ready-for-agent")
-    link = "[Prepare](../../../../../parallax/.scratch/example/issues/01-prepare.md)"
+    link = "[Prepare](../../../../../tidepool/.scratch/example/issues/01-prepare.md)"
     _ticket(
         second,
         "shell",
@@ -356,17 +400,17 @@ def test_cross_project_requirements_keep_human_approval(tmp_path):
         "02-check.md",
         f"# Check\nStatus: ready-for-human\nRequires: {link}, approval",
     )
-    tasks = {t["id"]: t for t in scan(tmp_path)["tasks"]}
-    show = tasks["local:crucible/shell/01"]
-    assert show["blockedBy"] == ["local:parallax/example/01"]
+    tasks = {t["id"]: t for t in scan(tmp_path, groups=("lab",))["tasks"]}
+    show = tasks["local:inkwell/shell/01"]
+    assert show["blockedBy"] == ["local:tidepool/example/01"]
     assert show["requires"] == ""
-    check = tasks["local:crucible/shell/02"]
+    check = tasks["local:inkwell/shell/02"]
     assert check["blockedBy"] == show["blockedBy"]
     assert "approval" in check["requires"]
 
 
 def test_scan_names_each_ticket_folder_and_keeps_what_it_finished(tmp_path):
-    project = _git_project(tmp_path, "parallax")
+    project = _git_project(tmp_path, "tidepool")
     _ticket(project, "move", "01-pack.md", "# 01: Pack\nStatus: done\n")
     _ticket(project, "move", "02-lift.md", "# 02: Lift\nStatus: wontfix\n")
     _ticket(project, "move", "03-unpack.md", "# 03: Unpack\nStatus: ready-for-agent\n")
@@ -379,18 +423,18 @@ def test_scan_names_each_ticket_folder_and_keeps_what_it_finished(tmp_path):
 
     efforts = {effort["id"]: effort for effort in scan(tmp_path)["efforts"]}
 
-    assert efforts["local:parallax/move"] == {
-        "id": "local:parallax/move",
-        "project": "parallax",
+    assert efforts["local:tidepool/move"] == {
+        "id": "local:tidepool/move",
+        "project": "tidepool",
         "title": "Move the lab",
         "goal": "Every bench is ready by spring. It stays tidy.",
         "finished": [
-            {"id": "local:parallax/move/01", "title": "01: Pack"},
-            {"id": "local:parallax/move/02", "title": "02: Lift", "dropped": True},
+            {"id": "local:tidepool/move/01", "title": "01: Pack"},
+            {"id": "local:tidepool/move/02", "title": "02: Lift", "dropped": True},
         ],
     }
     # The last ticket to close still leaves proof that it did.
-    past = efforts["local:parallax/past"]
+    past = efforts["local:tidepool/past"]
     assert (past["title"], past["goal"], len(past["finished"])) == ("", "", 1)
 
 
@@ -405,7 +449,7 @@ def test_purpose_prefers_a_stated_goal_and_stays_short():
 def test_scan_counts_open_tickets_in_any_words_and_reports_the_rest(
     tmp_path: Path,
 ) -> None:
-    project = _git_project(tmp_path, "rill")
+    project = _git_project(tmp_path, "brook")
     bodies = {
         "01-open.md": "# Open\n\nStatus: open\n",
         "02-plain.md": "# Plain\n\nNo status line.\n",
@@ -427,7 +471,7 @@ def test_scan_counts_open_tickets_in_any_words_and_reports_the_rest(
         "Stuck": "needs-info",
     }
     assert result["sources"] == {
-        "rill": {
+        "brook": {
             "tickets": 3,
             "aside": {"questions": 1, "unnumbered": 1},
             "branch": "",
@@ -436,6 +480,6 @@ def test_scan_counts_open_tickets_in_any_words_and_reports_the_rest(
     }
     assert [ticket["title"] for ticket in result["closed"]] == ["Done"]
     assert result["efforts"][0]["finished"] == [
-        {"id": "local:rill/loop/05", "title": "Copy", "dropped": True},
-        {"id": "local:rill/loop/06", "title": "Done"},
+        {"id": "local:brook/loop/05", "title": "Copy", "dropped": True},
+        {"id": "local:brook/loop/06", "title": "Done"},
     ]

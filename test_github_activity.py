@@ -16,7 +16,7 @@ class GitHubActivityTests(unittest.TestCase):
     def test_fetch_filters_prs_and_verifies_issue_closers(self):
         fixture = {
             "data": {
-                "viewer": {"login": "JamesHWade"},
+                "viewer": {"login": "Someone"},
                 "pr0": {
                     "nodes": [
                         {
@@ -25,7 +25,7 @@ class GitHubActivityTests(unittest.TestCase):
                             "url": "https://github.com/Owner/Repo/pull/1",
                             "isDraft": False,
                             "mergedAt": "2026-12-20T01:00:00Z",
-                            "author": {"login": "JamesHWade"},
+                            "author": {"login": "Someone"},
                             "mergedBy": {"login": "other"},
                             "repository": {"nameWithOwner": "Owner/Repo"},
                         },
@@ -43,7 +43,7 @@ class GitHubActivityTests(unittest.TestCase):
                             "title": "draft",
                             "isDraft": True,
                             "mergedAt": "2026-12-20T03:00:00Z",
-                            "author": {"login": "JamesHWade"},
+                            "author": {"login": "Someone"},
                             "mergedBy": {"login": "other"},
                             "repository": {"nameWithOwner": "Owner/Repo"},
                         },
@@ -62,7 +62,7 @@ class GitHubActivityTests(unittest.TestCase):
                                 "nodes": [
                                     {
                                         "createdAt": "2026-12-20T04:00:00Z",
-                                        "actor": {"login": "JamesHWade"},
+                                        "actor": {"login": "Someone"},
                                     }
                                 ]
                             },
@@ -95,7 +95,7 @@ class GitHubActivityTests(unittest.TestCase):
                 "2026-12-20T00:00:00Z",
             )
 
-        self.assertEqual(result["viewer"], "JamesHWade")
+        self.assertEqual(result["viewer"], "Someone")
         self.assertEqual(
             [
                 (event["kind"], event["number"], event["personal"])
@@ -114,7 +114,7 @@ class GitHubActivityTests(unittest.TestCase):
     def test_partial_response_keeps_events_and_reports_failure(self):
         fixture = {
             "data": {
-                "viewer": {"login": "JamesHWade"},
+                "viewer": {"login": "Someone"},
                 "pr0": {
                     "nodes": [],
                     "pageInfo": {"hasNextPage": False},

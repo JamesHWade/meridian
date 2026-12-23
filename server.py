@@ -74,7 +74,9 @@ class MeridianState:
         self.root = Path(root).expanduser()
         self.data = Path(data).expanduser()
         self.data.mkdir(parents=True, exist_ok=True)
-        self._scanner = scanner or inventory.scan
+        self._scanner = scanner or (
+            lambda root: inventory.scan(root, **inventory.portfolio(self.data))
+        )
         self._fetcher = fetcher or github_issues.fetch
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()

@@ -12,9 +12,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import os
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 if __package__:
@@ -65,22 +66,8 @@ _GOAL_RE = re.compile(
 _MAX_NOTES_LENGTH = 280
 _MAX_PURPOSE_LENGTH = 180
 
-_DISPLAY_NAMES = {
-    "parallax": "Parallax",
-    "crucible": "Crucible",
-    "deputy": "Deputy",
-    "dsprrr": "dsprrr",
-    "graft": "Graft",
-    "scans": "Scans",
-    "tempest": "Tempest",
-    "suppose": "Suppose",
-    "dowbench": "DowBench",
-    "measure": "Measure",
-    "measure.sec": "measure.sec",
-    "measure-service": "Measure Service",
-    "rill": "Rill",
-    "3d-printing-workshop": "Print Workshop",
-}
+PORTFOLIO = "portfolio.json"
+_TOP = "Projects"  # The group of everything directly below the root.
 _STACK_ORDER = ("r-package", "python", "javascript")
 _PYTHON_MARKERS = {
     "pyproject.toml",
@@ -106,10 +93,48 @@ _DESCRIPTION_PACKAGE_RE = re.compile(
 _MAX_STACK_MARKER_BYTES = 64 * 1024
 
 
-def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
+def portfolio(data: Path) -> dict[str, Any]:
+    """What the player has told us about their own projects, from the save folder.
+
+    ``groups`` are folders of projects inside the root.  ``names`` are what to call
+    a project, by folder, where its folder name won't do.  Both are optional.
+    """
+    try:
+        stored = json.loads((Path(data) / PORTFOLIO).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(stored, dict):
+        return {}
+    groups, names = stored.get("groups"), stored.get("names")
+    return {
+        "groups": tuple(g for g in groups if _is_group(g))
+        if isinstance(groups, list)
+        else (),
+        "names": {
+            key.lower(): name.strip()
+            for key, name in names.items()
+            if isinstance(name, str) and name.strip()
+        }
+        if isinstance(names, dict)
+        else {},
+    }
+
+
+def _is_group(name: Any) -> bool:
+    """One plain folder below the root, and nowhere else."""
+    return (
+        isinstance(name, str)
+        and name.strip() not in ("", ".", "..", _TOP)
+        and not any(c in name for c in "/\\\x00")
+    )
+
+
+def scan(
+    root: Path, groups: tuple[str, ...] = (), names: Mapping[str, str] | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """Discover local Git projects and active Markdown tickets below ``root``.
 
-    Only directories directly below ``root`` and directly below ``root/ai4r``
+    Only directories directly below ``root`` and directly below its ``groups``
     are considered projects.  Symlinked directories are ignored so a link into
     a checkout cannot make the same project appear twice or lead discovery
     outside the requested tree.
@@ -123,8 +148,8 @@ def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
     if not base.is_dir():
         return {"projects": [], "tasks": []}
 
-    candidates = _project_candidates(base)
-    projects = _select_projects(candidates, base)
+    candidates = _project_candidates(base, groups)
+    projects = _select_projects(candidates, base, names or {})
     with ThreadPoolExecutor(_WORKERS) as pool:
         boards = list(
             pool.map(lambda p: tickets.read(base / p["path"], _finished), projects)
@@ -159,11 +184,11 @@ def scan(root: Path) -> dict[str, list[dict[str, Any]]]:
     }
 
 
-def _project_candidates(base: Path) -> list[dict[str, Any]]:
+def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     seen_real: set[str] = set()
 
-    for group, parent in (("Projects", base), ("ai4r", base / "ai4r")):
+    for group, parent in ((_TOP, base), *((name, base / name) for name in groups)):
         if parent != base and (not parent.exists() or parent.is_symlink()):
             continue
         try:
@@ -171,8 +196,8 @@ def _project_candidates(base: Path) -> list[dict[str, Any]]:
         except OSError:
             continue
         for entry in entries:
-            if entry.name == "ai4r" and parent == base:
-                # The ai4r children are handled in the second pass below.
+            if entry.name in groups and parent == base:
+                # A group's children are handled in their own pass below.
                 continue
             if entry.is_symlink() or not entry.is_dir():
                 continue
@@ -215,7 +240,7 @@ def _has_git_marker(project: Path) -> bool:
 
 
 def _select_projects(
-    candidates: list[dict[str, Any]], base: Path
+    candidates: list[dict[str, Any]], base: Path, names: Mapping[str, str]
 ) -> list[dict[str, Any]]:
     selected: list[dict[str, Any]] = []
     by_remote: dict[str, dict[str, Any]] = {}
@@ -223,9 +248,9 @@ def _select_projects(
         remote = candidate["repo_key"]
         if remote and remote in by_remote:
             previous = by_remote[remote]
-            # An ai4r checkout is the canonical copy when a top-level checkout
-            # and a grouped checkout point at the same remote.
-            if previous["group"] == "ai4r" or candidate["group"] != "ai4r":
+            # A grouped checkout is the canonical copy when a top-level checkout
+            # points at the same remote.
+            if previous["group"] != _TOP or candidate["group"] == _TOP:
                 continue
             selected.remove(previous)
         selected.append(candidate)
@@ -247,9 +272,7 @@ def _select_projects(
         relative = candidate["path"].relative_to(base).as_posix()
         project = {
             "id": project_id,
-            "name": _DISPLAY_NAMES.get(
-                base_id, _display_name(candidate["path"].name)
-            ),
+            "name": names.get(base_id) or _display_name(candidate["path"].name),
             "path": relative,
             "group": candidate["group"],
             "repo": candidate["repo"],

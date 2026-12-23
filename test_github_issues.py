@@ -63,7 +63,7 @@ class GitHubIssuesTests(unittest.TestCase):
                                 "number": 42,
                                 "title": "Add the adapter",
                                 "body": long_body,
-                                "url": "https://github.com/JamesHWade/deputy/issues/42",
+                                "url": "https://github.com/Someone/foxglove/issues/42",
                                 "labels": {
                                     "nodes": [
                                         {"name": "bug"},
@@ -81,7 +81,7 @@ class GitHubIssuesTests(unittest.TestCase):
         with patch(
             "github_issues.subprocess.run", return_value=completed(fixture)
         ) as run:
-            result = fetch([{"id": "deputy", "repo": "JamesHWade/deputy"}])
+            result = fetch([{"id": "foxglove", "repo": "Someone/foxglove"}])
 
         run.assert_called_once()
         command = run.call_args.args[0]
@@ -95,18 +95,18 @@ class GitHubIssuesTests(unittest.TestCase):
         request = json.loads(options["input"])
         self.assertIn("issues(first: 100, states: OPEN", request["query"])
         self.assertEqual(
-            request["variables"], {"owner0": "JamesHWade", "name0": "deputy"}
+            request["variables"], {"owner0": "Someone", "name0": "foxglove"}
         )
 
         (task,) = result["tasks"]
-        self.assertEqual(task["id"], "gh:JamesHWade/deputy#42")
-        self.assertEqual(task["project"], "deputy")
+        self.assertEqual(task["id"], "gh:Someone/foxglove#42")
+        self.assertEqual(task["project"], "foxglove")
         self.assertEqual(task["role"], "ready-for-agent")
         self.assertEqual(task["status"], "blocked")
         self.assertLessEqual(len(task["notes"]), 281)
         self.assertTrue(task["notes"].endswith("…"))
-        self.assertEqual(result["fetched"], ["deputy"])
-        self.assertEqual(result["truncated"], ["deputy"])
+        self.assertEqual(result["fetched"], ["foxglove"])
+        self.assertEqual(result["truncated"], ["foxglove"])
         self.assertEqual(result["errors"], {})
 
     def test_issues_say_what_they_belong_to_wait_for_and_have_finished(self):
@@ -249,12 +249,12 @@ class GitHubIssuesTests(unittest.TestCase):
         ):
             result = fetch(
                 [
-                    {"id": "missing", "repo": "JamesHWade/missing"},
-                    {"id": "deputy", "repo": "JamesHWade/deputy"},
+                    {"id": "missing", "repo": "Someone/missing"},
+                    {"id": "foxglove", "repo": "Someone/foxglove"},
                 ]
             )
 
-        self.assertEqual(result["fetched"], ["deputy"])
+        self.assertEqual(result["fetched"], ["foxglove"])
         self.assertEqual(
             result["errors"], {"missing": "Could not resolve to a Repository"}
         )
@@ -265,9 +265,9 @@ class GitHubIssuesTests(unittest.TestCase):
             "github_issues.subprocess.run",
             side_effect=subprocess.TimeoutExpired("gh", 20),
         ):
-            result = fetch([{"id": "deputy", "repo": "JamesHWade/deputy"}])
+            result = fetch([{"id": "foxglove", "repo": "Someone/foxglove"}])
 
-        self.assertEqual(result["errors"], {"deputy": "GitHub CLI request timed out"})
+        self.assertEqual(result["errors"], {"foxglove": "GitHub CLI request timed out"})
         self.assertEqual(result["fetched"], [])
 
 
