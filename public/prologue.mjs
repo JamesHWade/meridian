@@ -1256,6 +1256,8 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     if (scene === 'sweep') lamp.trail = null
   })
   node.addEventListener('click', (e) => {
+    // The map would take these buttons for pages of its own.
+    e.stopPropagation()
     const act = e.target.closest('button')?.dataset
     if (!act) return onward()
     if (act.act === 'begin') begin(true)
