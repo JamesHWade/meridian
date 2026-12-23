@@ -148,9 +148,10 @@ Each sprite must be 100% independent on true clear alpha. NO surrounding landsca
 
 ## The opening
 
-The film in `public/prologue.mjs` stands on art the game already has. The land, the city pieces, the wonders, the ship and the balloons are the same files the live map uses, so the last frame of the film is the first frame of the game. These were added for it:
+The film in `public/prologue.mjs` stands on art the game already has. The land, the city pieces, the wonders, the ship and the balloons are the live map's own, so the last frame of the film is the first frame of the game. These were added for it:
 
 - **`public/art/chart.webp`** and **`public/art/chart-order.webp`** — the Crownlands as an ink chart, and the order in which it is drawn. Both are traced from `kingdom-wild.webp` by `prologue/ink.py`, which also writes the path of the nib in `public/chart.json`. If the painting changes, run it again and the chart will match.
+- **`public/art/fine/`** — larger copies of the ink chart, the land, the six cities and the golden age, for when the camera goes close on anything bigger than a phone. `prologue/fine.py` makes them with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) at two and a half times the size, keeps everything where it was and takes the broad colors from the original. If one of those paintings changes, run it again.
 - **`public/art/quill.svg`** and **`public/art/lantern.svg`** — Tolliver’s pen and Maud’s lamp, drawn by hand.
 - **`public/art/cast/`** — everybody who speaks, at rest, saying ah, ee and oh, and with their eyes shut. The puppet blends them as they talk. Most of the foxes, the first owl and the first badger are the trailer's [paintings](trailer/mostly-grass/cast/). Hartley and everybody's other poses were painted for the opening and are in [prologue/cast](prologue/cast/) with [their prompts](prologue/cast/prompts.md). `prologue/cast.py` shrinks them all and keeps only the mouth or the eyelids where that is all a painting is for. See [VOICES.md](VOICES.md) for who says what.
 

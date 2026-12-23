@@ -261,7 +261,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     c.lineJoin = 'round'
     // Rub the drawing out a little, then letter over it in red.
     c.strokeStyle = c.shadowColor = '#e9d6ab'
-    c.shadowBlur = 16
+    c.shadowBlur = 16 * table.crisp // It ignores the scale of the sheet.
     c.lineWidth = size * 0.42
     c.strokeText(text, 0, 0)
     c.strokeText(text, 0, 0)
@@ -593,7 +593,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     const out = []
     const add = (item, grow, alpha, wide) => {
       const [, , x, y, w, h, u, v] = item.piece
-      out.push({ art: images.sheets[item.city], from: [u, v, w, h], on: [x, y, w, h], hinge: item.hinge, grow, wide, alpha })
+      out.push({ art: images.sheets[item.city], size: sheets[item.city].sheet, from: [u, v, w, h], on: [x, y, w, h], hinge: item.hinge, grow, wide, alpha })
     }
     if (state === 'rise') {
       for (const item of skyline) {
@@ -1289,24 +1289,29 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
   })
 
   async function gather() {
+    // The camera goes close, so anything bigger than a phone gets larger paintings.
+    // See prologue/fine.py.
+    const crisp = width > 1000
+    const painting = async (src) => (crisp && (await load(src.replace('art/', 'art/fine/')))) || load(src)
     const [inkArt, order, land, ship, guild, wonders, feather, light, ...cut] = await Promise.all([
-      load('art/chart.webp'),
+      painting('art/chart.webp'),
       load('art/chart-order.webp'),
-      load('art/kingdom-wild.webp'),
+      painting('art/kingdom-wild.webp'),
       load('art/caravel.webp'),
       load('art/guild.webp'),
       load('art/wonders.webp'),
       load('art/quill.svg'),
       load('art/lantern.svg'),
-      ...sheets.map((_, n) => load(`art/${maps[0].art}-${n}.webp`)),
-      load('art/golden-age.webp'),
+      ...sheets.map((_, n) => painting(`art/${maps[0].art}-${n}.webp`)),
+      painting('art/golden-age.webp').then((art) => art && ($('.brochure img').src = art.src)),
       troupe.gather(),
       document.fonts?.load('700 24px Cinzel').catch(() => {}),
     ])
     images = { ship, guild, wonders, quill: feather, lantern: light, sheets: cut.slice(0, sheets.length).every(Boolean) && cut.slice(0, sheets.length) }
     if (inkArt && order && land && images.sheets) {
       try {
-        table = createTable($('.table'), { ink: inkArt, order, land })
+        table = createTable($('.table'), { ink: inkArt, order, land, cutouts: [...images.sheets, wonders].filter(Boolean), crisp })
+        table?.rehearse(width, height)
       } catch (err) {
         console.error(err)
       }

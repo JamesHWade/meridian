@@ -37,6 +37,22 @@ test('the story keeps time with whatever recording it is given', () => {
   assert.deepEqual(Object.keys(anthem).filter((name) => !(name in score)), [], 'world.json names a mark the story does not have')
 })
 
+test('the larger paintings match the ones they stand in for', () => {
+  const size = (file) => {
+    const b = fs.readFileSync(file)
+    if (b.toString('latin1', 12, 16) === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)]
+    return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff]
+  }
+  const { art } = maps[0]
+  const paintings = ['chart', 'golden-age', art + '-wild', ...districts[art].map((_, n) => `${art}-${n}`)].map((name) => name + '.webp')
+  assert.deepEqual(fs.readdirSync('public/art/fine').sort(), paintings.sort())
+  for (const name of paintings) {
+    const large = size('public/art/fine/' + name)
+    size('public/art/' + name).forEach((side, n) => near(large[n], side * 2.5, 0.51))
+    assert.ok(Math.max(...large) <= 4096, name + ' is too big for some graphics cards')
+  }
+})
+
 test('the camera can put the lamp under the pointer from any angle', () => {
   for (const view of [
     { x: 0.5, y: 0.5, span: 1, pitch: 0, yaw: 0 },
