@@ -186,7 +186,7 @@ Sharing your work is encouraged and never required—core Ages, Wonders and City
 }
 ```
 
-Private repository names are never sent to public package registries or Hacker News, and suspected local secret files are flagged by filename only—their contents are never read, saved or sent in briefs.
+Private repository names are never sent to public package registries or Hacker News. OSV.dev is asked only about lockfile packages that came from a public registry, so your own workspace packages and private registries stay on your machine. When GitHub or OSV.dev does not answer, errands wait for the next check. Suspected local secret files are flagged by filename only—their contents are never read, saved or sent in briefs.
 
 ## Know where a project is going
 

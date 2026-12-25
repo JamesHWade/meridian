@@ -440,6 +440,25 @@ def _parse_github_repo(
     }
 
 
+# Which parsed fields each GitHub connection feeds.
+_GITHUB_SOURCES = {
+    "vulnerabilityAlerts": ("alerts", "alertsTotal"),
+    "openPrs": ("openPrs", "stalePrs"),
+    "openIssues": ("openIssues", "staleIssues"),
+}
+
+
+def _keep_unread(
+    parsed: dict[str, Any], repo_data: Mapping[str, Any], previous: Mapping[str, Any]
+) -> None:
+    """Carry forward what GitHub did not return, so silence never reads as "none left"."""
+
+    for source, fields in _GITHUB_SOURCES.items():
+        if not isinstance(repo_data.get(source), Mapping):
+            for field in fields:
+                parsed[field] = previous.get(field)
+
+
 def fetch_github_signals(
     projects: list[dict[str, Any]],
     *,
@@ -479,6 +498,7 @@ def fetch_github_signals(
                 continue
             parsed = _parse_github_repo(repo_data, repo, viewer, ts)
             prev_gh = ((previous or {}).get(pid) or {}).get("github") or {}
+            _keep_unread(parsed, repo_data, prev_gh)
             # Cache community profile for 24h to avoid redundant REST calls.
             if not parsed["isPrivate"]:
                 prev_comm = prev_gh.get("community")
@@ -514,7 +534,7 @@ def fetch_github_signals(
                     if isinstance(item, Mapping)
                 ]
             else:
-                parsed["secretAlerts"] = []
+                parsed["secretAlerts"] = prev_gh.get("secretAlerts")
             out[pid] = parsed
     return out, errors
 
@@ -577,6 +597,7 @@ def fetch_osv_for_checkout(
         return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts)}
     if (
         previous
+        and not previous.get("error")
         and previous.get("fingerprint") == locked["fingerprint"]
         and ts - float(previous.get("checkedAt") or 0) < OSV_TTL
     ):
@@ -596,18 +617,19 @@ def fetch_osv_for_checkout(
         method="POST",
         payload={"queries": queries},
     )
-    if status != 200 or not isinstance(data, Mapping):
-        if previous and previous.get("fingerprint") == locked["fingerprint"]:
+    results = data.get("results") if isinstance(data, Mapping) else None
+    if status != 200 or not isinstance(results, list) or len(results) != len(deps):
+        # Keep the last real answer. With none, the advisories are unknown, not zero.
+        if previous and not previous.get("error"):
             return dict(previous)
         return {
             "fingerprint": locked["fingerprint"],
             "files": locked["files"],
-            "vulns": [],
+            "vulns": None,
             "checkedAt": int(ts),
             "error": "OSV.dev unavailable",
         }
 
-    results = data.get("results") if isinstance(data.get("results"), list) else []
     detail_cache: dict[str, Mapping[str, Any]] = {}
     vulns: list[dict[str, Any]] = []
     seen_ids: set[tuple[str, str]] = set()
@@ -1020,7 +1042,8 @@ class SignalMonitor:
         self._osv = osv_fetcher
         self._package = package_fetcher
         self._outreach = outreach_fetcher
-        self.lock = threading.Lock()
+        # Re-entrant, because configure() and check() call status() while holding it.
+        self.lock = threading.RLock()
         self.wake = threading.Event()
         self.enabled = False
         self.running = False

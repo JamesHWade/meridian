@@ -277,3 +277,22 @@ test('handoff keeps secrets and human replies with you, while dispatch prioritiz
   const res = applySurvey(guestGame, { cities: { upstream: baseCity() } }, guestProjects, 'me', NOW, guestSignals)
   assert.deepEqual(res.posted, [])
 })
+
+test('a signal source that does not answer never clears an errand or pays', () => {
+  const known = {
+    ci: { state: 'FAILURE', branch: 'main' },
+    alerts: [{ id: 'CVE-1', cve: 'CVE-1', severity: 'HIGH', package: 'a' }],
+    secretAlerts: [],
+    stalePrs: [{ number: 1 }],
+    staleIssues: [{ number: 2 }],
+  }
+  const r = makeRealm({ alpha: baseCity() }, { cities: { alpha: { github: known } }, outreach: {} })
+  r.look()
+  const ids = ['cve', 'ci', 'prs', 'issues'].map((kind) => errandId('alpha', kind))
+  for (const id of ids) assert.ok(r.game.errands[id], id)
+
+  const silent = { ci: { state: 'PENDING' }, alerts: null, secretAlerts: null, stalePrs: null, staleIssues: null }
+  const { cleared } = r.look(NOW, { cities: { alpha: { github: silent, osv: { vulns: null } } }, outreach: {} })
+  assert.equal(cleared.length, 0)
+  for (const id of ids) assert.ok(r.game.errands[id] && !r.game.errands[id].done, id)
+})

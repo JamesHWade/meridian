@@ -389,3 +389,127 @@ def test_signal_monitor_never_queries_public_registries_for_private_repos(tmp_pa
         server.shutdown()
         thread.join(timeout=2)
         server.server_close()
+
+
+def test_checking_while_a_check_runs_does_not_hang(tmp_path: Path) -> None:
+    class State:
+        data = tmp_path
+
+    monitor = signals.SignalMonitor(State())
+    monitor.running = True
+    answers: list[dict] = []
+
+    def ask() -> None:
+        answers.append(monitor.check())
+        answers.append(monitor.configure("check"))
+        answers.append(monitor.status())
+
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert [a["running"] for a in answers] == [True, True, True]
+
+
+def test_unread_github_alerts_keep_the_last_answer() -> None:
+    data = {"viewer": {"login": "alice"}, "r0": {"isPrivate": True, "vulnerabilityAlerts": None}}
+
+    def fetch(previous):
+        res, _ = signals.fetch_github_signals(
+            [{"id": "alpha", "repo": "alice/alpha"}],
+            run_gh=lambda *_: subprocess.CompletedProcess(["gh"], 1, json.dumps({"data": data}), ""),
+            run_rest=lambda _: (403, None),
+            previous=previous,
+            now=1_000_000,
+        )
+        return res["alpha"]
+
+    known = {"alerts": [{"id": "CVE-1"}], "secretAlerts": [{"number": 3}], "stalePrs": [{"number": 1}]}
+    kept = fetch({"alpha": {"github": known}})
+    assert {key: kept[key] for key in known} == known
+    unknown = fetch(None)
+    assert unknown["alerts"] is unknown["secretAlerts"] is unknown["stalePrs"] is None
+
+
+def test_an_osv_outage_after_a_lockfile_change_clears_nothing(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements.txt"
+    lock.write_text("requests==2.32.0\n", encoding="utf-8")
+    previous = {"fingerprint": "old", "files": ["requirements.txt"], "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+
+    def down(url, **_):
+        return 0, b""
+
+    def up(url, **_):
+        return 200, json.dumps({"results": [{}]}).encode()
+
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=previous, http=down, now=100) == previous
+    first = signals.fetch_osv_for_checkout(tmp_path, http=down, now=100)
+    assert first["vulns"] is None
+    # An outage is not cached as an answer.
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=first, http=up, now=101)["vulns"] == []
+
+
+def test_lockfiles_list_only_public_packages(tmp_path: Path) -> None:
+    def names(filename: str, text: str) -> list[str]:
+        folder = tmp_path / filename
+        folder.mkdir(exist_ok=True)
+        (folder / filename).write_text(text, encoding="utf-8")
+        return [d["name"] for d in lockfiles.read_lockfiles(folder)["dependencies"]]
+
+    def toml(name: str, source: str = "") -> str:
+        return f'[[package]]\nname = "{name}"\nversion = "1.0.0"\n{source}\n\n'
+
+    assert names(
+        "Cargo.lock",
+        toml("my-crate")
+        + toml("git-crate", 'source = "git+https://github.com/me/private#abc"')
+        + toml("serde", 'source = "registry+https://github.com/rust-lang/crates.io-index"'),
+    ) == ["serde"]
+    assert names(
+        "uv.lock",
+        toml("mine", 'source = { editable = "." }')
+        + toml("internal", 'source = { registry = "https://pypi.corp.example/simple" }')
+        + toml("urllib3", 'source = { registry = "https://pypi.org/simple" }'),
+    ) == ["urllib3"]
+    assert names(
+        "poetry.lock",
+        toml("requests") + toml("internal", '[package.source]\ntype = "directory"\nurl = "../internal"'),
+    ) == ["requests"]
+    assert names(
+        "package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {"name": "root", "version": "1.0.0"},
+                    "packages/secret": {"name": "@me/secret", "version": "1.0.0"},
+                    "node_modules/@me/secret": {"resolved": "packages/secret", "link": True},
+                    "node_modules/@corp/kit": {
+                        "version": "1.0.0",
+                        "resolved": "https://npm.corp.example/kit.tgz",
+                    },
+                    "node_modules/left-pad": {
+                        "version": "1.3.0",
+                        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+                    },
+                }
+            }
+        ),
+    ) == ["left-pad"]
+    assert names("requirements.txt", "--index-url https://pypi.corp.example/simple\ninternal==1.0\n") == []
+    assert names(
+        "renv.lock",
+        json.dumps(
+            {
+                "R": {
+                    "Repositories": [
+                        {"Name": "CRAN", "URL": "https://packagemanager.posit.co/cran/latest"},
+                        {"Name": "Internal", "URL": "https://r.corp.example"},
+                    ]
+                },
+                "Packages": {
+                    "rlang": {"Package": "rlang", "Version": "1.1.3", "Source": "Repository", "Repository": "CRAN"},
+                    "inhouse": {"Package": "inhouse", "Version": "1.0", "Source": "Repository", "Repository": "Internal"},
+                },
+            }
+        ),
+    ) == ["rlang"]

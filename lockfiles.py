@@ -146,6 +146,35 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
     return found
 
 
+# Dependency names leave the machine, so only those known to come from a public
+# registry are listed. Workspace members, Git dependencies, private registries
+# and anything unclear are left out.
+_PUBLIC_CRATES = (
+    "registry+https://github.com/rust-lang/crates.io-index",
+    "sparse+https://index.crates.io/",
+)
+_PUBLIC_PYPI = ("https://pypi.org/", "https://files.pythonhosted.org/")
+_PUBLIC_NPM = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/")
+_PUBLIC_CRAN = (
+    "https://cran.r-project.org",
+    "https://cloud.r-project.org",
+    "https://cran.rstudio.com",
+    "https://packagemanager.posit.co/",
+    "https://packagemanager.rstudio.com/",
+)
+_INDEX_OPTION_RE = re.compile(r"^\s*(?:-i|--index-url|--extra-index-url|-f|--find-links)[\s=]+(\S+)")
+
+
+def _public_toml_source(source: Any, manifest: str) -> bool:
+    if manifest == "Cargo.lock":
+        return isinstance(source, str) and source.startswith(_PUBLIC_CRATES)
+    if manifest == "poetry.lock" and source is None:
+        return True  # Poetry only writes a source for packages from outside PyPI.
+    if not isinstance(source, dict):
+        return False
+    return str(source.get("registry") or source.get("url") or "").startswith(_PUBLIC_PYPI)
+
+
 def _parse_toml_lock(
     text: str, ecosystem: str, manifest: str
 ) -> list[dict[str, str]]:
@@ -163,11 +192,7 @@ def _parse_toml_lock(
         name, version = pkg.get("name"), pkg.get("version")
         if not (isinstance(name, str) and name and isinstance(version, str) and version):
             continue
-        # Skip local editable/virtual workspace entries in uv.lock.
-        source = pkg.get("source")
-        if isinstance(source, dict) and any(
-            key in source for key in ("virtual", "editable", "directory", "path")
-        ):
+        if not _public_toml_source(pkg.get("source"), manifest):
             continue
         deps.append(
             {
@@ -181,6 +206,9 @@ def _parse_toml_lock(
 
 
 def _parse_requirements(text: str, manifest: str) -> list[dict[str, str]]:
+    indexes = [m.group(1) for m in map(_INDEX_OPTION_RE.match, text.splitlines()) if m]
+    if any(not url.startswith(_PUBLIC_PYPI) for url in indexes):
+        return []  # Any pin here could name a private package.
     deps: list[dict[str, str]] = []
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -210,7 +238,9 @@ def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
     packages = data.get("packages")
     if isinstance(packages, dict):
         for key, entry in packages.items():
-            if not key or not isinstance(entry, dict):
+            if "node_modules/" not in key or not isinstance(entry, dict):
+                continue
+            if not str(entry.get("resolved") or "").startswith(_PUBLIC_NPM):
                 continue
             version = entry.get("version")
             if not isinstance(version, str) or not version:
@@ -234,7 +264,11 @@ def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
     legacy = data.get("dependencies")
     if isinstance(legacy, dict):
         for name, entry in legacy.items():
-            if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+            if (
+                isinstance(entry, dict)
+                and isinstance(entry.get("version"), str)
+                and str(entry.get("resolved") or "").startswith(_PUBLIC_NPM)
+            ):
                 deps.append(
                     {
                         "ecosystem": "npm",
@@ -254,6 +288,13 @@ def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
     packages = data.get("Packages") if isinstance(data, dict) else None
     if not isinstance(packages, dict):
         return []
+    r_info = data.get("R")
+    listed = r_info.get("Repositories") if isinstance(r_info, dict) else None
+    urls = {
+        str(repo.get("Name") or "").upper(): str(repo.get("URL") or "")
+        for repo in (listed if isinstance(listed, list) else [])
+        if isinstance(repo, dict)
+    }
     deps: list[dict[str, str]] = []
     for entry in packages.values():
         if not isinstance(entry, dict):
@@ -263,7 +304,8 @@ def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
         repo = str(entry.get("Repository") or "").upper()
         if not (isinstance(name, str) and name and isinstance(version, str) and version):
             continue
-        if source in ("REPOSITORY", "CRAN") or repo == "CRAN":
+        public = urls[repo].startswith(_PUBLIC_CRAN) if repo in urls else repo == "CRAN"
+        if source in ("REPOSITORY", "CRAN") and public:
             deps.append(
                 {
                     "ecosystem": "CRAN",

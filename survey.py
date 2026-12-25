@@ -458,7 +458,7 @@ def _coauthors(path: Path, email: str) -> int:
             low = low.split("<", 1)[1].split(">", 1)[0].strip()
         if "@" not in low or low == email or "noreply.github.com" in low and email and email.split("@")[0] in low:
             continue
-        if "bot]" in low or low.endswith("[bot]@users.noreply.github.com"):
+        if low == "noreply@anthropic.com" or "bot]" in low or low.endswith("[bot]@users.noreply.github.com"):
             continue
         others.add(low)
     return len(others)

@@ -148,9 +148,14 @@ const ms = (seconds) => seconds * 1000
 
 function hasSource(kind, city, signal) {
   if (LOCAL_KINDS.has(kind)) return !!city && !city.error
-  if (REMOTE_KINDS.has(kind)) return !!signal && (kind === 'cve' ? !!(signal.github || signal.osv) : kind === 'cran' ? Array.isArray(signal.packages) : !!signal.github)
+  // A source that failed to answer is null, which is not the same as "none left".
+  if (kind === 'cve') return Array.isArray(signal?.github?.alerts) || Array.isArray(signal?.osv?.vulns)
+  if (kind === 'cran') return Array.isArray(signal?.packages)
+  if (kind === 'ci') return ['SUCCESS', 'FAILURE', 'ERROR'].includes(signal?.github?.ci?.state)
+  if (kind === 'prs') return Array.isArray(signal?.github?.stalePrs)
+  if (kind === 'issues') return Array.isArray(signal?.github?.staleIssues)
   // `secret` combines local tracked filenames and GitHub secret scanning.
-  if (kind === 'secret') return (!!city && !city.error) || !!signal?.github
+  if (kind === 'secret') return (!!city && !city.error) || Array.isArray(signal?.github?.secretAlerts)
   return false
 }
 
