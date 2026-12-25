@@ -21,7 +21,7 @@ import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, waive, waivedList } from './upkeep.mjs'
-import { count, evidenceItems, kinds } from './errands.mjs'
+import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
@@ -537,7 +537,32 @@ function reckon(force = false, { announce = true } = {}) {
   return announce ? cleared : { cleared, landed }
 }
 
+// "Check now" waits for a fresh answer. The caller reckons with it, so nothing
+// clears behind its back in the meantime.
+const SIGNAL_KINDS = ['cve', 'secret', 'ci', 'cran', 'prs', 'issues']
+let signalWait = false
+async function freshSignals(ids) {
+  if (signalWait) return
+  signalWait = true
+  clearTimeout(signalTimer)
+  const until = Date.now() + 60_000
+  try {
+    let data = await api('signals', { action: 'check', ids })
+    while (data.running && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      data = await api('signals')
+    }
+    signals = data
+  } catch {
+    // Offline or older server: leave cached signals alone.
+  } finally {
+    signalWait = false
+  }
+  if (signals.running) signalTimer = setTimeout(() => pollSignals(), 3000)
+}
+
 async function pollSignals(action = '', ids = null) {
+  if (signalWait) return
   clearTimeout(signalTimer)
   try {
     const body = action ? { action, ...(ids ? { ids } : {}) } : undefined
@@ -1182,7 +1207,7 @@ function defensesPill() {
         : null
   return button(
     firstTask ? 'task' : 'needs',
-    i('flame', 17) + `<b>${esc(label)}</b>`,
+    i('flame', 17) + `<b>${sieges.length || alerts.length}<span> ${esc(label.replace(/^\d+ /, ''))}</span></b>`,
     'resource siegeAlert ' + (sieges.length ? 'besieged' : 'raided'),
     firstTask ? firstTask.id : '',
     sieges.length
@@ -2282,7 +2307,9 @@ function errandPage(t) {
       <h3>How it clears</h3><p>${esc(t.clears)} ${
         ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
           ? 'Meridian checks GitHub, OSV.dev and package signals and pays once the fix is confirmed. Use Check now to re-verify immediately.'
-          : 'Meridian reads the repository when you come back to this window and pays you once Git confirms the work.'
+          : t.kind === 'secret'
+            ? 'Meridian reads the repository and GitHub’s alerts, and pays you once neither shows a secret. Use Check now to re-verify immediately.'
+            : 'Meridian reads the repository when you come back to this window and pays you once Git confirms the work.'
       }${check?.canKeep ? ' Use Keep on any item you mean to leave alone so it does not come back.' : ''}</p>
       ${row(focusButton(t), button('city', 'Go to project', 'text', t.project), button('waive', check?.canKeep ? 'Leave these be' : 'Leave it be', 'text', t.id))}`
     }`,
@@ -2543,9 +2570,8 @@ function newLandmark(project) {
 async function inspect(t) {
   notify('Looking at ' + projectName(t.project) + '…')
   await scout([t.project])
-  if (['cve', 'secret', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)) {
-    await pollSignals('check', [t.project])
-  }
+  const remote = SIGNAL_KINDS.includes(t.kind)
+  if (remote) await freshSignals([t.project])
   if (!tasks.has(t.id)) return
   const { cleared, landed } = reckon(true, { announce: false })
   if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
@@ -2554,6 +2580,7 @@ async function inspect(t) {
   notify(
     surveyNote ||
       survey?.cities[t.project]?.error ||
+      (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
       (check?.removed > 0 && check.canKeep
         ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
         : 'Not yet. ' + t.clears),
@@ -2565,9 +2592,8 @@ async function verifyErrand(id) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   await scout([t.project])
-  if (['cve', 'secret', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)) {
-    await pollSignals('check', [t.project])
-  }
+  const remote = SIGNAL_KINDS.includes(t.kind)
+  if (remote) await freshSignals([t.project])
   const { cleared, landed } = reckon(true, { announce: false })
   if (cleared.length) {
     if (stayDesk) showDesk(next)
@@ -2580,6 +2606,7 @@ async function verifyErrand(id) {
     notify(
       surveyNote ||
         survey?.cities[t.project]?.error ||
+        (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
         (check?.removed > 0 && check.canKeep
           ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
           : 'Not yet. ' + t.clears),
@@ -2620,7 +2647,7 @@ function keepErrand(id, keys = null) {
     return false
   }
   if (!stayDesk && dialog.open) show()
-  notify(`Kept ${keys?.[0] || count(kept, 'item')}. It won’t be flagged again.`, button('undo', 'Undo', 'text'), prior)
+  notify(`Kept ${keys?.[0] ? itemName(t.kind, keys[0]) : count(kept, 'item')}. It won’t be flagged again.`, button('undo', 'Undo', 'text'), prior)
   return true
 }
 function waiveErrand(id) {

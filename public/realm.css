@@ -565,24 +565,24 @@
   border-radius: 50%;
 }
 .siegeAura.besieged i {
-  background: radial-gradient(circle, #ff4d2e5c 0%, #99181844 45%, transparent 74%);
+  background: radial-gradient(ellipse closest-side, #a5141400 34%, #b8160f8c 70%, #7d0d0d66 84%, transparent);
   animation: siegePulse 2.8s ease-in-out infinite alternate;
 }
 .siegeAura.besieged b {
-  inset: 12%;
-  border: 2px dashed #ff947366;
-  animation: siegeSpin 24s linear infinite;
+  inset: 13%;
+  border: 3px dashed #ffb199d9;
+  filter: drop-shadow(0 0 5px #d9230f);
 }
 .siegeAura.raided i {
-  background: radial-gradient(circle, #ff993350 0%, #8f351833 48%, transparent 72%);
+  background: radial-gradient(ellipse closest-side, #c4611800 38%, #d9701a80 72%, #8a3e1659 85%, transparent);
   animation: siegePulse 3.6s ease-in-out infinite alternate;
 }
 .siegeAura.strained i {
-  background: radial-gradient(ellipse, #46576b66 0%, #24334438 52%, transparent 74%);
+  background: radial-gradient(ellipse closest-side, #2433446b 0%, #24334480 62%, transparent);
   animation: gust 14s ease-in-out infinite alternate;
 }
 .siegeAura.cluttered i {
-  background: radial-gradient(circle, #5e7a4838 0%, #3a4f2c1f 50%, transparent 70%);
+  background: radial-gradient(ellipse closest-side, #4b5f3a14 20%, #3a4f2c73 74%, transparent);
 }
 @keyframes siegePulse {
   from {
@@ -594,12 +594,6 @@
     transform: scale(1.07);
   }
 }
-@keyframes siegeSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .site.besieged .plate {
   border-color: #ff7e66;
   box-shadow: 0 0 14px #d9382988, 0 5px 14px #04111caa;
@@ -663,6 +657,13 @@
 }
 .siegeAlert svg {
   color: #ff9c78;
+}
+/* A phone's top bar has room for one alert. Both lead to the same list. */
+@media (max-width: 680px) {
+  .economy:has(.siegeAlert) .realmLight,
+  .siegeAlert span {
+    display: none;
+  }
 }
 .defenseBanner {
   display: flex;

@@ -219,19 +219,20 @@ export function harborStanding(standing, project, button, esc) {
 
   return `<section class="harborStanding">
     <div class="harborHead">
-      <strong>${i('globe', 16)} Harbor &amp; world standing${standing.rank ? ` <small>${esc(standing.rank)}</small>` : ''}</strong>
-      ${button('dispatch-form', i('megaphone', 14) + 'Log a dispatch', 'text', project.id)}
+      <strong>${i('globe', 16)} Harbor &amp; world standing</strong>
+      ${standing.rank ? `<small>${esc(standing.rank)}</small>` : ''}
     </div>
     ${chips.length ? `<div class="metricPills">${chips.join('')}</div>` : '<p class="subtle">Optional. Stars, contributors, package downloads, and posts appear here as you share your work.</p>'}
     ${
       feed.length
         ? `<ul class="dispatchFeed">${feed
             .map((item) =>
-              `<li><small>${esc(item.label)}</small>${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>` : `<span>${esc(item.title)}</span>`}</li>`,
+              `<li><small>${esc(item.label)}</small>${/^https?:\/\//i.test(item.url || '') ? `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>` : `<span>${esc(item.title)}</span>`}</li>`,
             )
             .join('')}</ul>`
         : ''
     }
+    <div>${button('dispatch-form', i('megaphone', 14) + 'Log a dispatch', 'text', project.id)}</div>
   </section>`
 }
 

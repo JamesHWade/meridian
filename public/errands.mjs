@@ -300,6 +300,13 @@ export function mergedVulns(signal) {
   return list.sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0))
 }
 
+// A saved key names one item for the game. This is the same item for a person.
+export function itemName(kind, key) {
+  if (kind === 'detritus') return key.replace(/^(junk|blob|worktree|drift):/, '')
+  if (kind === 'cve') return key.replace(':', ' in ')
+  return key
+}
+
 export function detritusEntries(city) {
   const d = city?.detritus
   if (!d) return []

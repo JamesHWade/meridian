@@ -4,6 +4,7 @@ import {
   ITEM_KINDS,
   days,
   detritusEntries,
+  itemName,
   errandId,
   errandTask,
   evidenceItems,
@@ -682,7 +683,7 @@ export function waivedList(game, project) {
     if (!kinds[kind]) continue
     if (entry === true) rows.push({ id, kind, key: '', label: waivedLabels[kind] })
     else if (Array.isArray(entry))
-      for (const key of entry) rows.push({ id, kind, key, label: `${keptItemLabels[kind]} · ${key}` })
+      for (const key of entry) rows.push({ id, kind, key, label: `${keptItemLabels[kind]} · ${itemName(kind, key)}` })
   }
   return rows
 }

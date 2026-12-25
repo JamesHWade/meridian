@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import * as R from './public/realm.mjs'
 import * as P from './public/panels.mjs'
-import { applySurvey, keepItems, lights, postures, waive } from './public/upkeep.mjs'
+import { applySurvey, keepItems, lights, postures, waive, waivedList } from './public/upkeep.mjs'
 import { DAY, errandId, evidence } from './public/errands.mjs'
 import { brief } from './public/brief.mjs'
 import { counsel, proclaim } from './public/decrees.mjs'
@@ -322,4 +322,11 @@ test('an unknown CRAN status or an unread checkout proves nothing', () => {
   r.survey.cities.alpha = baseCity()
   r.look(NOW, at('OK'))
   assert.ok(r.game.errands[cran].done && r.game.errands[secret].done)
+})
+
+test('items left alone are named for a person, not by their saved key', () => {
+  const game = { waived: { 'errand:alpha/detritus': ['junk:.DS_Store'], 'errand:alpha/cve': ['CVE-1:urllib3'] } }
+  const labels = waivedList(game, 'alpha').map((row) => row.label)
+  assert.ok(labels[0].endsWith('· .DS_Store'))
+  assert.ok(labels[1].endsWith('· CVE-1 in urllib3'))
 })
