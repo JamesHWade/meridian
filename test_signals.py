@@ -671,7 +671,11 @@ def test_requirements_are_listed_only_when_every_index_is_public(tmp_path: Path)
 requests==2.31.0 \\
     --hash=sha256:abc
 """
-    assert names(text) == ["requests"]
+    assert names(text) == ["requests", "ms"]
+    before = lockfiles.read_lockfiles(tmp_path)
+    assert before["dependencies"][1]["manifest"] == "base.txt"
+    (tmp_path / "base.txt").write_text("ms==2.0\n", encoding="utf-8")
+    assert lockfiles.read_lockfiles(tmp_path)["fingerprint"] != before["fingerprint"]
     (tmp_path / "base.txt").write_text(f"-i{private}\n", encoding="utf-8")
     assert names(text) == []
     # Not looking is no proof that a known vulnerability is gone.

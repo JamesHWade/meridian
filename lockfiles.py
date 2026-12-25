@@ -210,8 +210,11 @@ def _requirement_lines(text: str) -> list[str]:
     return text.replace("\r\n", "\n").replace("\\\n", " ").splitlines()
 
 
-def _only_public_indexes(text: str, folder: Path, root: Path, seen: set[Path]) -> bool:
-    """Whether every package here must come from PyPI. Anything unfamiliar is a no."""
+def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, str]) -> bool:
+    """Whether every package here must come from PyPI. Anything unfamiliar is a no.
+
+    Files included along the way are added to ``seen``.
+    """
 
     for raw in _requirement_lines(text):
         line = re.sub(r"(^|\s)#.*$", "", raw).strip()
@@ -241,9 +244,11 @@ def _only_public_indexes(text: str, folder: Path, root: Path, seen: set[Path]) -
                 target = (folder / value).resolve()
                 if target in seen:
                     continue
-                seen.add(target)
                 included = _read_text(target, MAX_LOCKFILE_BYTES) if target.is_relative_to(root) else None
-                if included is None or not _only_public_indexes(included, target.parent, root, seen):
+                if included is None:
+                    return False
+                seen[target] = included
+                if not _only_public_indexes(included, target.parent, root, seen):
                     return False
             else:
                 return False
@@ -252,24 +257,23 @@ def _only_public_indexes(text: str, folder: Path, root: Path, seen: set[Path]) -
 
 def _parse_requirements(text: str, manifest: str, root: Path) -> list[dict[str, str]]:
     root = root.resolve()
-    if not _only_public_indexes(text, root, root, {root / manifest}):
+    texts = {root / manifest: text}
+    if not _only_public_indexes(text, root, root, texts):
         # Any pin here could name a private package, so none is looked up.
         raise ValueError("This file may use a private index")
     deps: list[dict[str, str]] = []
-    for raw in _requirement_lines(text):
-        line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
-            continue
-        match = _REQ_LINE_RE.match(line)
-        if match:
-            deps.append(
-                {
-                    "ecosystem": "PyPI",
-                    "name": match.group(1),
-                    "version": match.group(2),
-                    "manifest": manifest,
-                }
-            )
+    for source, content in texts.items():
+        for line in _requirement_lines(content):
+            match = _REQ_LINE_RE.match(line)
+            if match:
+                deps.append(
+                    {
+                        "ecosystem": "PyPI",
+                        "name": match.group(1),
+                        "version": match.group(2),
+                        "manifest": source.relative_to(root).as_posix(),
+                    }
+                )
     return deps
 
 
@@ -397,6 +401,8 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
         except ValueError:
             unread = True
             continue
+        # A lockfile can include others, so the answer counts as well as the text.
+        digest.update(json.dumps(found).encode("utf-8"))
         for dep in found:
             key = (dep["ecosystem"], dep["name"].lower(), dep["version"])
             if key in seen:
