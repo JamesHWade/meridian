@@ -296,3 +296,22 @@ test('a signal source that does not answer never clears an errand or pays', () =
   assert.equal(cleared.length, 0)
   for (const id of ids) assert.ok(r.game.errands[id] && !r.game.errands[id].done, id)
 })
+
+test('an unknown CRAN status or an unread checkout proves nothing', () => {
+  const at = (checkStatus, secretAlerts = []) => ({
+    cities: { alpha: { github: { secretAlerts }, packages: [{ ecosystem: 'CRAN', name: 'a', checkStatus }] } },
+    outreach: {},
+  })
+  const r = makeRealm({ alpha: baseCity({ secrets: { count: 1, files: ['.env'] } }) }, at('ERROR'))
+  r.look()
+  const [cran, secret] = ['cran', 'secret'].map((kind) => errandId('alpha', kind))
+  assert.ok(r.game.errands[cran] && r.game.errands[secret])
+
+  r.survey.cities.alpha = { error: 'Could not read this checkout' }
+  assert.equal(r.look(NOW, at('')).cleared.length, 0)
+  assert.ok(!r.game.errands[cran].done && !r.game.errands[secret].done)
+
+  r.survey.cities.alpha = baseCity()
+  r.look(NOW, at('OK'))
+  assert.ok(r.game.errands[cran].done && r.game.errands[secret].done)
+})

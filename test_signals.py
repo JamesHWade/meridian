@@ -513,3 +513,30 @@ def test_lockfiles_list_only_public_packages(tmp_path: Path) -> None:
             }
         ),
     ) == ["rlang"]
+
+
+def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(tmp_path: Path) -> None:
+    old = {"fingerprint": "old", "files": ["uv.lock"], "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+    projects = tmp_path / "Projects"
+    city = projects / "alpha"
+    city.mkdir(parents=True)
+
+    class State:
+        data = tmp_path
+        root = projects
+
+        def inventory_response(self):
+            return {"projects": [{"id": "alpha", "path": "alpha"}]}
+
+        def _write_json_atomic(self, path, data):
+            pass
+
+    def vulns() -> list:
+        monitor = signals.SignalMonitor(State())
+        monitor.data["cities"] = {"alpha": {"osv": old}}
+        return monitor.check()["cities"]["alpha"]["osv"]["vulns"]
+
+    (city / "uv.lock").write_text("<<<<<<< not toml", encoding="utf-8")
+    assert vulns() == old["vulns"]
+    (city / "uv.lock").unlink()
+    assert vulns() == []

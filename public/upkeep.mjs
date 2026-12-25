@@ -150,12 +150,19 @@ function hasSource(kind, city, signal) {
   if (LOCAL_KINDS.has(kind)) return !!city && !city.error
   // A source that failed to answer is null, which is not the same as "none left".
   if (kind === 'cve') return Array.isArray(signal?.github?.alerts) || Array.isArray(signal?.osv?.vulns)
-  if (kind === 'cran') return Array.isArray(signal?.packages)
+  if (kind === 'cran') {
+    const cran = (signal?.packages || []).filter((p) => p.ecosystem === 'CRAN')
+    return cran.length > 0 && cran.every((p) => p.checkStatus)
+  }
   if (kind === 'ci') return ['SUCCESS', 'FAILURE', 'ERROR'].includes(signal?.github?.ci?.state)
   if (kind === 'prs') return Array.isArray(signal?.github?.stalePrs)
   if (kind === 'issues') return Array.isArray(signal?.github?.staleIssues)
-  // `secret` combines local tracked filenames and GitHub secret scanning.
-  if (kind === 'secret') return (!!city && !city.error) || Array.isArray(signal?.github?.secretAlerts)
+  // `secret` combines local tracked filenames and GitHub secret scanning. With
+  // the checkout unread, GitHub can prove a leak but not that there is none.
+  if (kind === 'secret') {
+    const remote = signal?.github?.secretAlerts
+    return city?.error ? remote?.length > 0 : !!city || Array.isArray(remote)
+  }
   return false
 }
 
@@ -442,7 +449,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
   const orderedKinds = [...Object.keys(kinds).filter((k) => k !== 'quiet'), 'quiet']
   for (const project of pinned) {
     if (!projects.has(project)) continue
-    const city = survey?.cities?.[project]
+    const city = survey ? survey.cities?.[project] : { error: 'Not surveyed yet' }
     const signal = signals?.cities?.[project]
     if ((!city || city.error) && !signal) continue
     // A long silence is judged last, because other errands can break it.

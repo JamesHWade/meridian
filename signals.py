@@ -593,6 +593,8 @@ def fetch_osv_for_checkout(
 
     ts = time.time() if now is None else now
     locked = lockfiles.read_lockfiles(root)
+    if locked["unread"] and previous and previous.get("vulns"):
+        return dict(previous)
     if not locked["dependencies"]:
         return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts)}
     if (
@@ -1153,7 +1155,8 @@ class SignalMonitor:
                     osv_res = self._osv(
                         self.state.root / p["path"], previous=prev_osv, now=now
                     )
-                    if osv_res.get("files") or osv_res.get("vulns"):
+                    # An empty result still replaces an old one: the packages are gone.
+                    if osv_res.get("files") or osv_res.get("vulns") or prev_osv:
                         cities.setdefault(p["id"], {})["osv"] = osv_res
 
             # 3. Public package registries (CRAN / R-universe, PyPI, npm, crates.io).

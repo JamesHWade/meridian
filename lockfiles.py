@@ -178,10 +178,7 @@ def _public_toml_source(source: Any, manifest: str) -> bool:
 def _parse_toml_lock(
     text: str, ecosystem: str, manifest: str
 ) -> list[dict[str, str]]:
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return []
+    data = tomllib.loads(text)
     packages = data.get("package")
     if not isinstance(packages, list):
         return []
@@ -228,10 +225,7 @@ def _parse_requirements(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return []
+    data = json.loads(text)
     if not isinstance(data, dict):
         return []
     deps: list[dict[str, str]] = []
@@ -281,10 +275,7 @@ def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return []
+    data = json.loads(text)
     packages = data.get("Packages") if isinstance(data, dict) else None
     if not isinstance(packages, dict):
         return []
@@ -328,24 +319,35 @@ _LOCKFILE_PARSERS = (
 
 
 def read_lockfiles(root: Path) -> dict[str, Any]:
-    """Read supported root lockfiles and return deduplicated dependencies + hash."""
+    """Read supported root lockfiles and return deduplicated dependencies + hash.
+
+    ``unread`` says that a lockfile, or the checkout, could not be read, so a
+    missing dependency is no proof that it was removed.
+    """
 
     digest = hashlib.sha256()
     seen: set[tuple[str, str, str]] = set()
     deps: list[dict[str, str]] = []
     files: list[str] = []
+    unread = not root.is_dir()
 
     for filename, parser in _LOCKFILE_PARSERS:
         target = root / filename
         text = _read_text(target, MAX_LOCKFILE_BYTES)
         if text is None:
+            unread = unread or target.exists()
             continue
         files.append(filename)
         digest.update(filename.encode("utf-8"))
         digest.update(b"\0")
         digest.update(text.encode("utf-8", errors="ignore"))
         digest.update(b"\0")
-        for dep in parser(text):
+        try:
+            found = parser(text)
+        except ValueError:
+            unread = True
+            continue
+        for dep in found:
             key = (dep["ecosystem"], dep["name"].lower(), dep["version"])
             if key in seen:
                 continue
@@ -360,6 +362,7 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
         "files": files,
         "fingerprint": digest.hexdigest()[:16] if files else "",
         "dependencies": deps,
+        "unread": unread,
     }
 
 
