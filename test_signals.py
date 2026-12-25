@@ -576,3 +576,67 @@ def test_nested_packages_in_an_old_npm_lockfile_are_listed() -> None:
         ("@scope/real", "1.2.3"),
         ("ms", "0.7.0"),
     }
+
+
+def _long_lists(pages: dict[str, list[dict]], previous=None, broken: bool = False):
+    """Fetch one repository whose lists come a page at a time."""
+
+    asked: list[str] = []
+
+    def page(source: str, at: int) -> dict:
+        more = at + 1 < len(pages[source])
+        return {
+            "totalCount": 99,
+            "pageInfo": {"hasNextPage": more, "endCursor": str(at + 1)},
+            "nodes": [pages[source][at]],
+        }
+
+    def run_gh(query, variables):
+        if "after" not in variables:
+            data = {"viewer": {"login": "alice"}, "r0": {"isPrivate": True, **{s: page(s, 0) for s in pages}}}
+        elif broken:
+            return subprocess.CompletedProcess(["gh"], 1, "", "")
+        else:
+            source = "openPrs" if "pullRequests" in query else "openIssues"
+            asked.append(source)
+            data = {"repository": {"page": page(source, int(variables["after"]))}}
+        return subprocess.CompletedProcess(["gh"], 0, json.dumps({"data": data}), "")
+
+    res, _ = signals.fetch_github_signals(
+        [{"id": "alpha", "repo": "alice/alpha"}],
+        run_gh=run_gh,
+        run_rest=lambda _: (404, None),
+        previous={"alpha": {"github": previous or {}}},
+        now=1_790_000_000,
+    )
+    return res["alpha"], asked
+
+
+def test_stale_issues_past_the_first_page_are_found() -> None:
+    def issue(number: int, comments: int, at: str = "2026-01-01T00:00:00Z") -> dict:
+        return {"number": number, "createdAt": at, "author": {"login": "dave"}, "comments": {"totalCount": comments}}
+
+    pages = {"openIssues": [issue(1, 3), issue(2, 1), issue(3, 0)]}
+    found, asked = _long_lists(pages)
+    assert [i["number"] for i in found["staleIssues"]] == [3]
+    assert len(asked) == 2
+    # Without the rest of the list, an empty first page is not an all clear.
+    assert _long_lists(pages, broken=True)[0]["staleIssues"] is None
+    assert _long_lists(pages, {"staleIssues": [{"number": 3}]}, broken=True)[0]["staleIssues"] == [{"number": 3}]
+    # Everything after a new issue is newer still, so there is nothing to read.
+    young = "2026-09-20T00:00:00Z"
+    found, asked = _long_lists({"openIssues": [issue(4, 0, young), issue(5, 0, young)]})
+    assert (found["staleIssues"], asked) == ([], [])
+
+
+def test_conflicting_pull_requests_are_not_missed() -> None:
+    def pull(number: int, mergeable: str) -> dict:
+        return {"number": number, "updatedAt": "2026-09-20T00:00:00Z", "mergeable": mergeable}
+
+    found, _ = _long_lists({"openPrs": [pull(1, "MERGEABLE"), pull(2, "CONFLICTING")]})
+    assert [p["number"] for p in found["stalePrs"]] == [2]
+    assert _long_lists({"openPrs": [pull(1, "MERGEABLE")]})[0]["stalePrs"] == []
+    # GitHub has not worked this one out yet.
+    waiting = {"openPrs": [pull(2, "UNKNOWN")]}
+    assert _long_lists(waiting)[0]["stalePrs"] is None
+    assert _long_lists(waiting, {"stalePrs": [{"number": 2}]})[0]["stalePrs"] == [{"number": 2}]

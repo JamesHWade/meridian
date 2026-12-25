@@ -37,6 +37,7 @@ SIGNALS_NAME = "signals.json"
 USER_AGENT = "Meridian/1 (+https://github.com/jameshwade/meridian)"
 HTTP_TIMEOUT = 12
 GH_BATCH_SIZE = 8
+MAX_GITHUB_PAGES = 10
 GH_TTL = 3600
 COMMUNITY_TTL = 24 * 3600
 OSV_TTL = 6 * 3600
@@ -184,6 +185,17 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
     return outreach if isinstance(outreach, dict) else {}
 
 
+_PR_FIELDS = "number title url updatedAt mergeable isDraft author { login }"
+_ISSUE_FIELDS = (
+    "number title url createdAt author { login } comments { totalCount } labels(first: 10) { nodes { name } }"
+)
+# How to ask for more of a list, oldest first, and which finding it feeds.
+_GITHUB_LISTS = {
+    "openPrs": ("pullRequests", "UPDATED_AT", _PR_FIELDS, "stalePrs"),
+    "openIssues": ("issues", "CREATED_AT", _ISSUE_FIELDS, "staleIssues"),
+}
+
+
 def _github_signal_query(
     projects: list[tuple[str, str]],
 ) -> tuple[str, dict[str, str], dict[str, str]]:
@@ -235,15 +247,8 @@ def _github_signal_query(
   }}
   openPrs: pullRequests(first: 20, states: OPEN, orderBy: {{field: UPDATED_AT, direction: ASC}}) {{
     totalCount
-    nodes {{
-      number
-      title
-      url
-      updatedAt
-      mergeable
-      isDraft
-      author {{ login }}
-    }}
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ {_PR_FIELDS} }}
   }}
   mergedPrs: pullRequests(first: 30, states: MERGED, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{
     nodes {{
@@ -252,15 +257,8 @@ def _github_signal_query(
   }}
   openIssues: issues(first: 30, states: OPEN, orderBy: {{field: CREATED_AT, direction: ASC}}) {{
     totalCount
-    nodes {{
-      number
-      title
-      url
-      createdAt
-      author {{ login }}
-      comments {{ totalCount }}
-      labels(first: 10) {{ nodes {{ name }} }}
-    }}
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ {_ISSUE_FIELDS} }}
   }}
   releases(first: 10, orderBy: {{field: CREATED_AT, direction: DESC}}) {{
     totalCount
@@ -460,6 +458,66 @@ def _keep_unread(
                 parsed[field] = previous.get(field)
 
 
+def _next_page(run_gh, repo: str, source: str, cursor: str) -> Mapping[str, Any] | None:
+    field, order, fields, _ = _GITHUB_LISTS[source]
+    query = f"""query($owner: String!, $name: String!, $after: String!) {{
+  repository(owner: $owner, name: $name) {{
+    page: {field}(first: 50, after: $after, states: OPEN, orderBy: {{field: {order}, direction: ASC}}) {{
+      pageInfo {{ hasNextPage endCursor }}
+      nodes {{ {fields} }}
+    }}
+  }}
+}}"""
+    owner, name = repo.split("/", 1)
+    try:
+        completed = run_gh(query, {"owner": owner, "name": name, "after": cursor})
+        page = json.loads(completed.stdout)["data"]["repository"]["page"]
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+        return None
+    return page if isinstance(page, Mapping) and isinstance(page.get("nodes"), list) else None
+
+
+def _read_further(
+    parsed: dict[str, Any],
+    repo_data: Mapping[str, Any],
+    repo: str,
+    viewer: str,
+    previous: Mapping[str, Any],
+    run_gh,
+    now: float,
+) -> None:
+    """Only report no stale pull requests or issues once the whole list was read."""
+
+    for source, (_, _, _, finding) in _GITHUB_LISTS.items():
+        page = repo_data.get(source)
+        if not isinstance(page, Mapping):
+            continue  # _keep_unread handles a list GitHub did not return.
+        settled = True
+        for turn in range(MAX_GITHUB_PAGES):
+            if parsed[finding]:
+                break
+            nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
+            # GitHub works out conflicts in the background and says UNKNOWN until then.
+            settled = settled and not any(node.get("mergeable") == "UNKNOWN" for node in nodes)
+            info = page.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                break
+            # Issues come oldest first, so none after a young one can be stale.
+            newest = _parse_iso(nodes[-1].get("createdAt")) if source == "openIssues" and nodes else 0
+            if newest and (now - newest) / 86400 < min(UNANSWERED_ISSUE_DAYS, STALE_BUG_DAYS):
+                break
+            more = None
+            if turn + 1 < MAX_GITHUB_PAGES:
+                more = _next_page(run_gh, repo, source, str(info.get("endCursor") or ""))
+            if more is None:
+                settled = False
+                break
+            page = more
+            parsed[finding] = _parse_github_repo({source: page}, repo, viewer, now)[finding]
+        if not parsed[finding] and not settled:
+            parsed[finding] = previous.get(finding)
+
+
 def fetch_github_signals(
     projects: list[dict[str, Any]],
     *,
@@ -500,6 +558,7 @@ def fetch_github_signals(
             parsed = _parse_github_repo(repo_data, repo, viewer, ts)
             prev_gh = ((previous or {}).get(pid) or {}).get("github") or {}
             _keep_unread(parsed, repo_data, prev_gh)
+            _read_further(parsed, repo_data, repo, viewer, prev_gh, run_gh, ts)
             # Cache community profile for 24h to avoid redundant REST calls.
             if not parsed["isPrivate"]:
                 prev_comm = prev_gh.get("community")
