@@ -302,6 +302,29 @@ def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) 
     assert survey._conflicts(city, ["big.txt"]) is None
 
 
+def test_a_conflict_that_can_no_longer_be_read_is_not_forgotten(city: Path, monkeypatch) -> None:
+    monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
+    surveyor = survey.Surveyor(city.parent)
+    markers = "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n"
+
+    def conflicts():
+        found = surveyor.survey([{"id": "city", "path": "city"}], ["city"])["cities"]["city"]["conflicts"]
+        return found and found["files"]
+
+    for name in ("a.txt", "b.txt"):
+        (city / name).write_text(markers, encoding="utf-8")
+    assert conflicts() == ["a.txt", "b.txt"]
+    # The markers in one file move past the part that is read.
+    (city / "a.txt").write_text("x\n" * 5000 + markers, encoding="utf-8")
+    git(city, "add", "-A")
+    git(city, "commit", "-m", "Oops")
+    assert conflicts() == ["b.txt"]
+    (city / "b.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() is None
+    (city / "a.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() == []
+
+
 def test_moving_a_conflicted_file_into_a_new_folder_does_not_resolve_it(city: Path) -> None:
     surveyor = survey.Surveyor(city.parent)
     projects = [{"id": "city", "path": "city"}]

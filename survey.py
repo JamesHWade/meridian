@@ -412,6 +412,34 @@ def _has_markers(sample: bytes) -> bool:
     return True
 
 
+def _scan(path: Path, names: list[str]) -> tuple[list[str], list[str]]:
+    """Sort files into those with conflict markers and those not read in full."""
+
+    marked: list[str] = []
+    unread = names[MAX_CONFLICT_SCAN:]
+    for name in names[:MAX_CONFLICT_SCAN]:
+        if name.endswith("/"):
+            continue  # Another repository, which is not this city's work.
+        target = path / name
+        try:
+            if not target.is_file() or target.is_symlink():
+                continue
+            with target.open("rb") as handle:
+                head = handle.read(4096)
+                if b"\x00" in head:
+                    continue
+                sample = head + handle.read(MAX_CONFLICT_BYTES)
+                partial = bool(handle.read(1))
+        except OSError:
+            unread.append(name)
+            continue
+        if _has_markers(sample):
+            marked.append(name)
+        elif partial:
+            unread.append(name)
+    return marked, unread
+
+
 def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
     """Unfinished merges and conflict markers, or None when files went unread."""
 
@@ -436,26 +464,8 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
         inside = _git(path, "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", *folders[:MAX_CONFLICT_SCAN])
         names += [name for name in inside.split("\0") if name and Path(name).name not in _IGNORED]
 
-    marked: list[str] = []
-    unread = max(len(names), len(folders)) > MAX_CONFLICT_SCAN
-    for name in names[:MAX_CONFLICT_SCAN]:
-        if name.endswith("/"):
-            continue  # Another repository, which is not this city's work.
-        target = path / name
-        try:
-            if not target.is_file() or target.is_symlink():
-                continue
-            with target.open("rb") as handle:
-                head = handle.read(4096)
-                if b"\x00" in head:
-                    continue
-                sample = head + handle.read(MAX_CONFLICT_BYTES)
-                unread = unread or bool(handle.read(1))
-        except OSError:
-            unread = True
-            continue
-        if _has_markers(sample):
-            marked.append(name)
+    marked, skipped = _scan(path, names)
+    unread = bool(skipped) or len(folders) > MAX_CONFLICT_SCAN
     if unread and not marked and not state:
         return None
     return {
@@ -578,17 +588,14 @@ class Surveyor:
         if found is None:
             return
         old = [name for name in self.marked.get(key, []) if name not in found["files"]]
-        again = _conflicts(path, old) if old else {"files": []}
-        if again is None:
-            # Something went unread. Keep what is known, or say it is unknown.
-            self.marked[key] = old + found["files"]
-            if not found["count"]:
-                city["conflicts"] = None
-            return
-        files = found["files"] + again["files"]
-        self.marked[key] = files
-        if again["files"]:
+        marked, unread = _scan(path, old)
+        files = found["files"] + marked
+        # A file that went unread is remembered until it is read and clean.
+        self.marked[key] = files + unread
+        if marked:
             city["conflicts"] = {**found, "count": len(files), "files": files}
+        elif unread and not found["count"]:
+            city["conflicts"] = None
 
     def _read(self, project: Mapping[str, Any]) -> dict[str, Any]:
         at = int(time.time())
