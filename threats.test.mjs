@@ -1,0 +1,279 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as G from './public/game.mjs'
+import * as R from './public/realm.mjs'
+import * as P from './public/panels.mjs'
+import { applySurvey, keepItems, lights, postures, waive } from './public/upkeep.mjs'
+import { DAY, errandId, evidence } from './public/errands.mjs'
+import { brief } from './public/brief.mjs'
+import { counsel, proclaim } from './public/decrees.mjs'
+import { deeds } from './public/ages.mjs'
+import { applyRenown, cityStanding, logDispatch, realmStanding } from './public/renown.mjs'
+import { handoff } from './public/handoff.mjs'
+import { rank } from './public/dispatch.mjs'
+import { button, esc } from './public/dom.mjs'
+
+const NOW = Date.parse('2026-09-15T12:00:00Z')
+const sec = (daysAgo) => Math.floor((NOW - daysAgo * DAY) / 1000)
+
+function baseCity(more = {}) {
+  return {
+    last: sec(2),
+    mine: sec(2),
+    weeks: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
+    branch: 'main',
+    remote: true,
+    behind: 0,
+    upstream: 'origin/main',
+    loose: { count: 0, oldest: 0, newest: 0, files: [] },
+    unsent: { count: 0, since: 0, branches: [] },
+    idle: { count: 0, since: 0, branches: [] },
+    stashes: { count: 0, since: 0, items: [] },
+    detritus: { count: 0, files: [], large: [], worktrees: [], drift: [] },
+    secrets: { count: 0, files: [] },
+    conflicts: { count: 0, state: '', files: [] },
+    hygiene: { readme: true, license: true, gitignore: true, contributing: true, packages: [], lockfiles: [], coauthors: 0, posts: [] },
+    ...more,
+  }
+}
+
+function makeRealm(cities, signals = { cities: {}, outreach: {} }) {
+  const list = Object.keys(cities).map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1), path: id, repo: 'me/' + id }))
+  const projects = new Map(list.map((p) => [p.id, p]))
+  const game = G.initial({ projects: list, tasks: [] })
+  const survey = { cities }
+  const look = (now = NOW, sig = signals) => applySurvey(game, survey, projects, 'me', now, sig)
+  const lightMap = (now = NOW) => lights(game, survey, projects, 'me', now)
+  return { game, survey, signals, projects, look, lightMap }
+}
+
+test('critical CVEs besiege a city, pause tribute in standard mode, and pay a siege bounty when patched', () => {
+  const signals = {
+    cities: {
+      alpha: {
+        github: {
+          isPrivate: false,
+          stars: 12,
+          ci: { state: 'SUCCESS', branch: 'main' },
+          alerts: [
+            {
+              id: 'CVE-2026-9999',
+              cve: 'CVE-2026-9999',
+              severity: 'CRITICAL',
+              package: 'urllib3',
+              ecosystem: 'PyPI',
+              manifest: 'uv.lock',
+              fixed: '2.2.3',
+              summary: 'Proxy auth leak',
+            },
+          ],
+          secretAlerts: [],
+          stalePrs: [],
+          staleIssues: [],
+        },
+      },
+    },
+    outreach: {},
+  }
+  const r = makeRealm({ alpha: baseCity(), beta: baseCity() }, signals)
+  const res = r.look()
+  const cveId = errandId('alpha', 'cve')
+  assert.ok(res.posted.includes(cveId))
+  assert.equal(r.game.errands[cveId].critical, true)
+
+  const lm = r.lightMap()
+  const pm = postures(r.game, lm)
+  assert.equal(pm.get('alpha').state, 'besieged')
+  assert.equal(pm.get('beta').state, 'calm')
+
+  // In standard peril mode, besieged alpha sends 0 tribute while beta sends full tribute.
+  G.record(r.game, 'complete', 'Done', { project: 'beta', time: NOW, gold: 10 })
+  const tribStd = G.tribute(r.game, lm, NOW, pm)
+  assert.equal(tribStd.cities.find((c) => c.id === 'alpha').gold, 0)
+  assert.ok(tribStd.cities.find((c) => c.id === 'beta').gold > 0)
+
+  // In cozy peril mode, tribute is untouched even during a siege.
+  r.game.peril = 'cozy'
+  const tribCozy = G.tribute(r.game, lm, NOW, pm)
+  assert.ok(tribCozy.cities.find((c) => c.id === 'alpha').gold > 0)
+  r.game.peril = 'standard'
+
+  // Brief hands the exact CVE & fixed version to T3.
+  const { tasks } = G.catalog({ projects: [...r.projects.values()], tasks: [] }, r.game, NOW)
+  const text = brief(tasks.get(cveId), r.projects, tasks, r.survey, { signals })
+  assert.match(text, /CVE-2026-9999/)
+  assert.match(text, /fix >= 2\.2\.3/)
+  assert.match(text, /uv\.lock/)
+
+  // Hold the Walls decree adds +25 gold on clearing a defense errand.
+  const offered = counsel(r.game, { threats: 1 })
+  assert.equal(offered[0].id, 'bulwark')
+  proclaim(r.game, 'bulwark', G.earned(r.game).length)
+
+  // Once the CVE is patched, the next signal check clears it and credits the Defend deed.
+  signals.cities.alpha.github.alerts = []
+  const cleared = r.look(NOW + DAY)
+  assert.equal(cleared.cleared.length, 1)
+  assert.equal(cleared.cleared[0].errand, 'cve')
+  assert.equal(cleared.cleared[0].gold, 100) // 50 base + 25 critical + 25 Hold the Walls
+  assert.equal(postures(r.game, lm).get('alpha').state, 'calm')
+  assert.equal(deeds.find((d) => d.id === 'defend').count(r.game), 1)
+})
+
+test('local detritus, stashes, broken CI and CRAN checks escalate by tier and respect Keep and Resting', () => {
+  const signals = {
+    cities: {
+      alpha: {
+        github: { ci: { state: 'FAILURE', branch: 'main' }, alerts: [], secretAlerts: [], stalePrs: [], staleIssues: [] },
+        packages: [{ ecosystem: 'CRAN', name: 'alpha', version: '0.2.0', checkStatus: 'ERROR', downloadsMonth: 1200 }],
+      },
+    },
+    outreach: {},
+  }
+  const r = makeRealm(
+    {
+      alpha: baseCity({
+        detritus: { count: 2, files: ['.DS_Store'], large: [{ path: 'big.bin', bytes: 8_000_000 }], worktrees: [], drift: [] },
+        stashes: { count: 1, since: sec(20), items: [{ ref: 'stash@{0}', at: sec(20), subject: 'wip' }] },
+      }),
+    },
+    signals,
+  )
+  const posted = r.look().posted
+  assert.ok(posted.includes(errandId('alpha', 'ci')))
+  assert.ok(posted.includes(errandId('alpha', 'cran')))
+  assert.ok(posted.includes(errandId('alpha', 'detritus')))
+  assert.ok(posted.includes(errandId('alpha', 'stashes')))
+
+  const lm = r.lightMap()
+  assert.equal(postures(r.game, lm).get('alpha').state, 'strained')
+
+  // Keeping the large blob narrows detritus without waiving .DS_Store.
+  const detId = errandId('alpha', 'detritus')
+  keepItems(r.game, detId, ['blob:big.bin'], r.survey, r.projects, 'me', NOW, signals)
+  assert.equal(r.game.errands[detId].left, 1)
+  assert.deepEqual(evidence('detritus', r.survey.cities.alpha, NOW, r.game.waived[detId]), ['Tracked junk · .DS_Store'])
+
+  // Resting silences all threats cleanly.
+  r.game.rhythms = { alpha: 'resting' }
+  const restingMap = r.lightMap()
+  assert.equal(postures(r.game, restingMap).get('alpha').state, 'calm')
+
+  // Waiving a CVE or CI check removes it cleanly.
+  r.game.rhythms = { alpha: 'monthly' }
+  assert.equal(waive(r.game, errandId('alpha', 'ci'), r.survey.cities.alpha, signals.cities.alpha), true)
+  assert.equal(r.game.errands[errandId('alpha', 'ci')], undefined)
+})
+
+test('playing well with others awards one-time world milestones and supports manual dispatches', () => {
+  const signals = {
+    cities: {
+      tidepool: {
+        github: {
+          isPrivate: false,
+          stars: 55,
+          forks: 7,
+          contributors: ['carol'],
+          releases: { count: 2, latest: { tag: 'v0.5.0', url: 'https://github.com/me/tidepool/releases/tag/v0.5.0' }, downloads: 180 },
+          community: { health: 100, missing: [] },
+        },
+        packages: [
+          { ecosystem: 'CRAN', name: 'tidepool', version: '0.5.0', downloadsMonth: 2400, revdeps: 3, checkStatus: 'OK', url: 'https://cran.r-project.org/package=tidepool' },
+        ],
+      },
+    },
+    outreach: {
+      posts: [{ source: 'rss', title: 'Introducing Tidepool', url: 'https://blog.example/tidepool', at: '2026-09-10', project: 'tidepool' }],
+      social: [{ source: 'hn', text: 'Show HN: Tidepool', url: 'https://news.ycombinator.com/item?id=42', at: '2026-09-11', likes: 90, project: 'tidepool' }],
+      citations: { total: 14, works: 2, byProject: { tidepool: { doi: '10.5281/zenodo.1', count: 14, url: 'https://doi.org/10.5281/zenodo.1' } } },
+    },
+  }
+  const r = makeRealm({ tidepool: baseCity() }, signals)
+
+  const standing = cityStanding('tidepool', r.survey, signals, r.game)
+  assert.equal(standing.stars, 55)
+  assert.equal(standing.downloadsMonth, 2400)
+  assert.equal(standing.revdeps, 3)
+  assert.equal(standing.rank, 'Renowned Capital')
+
+  const first = applyRenown(r.game, r.projects, r.survey, signals, NOW)
+  // Anti-flood: 55 stars awards only the highest tier (50) and silently marks 10 seen;
+  // 2400 downloads awards only 1000 and silently marks 100 seen.
+  assert.ok(first.some((e) => e.milestone === 'stars:tidepool:50'))
+  assert.ok(!first.some((e) => e.milestone === 'stars:tidepool:10'))
+  assert.ok(r.game.milestones['stars:tidepool:10'])
+  assert.ok(first.some((e) => e.milestone === 'dl:tidepool:CRAN:1000'))
+  assert.ok(!first.some((e) => e.milestone === 'dl:tidepool:CRAN:100'))
+  assert.ok(r.game.milestones['dl:tidepool:CRAN:100'])
+  assert.ok(first.length >= 6)
+  // Running again never double-awards any milestone.
+  assert.deepEqual(applyRenown(r.game, r.projects, r.survey, signals, NOW + DAY), [])
+
+  // Historical RSS posts older than 45 days are marked seen without spamming Chronicle.
+  signals.outreach.posts.push({ source: 'rss', title: 'Ancient post', url: 'https://blog.example/old', at: '2024-01-01', project: 'tidepool' })
+  assert.deepEqual(applyRenown(r.game, r.projects, r.survey, signals, NOW + DAY), [])
+  assert.ok(r.game.milestones['post:https://blog.example/old'])
+
+  // Manual dispatch pays once per day and respects Open the Gates decree.
+  proclaim(r.game, 'gates', G.earned(r.game).length)
+  const d1 = logDispatch(r.game, { title: 'Spoke on podcast', channel: 'talk', project: 'tidepool', url: 'https://example.com/ep1' }, NOW)
+  assert.equal(d1.gold, 20)
+  const d2 = logDispatch(r.game, { title: 'Second post same day', channel: 'blog', project: 'tidepool' }, NOW + 1000)
+  assert.equal(d2.gold, 0)
+
+  // Diplomacy deed counts both automatic renown milestones and manual dispatches.
+  assert.ok(deeds.find((d) => d.id === 'diplomacy').count(r.game) >= 8)
+
+  // Realm UI helpers render cleanly with proper escaping.
+  const realm = realmStanding(r.projects, r.survey, signals, r.game)
+  assert.equal(realm.stars, 55)
+  assert.equal(realm.downloadsMonth, 2400)
+  assert.match(R.harborStanding(standing, r.projects.get('tidepool'), button, esc), /Renowned Capital/)
+  assert.match(R.worldStageBox(realm, { checked: '2026-09-15T12:00:00Z' }, button, esc), /55 stars/)
+  assert.match(R.siegeLayer(r.game, new Map([['tidepool', { state: 'besieged', tier: 4 }]])), /siegeAura besieged/)
+  const [, settingsBody] = P.settingsPanel({
+    key: '',
+    game: r.game,
+    inventory: { projects: [], tasks: [], errors: {}, truncated: [] },
+    busy: false,
+    projectName: (id) => id,
+    watchHtml: '',
+  })
+  assert.match(settingsBody, /Peril: Standard/)
+})
+
+test('handoff keeps secrets and human replies with you, while dispatch prioritizes critical CVEs and skips guest alerts', () => {
+  assert.equal(handoff({ source: 'errand', kind: 'secret' }).lane, 'self')
+  assert.equal(handoff({ source: 'errand', kind: 'prs' }).lane, 'self')
+  assert.equal(handoff({ source: 'errand', kind: 'issues' }).lane, 'self')
+  assert.equal(handoff({ source: 'errand', kind: 'cve', defense: true }).lane, 'send')
+
+  // Morning Dispatch ranks a critical CVE siege ahead of ordinary chores.
+  const r = makeRealm({ alpha: baseCity(), beta: baseCity() })
+  r.game.errands = {
+    [errandId('alpha', 'cve')]: { kind: 'cve', project: 'alpha', at: NOW, n: 1, left: 1, critical: true },
+    [errandId('beta', 'loose')]: { kind: 'loose', project: 'beta', at: NOW, n: 2, left: 2, since: NOW - 3 * DAY },
+  }
+  const { tasks } = G.catalog({ projects: [...r.projects.values()], tasks: [] }, r.game, NOW)
+  const pools = rank({ game: r.game, tasks, projects: r.projects, now: NOW })
+  assert.equal(pools.send[0], errandId('alpha', 'cve'))
+
+  // A guest repository (owned by another org) does not generate maintainer CI/CVE alerts for you.
+  const guestProjects = new Map([['upstream', { id: 'upstream', name: 'Upstream', path: 'upstream', repo: 'other-org/upstream' }]])
+  const guestGame = G.initial({ projects: [...guestProjects.values()], tasks: [] })
+  guestGame.rhythms = { upstream: 'monthly' }
+  const guestSignals = {
+    cities: {
+      upstream: {
+        github: {
+          ci: { state: 'FAILURE', branch: 'main' },
+          alerts: [{ id: 'CVE-2026-1', severity: 'CRITICAL', package: 'x' }],
+          stalePrs: [{ number: 1, title: 'Old', days: 40 }],
+          staleIssues: [],
+        },
+      },
+    },
+  }
+  const res = applySurvey(guestGame, { cities: { upstream: baseCity() } }, guestProjects, 'me', NOW, guestSignals)
+  assert.deepEqual(res.posted, [])
+})

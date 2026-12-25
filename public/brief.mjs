@@ -9,14 +9,20 @@ function source(t, project) {
 
 const blocked = (t) => t.status !== 'done' && (t.status === 'blocked' || t.role === 'needs-info')
 
-// An errand hands over what the survey saw, so nobody has to find it again.
-function errand(t, project, city, kept) {
-  const seen = evidence(t.kind, city, Date.now(), kept)
+// An errand hands over what the survey or signals saw, so nobody has to find it again.
+function errand(t, project, city, kept, signal) {
+  const seen = evidence(t.kind, city, Date.now(), kept, signal)
+  const sourceLabel = ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
+    ? 'Meridian security & repository signals'
+    : t.kind === 'secret'
+      ? 'Meridian secret check (rotate credentials; never paste secret values)'
+      : 'local Git survey'
   return [
     `${project?.name || t.project} · ${t.title}`,
     project?.path && 'Project: ' + project.path,
+    project?.repo && 'GitHub: ' + project.repo,
     city?.branch && 'Branch: ' + city.branch,
-    'Source: local Git survey',
+    'Source: ' + sourceLabel,
     seen.length && 'Seen:\n' + seen.map((line) => '- ' + line).join('\n'),
     'Done when: ' + t.clears,
     kinds[t.kind]?.advice && 'Approach: ' + kinds[t.kind].advice,
@@ -61,9 +67,10 @@ function delivery(t, project, guest) {
   )
 }
 
-function description(t, projects, tasks, survey, kept) {
+function description(t, projects, tasks, survey, kept, signals = null) {
   const project = projects.get(t.project)
-  if (t.source === 'errand') return errand(t, project, survey?.cities?.[t.project], kept)
+  if (t.source === 'errand')
+    return errand(t, project, survey?.cities?.[t.project], kept, signals?.cities?.[t.project])
   const lines = []
   if (blocked(t)) {
     lines.push(
@@ -147,9 +154,9 @@ function assignment(t, projects, guest) {
 
 const join = (...parts) => parts.filter(Boolean).join('\n\n')
 
-export function brief(t, projects, tasks, survey, { guest = false, kept = null } = {}) {
+export function brief(t, projects, tasks, survey, { guest = false, kept = null, signals = null } = {}) {
   return join(
-    description(t, projects, tasks, survey, kept),
+    description(t, projects, tasks, survey, kept, signals),
     assignment(t, projects, guest),
     promptGuidance([t], projects),
   )
@@ -157,11 +164,11 @@ export function brief(t, projects, tasks, survey, { guest = false, kept = null }
 
 // Settle what the work is before paying for it. A fresh session builds from
 // the answer, so it starts with a clean context and a finish line.
-export function scoutBrief(t, projects, tasks, survey, { kept = null } = {}) {
+export function scoutBrief(t, projects, tasks, survey, { kept = null, signals = null } = {}) {
   return join(
     'Scout report',
     `Find out what finishing this task would take. Do not change files or post anything. I will read your report, settle the open decisions and start a fresh session to build it.`,
-    description(t, projects, tasks, survey, kept),
+    description(t, projects, tasks, survey, kept, signals),
     reading(t, projects.get(t.project)),
     [
       'Cover:',
@@ -189,7 +196,7 @@ export function reviewBrief(t, projects, tasks, thread) {
   )
 }
 
-export function turnBrief(game, projects, tasks, survey, guests = () => false) {
+export function turnBrief(game, projects, tasks, survey, guests = () => false, signals = null) {
   const open = game.plan
     .map((id) => tasks.get(id))
     .filter((t) => t && t.status !== 'done' && !t.archived)
@@ -202,7 +209,7 @@ export function turnBrief(game, projects, tasks, survey, guests = () => false) {
     )
   const work = open.map(
     (t, i) =>
-      `${i + 1}. ${join(description(t, projects, tasks, survey, Array.isArray(game.waived?.[t.id]) ? new Set(game.waived[t.id]) : null), assignment(t, projects, guests(t.project)))}`,
+      `${i + 1}. ${join(description(t, projects, tasks, survey, Array.isArray(game.waived?.[t.id]) ? new Set(game.waived[t.id]) : null, signals), assignment(t, projects, guests(t.project)))}`,
   )
   return (
     lines.join('\n') +

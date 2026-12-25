@@ -221,3 +221,34 @@ def test_a_broken_checkout_does_not_borrow_the_repository_around_it(
     (inner / ".git").mkdir(parents=True)
     with pytest.raises(survey.SurveyError):
         survey.inspect(inner, NOW)
+
+
+def test_detritus_stashes_secrets_conflicts_and_hygiene_are_read_only(city: Path) -> None:
+    (city / "README.md").write_text("# City\n", encoding="utf-8")
+    (city / ".DS_Store").write_text("junk", encoding="utf-8")
+    (city / ".env").write_text("API_KEY=do_not_read_me", encoding="utf-8")
+    (city / ".env.example").write_text("API_KEY=example", encoding="utf-8")
+    commit(city, "a.py", 40)
+    commit(city, "b.py", 10, author="colleague@example.com")
+
+    # Create an old stash.
+    (city / "a.py").write_text("stashed change", encoding="utf-8")
+    git(city, "stash", "push", "-m", "old experiment", days=20)
+
+    # Create a loose file with conflict markers.
+    (city / "conflict.txt").write_text(
+        "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n", encoding="utf-8"
+    )
+
+    result = survey.inspect(city, NOW)
+    assert result["detritus"]["files"] == [".DS_Store"]
+    assert result["detritus"]["count"] >= 1
+    assert result["secrets"]["files"] == [".env"]
+    assert ".env.example" not in result["secrets"]["files"]
+    assert result["stashes"]["count"] == 1
+    assert result["stashes"]["since"] == NOW - 20 * DAY
+    assert result["conflicts"]["files"] == ["conflict.txt"]
+    assert result["conflicts"]["count"] == 1
+    assert result["hygiene"]["readme"] is True
+    assert result["hygiene"]["coauthors"] == 1
+

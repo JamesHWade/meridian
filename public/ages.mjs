@@ -55,6 +55,26 @@ export const deeds = [
     rule: (n) => `Bring back ${n} quiet cities`,
     count: (game) => upkeep(game).filter((e) => e.errand === 'quiet').length,
   },
+  {
+    id: 'defend',
+    icon: 'shield',
+    step: 2,
+    rule: (n) => `Clear ${n} defense alerts (CVEs, CI or conflicts)`,
+    count: (game) =>
+      earned(game).filter(
+        (e) => e.defense || ['cve', 'secret', 'ci', 'cran', 'conflicts'].includes(e.errand),
+      ).length,
+  },
+  {
+    id: 'diplomacy',
+    icon: 'globe',
+    step: 3,
+    rule: (n) => `Reach ${n} community milestones or dispatches`,
+    count: (game) =>
+      (game.history || []).filter(
+        (e) => e.diplomacy || e.kind === 'renown' || e.kind === 'dispatch',
+      ).length,
+  },
 ]
 export const DEEDS_NEEDED = 3
 

@@ -134,20 +134,21 @@ export function regionPanel({ key, id, game, projectName }) {
   ]
 }
 
-export function chroniclePanel({ game, tasks, projectName, watchHtml }) {
+export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '' }) {
   return [
     'Chronicle',
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
     ${watchHtml}
+    ${stageHtml}
     ${G.earned(game).length ? button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary') : ''}
     ${
       game.history
         .map(
           (
             e,
-          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', campaign: 'map', decree: decrees[e.decree]?.icon, complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
       <div><small>Turn ${e.turn} · ${new Date(e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
-      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.origin && /^https:\/\/github\.com\//i.test(e.url) ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
+      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
       ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`,
         )
@@ -244,9 +245,10 @@ export function agePanel({ game }) {
   ]
 }
 
-export function turnPanelView({ game, tasks, light, survey, crest, projectName, taskList, short }) {
-  const { carry, gold, done, tribute } = G.report(game, tasks, light)
+export function turnPanelView({ game, tasks, light, survey, crest, projectName, taskList, short, posture = null }) {
+  const { carry, gold, done, tribute } = G.report(game, tasks, light, posture)
   const misted = tribute.cities.filter((c) => c.stage === 'misted').length
+  const besieged = tribute.cities.filter((c) => c.posture === 'besieged' || c.posture === 'raided').length
   const next = G.date({ turn: game.turn + 1 })
   const road = horizon(game)
   const lit = G.days(game, (e) => G.dayOf(e.time) === G.today())
@@ -270,7 +272,7 @@ export function turnPanelView({ game, tasks, light, survey, crest, projectName, 
        : tribute.worked
          ? tribute.came
            ? '<p>The caravans already came today, so this turn brings no tribute. They set out again tomorrow.</p>'
-           : `<p class="purse"><strong>+${tribute.gold}</strong> ${coin} tribute is on the road.${misted ? ` ${button('needs', count(misted, 'city', 'cities') + ' under mist', 'text')} will send nothing.` : ''}</p>`
+           : `<p class="purse"><strong>+${tribute.gold}</strong> ${coin} tribute is on the road.${misted ? ` ${button('needs', count(misted, 'city', 'cities') + ' under mist', 'text')} will send nothing.` : ''}${besieged ? ` ${button('needs', count(besieged, 'city', 'cities') + ' under attack', 'text')} will hold tribute until defended.` : ''}</p>`
          : '<p>Finish one task or errand before you end the turn, and your lit cities will send tribute.</p>'
    }
    <p>${i('crown', 15)} ${count(lit, 'city-day')} today · ${road.ready ? `The ${road.next} is ${button('build', 'ready to begin', 'text')}` : `${road.days.count} of ${road.days.need} toward the ${road.next}`}.</p>
@@ -292,7 +294,7 @@ export function turnPanelView({ game, tasks, light, survey, crest, projectName, 
   ]
 }
 
-export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, sources = '' }) {
+export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '' }) {
   if (key === 'guide') {
     return [
       'How to play',
@@ -300,7 +302,9 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <div class="storyBanner"><img src="art/golden-age.webp" alt="A Golden Age in Meridian" draggable="false"></div>
     ${row(button('prologue', i('scroll', 16) + 'Watch the opening', 'secondary'))}
     <h3>Keep the lamps lit</h3><p>Each city has a rhythm: weekly, monthly, quarterly or resting. Commit, merge or finish a task within it and the city stays lit. Past it the light fades, and at twice the rhythm the mist rolls in. Mist takes nothing from you. The city stops sending tribute, and its bounty grows until you return. Change a rhythm from the city’s panel, or let a project rest.</p>
-    <h3>Run errands</h3><p>The round badges beside a city are chores Meridian found in its checkout: old uncommitted changes, unpushed commits, stale branches, a missing remote or a branch that has fallen behind. There is nothing to tick. Do the work, come back to this window, and the errand pays when Git shows it is done. Draft in T3 or Copy brief hands an errand to an agent with the evidence attached. Use Keep on branches or files you mean to keep so they don’t come back, or Leave it be to put an errand aside. Restore kept items from Left alone in the city’s panel.</p>
+    <h3>Run errands</h3><p>The round badges beside a city are chores Meridian found in its checkout: old uncommitted changes, unpushed commits, stale branches, forgotten stashes, repo detritus, merge conflicts, a missing remote or a branch that has fallen behind. There is nothing to tick. Do the work, come back to this window, and the errand pays when Git shows it is done. Draft in T3 or Copy brief hands an errand to an agent with the evidence attached. Use Keep on branches, files or advisories you mean to leave alone, or Leave it be to put an errand aside. Restore kept items from Left alone in the city’s panel.</p>
+    <h3>Defend your cities</h3><p>Unaddressed problems put real pressure on a settlement—without ever erasing levels or wonders you earned. Tracked junk, oversized blobs, lockfile drift and old stashes clutter the quay. Failing CI, failing CRAN checks, stale pull requests and unanswered bugs strain the walls and halve daily tribute. Dependency CVEs (from GitHub Dependabot and local OSV.dev lockfile checks) launch raids or full crimson sieges—and exposed secrets leave the treasury gate open. Besieged cities pause tribute until you patch them (or switch Peril to Cozy in Settings), and breaking a siege pays a hefty defense bounty.</p>
+    <h3>Play well with others</h3><p>Sharing work with the wider world is encouraged and never required. Public repositories surface GitHub stars, external contributors, releases, community health and CRAN, PyPI, npm or crates.io downloads inside each city’s Harbor &amp; world standing card. Opt-in RSS feeds, Bluesky, Mastodon, Hacker News mentions and OpenAlex citations (configured in .private/portfolio.json) plus manual Log a dispatch entries celebrate milestones in the Chronicle.</p>
     <h3>Issue a decree</h3><p>Each turn the council offers three decrees. Yours changes what pays best until the turn ends, and you can swap it until your first completion.</p>
     <h3>Meet the council</h3><p>Six advisors keep the realm running while you work. Select a portrait to talk to one. Turn chatter off in Settings and they only speak when spoken to.</p>
     ${gallery()}
@@ -359,9 +363,18 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
         '',
         'Whether the council speaks up on its own',
       ),
+      button(
+        'peril',
+        i('shield', 16) + (game.peril === 'cozy' ? 'Peril: Cozy' : 'Peril: Standard'),
+        'secondary',
+        '',
+        'Standard pauses tribute during raids and sieges; Cozy keeps visuals and bounties without reducing tribute',
+      ),
     )}
     ${watchHtml}
+    ${stageHtml}
     <p>Meridian checks GitHub every five minutes while the launcher runs. A merged PR you authored or merged and each issue you close earn one reward apiece. The first check covers 24 hours. The watch only reads GitHub.</p>
+    <p>Signals check Dependabot alerts, CI status, stale PRs and issues, local lockfiles via OSV.dev, and (for public repositories only) CRAN/PyPI/npm/crates.io stats. Private repository names are never sent to public registries. Configure optional blog RSS feeds, Bluesky, Mastodon or ORCID/DOIs under <code>"outreach"</code> in <code>.private/portfolio.json</code>.</p>
     <h3>Project sources</h3>
     <p>${inventory.tasks.length - imported} open tickets in .scratch folders and ${imported} open GitHub issues, from ${inventory.projects.length} local projects.</p>
     <p>Meridian reads .scratch every two minutes while it is in view. It uses the newest copy it finds in your folder or on the shared branch from your last fetch. Open GitHub issues for mapped projects you own refresh about once an hour, up to the newest 100 for each.</p>
