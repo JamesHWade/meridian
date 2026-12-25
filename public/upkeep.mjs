@@ -5,6 +5,7 @@ import {
   days,
   detritusEntries,
   itemName,
+  oldStashes,
   errandId,
   errandTask,
   evidenceItems,
@@ -47,7 +48,6 @@ const keptItemLabels = {
 
 const LOCAL_KINDS = new Set(['loose', 'unsent', 'beacon', 'idle', 'behind', 'detritus', 'stashes', 'conflicts', 'quiet'])
 const REMOTE_KINDS = new Set(['cve', 'ci', 'cran', 'prs', 'issues'])
-const STASH_IDLE_DAYS = 14
 
 // Specific branches, files, detritus or advisories the player chose to leave alone.
 export function keptOf(game, id) {
@@ -170,7 +170,7 @@ function hasSource(kind, city, signal) {
 }
 
 // Filter one finding against the items the player already decided to keep.
-function errandView(kind, city, kept, signal = null) {
+function errandView(kind, city, kept, signal = null, now = Date.now()) {
   if (kind === 'idle') {
     const raw = city?.idle || { count: 0, since: 0, branches: [] }
     const list = raw.branches || []
@@ -293,8 +293,8 @@ function errandView(kind, city, kept, signal = null) {
     return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
   }
   if (kind === 'stashes') {
-    const raw = city?.stashes || { count: 0, since: 0 }
-    return { count: raw.count || 0, rawCount: raw.count || 0, since: raw.since || 0, items: [], allNames: new Set(), complete: true }
+    const { count, since } = oldStashes(city, now)
+    return { count, rawCount: count, since, items: [], allNames: new Set(), complete: true }
   }
   if (kind === 'beacon')
     return { count: city?.remote ? 0 : 1, rawCount: city?.remote ? 0 : 1, items: [], allNames: new Set(), complete: true }
@@ -353,9 +353,7 @@ function findingFor(kind, city, light, view, now) {
   if (kind === 'detritus')
     return view.count ? { n: view.count, seen: view.items, raw: view.rawCount } : undefined
   if (kind === 'stashes')
-    return view.count && view.since && now - ms(view.since) >= STASH_IDLE_DAYS * DAY
-      ? { n: view.count, since: ms(view.since) }
-      : undefined
+    return view.count ? { n: view.count, since: ms(view.since) } : undefined
   if (['fading', 'misted'].includes(light.stage))
     return {
       n: light.days,
@@ -472,7 +470,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
       if (e?.done) continue
       // Prune kept items that have since left the repository or advisories.
       if (Array.isArray(waived[id]) && ITEM_KINDS.has(kind)) {
-        const rawView = errandView(kind, city, null, signal)
+        const rawView = errandView(kind, city, null, signal, now)
         if (rawView.complete || rawView.rawCount === 0) {
           const next = waived[id].filter((name) => rawView.allNames.has(name))
           if (next.length !== waived[id].length) {
@@ -483,7 +481,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
         }
       }
       const kept = keptOf(game, id)
-      const view = errandView(kind, city, kept, signal)
+      const view = errandView(kind, city, kept, signal, now)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
       if (e) {
         const removed = removedCount(e, view)
@@ -577,7 +575,7 @@ export function errandCheck(game, id, survey, projects, viewer, now = Date.now()
     ? lights(game, survey, new Map([[e.project, project]]), household(projects, viewer), now).get(e.project)
     : null
   const kept = keptOf(game, id)
-  const view = errandView(e.kind, city, kept, signal)
+  const view = errandView(e.kind, city, kept, signal, now)
   const removed = removedCount(e, view)
   const ready = !!light && light.rhythm !== 'resting' && finished(e, city, light, view, removed)
   const { items, extra } = evidenceItems(e.kind, city, now, kept, signal)

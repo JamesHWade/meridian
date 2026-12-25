@@ -346,3 +346,13 @@ test('keeping every listed item leaves the unlisted ones outstanding', () => {
     assert.equal(r.game.errands[id].left, left, kind)
   }
 })
+
+test('a recent stash can stay once the forgotten one is gone', () => {
+  const stash = (days) => ({ at: sec(days), ref: `stash@{${days}}`, subject: 'work' })
+  const r = makeRealm({ alpha: baseCity({ stashes: { count: 2, since: sec(30), items: [stash(30), stash(1)] } }) })
+  r.look()
+  const id = errandId('alpha', 'stashes')
+  assert.equal(r.game.errands[id].left, 1)
+  r.survey.cities.alpha.stashes = { count: 1, since: sec(1), items: [stash(1)] }
+  assert.equal(r.look().cleared.length, 1)
+})

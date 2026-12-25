@@ -307,6 +307,17 @@ export function itemName(kind, key) {
   return key
 }
 
+const STASH_IDLE = 14 * DAY
+
+// Recent stashes are work in progress. The survey lists the oldest first.
+export function oldStashes(city, now = Date.now()) {
+  const { count: total = 0, since = 0, items = [] } = city?.stashes || {}
+  const old = (at) => !!at && now - at * 1000 >= STASH_IDLE
+  if (!total || !old(since)) return { count: 0, since: 0, items: [] }
+  const recent = items.filter((s) => !old(s.at)).length
+  return { count: Math.max(1, total - recent), since, items: items.filter((s) => old(s.at)) }
+}
+
 export function detritusEntries(city) {
   const d = city?.detritus
   if (!d) return []
@@ -405,7 +416,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
     }
   }
   if (kind === 'stashes') {
-    const raw = city.stashes?.items || []
+    const { count: total, items: raw } = oldStashes(city, now)
     if (!raw.length)
       return { items: [{ key: '', text: 'Old Git stashes waiting in git stash list' }], extra: 0 }
     return {
@@ -413,7 +424,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
         key: '',
         text: `${s.ref} · ${ago(s.at * 1000, now)} · ${s.subject}`,
       })),
-      extra: Math.max(0, (city.stashes?.count || 0) - raw.length),
+      extra: Math.max(0, total - Math.min(raw.length, MAX_SHOWN)),
     }
   }
   if (kind === 'conflicts') {

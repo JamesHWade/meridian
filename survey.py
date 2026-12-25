@@ -34,7 +34,7 @@ MAX_LISTED = 12
 MAX_TRACKED = 200
 MAX_STAT = 400
 MAX_CONFLICT_SCAN = 400
-MAX_CONFLICT_BYTES = 256 * 1024
+MAX_CONFLICT_BYTES = 8 * 1024 * 1024
 WORKERS = 8
 
 # Tickets under .scratch already appear in the game as tasks.
@@ -308,7 +308,8 @@ def _stashes(path: Path) -> dict[str, Any]:
                 "subject": parts[2][:120],
             }
         )
-    since = min((item["at"] for item in items), default=0)
+    items.sort(key=lambda item: item["at"])  # The oldest matter most.
+    since = items[0]["at"] if items else 0
     return {"count": len(items), "since": since, "items": items[:MAX_LISTED]}
 
 
@@ -425,13 +426,14 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
         try:
             if not target.is_file() or target.is_symlink():
                 continue
-            if target.stat().st_size > MAX_CONFLICT_BYTES:
-                continue
-            sample = target.read_bytes()
+            with target.open("rb") as handle:
+                head = handle.read(4096)
+                if b"\x00" in head:
+                    continue
+                sample = head + handle.read(MAX_CONFLICT_BYTES)
+                unread = unread or bool(handle.read(1))
         except OSError:
             unread = True
-            continue
-        if b"\x00" in sample[:4096]:
             continue
         if b"\n<<<<<<< " in b"\n" + sample and b"\n=======\n" in sample and b"\n>>>>>>> " in sample:
             marked.append(name)

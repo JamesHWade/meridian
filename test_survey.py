@@ -291,3 +291,12 @@ def test_a_conflict_scan_that_stops_early_is_not_an_all_clear(city: Path, monkey
     assert survey._conflicts(city, ["z.txt"])["count"] == 1
     monkeypatch.setattr(survey, "MAX_CONFLICT_SCAN", 1)
     assert survey._conflicts(city, ["a.txt", "z.txt"]) is None
+
+
+def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) -> None:
+    text = "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n" + "x\n" * 200_000
+    (city / "big.txt").write_text(text, encoding="utf-8")
+    assert survey._conflicts(city, ["big.txt"])["count"] == 1
+    monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
+    (city / "big.txt").write_text("x\n" * 5000, encoding="utf-8")
+    assert survey._conflicts(city, ["big.txt"]) is None
