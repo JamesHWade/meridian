@@ -68,7 +68,9 @@ _SECRET_EXACT = frozenset(
     }
 )
 _SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
-_SECRET_SAFE_HINTS = ("example", "sample", "template", "fixture", "fixtures", "test", "tests", "mock")
+_SECRET_SAFE_HINTS = frozenset(
+    "example examples sample samples template templates fixture fixtures test tests testing testdata mock mocks".split()
+)
 
 
 def _config(path: Path) -> tuple[str, bool]:
@@ -330,7 +332,8 @@ def _is_junk(name: str) -> bool:
 
 def _is_secret_filename(name: str) -> bool:
     parts = [part.lower() for part in Path(name).parts]
-    if any(hint in part for part in parts for hint in _SECRET_SAFE_HINTS):
+    # Whole words only: "latest" is not a test.
+    if any(word in _SECRET_SAFE_HINTS for part in parts for word in re.split(r"[^a-z0-9]+", part)):
         return False
     low_name = parts[-1] if parts else ""
     if low_name in _SECRET_EXACT:

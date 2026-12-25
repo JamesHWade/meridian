@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -162,7 +163,10 @@ _PUBLIC_CRAN = (
     "https://packagemanager.posit.co/",
     "https://packagemanager.rstudio.com/",
 )
-_INDEX_OPTION_RE = re.compile(r"^\s*(?:-i|--index-url|--extra-index-url|-f|--find-links)[\s=]+(\S+)")
+# Options in a requirements file that say nothing about where packages come from.
+_REQ_PLAIN_OPTIONS = frozenset(
+    {"-e", "--editable", "--pre", "--no-binary", "--only-binary", "--prefer-binary", "--require-hashes", "--use-feature"}
+)
 
 
 def _public_toml_source(source: Any, manifest: str) -> bool:
@@ -202,12 +206,57 @@ def _parse_toml_lock(
     return deps
 
 
-def _parse_requirements(text: str, manifest: str) -> list[dict[str, str]]:
-    indexes = [m.group(1) for m in map(_INDEX_OPTION_RE.match, text.splitlines()) if m]
-    if any(not url.startswith(_PUBLIC_PYPI) for url in indexes):
-        return []  # Any pin here could name a private package.
+def _requirement_lines(text: str) -> list[str]:
+    return text.replace("\r\n", "\n").replace("\\\n", " ").splitlines()
+
+
+def _only_public_indexes(text: str, folder: Path, root: Path, seen: set[Path]) -> bool:
+    """Whether every package here must come from PyPI. Anything unfamiliar is a no."""
+
+    for raw in _requirement_lines(text):
+        line = re.sub(r"(^|\s)#.*$", "", raw).strip()
+        if not line.startswith("-"):
+            continue
+        try:
+            words = shlex.split(line)
+        except ValueError:
+            return False
+        while words:
+            option = words.pop(0)
+            if option.startswith("--"):
+                option, equals, value = option.partition("=")
+            else:
+                option, equals, value = option[:2], option[2:], option[2:].removeprefix("=")
+            if option in _REQ_PLAIN_OPTIONS:
+                while words and not words[0].startswith("-"):
+                    words.pop(0)
+                continue
+            if not equals:
+                value = words.pop(0) if words else ""
+            if option in ("-i", "--index-url", "--extra-index-url", "-f", "--find-links"):
+                if not value.startswith(_PUBLIC_PYPI):
+                    return False
+            elif option in ("-r", "--requirement", "-c", "--constraint"):
+                # Pip applies an included file's indexes to every package.
+                target = (folder / value).resolve()
+                if target in seen:
+                    continue
+                seen.add(target)
+                included = _read_text(target, MAX_LOCKFILE_BYTES) if target.is_relative_to(root) else None
+                if included is None or not _only_public_indexes(included, target.parent, root, seen):
+                    return False
+            else:
+                return False
+    return True
+
+
+def _parse_requirements(text: str, manifest: str, root: Path) -> list[dict[str, str]]:
+    root = root.resolve()
+    if not _only_public_indexes(text, root, root, {root / manifest}):
+        # Any pin here could name a private package, so none is looked up.
+        raise ValueError("This file may use a private index")
     deps: list[dict[str, str]] = []
-    for raw in text.splitlines():
+    for raw in _requirement_lines(text):
         line = raw.split("#", 1)[0].strip()
         if not line or line.startswith("-"):
             continue
@@ -310,12 +359,12 @@ def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 _LOCKFILE_PARSERS = (
-    ("uv.lock", lambda text: _parse_toml_lock(text, "PyPI", "uv.lock")),
-    ("poetry.lock", lambda text: _parse_toml_lock(text, "PyPI", "poetry.lock")),
-    ("requirements.txt", lambda text: _parse_requirements(text, "requirements.txt")),
-    ("package-lock.json", lambda text: _parse_package_lock(text, "package-lock.json")),
-    ("Cargo.lock", lambda text: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
-    ("renv.lock", lambda text: _parse_renv_lock(text, "renv.lock")),
+    ("uv.lock", lambda text, _: _parse_toml_lock(text, "PyPI", "uv.lock")),
+    ("poetry.lock", lambda text, _: _parse_toml_lock(text, "PyPI", "poetry.lock")),
+    ("requirements.txt", lambda text, root: _parse_requirements(text, "requirements.txt", root)),
+    ("package-lock.json", lambda text, _: _parse_package_lock(text, "package-lock.json")),
+    ("Cargo.lock", lambda text, _: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
+    ("renv.lock", lambda text, _: _parse_renv_lock(text, "renv.lock")),
 )
 
 
@@ -344,7 +393,7 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
         digest.update(text.encode("utf-8", errors="ignore"))
         digest.update(b"\0")
         try:
-            found = parser(text)
+            found = parser(text, root)
         except ValueError:
             unread = True
             continue

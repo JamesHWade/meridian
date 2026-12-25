@@ -640,3 +640,40 @@ def test_conflicting_pull_requests_are_not_missed() -> None:
     waiting = {"openPrs": [pull(2, "UNKNOWN")]}
     assert _long_lists(waiting)[0]["stalePrs"] is None
     assert _long_lists(waiting, {"stalePrs": [{"number": 2}]})[0]["stalePrs"] == [{"number": 2}]
+
+
+def test_requirements_are_listed_only_when_every_index_is_public(tmp_path: Path) -> None:
+    def names(text: str) -> list[str]:
+        (tmp_path / "requirements.txt").write_text(text, encoding="utf-8")
+        return [dep["name"] for dep in lockfiles.read_lockfiles(tmp_path)["dependencies"]]
+
+    private = "https://pypi.corp.example/simple"
+    for option in (
+        f"-i{private}",
+        f"-i {private}",
+        f"--index-url={private}",
+        f"--extra-index-url \\\n  {private}",
+        f"--index-url https://pypi.org/simple --extra-index-url {private}",
+        f"--extra-index {private}",  # Pip accepts shortened names.
+        "-f./wheels",
+        "--no-index",
+        "-r missing.txt",
+        "-r ../outside.txt",
+    ):
+        assert names(f"{option}\nkit==1.0.0\n") == [], option
+
+    (tmp_path / "base.txt").write_text("-r requirements.txt\nms==1.0\n", encoding="utf-8")
+    text = """# -i https://example.com
+--index-url https://pypi.org/simple/  # public
+--no-binary :all: --pre
+-r base.txt
+-e .
+requests==2.31.0 \\
+    --hash=sha256:abc
+"""
+    assert names(text) == ["requests"]
+    (tmp_path / "base.txt").write_text(f"-i{private}\n", encoding="utf-8")
+    assert names(text) == []
+    # Not looking is no proof that a known vulnerability is gone.
+    known = {"fingerprint": "old", "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=known, http=None, now=100) == known

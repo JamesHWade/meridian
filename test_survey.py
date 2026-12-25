@@ -302,6 +302,13 @@ def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) 
     assert survey._conflicts(city, ["big.txt"]) is None
 
 
+def test_only_whole_words_mark_a_secret_as_a_sample() -> None:
+    for name in ("latest/credentials.json", "latest/.env", "contest.pem", "app/.env.production"):
+        assert survey._is_secret_filename(name), name
+    for name in ("tests/key.pem", "src/__tests__/.env", ".env.example", "test_server.key", "examples/.env"):
+        assert not survey._is_secret_filename(name), name
+
+
 def test_a_conflict_that_can_no_longer_be_read_is_not_forgotten(city: Path, monkeypatch) -> None:
     monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
     surveyor = survey.Surveyor(city.parent)
