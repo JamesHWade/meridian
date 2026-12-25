@@ -20,7 +20,7 @@ MAX_DEPS_PER_REPO = 5000
 DRIFT_SECONDS = 24 * 3600
 
 _REQ_LINE_RE = re.compile(
-    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([A-Za-z0-9][A-Za-z0-9._+-]*)"
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*\(?\s*={2,3}\s*([A-Za-z0-9][A-Za-z0-9._+!-]*)"
 )
 _DESC_FIELD_RE = re.compile(r"^([A-Za-z][A-Za-z0-9._-]*)\s*:\s*(.*)$")
 

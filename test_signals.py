@@ -678,6 +678,9 @@ requests==2.31.0 \\
     assert lockfiles.read_lockfiles(tmp_path)["fingerprint"] != before["fingerprint"]
     (tmp_path / "base.txt").write_text(f"-i{private}\n", encoding="utf-8")
     assert names(text) == []
+    pins = "requests[socks,use_chardet_on_py3] == 2.0.0\nrich [jupyter]===13.0\nms (==1.0)\nflask>=2\n"
+    assert names(pins) == ["requests", "rich", "ms"]
+    (tmp_path / "requirements.txt").write_text(text, encoding="utf-8")
     # Not looking is no proof that a known vulnerability is gone.
     known = {"fingerprint": "old", "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
     assert signals.fetch_osv_for_checkout(tmp_path, previous=known, http=None, now=100) == known
