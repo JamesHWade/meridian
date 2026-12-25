@@ -149,6 +149,7 @@ const ms = (seconds) => seconds * 1000
 
 function hasSource(kind, city, signal) {
   if (kind === 'detritus') return !!city?.detritus && !city.error
+  if (kind === 'conflicts') return !!city?.conflicts && !city.error
   if (LOCAL_KINDS.has(kind)) return !!city && !city.error
   // A source that failed to answer is null, which is not the same as "none left".
   if (kind === 'cve') return Array.isArray(signal?.github?.alerts) || Array.isArray(signal?.osv?.vulns)
@@ -222,32 +223,37 @@ function errandView(kind, city, kept, signal = null) {
   }
   if (kind === 'detritus') {
     const list = detritusEntries(city)
+    const unlisted = Math.max(0, (city?.detritus?.count || 0) - list.length)
     const allNames = new Set(list.map((x) => x.key))
     const open = kept ? list.filter((x) => !kept.has(x.key)) : list
     return {
-      count: open.length,
-      rawCount: list.length,
+      count: open.length + unlisted,
+      rawCount: list.length + unlisted,
       since: 0,
       items: open.map((x) => x.key),
       allNames,
-      complete: true,
+      complete: !unlisted,
     }
   }
   if (kind === 'cve') {
     const list = mergedVulns(signal)
+    // GitHub and OSV.dev list the first alerts and count the rest.
+    const rest = (total, listed) => Math.max(0, (total || 0) - (listed?.length || 0))
+    const unlisted =
+      rest(signal?.github?.alertsTotal, signal?.github?.alerts) + rest(signal?.osv?.total, signal?.osv?.vulns)
     const allNames = new Set(list.map((v) => v.key))
     const open = kept ? list.filter((v) => !kept.has(v.key)) : list
     const critical = open.some((v) => v.severity === 'CRITICAL')
     const high = open.some((v) => v.severity === 'HIGH')
     return {
-      count: open.length,
-      rawCount: list.length,
+      count: open.length + unlisted,
+      rawCount: list.length + unlisted,
       critical,
       high,
       since: 0,
       items: open.map((v) => v.key),
       allNames,
-      complete: true,
+      complete: !unlisted,
     }
   }
   if (kind === 'secret') {

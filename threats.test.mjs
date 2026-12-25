@@ -330,3 +330,19 @@ test('items left alone are named for a person, not by their saved key', () => {
   assert.ok(labels[0].endsWith('· .DS_Store'))
   assert.ok(labels[1].endsWith('· CVE-1 in urllib3'))
 })
+
+test('keeping every listed item leaves the unlisted ones outstanding', () => {
+  const alert = { id: 'CVE-1', cve: 'CVE-1', severity: 'HIGH', package: 'a' }
+  const signals = { cities: { alpha: { github: { alerts: [alert], alertsTotal: 3 } } }, outreach: {} }
+  const r = makeRealm({ alpha: baseCity({ detritus: { count: 5, files: ['.DS_Store'] } }) }, signals)
+  r.look()
+  for (const [kind, key, left] of [
+    ['cve', 'CVE-1:a', 2],
+    ['detritus', 'junk:.DS_Store', 4],
+  ]) {
+    const id = errandId('alpha', kind)
+    keepItems(r.game, id, [key], r.survey, r.projects, 'me', NOW, signals)
+    assert.ok(r.game.errands[id] && !r.game.errands[id].done, kind)
+    assert.equal(r.game.errands[id].left, left, kind)
+  }
+})

@@ -284,3 +284,10 @@ def test_unlisted_file_sizes_leave_detritus_unknown(city: Path, monkeypatch) -> 
 def test_a_checkout_without_commits_can_be_surveyed(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     assert survey.inspect(tmp_path, NOW)["detritus"]["count"] == 0
+
+
+def test_a_conflict_scan_that_stops_early_is_not_an_all_clear(city: Path, monkeypatch) -> None:
+    (city / "z.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert survey._conflicts(city, ["z.txt"])["count"] == 1
+    monkeypatch.setattr(survey, "MAX_CONFLICT_SCAN", 1)
+    assert survey._conflicts(city, ["a.txt", "z.txt"]) is None

@@ -33,7 +33,7 @@ LARGE_BLOB_BYTES = 5 * 1024 * 1024
 MAX_LISTED = 12
 MAX_TRACKED = 200
 MAX_STAT = 400
-MAX_CONFLICT_SCAN = 40
+MAX_CONFLICT_SCAN = 400
 MAX_CONFLICT_BYTES = 256 * 1024
 WORKERS = 8
 
@@ -352,7 +352,7 @@ def _prunable_worktrees(path: Path) -> list[str]:
             current = ""
         elif not line.strip():
             current = ""
-    return stale[:MAX_LISTED]
+    return stale
 
 
 def _large_blobs(path: Path) -> list[dict[str, Any]]:
@@ -371,7 +371,7 @@ def _large_blobs(path: Path) -> list[dict[str, Any]]:
         if size >= LARGE_BLOB_BYTES:
             large.append({"path": name, "bytes": size})
     large.sort(key=lambda item: item["bytes"], reverse=True)
-    return large[:MAX_LISTED]
+    return large
 
 
 def _detritus(path: Path, tracked: list[str], committed: bool) -> dict[str, Any] | None:
@@ -388,8 +388,8 @@ def _detritus(path: Path, tracked: list[str], committed: bool) -> dict[str, Any]
     return {
         "count": total,
         "files": junk[:MAX_TRACKED],
-        "large": large,
-        "worktrees": worktrees,
+        "large": large[:MAX_LISTED],
+        "worktrees": worktrees[:MAX_LISTED],
         "drift": drift,
     }
 
@@ -399,7 +399,9 @@ def _secrets(tracked: list[str]) -> dict[str, Any]:
     return {"count": len(flagged), "files": flagged[:MAX_LISTED]}
 
 
-def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
+def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
+    """Unfinished merges and conflict markers, or None when files went unread."""
+
     state = ""
     git_dir = Path(_git(path, "rev-parse", "--git-dir").strip())
     try:
@@ -415,6 +417,7 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
         raise SurveyError("Could not read this checkout") from exc
 
     marked: list[str] = []
+    unread = len(loose) > MAX_CONFLICT_SCAN
     for name in loose[:MAX_CONFLICT_SCAN]:
         if name.endswith("/"):
             continue
@@ -426,11 +429,14 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
                 continue
             sample = target.read_bytes()
         except OSError:
+            unread = True
             continue
         if b"\x00" in sample[:4096]:
             continue
         if b"\n<<<<<<< " in b"\n" + sample and b"\n=======\n" in sample and b"\n>>>>>>> " in sample:
             marked.append(name)
+    if unread and not marked and not state:
+        return None
     return {
         "count": len(marked) + (1 if state and not marked else 0),
         "state": state,

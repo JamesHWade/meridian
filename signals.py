@@ -40,6 +40,7 @@ GH_BATCH_SIZE = 8
 GH_TTL = 3600
 COMMUNITY_TTL = 24 * 3600
 OSV_TTL = 6 * 3600
+OSV_BATCH = 1000  # The most queries OSV.dev takes at once.
 PACKAGE_TTL = 24 * 3600
 OUTREACH_TTL = 4 * 3600
 STALE_PR_DAYS = 21
@@ -613,14 +614,19 @@ def fetch_osv_for_checkout(
         }
         for d in deps
     ]
-    status, data = _http_json(
-        http,
-        "https://api.osv.dev/v1/querybatch",
-        method="POST",
-        payload={"queries": queries},
-    )
-    results = data.get("results") if isinstance(data, Mapping) else None
-    if status != 200 or not isinstance(results, list) or len(results) != len(deps):
+    results: list[Any] = []
+    for start in range(0, len(queries), OSV_BATCH):
+        status, data = _http_json(
+            http,
+            "https://api.osv.dev/v1/querybatch",
+            method="POST",
+            payload={"queries": queries[start : start + OSV_BATCH]},
+        )
+        batch = data.get("results") if isinstance(data, Mapping) else None
+        if status != 200 or not isinstance(batch, list):
+            break
+        results += batch
+    if len(results) != len(deps):
         # Keep the last real answer. With none, the advisories are unknown, not zero.
         if previous and not previous.get("error"):
             return dict(previous)
@@ -672,6 +678,7 @@ def fetch_osv_for_checkout(
         "fingerprint": locked["fingerprint"],
         "files": locked["files"],
         "vulns": vulns[:30],
+        "total": len(vulns),
         "checkedAt": int(ts),
     }
 
