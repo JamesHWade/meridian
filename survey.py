@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 if __package__:
-    from . import roadmap
+    from . import lockfiles, roadmap
     from .gitread import GitError as SurveyError
     from .gitread import git as _git
 else:
+    import lockfiles
     import roadmap
     from gitread import GitError as SurveyError
     from gitread import git as _git
@@ -27,13 +28,46 @@ else:
 DAY = 86400
 WEEKS = 12
 IDLE_DAYS = 30
+STASH_DAYS = 14
+LARGE_BLOB_BYTES = 5 * 1024 * 1024
 MAX_LISTED = 12
 MAX_TRACKED = 200
 MAX_STAT = 400
+MAX_CONFLICT_SCAN = 40
+MAX_CONFLICT_BYTES = 256 * 1024
 WORKERS = 8
 
 # Tickets under .scratch already appear in the game as tasks.
 _IGNORED = (".scratch/", ".DS_Store")
+
+_JUNK_NAMES = frozenset(
+    {
+        ".ds_store",
+        "thumbs.db",
+        "desktop.ini",
+        ".rhistory",
+        ".rdata",
+        ".rprofile.swp",
+    }
+)
+_JUNK_SUFFIXES = (".pyc", ".pyo", ".swp", ".swo")
+_JUNK_PARTS = frozenset({"__pycache__", ".ipynb_checkpoints", ".rproj.user"})
+_SECRET_EXACT = frozenset(
+    {
+        ".env",
+        ".env.local",
+        ".env.production",
+        ".env.development",
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "credentials.json",
+        "secrets.json",
+    }
+)
+_SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+_SECRET_SAFE_HINTS = ("example", "sample", "template", "fixture", "fixtures", "test", "tests", "mock")
 
 
 def _config(path: Path) -> tuple[str, bool]:
@@ -258,6 +292,197 @@ def _roadmap(path: Path, loose: list[str]) -> dict[str, Any] | None:
     return {**found, "at": at, "draft": draft}
 
 
+def _stashes(path: Path) -> dict[str, Any]:
+    """Read-only list of Git stashes and their timestamps."""
+
+    try:
+        raw = _git(path, "stash", "list", "--format=%ct%x09%gd%x09%gs")
+    except SurveyError:
+        return {"count": 0, "since": 0, "items": []}
+    items: list[dict[str, Any]] = []
+    for line in raw.splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) != 3 or not parts[0].isdigit():
+            continue
+        items.append(
+            {
+                "at": int(parts[0]),
+                "ref": parts[1],
+                "subject": parts[2][:120],
+            }
+        )
+    since = min((item["at"] for item in items), default=0)
+    return {"count": len(items), "since": since, "items": items[:MAX_LISTED]}
+
+
+def _tracked_files(path: Path) -> list[str]:
+    try:
+        raw = _git(path, "ls-files", "-z")
+    except SurveyError:
+        return []
+    return [name for name in raw.split("\0") if name]
+
+
+def _is_junk(name: str) -> bool:
+    parts = Path(name).parts
+    low_name = Path(name).name.lower()
+    if low_name in _JUNK_NAMES or low_name.endswith(_JUNK_SUFFIXES):
+        return True
+    return any(part.lower() in _JUNK_PARTS for part in parts[:-1])
+
+
+def _is_secret_filename(name: str) -> bool:
+    parts = [part.lower() for part in Path(name).parts]
+    if any(hint in part for part in parts for hint in _SECRET_SAFE_HINTS):
+        return False
+    low_name = parts[-1] if parts else ""
+    if low_name in _SECRET_EXACT:
+        return True
+    if low_name.startswith(".env.") and not low_name.endswith(
+        (".example", ".sample", ".template", ".dist")
+    ):
+        return True
+    return low_name.endswith(_SECRET_SUFFIXES)
+
+
+def _prunable_worktrees(path: Path) -> list[str]:
+    try:
+        raw = _git(path, "worktree", "list", "--porcelain")
+    except SurveyError:
+        return []
+    stale: list[str] = []
+    current = ""
+    for line in raw.splitlines():
+        if line.startswith("worktree "):
+            current = line[9:].strip()
+        elif line.startswith("prunable") and current:
+            stale.append(Path(current).name or current)
+            current = ""
+        elif not line.strip():
+            current = ""
+    return stale[:MAX_LISTED]
+
+
+def _large_blobs(path: Path) -> list[dict[str, Any]]:
+    try:
+        raw = _git(path, "ls-tree", "-r", "-l", "-z", "HEAD")
+    except SurveyError:
+        return []
+    large: list[dict[str, Any]] = []
+    for entry in raw.split("\0"):
+        if not entry:
+            continue
+        meta, _, name = entry.partition("\t")
+        if not name:
+            continue
+        cols = meta.split()
+        if len(cols) < 4 or not cols[3].isdigit():
+            continue
+        size = int(cols[3])
+        if size >= LARGE_BLOB_BYTES:
+            large.append({"path": name, "bytes": size})
+    large.sort(key=lambda item: item["bytes"], reverse=True)
+    return large[:MAX_LISTED]
+
+
+def _detritus(path: Path, tracked: list[str]) -> dict[str, Any]:
+    junk = sorted(name for name in tracked if _is_junk(name))
+    large = _large_blobs(path)
+    worktrees = _prunable_worktrees(path)
+    drift = lockfiles.lockfile_drift(path)
+    total = len(junk) + len(large) + len(worktrees) + len(drift)
+    return {
+        "count": total,
+        "files": junk[:MAX_TRACKED],
+        "large": large,
+        "worktrees": worktrees,
+        "drift": drift,
+    }
+
+
+def _secrets(tracked: list[str]) -> dict[str, Any]:
+    flagged = sorted(name for name in tracked if _is_secret_filename(name))
+    return {"count": len(flagged), "files": flagged[:MAX_LISTED]}
+
+
+def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
+    state = ""
+    try:
+        git_dir = Path(_git(path, "rev-parse", "--git-dir").strip())
+        if not git_dir.is_absolute():
+            git_dir = path / git_dir
+        if (git_dir / "MERGE_HEAD").exists():
+            state = "merge"
+        elif (git_dir / "REBASE_HEAD").exists() or (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists():
+            state = "rebase"
+        elif (git_dir / "CHERRY_PICK_HEAD").exists():
+            state = "cherry-pick"
+    except (SurveyError, OSError):
+        pass
+
+    marked: list[str] = []
+    for name in loose[:MAX_CONFLICT_SCAN]:
+        if name.endswith("/"):
+            continue
+        target = path / name
+        try:
+            if not target.is_file() or target.is_symlink():
+                continue
+            if target.stat().st_size > MAX_CONFLICT_BYTES:
+                continue
+            sample = target.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in sample[:4096]:
+            continue
+        if b"\n<<<<<<< " in b"\n" + sample and b"\n=======\n" in sample and b"\n>>>>>>> " in sample:
+            marked.append(name)
+    return {
+        "count": len(marked) + (1 if state and not marked else 0),
+        "state": state,
+        "files": marked[:MAX_LISTED],
+    }
+
+
+def _coauthors(path: Path, email: str) -> int:
+    try:
+        raw = _git(path, "log", "-n", "200", "--format=%ae%n%(trailers:key=Co-authored-by,valueonly)")
+    except SurveyError:
+        return 0
+    others: set[str] = set()
+    for line in raw.splitlines():
+        low = line.strip().lower()
+        if not low:
+            continue
+        if "<" in low and ">" in low:
+            low = low.split("<", 1)[1].split(">", 1)[0].strip()
+        if "@" not in low or low == email or "noreply.github.com" in low and email and email.split("@")[0] in low:
+            continue
+        if "bot]" in low or low.endswith("[bot]@users.noreply.github.com"):
+            continue
+        others.add(low)
+    return len(others)
+
+
+def _hygiene(path: Path, tracked: list[str], email: str) -> dict[str, Any]:
+    root_names = {Path(name).name.lower() for name in tracked if "/" not in name}
+    all_low = {name.lower() for name in tracked}
+    packages = lockfiles.detect_packages(path)
+    locks = lockfiles.read_lockfiles(path)
+    return {
+        "readme": any(n.startswith("readme") for n in root_names),
+        "license": any(n.startswith(("license", "copying")) for n in root_names),
+        "gitignore": ".gitignore" in root_names,
+        "contributing": any(
+            name.endswith("contributing.md") for name in all_low
+        ),
+        "packages": packages,
+        "lockfiles": locks["files"],
+        "coauthors": _coauthors(path, email),
+        "posts": lockfiles.detect_blog_posts(path, limit=4),
+    }
+
+
 def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
     """Describe one checkout."""
 
@@ -269,6 +494,7 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
     names = {b["name"] for b in branches}
     current = head.get("branch.head", "")
     behind = next((b["behind"] for b in branches if b["name"] == current), 0)
+    tracked = _tracked_files(path)
     return {
         **_history(path, email, now),
         "branch": "" if current == "(detached)" else current,
@@ -283,6 +509,11 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
         },
         "unsent": _unsent(path, branches),
         "idle": _idle(path, branches, _default_branch(path, names), now),
+        "stashes": _stashes(path),
+        "detritus": _detritus(path, tracked),
+        "secrets": _secrets(tracked),
+        "conflicts": _conflicts(path, files),
+        "hygiene": _hygiene(path, tracked, email),
         "roadmap": _roadmap(path, files),
     }
 

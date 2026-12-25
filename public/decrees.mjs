@@ -44,6 +44,20 @@ export const decrees = {
     rule: 'Finish all three planned orders for 60 extra gold.',
     short: 'full plan +60',
   },
+  bulwark: {
+    name: 'Hold the Walls',
+    icon: 'shield',
+    advisor: 'architect',
+    rule: 'Clearing CVEs, secrets, broken CI, CRAN checks or conflicts earns 25 extra gold.',
+    short: 'defenses +25',
+  },
+  gates: {
+    name: 'Open the Gates',
+    icon: 'globe',
+    advisor: 'courier',
+    rule: 'Community milestones and logged dispatches earn 10 extra gold.',
+    short: 'diplomacy +10',
+  },
 }
 
 export function decree(game) {
@@ -55,6 +69,7 @@ export function decreeBonus(game, t, wins) {
   const id = decree(game)?.id
   if (id === 'lamps') return t.kind === 'quiet' ? t.bounty : 0
   if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? 15 : 0
+  if (id === 'bulwark') return t.source === 'errand' && t.defense ? 25 : 0
   if (id === 'roads') return t.unlocks?.length ? 20 : 0
   if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : 15
   if (id === 'focus') {
@@ -66,14 +81,19 @@ export function decreeBonus(game, t, wins) {
 
 // The fox reads the realm and puts its favorite first. The previous decree
 // drops down the list, so two turns rarely feel the same.
-export function counsel(game, { misted = 0, errands = 0, roads = 0, busiest = '' } = {}) {
+export function counsel(
+  game,
+  { misted = 0, errands = 0, roads = 0, busiest = '', threats = 0, publicCities = 0 } = {},
+) {
   const views = [
+    ['bulwark', threats ? 8 + threats * 3 : 0, threats],
     ['lamps', misted * 4, misted],
     ['harbor', errands * 2, errands],
     ['roads', Math.min(6, roads) * 2, roads],
     ['tour', 7, busiest],
     ['focus', 6],
     ['wager', 5],
+    ['gates', publicCities ? 4 : 0, publicCities],
   ]
   const last = game.decree?.turn === game.turn - 1 ? game.decree.id : ''
   return views

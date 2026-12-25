@@ -141,6 +141,23 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.ambience = game.ambience !== false
   game.music = game.music !== false
   game.chatter = game.chatter !== false
+  game.peril = game.peril === 'cozy' ? 'cozy' : 'standard'
+  if (game.milestones && typeof game.milestones === 'object' && !Array.isArray(game.milestones)) {
+    const clean = {}
+    for (const [k, v] of Object.entries(game.milestones)) {
+      if (typeof k === 'string' && k && Number.isFinite(v)) clean[k] = v
+    }
+    game.milestones = clean
+  } else if ('milestones' in game) {
+    delete game.milestones
+  }
+  if (Array.isArray(game.dispatches)) {
+    game.dispatches = game.dispatches
+      .filter((d) => d && typeof d.title === 'string' && d.title.trim())
+      .slice(0, 60)
+  } else if ('dispatches' in game) {
+    delete game.dispatches
+  }
   game.talk = tidyTalk(game.talk)
   if (!game.talk) delete game.talk
   const cities = tidyCities(game.cities)
@@ -367,26 +384,35 @@ export function build(game, index, ground = '') {
 }
 
 // Lit cities send tribute when a turn ends. Mist stops the caravans but takes
-// nothing away. A turn with nothing finished in it has nothing to celebrate.
-// The caravans travel once a day, so ending turns faster brings no more gold.
-export function tribute(game, lights, now = Date.now()) {
+// nothing away. In standard peril mode, a besieged or raided city also halts
+// tribute until defended, and a strained city sends half. A turn with nothing
+// finished in it has nothing to celebrate. The caravans travel once a day, so
+// ending turns faster brings no more gold.
+export function tribute(game, lights, now = Date.now(), postures = null) {
+  const cozy = game.peril === 'cozy'
   const cities = game.pins
     .flat()
     .filter((id) => id && lights?.has(id))
     .map((id) => {
       const { stage } = lights.get(id)
+      const posture = cozy ? 'calm' : postures?.get(id)?.state || 'calm'
       const full = 2 + Math.min(10, level(game, id))
-      return { id, stage, gold: stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0 }
+      let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
+      if (posture === 'besieged' || posture === 'raided') gold = 0
+      else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
+      return { id, stage, posture, gold }
     })
   const awake = cities.filter((c) => c.stage !== 'resting')
-  const radiant = awake.length >= 6 && awake.every((c) => c.stage === 'lit')
+  const radiant =
+    awake.length >= 6 &&
+    awake.every((c) => c.stage === 'lit' && c.posture !== 'besieged' && c.posture !== 'raided')
   const sum = cities.reduce((total, c) => total + c.gold, 0)
   const worked = earned(game).some((e) => e.turn === game.turn)
   const came = game.history.some((e) => e.kind === 'turn' && e.tribute && dayOf(e.time) === dayOf(now))
   const gold = worked && !came ? Math.round(sum * (radiant ? 1.5 : 1)) : 0
   return { cities, radiant, worked, came, gold }
 }
-export function report(game, tasks, lights) {
+export function report(game, tasks, lights, postures = null) {
   const done = game.plan.filter((id) => tasks.get(id)?.status === 'done')
   const carry = game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status))
   const perfect =
@@ -397,11 +423,11 @@ export function report(game, tasks, lights) {
     done,
     carry,
     gold: perfect ? 15 + count(game, 2) * 20 + wager : 0,
-    tribute: tribute(game, lights),
+    tribute: tribute(game, lights, Date.now(), postures),
   }
 }
-export function endTurn(game, tasks, note, lights) {
-  const result = report(game, tasks, lights)
+export function endTurn(game, tasks, note, lights, postures = null) {
+  const result = report(game, tasks, lights, postures)
   const { done, carry } = result
   const gold = result.gold + result.tribute.gold
   game.gold += gold
@@ -512,10 +538,11 @@ export function suggest(game, tasks, limit = 3) {
   // Under these decrees, the matching errands come first.
   if (id === 'lamps') for (const e of errands) e.score -= e.t.kind === 'quiet' ? 100 : 0
   if (id === 'harbor') for (const e of errands) e.score += e.t.kind === 'quiet' ? 100 : 0
+  if (id === 'bulwark') for (const e of errands) e.score -= e.t.defense ? 120 : 0
   const slots = Math.min(
     errands.length,
     limit,
-    Math.max((id === 'lamps' || id === 'harbor' ? 2 : 1) - planned, limit - work.length, 0),
+    Math.max((id === 'lamps' || id === 'harbor' || id === 'bulwark' ? 2 : 1) - planned, limit - work.length, 0),
   )
   const orders = choose(work, limit - slots)
   return [...orders, ...choose(errands, slots)]

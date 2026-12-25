@@ -1,0 +1,428 @@
+"""Pure-stdlib detection of package manifests, lockfiles and local blog sites.
+
+Everything here only reads files on disk.  It never runs package managers,
+never modifies checkouts, and caps file reads so large repositories stay fast.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import tomllib
+from pathlib import Path
+from typing import Any
+
+MAX_MANIFEST_BYTES = 256 * 1024
+MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
+MAX_DEPS_PER_REPO = 400
+DRIFT_SECONDS = 24 * 3600
+
+_REQ_LINE_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([A-Za-z0-9][A-Za-z0-9._+-]*)"
+)
+_DESC_FIELD_RE = re.compile(r"^([A-Za-z][A-Za-z0-9._-]*)\s*:\s*(.*)$")
+
+
+def _read_text(path: Path, limit: int) -> str | None:
+    try:
+        if not path.is_file() or path.is_symlink():
+            return None
+        if path.stat().st_size > limit:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _read_description(path: Path) -> dict[str, str]:
+    text = _read_text(path, MAX_MANIFEST_BYTES)
+    if not text:
+        return {}
+    fields: dict[str, str] = {}
+    current = ""
+    for line in text.splitlines():
+        if line[:1].isspace() and current:
+            fields[current] = (fields[current] + " " + line.strip()).strip()
+            continue
+        match = _DESC_FIELD_RE.match(line)
+        if match:
+            current = match.group(1)
+            fields[current] = match.group(2).strip()
+        else:
+            current = ""
+    return fields
+
+
+def detect_packages(root: Path) -> list[dict[str, Any]]:
+    """Return package registry metadata inferred from root manifest files."""
+
+    found: list[dict[str, Any]] = []
+
+    desc = _read_description(root / "DESCRIPTION")
+    if desc.get("Package") and re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]", desc["Package"]
+    ):
+        found.append(
+            {
+                "ecosystem": "CRAN",
+                "name": desc["Package"],
+                "version": desc.get("Version", ""),
+                "private": False,
+                "manifest": "DESCRIPTION",
+            }
+        )
+
+    pyproject = _read_text(root / "pyproject.toml", MAX_MANIFEST_BYTES)
+    if pyproject:
+        try:
+            data = tomllib.loads(pyproject)
+        except tomllib.TOMLDecodeError:
+            data = {}
+        project = data.get("project") if isinstance(data.get("project"), dict) else {}
+        poetry = (
+            data.get("tool", {}).get("poetry")
+            if isinstance(data.get("tool"), dict)
+            and isinstance(data["tool"].get("poetry"), dict)
+            else {}
+        )
+        name = project.get("name") or poetry.get("name")
+        version = project.get("version") or poetry.get("version") or ""
+        classifiers = project.get("classifiers") or poetry.get("classifiers") or []
+        is_private = isinstance(classifiers, list) and any(
+            isinstance(c, str) and c.startswith("Private ::") for c in classifiers
+        )
+        if isinstance(name, str) and name.strip():
+            found.append(
+                {
+                    "ecosystem": "PyPI",
+                    "name": name.strip(),
+                    "version": str(version) if isinstance(version, str) else "",
+                    "private": is_private,
+                    "manifest": "pyproject.toml",
+                }
+            )
+
+    pkg_json = _read_text(root / "package.json", MAX_MANIFEST_BYTES)
+    if pkg_json:
+        try:
+            data = json.loads(pkg_json)
+        except ValueError:
+            data = {}
+        if isinstance(data, dict):
+            name = data.get("name")
+            if isinstance(name, str) and name.strip():
+                found.append(
+                    {
+                        "ecosystem": "npm",
+                        "name": name.strip(),
+                        "version": str(data.get("version") or ""),
+                        "private": bool(data.get("private")),
+                        "manifest": "package.json",
+                    }
+                )
+
+    cargo = _read_text(root / "Cargo.toml", MAX_MANIFEST_BYTES)
+    if cargo:
+        try:
+            data = tomllib.loads(cargo)
+        except tomllib.TOMLDecodeError:
+            data = {}
+        pkg = data.get("package") if isinstance(data.get("package"), dict) else {}
+        name = pkg.get("name")
+        if isinstance(name, str) and name.strip():
+            found.append(
+                {
+                    "ecosystem": "crates.io",
+                    "name": name.strip(),
+                    "version": str(pkg.get("version") or "")
+                    if isinstance(pkg.get("version"), str)
+                    else "",
+                    "private": pkg.get("publish") is False,
+                    "manifest": "Cargo.toml",
+                }
+            )
+
+    return found
+
+
+def _parse_toml_lock(
+    text: str, ecosystem: str, manifest: str
+) -> list[dict[str, str]]:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return []
+    packages = data.get("package")
+    if not isinstance(packages, list):
+        return []
+    deps: list[dict[str, str]] = []
+    for pkg in packages:
+        if not isinstance(pkg, dict):
+            continue
+        name, version = pkg.get("name"), pkg.get("version")
+        if not (isinstance(name, str) and name and isinstance(version, str) and version):
+            continue
+        # Skip local editable/virtual workspace entries in uv.lock.
+        source = pkg.get("source")
+        if isinstance(source, dict) and any(
+            key in source for key in ("virtual", "editable", "directory", "path")
+        ):
+            continue
+        deps.append(
+            {
+                "ecosystem": ecosystem,
+                "name": name,
+                "version": version,
+                "manifest": manifest,
+            }
+        )
+    return deps
+
+
+def _parse_requirements(text: str, manifest: str) -> list[dict[str, str]]:
+    deps: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        match = _REQ_LINE_RE.match(line)
+        if match:
+            deps.append(
+                {
+                    "ecosystem": "PyPI",
+                    "name": match.group(1),
+                    "version": match.group(2),
+                    "manifest": manifest,
+                }
+            )
+    return deps
+
+
+def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    deps: list[dict[str, str]] = []
+    packages = data.get("packages")
+    if isinstance(packages, dict):
+        for key, entry in packages.items():
+            if not key or not isinstance(entry, dict):
+                continue
+            version = entry.get("version")
+            if not isinstance(version, str) or not version:
+                continue
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                marker = "node_modules/"
+                idx = key.rfind(marker)
+                name = key[idx + len(marker) :] if idx >= 0 else ""
+            if name:
+                deps.append(
+                    {
+                        "ecosystem": "npm",
+                        "name": name,
+                        "version": version,
+                        "manifest": manifest,
+                    }
+                )
+        return deps
+
+    legacy = data.get("dependencies")
+    if isinstance(legacy, dict):
+        for name, entry in legacy.items():
+            if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+                deps.append(
+                    {
+                        "ecosystem": "npm",
+                        "name": name,
+                        "version": entry["version"],
+                        "manifest": manifest,
+                    }
+                )
+    return deps
+
+
+def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    packages = data.get("Packages") if isinstance(data, dict) else None
+    if not isinstance(packages, dict):
+        return []
+    deps: list[dict[str, str]] = []
+    for entry in packages.values():
+        if not isinstance(entry, dict):
+            continue
+        name, version = entry.get("Package"), entry.get("Version")
+        source = str(entry.get("Source") or "").upper()
+        repo = str(entry.get("Repository") or "").upper()
+        if not (isinstance(name, str) and name and isinstance(version, str) and version):
+            continue
+        if source in ("REPOSITORY", "CRAN") or repo == "CRAN":
+            deps.append(
+                {
+                    "ecosystem": "CRAN",
+                    "name": name,
+                    "version": version,
+                    "manifest": manifest,
+                }
+            )
+    return deps
+
+
+_LOCKFILE_PARSERS = (
+    ("uv.lock", lambda text: _parse_toml_lock(text, "PyPI", "uv.lock")),
+    ("poetry.lock", lambda text: _parse_toml_lock(text, "PyPI", "poetry.lock")),
+    ("requirements.txt", lambda text: _parse_requirements(text, "requirements.txt")),
+    ("package-lock.json", lambda text: _parse_package_lock(text, "package-lock.json")),
+    ("Cargo.lock", lambda text: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
+    ("renv.lock", lambda text: _parse_renv_lock(text, "renv.lock")),
+)
+
+
+def read_lockfiles(root: Path) -> dict[str, Any]:
+    """Read supported root lockfiles and return deduplicated dependencies + hash."""
+
+    digest = hashlib.sha256()
+    seen: set[tuple[str, str, str]] = set()
+    deps: list[dict[str, str]] = []
+    files: list[str] = []
+
+    for filename, parser in _LOCKFILE_PARSERS:
+        target = root / filename
+        text = _read_text(target, MAX_LOCKFILE_BYTES)
+        if text is None:
+            continue
+        files.append(filename)
+        digest.update(filename.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(text.encode("utf-8", errors="ignore"))
+        digest.update(b"\0")
+        for dep in parser(text):
+            key = (dep["ecosystem"], dep["name"].lower(), dep["version"])
+            if key in seen:
+                continue
+            seen.add(key)
+            deps.append(dep)
+            if len(deps) >= MAX_DEPS_PER_REPO:
+                break
+        if len(deps) >= MAX_DEPS_PER_REPO:
+            break
+
+    return {
+        "files": files,
+        "fingerprint": digest.hexdigest()[:16] if files else "",
+        "dependencies": deps,
+    }
+
+
+_MANIFEST_LOCKS = (
+    ("pyproject.toml", ("uv.lock", "poetry.lock", "pdm.lock", "Pipfile.lock")),
+    ("package.json", ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock")),
+    ("Cargo.toml", ("Cargo.lock",)),
+)
+
+
+def lockfile_drift(root: Path) -> list[str]:
+    """Return manifest/lockfile pairs where the manifest was edited after the lockfile."""
+
+    drifted: list[str] = []
+    for manifest, locks in _MANIFEST_LOCKS:
+        mpath = root / manifest
+        try:
+            if not mpath.is_file() or mpath.is_symlink():
+                continue
+            mtime = mpath.stat().st_mtime
+        except OSError:
+            continue
+        existing = []
+        for lock in locks:
+            lpath = root / lock
+            try:
+                if lpath.is_file() and not lpath.is_symlink():
+                    existing.append((lock, lpath.stat().st_mtime))
+            except OSError:
+                continue
+        if not existing:
+            continue
+        newest_lock, newest_time = max(existing, key=lambda pair: pair[1])
+        if mtime - newest_time >= DRIFT_SECONDS:
+            drifted.append(f"{manifest} newer than {newest_lock}")
+    return drifted
+
+
+def detect_blog_posts(root: Path, limit: int = 8) -> list[dict[str, Any]]:
+    """Detect recent blog posts in a local Quarto, Hugo, or Jekyll checkout."""
+
+    markers = ("_quarto.yml", "_quarto.yaml", "hugo.toml", "hugo.yaml", "_config.yml")
+    if not any((root / marker).is_file() for marker in markers):
+        return []
+
+    post_dirs = (
+        root / "posts",
+        root / "content" / "posts",
+        root / "content" / "post",
+        root / "_posts",
+        root / "blog",
+    )
+    posts: list[dict[str, Any]] = []
+    for folder in post_dirs:
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_symlink() or entry.name.startswith((".", "_")):
+                continue
+            target = entry
+            if entry.is_dir():
+                for candidate in ("index.qmd", "index.md", "index.Rmd"):
+                    if (entry / candidate).is_file():
+                        target = entry / candidate
+                        break
+                else:
+                    continue
+            elif entry.suffix.lower() not in (".qmd", ".md", ".rmd"):
+                continue
+            text = _read_text(target, 16 * 1024)
+            if not text:
+                continue
+            title = ""
+            date = ""
+            draft = False
+            if text.startswith("---"):
+                front = text.split("---", 2)
+                if len(front) >= 3:
+                    for line in front[1].splitlines():
+                        low = line.strip().lower()
+                        if low.startswith("title:"):
+                            title = line.split(":", 1)[1].strip().strip("\"'")
+                        elif low.startswith("date:"):
+                            date = line.split(":", 1)[1].strip().strip("\"'")
+                        elif low.startswith("draft:") and "true" in low:
+                            draft = True
+            if draft:
+                continue
+            if not title:
+                title = entry.stem.replace("-", " ").replace("_", " ").strip().title()
+            try:
+                mtime = int(target.stat().st_mtime)
+            except OSError:
+                mtime = 0
+            posts.append(
+                {
+                    "title": title[:140],
+                    "date": date[:32],
+                    "path": str(target.relative_to(root)),
+                    "at": mtime,
+                }
+            )
+    posts.sort(key=lambda item: (item["date"], item["at"]), reverse=True)
+    return posts[:limit]

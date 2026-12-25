@@ -100,9 +100,14 @@ export function rank({ game, tasks, projects, now = Date.now() }) {
       score -= t.role === 'ready-for-agent' ? 35 : 0
       score -= checks > 1 && left(t) ? 20 : 0
       score += needsPeople(t) ? 30 : 0
-      // Upkeep pays well, but loose changes and unsent commits are half-made
-      // decisions of the player's. Old branches are safer to hand over.
-      if (t.source === 'errand') score += ['loose', 'unsent'].includes(t.kind) ? 70 : 45
+      // Security sieges and broken CI are great candidates for Morning Dispatch;
+      // loose changes and unsent commits stay lower since they are half-made decisions.
+      if (t.source === 'errand') {
+        if (t.kind === 'cve') score += t.tier >= 4 ? -40 : -15
+        else if (['ci', 'cran', 'conflicts'].includes(t.kind)) score += -10
+        else if (['detritus', 'stashes'].includes(t.kind)) score += 30
+        else score += ['loose', 'unsent'].includes(t.kind) ? 70 : 45
+      }
     }
     // A scout earns the most where nobody has written a finish line.
     if (lane === 'scout')

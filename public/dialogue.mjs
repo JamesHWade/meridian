@@ -283,6 +283,9 @@ export const counsels = {
       : 'A little work everywhere. It makes for better reading.',
   focus: () => 'Pick one city and finish something. Then finish the thing next to it.',
   wager: () => 'Three orders and no more. I’ll hold the medals. I’m good at that part.',
+  bulwark: (n) =>
+    `${n === 1 ? '1 wall is' : n + ' walls are'} taking hits. Patch them first and the mortar pays extra.`,
+  gates: () => 'Open the harbor. A release, a post or a kind reply brings travelers.',
 }
 
 // ---------------------------------------------------------------------------
@@ -327,12 +330,26 @@ const remarks = {
   'errand:beacon': ['dabney', ['Now if the tide takes one, there’s another. I’ll sleep tonight.']],
   'errand:idle': ['dabney', ['Scaffolding’s down. Ashlar has already asked for the planks.', 'So that’s what was behind there!']],
   'errand:behind': ['dabney', ['All caught up. It was mostly weather.']],
+  'errand:cve': ['ashlar', ['Breach sealed. Solid stone again.', 'Wall’s patched. Tell the raiders to try next winter.']],
+  'errand:secret': ['ashlar', ['Gate’s bolted and the locks are changed. Good.', 'Treasury’s shut tight again.']],
+  'errand:ci': ['dabney', ['Bridge is back up! Caravans are moving.', 'Green lights down the whole pier.']],
+  'errand:cran': ['dabney', ['Quarantine flag’s down. Harbor inspectors are smiling.', 'Clean bill of health from the port.']],
+  'errand:conflicts': ['ashlar', ['Two roads, one tidy junction. It’ll hold.']],
+  'errand:prs': ['wren', ['Gate’s clear. The caravans send their thanks.']],
+  'errand:issues': ['wren', ['Word sent back. People remember a prompt reply.']],
+  'errand:detritus': ['dabney', ['Quay’s swept! Found a pencil I lost in spring.', 'Not a loose crate in sight.']],
+  'errand:stashes': ['dabney', ['Cellar’s cleared. Mostly old rope, as I suspected.']],
+  renown: ['hartley', ['Word of your harbor has traveled. I’ve inked a fresh margin.', 'Visitors at the gate! I’ll fetch the good ledger.']],
+  dispatch: ['wren', ['Dispatched to the wider world. Let’s see who writes back.', 'Posted and flying.']],
+  siege: ['ashlar', ['A city’s under siege. Give me mortar and a patch.']],
   'decree:lamps': ['maud', ['Good. I’ll trim the wicks.', 'Take a coat. Mist gets in everywhere.']],
   'decree:harbor': ['dabney', ['Right! Brooms out!', 'Clear the quay! Not you. You’re helping.']],
   'decree:roads': ['wren', ['Good. Point me at the first one.', 'I’m already packed.']],
   'decree:tour': ['hartley', ['A tour! I shall need a taller carriage.', 'Every city gets a verse. I’ve warned them.']],
   'decree:focus': ['ashlar', ['One thing, done properly. I could get used to you.', 'Pick a wall. Finish it.']],
   'decree:wager': ['tolliver', ['Sixty says you can’t. I’d love to be wrong.', 'You’re on. No typos. Typos are mine.']],
+  'decree:bulwark': ['ashlar', ['Good. Shields up, trowels out.', 'Patch the weak stones first. Everything else waits.']],
+  'decree:gates': ['wren', ['Gates wide! I’ll carry word down the coast.', 'Share what you built. Travelers love a lighthouse.']],
 }
 export const occasions = Object.keys(remarks)
 
@@ -379,6 +396,13 @@ export function hints(f) {
         : `Wren left ${few(f.back)} things on your desk. Start at the top.`,
       'desk',
       'Review',
+    )
+  if (f.siege)
+    add(
+      `${f.siege.city} is under siege. Ashlar’s already at the wall with mortar.`,
+      'task',
+      'Defend ' + f.siege.city,
+      f.siege.id,
     )
   if (f.age) add(`That’s everything the ${f.age} asks for. I’d like to be awake for this one.`, 'build', 'Begin it')
   if (f.done === 3) add('Three for three. End the turn before somebody finds a fourth.', 'review', 'End turn')
