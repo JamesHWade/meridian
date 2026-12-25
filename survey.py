@@ -528,6 +528,7 @@ class Surveyor:
         self.look = look
         self.lock = threading.Lock()
         self.cities: dict[str, dict[str, Any]] = {}
+        self.marked: dict[str, list[str]] = {}
 
     def survey(
         self, projects: list[Mapping[str, Any]], ids: list[str] | None = None
@@ -548,12 +549,28 @@ class Surveyor:
                     self.cities[key] = city
             for key in self.cities.keys() - known.keys():
                 del self.cities[key]
+                self.marked.pop(key, None)
             return {"cities": dict(self.cities)}
+
+    def _recheck(self, key: str, path: Path, city: dict[str, Any]) -> None:
+        """Look again at files that held conflict markers, even once committed."""
+
+        found = city.get("conflicts")
+        if found and found["files"]:
+            self.marked[key] = found["files"]
+        elif found and self.marked.get(key):
+            again = _conflicts(path, self.marked[key])
+            city["conflicts"] = again
+            if again is not None:
+                self.marked[key] = again["files"]
 
     def _read(self, project: Mapping[str, Any]) -> dict[str, Any]:
         at = int(time.time())
         try:
-            return {"at": at, **self.look(self.root / project["path"])}
+            path = self.root / project["path"]
+            city = self.look(path)
+            self._recheck(project["id"], path, city)
+            return {"at": at, **city}
         except (SurveyError, OSError, ValueError) as exc:
             # An unreadable checkout is unknown. It is not finished work.
             return {"at": at, "error": str(exc) or "Could not read this checkout"}

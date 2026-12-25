@@ -356,6 +356,7 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
             if len(deps) >= MAX_DEPS_PER_REPO:
                 break
         if len(deps) >= MAX_DEPS_PER_REPO:
+            unread = True  # What lies past the limit was never looked at.
             break
 
     return {

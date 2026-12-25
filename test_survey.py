@@ -300,3 +300,20 @@ def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) 
     monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
     (city / "big.txt").write_text("x\n" * 5000, encoding="utf-8")
     assert survey._conflicts(city, ["big.txt"]) is None
+
+
+def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
+    surveyor = survey.Surveyor(city.parent)
+    projects = [{"id": "city", "path": "city"}]
+
+    def conflicts() -> int:
+        return surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]["count"]
+
+    commit(city, "a", 2)
+    (city / "b.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert conflicts() == 1
+    git(city, "add", "b.txt")
+    git(city, "commit", "-m", "Oops")
+    assert conflicts() == 1
+    (city / "b.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() == 0

@@ -540,3 +540,10 @@ def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(
     assert vulns() == old["vulns"]
     (city / "uv.lock").unlink()
     assert vulns() == []
+
+
+def test_a_lockfile_past_the_limit_is_marked_unread(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "requirements.txt").write_text("a==1\nb==1\nc==1\n", encoding="utf-8")
+    assert lockfiles.read_lockfiles(tmp_path)["unread"] is False
+    monkeypatch.setattr(lockfiles, "MAX_DEPS_PER_REPO", 2)
+    assert lockfiles.read_lockfiles(tmp_path)["unread"] is True
