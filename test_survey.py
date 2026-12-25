@@ -315,5 +315,12 @@ def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
     git(city, "add", "b.txt")
     git(city, "commit", "-m", "Oops")
     assert conflicts() == 1
+    # A second conflict that comes and goes does not hide the first.
+    (city / "c.txt").write_text((city / "b.txt").read_text(), encoding="utf-8")
+    assert conflicts() == 2
+    (city / "c.txt").unlink()
+    assert conflicts() == 1
+    (city / "b.txt").write_bytes((city / "b.txt").read_bytes().replace(b"\n", b"\r\n"))
+    assert conflicts() == 1
     (city / "b.txt").write_text("2\n", encoding="utf-8")
     assert conflicts() == 0

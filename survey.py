@@ -9,6 +9,7 @@ finding is worth. This module only reports what is on disk.
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -400,6 +401,17 @@ def _secrets(tracked: list[str]) -> dict[str, Any]:
     return {"count": len(flagged), "files": flagged[:MAX_LISTED]}
 
 
+def _has_markers(sample: bytes) -> bool:
+    """Find the three conflict markers in order, in time linear to the file."""
+
+    text, at = b"\n" + sample.replace(b"\r\n", b"\n"), 0
+    for marker in (b"\n<<<<<<< ", b"\n=======\n", b"\n>>>>>>> "):
+        at = text.find(marker, at)
+        if at < 0:
+            return False
+    return True
+
+
 def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
     """Unfinished merges and conflict markers, or None when files went unread."""
 
@@ -435,14 +447,14 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
         except OSError:
             unread = True
             continue
-        if b"\n<<<<<<< " in b"\n" + sample and b"\n=======\n" in sample and b"\n>>>>>>> " in sample:
+        if _has_markers(sample):
             marked.append(name)
     if unread and not marked and not state:
         return None
     return {
         "count": len(marked) + (1 if state and not marked else 0),
         "state": state,
-        "files": marked[:MAX_LISTED],
+        "files": marked,
     }
 
 
@@ -556,13 +568,20 @@ class Surveyor:
         """Look again at files that held conflict markers, even once committed."""
 
         found = city.get("conflicts")
-        if found and found["files"]:
-            self.marked[key] = found["files"]
-        elif found and self.marked.get(key):
-            again = _conflicts(path, self.marked[key])
-            city["conflicts"] = again
-            if again is not None:
-                self.marked[key] = again["files"]
+        if found is None:
+            return
+        old = [name for name in self.marked.get(key, []) if name not in found["files"]]
+        again = _conflicts(path, old) if old else {"files": []}
+        if again is None:
+            # Something went unread. Keep what is known, or say it is unknown.
+            self.marked[key] = old + found["files"]
+            if not found["count"]:
+                city["conflicts"] = None
+            return
+        files = found["files"] + again["files"]
+        self.marked[key] = files
+        if again["files"]:
+            city["conflicts"] = {**found, "count": len(files), "files": files}
 
     def _read(self, project: Mapping[str, Any]) -> dict[str, Any]:
         at = int(time.time())
