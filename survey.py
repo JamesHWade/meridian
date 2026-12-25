@@ -295,10 +295,7 @@ def _roadmap(path: Path, loose: list[str]) -> dict[str, Any] | None:
 def _stashes(path: Path) -> dict[str, Any]:
     """Read-only list of Git stashes and their timestamps."""
 
-    try:
-        raw = _git(path, "stash", "list", "--format=%ct%x09%gd%x09%gs")
-    except SurveyError:
-        return {"count": 0, "since": 0, "items": []}
+    raw = _git(path, "stash", "list", "--format=%ct%x09%gd%x09%gs")
     items: list[dict[str, Any]] = []
     for line in raw.splitlines():
         parts = line.split("\t", 2)
@@ -316,10 +313,8 @@ def _stashes(path: Path) -> dict[str, Any]:
 
 
 def _tracked_files(path: Path) -> list[str]:
-    try:
-        raw = _git(path, "ls-files", "-z")
-    except SurveyError:
-        return []
+    # A failure must reach the survey. An empty list would read as "all clean".
+    raw = _git(path, "ls-files", "-z")
     return [name for name in raw.split("\0") if name]
 
 
@@ -346,10 +341,7 @@ def _is_secret_filename(name: str) -> bool:
 
 
 def _prunable_worktrees(path: Path) -> list[str]:
-    try:
-        raw = _git(path, "worktree", "list", "--porcelain")
-    except SurveyError:
-        return []
+    raw = _git(path, "worktree", "list", "--porcelain")
     stale: list[str] = []
     current = ""
     for line in raw.splitlines():
@@ -364,10 +356,7 @@ def _prunable_worktrees(path: Path) -> list[str]:
 
 
 def _large_blobs(path: Path) -> list[dict[str, Any]]:
-    try:
-        raw = _git(path, "ls-tree", "-r", "-l", "-z", "HEAD")
-    except SurveyError:
-        return []
+    raw = _git(path, "ls-tree", "-r", "-l", "-z", "HEAD")
     large: list[dict[str, Any]] = []
     for entry in raw.split("\0"):
         if not entry:
@@ -385,9 +374,14 @@ def _large_blobs(path: Path) -> list[dict[str, Any]]:
     return large[:MAX_LISTED]
 
 
-def _detritus(path: Path, tracked: list[str]) -> dict[str, Any]:
+def _detritus(path: Path, tracked: list[str], committed: bool) -> dict[str, Any] | None:
     junk = sorted(name for name in tracked if _is_junk(name))
-    large = _large_blobs(path)
+    try:
+        large = _large_blobs(path) if committed else []
+    except SurveyError:
+        # A partial clone may never list its sizes. Leave this unknown and keep
+        # the rest of the survey.
+        return None
     worktrees = _prunable_worktrees(path)
     drift = lockfiles.lockfile_drift(path)
     total = len(junk) + len(large) + len(worktrees) + len(drift)
@@ -407,8 +401,8 @@ def _secrets(tracked: list[str]) -> dict[str, Any]:
 
 def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
     state = ""
+    git_dir = Path(_git(path, "rev-parse", "--git-dir").strip())
     try:
-        git_dir = Path(_git(path, "rev-parse", "--git-dir").strip())
         if not git_dir.is_absolute():
             git_dir = path / git_dir
         if (git_dir / "MERGE_HEAD").exists():
@@ -417,8 +411,8 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any]:
             state = "rebase"
         elif (git_dir / "CHERRY_PICK_HEAD").exists():
             state = "cherry-pick"
-    except (SurveyError, OSError):
-        pass
+    except OSError as exc:
+        raise SurveyError("Could not read this checkout") from exc
 
     marked: list[str] = []
     for name in loose[:MAX_CONFLICT_SCAN]:
@@ -510,7 +504,7 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
         "unsent": _unsent(path, branches),
         "idle": _idle(path, branches, _default_branch(path, names), now),
         "stashes": _stashes(path),
-        "detritus": _detritus(path, tracked),
+        "detritus": _detritus(path, tracked, head.get("branch.oid") != "(initial)"),
         "secrets": _secrets(tracked),
         "conflicts": _conflicts(path, files),
         "hygiene": _hygiene(path, tracked, email),

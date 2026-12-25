@@ -623,7 +623,9 @@ function handoffFor(task) {
   const options = (t) => ({ guest: !!light.get(t.project)?.guest, kept: keptOf(game, t.id), signals })
   const jobOf = (t, mode, briefs) => {
     const { lane, why } = handoff(t)
-    return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree: !isErrand(t) || t.kind === 'quiet' || t.defense }
+    // Conflict markers and a half-done merge exist only in the surveyed checkout.
+    const worktree = !isErrand(t) || t.kind === 'quiet' || (t.defense && t.kind !== 'conflicts')
+    return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree }
   }
   const build = (t) => sessionBrief(t, projects, tasks, survey, options(t))
   const scoutable = (t) => scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options(t))

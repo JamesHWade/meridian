@@ -307,6 +307,14 @@ test('an unknown CRAN status or an unread checkout proves nothing', () => {
   const [cran, secret] = ['cran', 'secret'].map((kind) => errandId('alpha', kind))
   assert.ok(r.game.errands[cran] && r.game.errands[secret])
 
+  r.survey.cities.alpha = baseCity({ detritus: { count: 1, files: ['.DS_Store'] }, secrets: { count: 1, files: ['.env'] } })
+  r.look()
+  const junk = errandId('alpha', 'detritus')
+  assert.ok(r.game.errands[junk])
+  r.survey.cities.alpha = baseCity({ detritus: null, secrets: { count: 1, files: ['.env'] } })
+  r.look()
+  assert.ok(!r.game.errands[junk].done)
+
   r.survey.cities.alpha = { error: 'Could not read this checkout' }
   assert.equal(r.look(NOW, at('')).cleared.length, 0)
   assert.ok(!r.game.errands[cran].done && !r.game.errands[secret].done)

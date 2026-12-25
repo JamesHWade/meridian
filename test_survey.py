@@ -252,3 +252,35 @@ def test_detritus_stashes_secrets_conflicts_and_hygiene_are_read_only(city: Path
     assert result["hygiene"]["readme"] is True
     assert result["hygiene"]["coauthors"] == 1
 
+
+
+@pytest.mark.parametrize("command", ["ls-files", "stash", "worktree"])
+def test_a_failed_read_is_an_error_not_a_clean_checkout(city: Path, monkeypatch, command: str) -> None:
+    real = survey._git
+
+    def flaky(path, *args):
+        if args[0] == command:
+            raise survey.SurveyError("timed out")
+        return real(path, *args)
+
+    monkeypatch.setattr(survey, "_git", flaky)
+    with pytest.raises(survey.SurveyError):
+        survey.inspect(city, NOW)
+
+
+def test_unlisted_file_sizes_leave_detritus_unknown(city: Path, monkeypatch) -> None:
+    commit(city, "a", 2)
+    real = survey._git
+
+    def flaky(path, *args):
+        if args[0] == "ls-tree":
+            raise survey.SurveyError("missing blob")
+        return real(path, *args)
+
+    monkeypatch.setattr(survey, "_git", flaky)
+    assert survey.inspect(city, NOW)["detritus"] is None
+
+
+def test_a_checkout_without_commits_can_be_surveyed(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    assert survey.inspect(tmp_path, NOW)["detritus"]["count"] == 0

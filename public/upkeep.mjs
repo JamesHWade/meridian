@@ -147,6 +147,7 @@ export function postures(game, lightMap) {
 const ms = (seconds) => seconds * 1000
 
 function hasSource(kind, city, signal) {
+  if (kind === 'detritus') return !!city?.detritus && !city.error
   if (LOCAL_KINDS.has(kind)) return !!city && !city.error
   // A source that failed to answer is null, which is not the same as "none left".
   if (kind === 'cve') return Array.isArray(signal?.github?.alerts) || Array.isArray(signal?.osv?.vulns)
