@@ -302,6 +302,17 @@ def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) 
     assert survey._conflicts(city, ["big.txt"]) is None
 
 
+def test_moving_a_conflicted_file_into_a_new_folder_does_not_resolve_it(city: Path) -> None:
+    surveyor = survey.Surveyor(city.parent)
+    projects = [{"id": "city", "path": "city"}]
+    (city / "b.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]["files"] == ["b.txt"]
+    (city / "new" / "deep").mkdir(parents=True)
+    (city / "b.txt").rename(city / "new" / "deep" / "b.txt")
+    found = surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]
+    assert (found["count"], found["files"]) == (1, ["new/deep/b.txt"])
+
+
 def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
     surveyor = survey.Surveyor(city.parent)
     projects = [{"id": "city", "path": "city"}]

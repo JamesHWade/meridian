@@ -255,22 +255,23 @@ def _parse_package_lock(text: str, manifest: str) -> list[dict[str, str]]:
                 )
         return deps
 
-    legacy = data.get("dependencies")
-    if isinstance(legacy, dict):
-        for name, entry in legacy.items():
-            if (
-                isinstance(entry, dict)
-                and isinstance(entry.get("version"), str)
-                and str(entry.get("resolved") or "").startswith(_PUBLIC_NPM)
-            ):
-                deps.append(
-                    {
-                        "ecosystem": "npm",
-                        "name": name,
-                        "version": entry["version"],
-                        "manifest": manifest,
-                    }
-                )
+    # Version 1 nests a package's own copies beneath it, to any depth.
+    levels = [data.get("dependencies")]
+    while levels:
+        level = levels.pop()
+        if not isinstance(level, dict):
+            continue
+        for name, entry in level.items():
+            if not isinstance(entry, dict):
+                continue
+            levels.append(entry.get("dependencies"))
+            version = entry.get("version")
+            if not isinstance(version, str) or not str(entry.get("resolved") or "").startswith(_PUBLIC_NPM):
+                continue
+            if version.startswith("npm:"):  # An alias: npm:real-name@1.2.3
+                name, _, version = version[4:].rpartition("@")
+            if name and version:
+                deps.append({"ecosystem": "npm", "name": name, "version": version, "manifest": manifest})
     return deps
 
 

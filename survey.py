@@ -429,11 +429,18 @@ def _conflicts(path: Path, loose: list[str]) -> dict[str, Any] | None:
     except OSError as exc:
         raise SurveyError("Could not read this checkout") from exc
 
+    # Status names an untracked directory without listing what is inside it.
+    names = [name for name in loose if not name.endswith("/")]
+    folders = [name for name in loose if name.endswith("/")]
+    if folders:
+        inside = _git(path, "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", *folders[:MAX_CONFLICT_SCAN])
+        names += [name for name in inside.split("\0") if name and Path(name).name not in _IGNORED]
+
     marked: list[str] = []
-    unread = len(loose) > MAX_CONFLICT_SCAN
-    for name in loose[:MAX_CONFLICT_SCAN]:
+    unread = max(len(names), len(folders)) > MAX_CONFLICT_SCAN
+    for name in names[:MAX_CONFLICT_SCAN]:
         if name.endswith("/"):
-            continue
+            continue  # Another repository, which is not this city's work.
         target = path / name
         try:
             if not target.is_file() or target.is_symlink():

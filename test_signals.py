@@ -547,3 +547,32 @@ def test_a_lockfile_past_the_limit_is_marked_unread(tmp_path: Path, monkeypatch)
     assert lockfiles.read_lockfiles(tmp_path)["unread"] is False
     monkeypatch.setattr(lockfiles, "MAX_DEPS_PER_REPO", 2)
     assert lockfiles.read_lockfiles(tmp_path)["unread"] is True
+
+
+def test_nested_packages_in_an_old_npm_lockfile_are_listed() -> None:
+    public = "https://registry.npmjs.org/x.tgz"
+    lock = {
+        "lockfileVersion": 1,
+        "dependencies": {
+            "outer": {
+                "version": "2.0.0",
+                "resolved": public,
+                "dependencies": {
+                    "lodash": {"version": "4.17.0", "resolved": public},
+                    "alias": {"version": "npm:@scope/real@1.2.3", "resolved": public},
+                },
+            },
+            "@corp/kit": {
+                "version": "1.0.0",
+                "resolved": "https://npm.corp.example/kit.tgz",
+                "dependencies": {"ms": {"version": "0.7.0", "resolved": public}},
+            },
+        },
+    }
+    found = lockfiles._parse_package_lock(json.dumps(lock), "package-lock.json")
+    assert {(dep["name"], dep["version"]) for dep in found} == {
+        ("outer", "2.0.0"),
+        ("lodash", "4.17.0"),
+        ("@scope/real", "1.2.3"),
+        ("ms", "0.7.0"),
+    }
