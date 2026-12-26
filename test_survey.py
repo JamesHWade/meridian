@@ -365,3 +365,35 @@ def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
     assert conflicts() == 1
     (city / "b.txt").write_text("2\n", encoding="utf-8")
     assert conflicts() == 0
+
+
+def test_inspect_reports_read_only_fork_divergence_when_upstream_exists(
+    tmp_path: Path,
+) -> None:
+    upstream = tmp_path / "upstream.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(upstream))
+    local = tmp_path / "fork"
+    local.mkdir()
+    git(local, "init", "-q", "-b", "main")
+    git(local, "config", "user.email", "me@example.com")
+    git(local, "config", "user.name", "Me")
+    commit(local, "base", 3)
+    git(local, "remote", "add", "upstream", str(upstream))
+    git(local, "push", "-q", "upstream", "main")
+    # Advance upstream via a separate clone so local fork is 1 behind and 1 ahead.
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(upstream), str(other))
+    git(other, "config", "user.email", "them@example.com")
+    git(other, "config", "user.name", "Them")
+    commit(other, "upstream-change", 2)
+    git(other, "push", "-q", "origin", "main")
+    git(local, "fetch", "-q", "upstream")
+    commit(local, "local-patch", 1)
+
+    report = survey.inspect(local, NOW)
+    assert report["fork"] == {
+        "remote": "upstream",
+        "ref": "upstream/main",
+        "ahead": 1,
+        "behind": 1,
+    }

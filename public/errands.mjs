@@ -297,6 +297,19 @@ export const kinds = {
     advice:
       'Address review notes, resolve any merge conflicts, push updates, and reply on the thread.',
   },
+  envoy_reply: {
+    icon: 'letter',
+    tier: 1,
+    base: 25,
+    cap: 15,
+    title: (e) => 'Reply at court on ' + count(e.left, 'upstream PR', 'upstream PRs'),
+    story: () => 'A maintainer replied or requested changes on your open pull request at a Foreign Port.',
+    reason: (e) => count(e.left, 'court reply', 'court replies'),
+    done: (e) => 'Answered ' + count(e.cleared ?? e.n, 'upstream PR', 'upstream PRs'),
+    clears: () => 'All maintainer replies and requested changes on your upstream pull requests are answered.',
+    advice:
+      'Read the maintainer’s feedback carefully, keep the change small and respectful of upstream conventions, update your branch, and reply warmly.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind
@@ -798,6 +811,18 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
       items: raw.slice(0, MAX_SHOWN).map((pr) => ({
         key: '',
         text: `PR #${pr.number} · ${pr.title}${pr.conflicting ? ' · merge conflicts' : ''}${pr.reviewDecision === 'CHANGES_REQUESTED' ? ' · changes requested' : pr.maintainerReplied ? ' · new comment' : ''}`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'envoy_reply') {
+    const raw = (signal?.github?.waitingAtCourt || []).filter((pr) => pr.needsReply)
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Upstream PRs where a maintainer requested changes or replied' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((pr) => ({
+        key: '',
+        text: `PR #${pr.number} · ${pr.title}${pr.conflicting ? ' · merge conflicts' : ''}${pr.reviewDecision === 'CHANGES_REQUESTED' ? ' · changes requested' : ' · maintainer replied'}`,
       })),
       extra: Math.max(0, raw.length - MAX_SHOWN),
     }

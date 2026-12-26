@@ -1263,6 +1263,21 @@ class SignalMonitor:
         try:
             inv = self.state.inventory_response()
             all_projects = list(inv.get("projects") or [])
+            cloned_repos = {
+                str(p.get("repo") or "").lower() for p in all_projects if p.get("repo")
+            }
+            for wp in (inv.get("portfolio") or {}).get("watchports") or []:
+                repo = str(wp.get("repo") or "").lower()
+                if not repo or repo in cloned_repos:
+                    continue
+                all_projects.append(
+                    {
+                        "id": f"watchport:{repo}",
+                        "name": wp.get("name") or repo.split("/")[-1],
+                        "repo": repo,
+                        "watchport": True,
+                    }
+                )
             wanted = (
                 [p for p in all_projects if p["id"] in ids]
                 if ids

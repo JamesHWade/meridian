@@ -127,7 +127,15 @@ function tidyLeagues(raw) {
 }
 
 export function initial(inventory) {
-  const ids = inventory.projects.map((p) => p.id)
+  const stances = inventory.portfolio?.stances || {}
+  const ids = (inventory.projects || [])
+    .filter((p) => {
+      if (p.watchport) return false
+      const byId = stances[p.id?.toLowerCase()]
+      const byRepo = p.repo ? stances[p.repo.toLowerCase()] : ''
+      return (byId || byRepo) !== 'foreign'
+    })
+    .map((p) => p.id)
   return {
     schema: SCHEMA_VERSION,
     turn: 1,
@@ -143,6 +151,7 @@ export function initial(inventory) {
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     stances: {},
     leagues: [],
+    portSeals: [],
     sound: false,
     ambience: true,
     music: true,
@@ -180,6 +189,11 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   })
   game.stances = tidyStances(game.stances)
   game.leagues = tidyLeagues(game.leagues)
+  game.portSeals = Array.isArray(game.portSeals)
+    ? game.portSeals
+        .filter((s) => s && typeof s.id === 'string' && s.id && typeof s.name === 'string' && s.name)
+        .map((s) => ({ id: s.id, name: s.name, repo: typeof s.repo === 'string' ? s.repo : '', at: Number(s.at) || 0 }))
+    : []
   game.sound = !!game.sound
   game.ambience = game.ambience !== false
   game.music = game.music !== false

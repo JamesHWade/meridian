@@ -25,6 +25,7 @@ import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
+import { applyTreaties, foreignPorts } from './foreign.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
@@ -513,7 +514,10 @@ function reckon(force = false, { announce = true } = {}) {
     inventory?.supplyLines ?? null,
     inventory?.supplyUnread ?? null,
   )
-  const renownEarned = applyRenown(game, projects, survey, signals)
+  const renownEarned = [
+    ...applyRenown(game, projects, survey, signals),
+    ...applyTreaties(game, projects, light),
+  ]
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
   // Let the mist part or siege break when the player next sees the city.
@@ -2051,6 +2055,7 @@ function show() {
   }
   if (key === 'projects' || key === 'choose') return projectPage(key)
   if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
+  if (key === 'foreign') return foreignPage()
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
@@ -2097,6 +2102,7 @@ function projectPage(key) {
       queryBox('Search projects'),
       pick('scope', scopes, state.scope),
       key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
+      key === 'projects' ? button('foreign', i('anchor', 16) + 'Foreign shores', 'secondary') : '',
       button('new-project', i('plus', 16) + 'New project', 'gold'),
     ) +
       (key === 'projects' ? frontierNote() : '') +
@@ -2182,6 +2188,51 @@ function leaguePage(key, id) {
       (cards ? `<div class="cards">${cards}</div>` : empty('No leagues yet. Group related repositories into a league to share a joint backlog.')),
     'wide',
     count(leagues.length, 'league'),
+  )
+}
+function foreignPage() {
+  const ports = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
+  const courtTotal = ports.reduce((sum, p) => sum + p.waitingAtCourt.length, 0)
+  const repliesTotal = ports.reduce((sum, p) => sum + p.needsReply.length, 0)
+  const cards = ports
+    .map((port) => {
+      const forkNote = port.fork
+        ? `<small>Fork: ${port.fork.behind ? count(port.fork.behind, 'commit') + ' behind' : 'level with'} ${esc(port.fork.ref)}${port.fork.ahead ? ' · ' + port.fork.ahead + ' ahead' : ''}</small>`
+        : ''
+      const releaseNote = port.latestRelease
+        ? `<small>Latest release: ${esc(port.latestRelease.tag)}</small>`
+        : ''
+      const courtHtml = port.waitingAtCourt.length
+        ? `<div class="courtList">${port.waitingAtCourt
+            .map(
+              (pr) =>
+                `<a class="courtItem${pr.needsReply ? ' needsReply' : ''}" href="${esc(pr.url)}" target="_blank" rel="noopener">PR #${pr.number} · ${esc(pr.title)} <em>${pr.needsReply ? 'Needs your reply' : 'Awaiting maintainer'}</em></a>`,
+            )
+            .join('')}</div>`
+        : ''
+      const actions = row(
+        port.path ? button('city', 'Open port', 'secondary', port.id) : '',
+        port.repo
+          ? `<a class="btn secondary" href="https://github.com/${esc(port.repo)}" target="_blank" rel="noopener">${i('external', 14)} GitHub</a>`
+          : '',
+      )
+      return `<article class="card foreignPort${port.needsReply.length ? ' strained' : ''}">
+        <div>
+          <h3>${esc(port.name)} <span class="tag">${esc(port.watchport ? 'Watchport · ' + port.embassy.name : port.embassy.name)}</span></h3>
+          <span>${esc(port.repo || 'External repository')} · ${count(port.embassy.count, 'contribution')}</span>
+          ${forkNote}${releaseNote}${courtHtml}${actions}
+        </div>
+      </article>`
+    })
+    .join('')
+  return page(
+    'Foreign Shores',
+    cards ||
+      empty(
+        'No Foreign Ports or Watchports yet. External repositories and configured watchports appear here instead of taking up your 18 home city slots.',
+      ),
+    'wide',
+    `${count(ports.length, 'port')} · ${count(courtTotal, 'PR')} at court${repliesTotal ? ' · ' + repliesTotal + ' needing reply' : ''}`,
   )
 }
 function frontierNote() {
