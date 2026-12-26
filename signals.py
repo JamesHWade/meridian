@@ -188,8 +188,44 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
 _PR_FIELDS = (
     "number title url updatedAt mergeable isDraft reviewDecision author { login } "
     "reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } } "
-    "comments(last: 1) { nodes { author { login } createdAt } }"
+    "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } }"
 )
+_KNOWN_BOTS = frozenset(
+    {"dependabot", "renovate", "github-actions", "codecov", "coveralls", "netlify", "vercel"}
+)
+
+
+def _is_bot_author(author: Any) -> bool:
+    if not isinstance(author, Mapping):
+        return False
+    if str(author.get("__typename") or "") == "Bot":
+        return True
+    login = str(author.get("login") or "").lower()
+    return login.endswith("[bot]") or login in _KNOWN_BOTS
+
+
+def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
+    """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
+
+    Walks comment history newest-first skipping bots so a CI/coverage bot
+    cannot mask an unanswered maintainer comment. If the returned window holds
+    only bots and earlier comments exist, ``uncertain`` is True.
+    """
+    comments_conn = pr.get("comments") or {}
+    nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
+    total = int(comments_conn.get("totalCount") or len(nodes))
+    last_human = ""
+    for comment in reversed(nodes):
+        author = comment.get("author")
+        if _is_bot_author(author):
+            continue
+        login = str((author or {}).get("login") or "").lower() if isinstance(author, Mapping) else ""
+        if login:
+            last_human = login
+            break
+    if last_human:
+        return (last_human != viewer_low, False)
+    return (False, total > len(nodes))
 _ISSUE_FIELDS = (
     "number title url createdAt author { login } assignees(first: 10) { nodes { login } } "
     "comments { totalCount } labels(first: 10) { nodes { name } }"
@@ -380,14 +416,7 @@ def _parse_github_repo(
                     }
                 )
             if author_low == viewer_low:
-                comment_nodes = (pr.get("comments") or {}).get("nodes") or []
-                last_comment = comment_nodes[-1] if comment_nodes else None
-                last_commenter = (
-                    str(((last_comment or {}).get("author") or {}).get("login") or "").lower()
-                    if isinstance(last_comment, Mapping)
-                    else ""
-                )
-                maintainer_replied = bool(last_commenter) and last_commenter != viewer_low and not last_commenter.endswith("[bot]")
+                maintainer_replied, _ = _pr_comment_state(pr, viewer_low)
                 changes_requested = review_decision == "CHANGES_REQUESTED"
                 needs_reply = conflicting or changes_requested or maintainer_replied
                 court_item = {
@@ -570,6 +599,7 @@ _GITHUB_DUTY_FIELDS = {
     "openIssues": ("staleIssues", "assignedDuties"),
 }
 _MERGEABLE_SENSITIVE = frozenset({"stalePrs", "ownPrFeedback", "waitingAtCourt"})
+_COMMENT_SENSITIVE = frozenset({"ownPrFeedback", "waitingAtCourt"})
 
 
 def _merge_numbered(
@@ -605,6 +635,7 @@ def _read_further(
 ) -> None:
     """Paginate PRs and issues before treating missing stale items or duties as resolved."""
 
+    viewer_low = viewer.lower()
     for source, (_, _, _, _primary) in _GITHUB_LISTS.items():
         page = repo_data.get(source)
         if not isinstance(page, Mapping):
@@ -612,11 +643,22 @@ def _read_further(
         fields = _GITHUB_DUTY_FIELDS[source]
         pages_complete = True
         mergeable_unknown = False
+        comments_uncertain = False
         for turn in range(MAX_GITHUB_PAGES):
             nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
             # GitHub works out conflicts in the background and says UNKNOWN until then.
             if any(node.get("mergeable") == "UNKNOWN" for node in nodes):
                 mergeable_unknown = True
+            if source == "openPrs" and viewer_low:
+                for node in nodes:
+                    if str((node.get("author") or {}).get("login") or "").lower() != viewer_low:
+                        continue
+                    if node.get("mergeable") == "CONFLICTING" or node.get("reviewDecision") == "CHANGES_REQUESTED":
+                        continue
+                    replied, uncertain = _pr_comment_state(node, viewer_low)
+                    if not replied and uncertain:
+                        comments_uncertain = True
+                        break
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 break
@@ -650,7 +692,11 @@ def _read_further(
                 ) + int(chunk.get("waitingAtCourtNeedsReply") or 0)
 
         for field in fields:
-            settled = pages_complete and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
+            settled = (
+                pages_complete
+                and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
+                and (not comments_uncertain or field not in _COMMENT_SENSITIVE)
+            )
             if settled:
                 continue
             empty = (

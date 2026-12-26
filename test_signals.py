@@ -930,3 +930,68 @@ def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
     assert paged["waitingAtCourtNeedsReply"] == 1
     assert paged["waitingAtCourt"][0]["number"] == 99
     assert paged["waitingAtCourt"][0]["needsReply"] is True
+
+
+def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    pr_with_bot_tail = {
+        "number": 42,
+        "title": "PR with maintainer feedback followed by bot comment",
+        "url": "https://github.com/org/ext/pull/42",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {
+            "totalCount": 2,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": recent},
+                {"author": {"__typename": "Bot", "login": "codecov"}, "createdAt": recent},
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo(
+        {"openPrs": {"totalCount": 1, "nodes": [pr_with_bot_tail]}},
+        "org/ext",
+        "me",
+        now,
+    )
+    assert parsed["waitingAtCourt"][0]["maintainerReplied"] is True
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert [p["number"] for p in parsed["ownPrFeedback"]] == [42]
+
+    # When 10+ bot comments push the last human comment out of the window,
+    # preserve prior feedback instead of treating it as answered.
+    bot_flood_pr = {
+        **pr_with_bot_tail,
+        "comments": {
+            "totalCount": 15,
+            "nodes": [
+                {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": recent}
+                for _ in range(10)
+            ],
+        },
+    }
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [bot_flood_pr],
+        }
+    }
+    flooded = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 42, "needsReply": True}],
+        "waitingAtCourt": [{"number": 42, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(flooded, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    assert flooded["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert flooded["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert flooded["waitingAtCourtNeedsReply"] == 1
+    assert "ownPrFeedback" in flooded["unread"]
+    assert "waitingAtCourt" in flooded["unread"]
