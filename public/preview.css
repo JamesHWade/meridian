@@ -1,0 +1,121 @@
+.compareLink {
+  width: 100%;
+  min-height: 34px;
+  border-top: 1px solid var(--line);
+  color: var(--gold);
+  font-weight: 600;
+}
+.futures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 18px;
+}
+.futures article, .outcome {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.futures article {
+  background: #091927;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.futures label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.futures label b {
+  font: 700 20px var(--serif);
+  color: var(--gold);
+}
+.futures label select {
+  margin: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+.outcome { flex: 1; }
+.futureMap {
+  position: relative;
+  aspect-ratio: 1619 / 971;
+  overflow: hidden;
+  isolation: isolate;
+}
+.futureMap.unplaced {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: radial-gradient(ellipse at center, #224358, #112736);
+  color: var(--muted);
+}
+.futureMap > svg {
+  position: absolute;
+  inset: 0;
+  stroke: #ffdf83;
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+  filter: drop-shadow(0 1px 2px #081827);
+}
+.futureMap b {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px #081827bd;
+  background: var(--gild);
+  border: 1px solid #614428;
+  color: #13273a;
+  font-weight: 700;
+}
+.futureMap b:last-child {
+  width: 32px;
+  height: 32px;
+  background: #13273a;
+  border: 2px solid var(--gold);
+  color: var(--bright);
+}
+.futureBody {
+  flex: 1;
+  padding: 14px 16px 0;
+  overflow-wrap: anywhere;
+}
+.futureCity {
+  font-size: 14px;
+  color: var(--gold);
+}
+.futureBody h3 { margin: 5px 0 14px; }
+.futureBody p { margin-top: 5px; }
+.futureBody svg { color: var(--gold); margin-right: 4px; }
+.futureBody ol { padding-left: 24px; margin: 6px 0 0; }
+.futureBody li { margin-top: 6px; }
+.futureBody li::marker { color: var(--gold); font-weight: 600; }
+.futureBody li span {
+  display: block;
+  font-size: 15px;
+  color: #c4d3db;
+}
+.outcome .gold { margin: 16px; }
+@media (max-width: 680px) {
+  .comparison .content { padding: 12px 9px; }
+  .wide .futures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .futures label { padding: 7px; gap: 6px; }
+  .futures label b { font-size: 15px; }
+  .futures label select { padding: 4px; }
+  .futureMap b { width: 17px; height: 17px; font-size: 12px; }
+  .futureMap b:last-child { width: 21px; height: 21px; }
+  .futureMap b svg { width: 12px; }
+  .futureMap > svg { stroke-width: 2; stroke-dasharray: 3 2; }
+  .futureBody { padding: 10px 8px 0; font-size: 14px; }
+  .futureBody h3 { margin-bottom: 9px; font-size: 16px; }
+  .futureBody ol { padding-left: 17px; }
+  .futureBody li span { font-size: 14px; }
+  .futureBody svg { width: 14px; margin: 0; }
+  .outcome .gold { margin: 10px 8px; min-height: 42px; }
+}
