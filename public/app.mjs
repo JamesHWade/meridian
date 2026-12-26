@@ -2151,7 +2151,7 @@ function leaguePage(key, id) {
             ]
               .filter(Boolean)
               .join(' · ')
-            return taskRow(t, notes)
+            return taskRow(t, false, notes)
           })
           .join('')
       : empty('No open tasks across this league.')
@@ -2449,7 +2449,7 @@ function handoffNote(t) {
   }[lane]
   return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
-function taskRow(t, picking = false) {
+function taskRow(t, picking = false, note = '') {
   const planned = game.plan.includes(t.id),
     done = t.status === 'done',
     locked = t.status === 'blocked'
@@ -2478,7 +2478,7 @@ function taskRow(t, picking = false) {
       ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
       ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
-      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
+      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${note ? ' · ' + esc(note) : ''}${t.missing ? ' · Saved copy' : ''}
     </small>`,
       'tasktitle',
       t.id,

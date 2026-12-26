@@ -670,11 +670,15 @@ def detect_manifest_dependencies_checked(
         *,
         repo: str = "",
     ) -> None:
+        nonlocal unread
         clean_name = name.strip()
         clean_repo = repo.strip().lower().removesuffix(".git")
         if not clean_name and not clean_repo:
             return
-        clean_spec = _unwrap_spec(spec)[:64]
+        clean_spec = _unwrap_spec(spec)
+        if len(clean_spec) > 1024:
+            unread = True
+            clean_spec = clean_spec[:1024]
         ver_hint = _extract_version_hint(spec)
         key = (
             ecosystem,

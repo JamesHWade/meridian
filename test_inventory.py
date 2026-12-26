@@ -814,3 +814,20 @@ def test_scan_detects_cargo_target_dependencies_and_pnpm_workspace_pins(tmp_path
     assert by_pair["js-core", "js-app"]["declaredSpec"] == "1.0.0"
     assert by_pair["js-core", "js-alias-only"]["package"] == "js-core"
     assert by_pair["js-core", "js-alias-only"]["declaredVersion"] == "1.0.0"
+
+    # Long Python constraints past 64 chars must not be truncated before evaluation.
+    py_core = _git_project(tmp_path, "py-core")
+    (py_core / "pyproject.toml").write_text(
+        '[project]\nname = "py-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    long_spec = ">=2.0.0," + ",".join(f"!=2.0.{i}" for i in range(1, 12)) + ",!=2.0.0"
+    assert len(long_spec) > 64
+    py_app = _git_project(tmp_path, "py-app")
+    (py_app / "pyproject.toml").write_text(
+        f'[project]\nname = "py-app"\ndependencies = ["py-core{long_spec}"]\n',
+        encoding="utf-8",
+    )
+    result2 = scan(tmp_path)
+    edge = next(e for e in result2["supplyLines"] if (e["from"], e["to"]) == ("py-core", "py-app"))
+    assert edge["declaredSpec"] == long_spec
+    assert edge["declaredSpecs"] == [long_spec]
