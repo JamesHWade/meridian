@@ -594,3 +594,102 @@ def test_portfolio_parses_and_validates_relationship_and_notes_keys(
         ],
     }
     assert "notes" not in result["portfolio"]
+
+
+def test_scan_detects_local_supply_lines_across_ecosystems_without_leaking_to_osv(
+    tmp_path: Path,
+) -> None:
+    import lockfiles
+
+    # R packages: core-r -> app-r (via Imports) and remote match
+    core_r = _git_project(tmp_path, "core-r", remote="https://github.com/me/core-r.git")
+    (core_r / "DESCRIPTION").write_text(
+        "Package: coreR\nVersion: 1.2.0\n", encoding="utf-8"
+    )
+    app_r = _git_project(tmp_path, "app-r", remote="https://github.com/me/app-r.git")
+    (app_r / "DESCRIPTION").write_text(
+        "Package: appR\nVersion: 0.4.0\nImports: coreR (>= 1.0.0)\nRemotes: upstream/watchpkg\n",
+        encoding="utf-8",
+    )
+
+    # Python packages with PEP 503 normalization (py_core <-> py-core)
+    py_core = _git_project(tmp_path, "py-core")
+    (py_core / "pyproject.toml").write_text(
+        '[project]\nname = "py_core"\nversion = "2.1.0"\n', encoding="utf-8"
+    )
+    py_app = _git_project(tmp_path, "py-app")
+    (py_app / "pyproject.toml").write_text(
+        '[project]\nname = "py-app"\nversion = "0.5.0"\ndependencies = ["py-core>=2.0.0", "py-app>=0.1.0"]\n',
+        encoding="utf-8",
+    )
+    # A private/editable uv.lock entry must still be kept out of OSV read_lockfiles()
+    (py_app / "uv.lock").write_text(
+        '[[package]]\nname = "py-core"\nversion = "2.1.0"\nsource = { editable = "../py-core" }\n',
+        encoding="utf-8",
+    )
+
+    # JS / npm packages
+    js_lib = _git_project(tmp_path, "js-lib")
+    (js_lib / "package.json").write_text(
+        json.dumps({"name": "@me/ui", "version": "3.0.0", "private": True}),
+        encoding="utf-8",
+    )
+    js_web = _git_project(tmp_path, "js-web")
+    (js_web / "package.json").write_text(
+        json.dumps(
+            {"name": "js-web", "version": "1.0.0", "dependencies": {"@me/ui": "^2.9.0"}}
+        ),
+        encoding="utf-8",
+    )
+
+    # Rust crates
+    rs_core = _git_project(tmp_path, "rs-core")
+    (rs_core / "Cargo.toml").write_text(
+        '[package]\nname = "rs_core"\nversion = "0.8.0"\n', encoding="utf-8"
+    )
+    rs_cli = _git_project(tmp_path, "rs-cli")
+    (rs_cli / "Cargo.toml").write_text(
+        '[package]\nname = "rs-cli"\nversion = "0.2.0"\n[dependencies]\nrs-core = { version = "0.7.0", path = "../rs-core" }\n',
+        encoding="utf-8",
+    )
+
+    cfg = {
+        "links": [
+            # Duplicate of already-detected manifest edge should not double up.
+            {"from": "py-core", "to": "py-app", "kind": "dependency"},
+            # Distinct service link should be preserved.
+            {"from": "py-app", "to": "js-web", "kind": "service"},
+            # Self-link should be ignored.
+            {"from": "js-web", "to": "js-web", "kind": "dependency"},
+        ],
+        "watchports": [
+            {"repo": "upstream/watchpkg", "usedBy": ["py-app"]},
+        ],
+    }
+    (tmp_path / "portfolio.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+    result = scan(tmp_path, **portfolio(tmp_path))
+    lines = result["supplyLines"]
+    by_pair = {(e["from"], e["to"], e["kind"]): e for e in lines}
+
+    assert by_pair["core-r", "app-r", "dependency"]["package"] == "coreR"
+    assert by_pair["core-r", "app-r", "dependency"]["declaredVersion"] == "1.0.0"
+    assert by_pair["core-r", "app-r", "dependency"]["upstreamVersion"] == "1.2.0"
+
+    assert by_pair["py-core", "py-app", "dependency"]["package"] == "py_core"
+    assert by_pair["py-core", "py-app", "dependency"]["source"] == "manifest"
+    assert sum(1 for e in lines if (e["from"], e["to"]) == ("py-core", "py-app")) == 1
+
+    assert by_pair["js-lib", "js-web", "dependency"]["declaredVersion"] == "2.9.0"
+    assert by_pair["js-lib", "js-web", "dependency"]["upstreamVersion"] == "3.0.0"
+
+    assert by_pair["rs-core", "rs-cli", "dependency"]["declaredVersion"] == "0.7.0"
+    assert by_pair["rs-core", "rs-cli", "dependency"]["upstreamVersion"] == "0.8.0"
+
+    assert ("watchport:upstream/watchpkg", "app-r", "dependency") in by_pair
+    assert ("watchport:upstream/watchpkg", "py-app", "dependency") in by_pair
+    assert by_pair["py-app", "js-web", "service"]["source"] == "config"
+    assert all(e["from"] != e["to"] for e in lines)
+
+    # OSV.dev lockfile reader must still exclude editable/local private deps.
+    assert lockfiles.read_lockfiles(py_app)["dependencies"] == []

@@ -528,3 +528,188 @@ def detect_blog_posts(root: Path, limit: int = 8) -> list[dict[str, Any]]:
             )
     posts.sort(key=lambda item: (item["date"], item["at"]), reverse=True)
     return posts[:limit]
+
+
+# Strictly local manifest dependency parsing for intra-portfolio Supply Lines.
+# These names never leave the machine; read_lockfiles() above keeps its own
+# public-registry-only filter for OSV.dev queries.
+_PY_SPEC_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*(.*?)\s*$"
+)
+_DESC_DEP_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9.]*)(?:\s*\(([^)]+)\))?\s*$")
+_DESC_REMOTE_RE = re.compile(
+    r"^(?:(?:github|gitlab)::)?([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:[@#].*)?$",
+    re.IGNORECASE,
+)
+
+
+def normalize_package_name(ecosystem: str, name: str) -> str:
+    clean = name.strip().lower()
+    if ecosystem in ("PyPI", "crates.io"):
+        return re.sub(r"[-_.]+", "-", clean)
+    return clean
+
+
+def _extract_version_hint(spec: str) -> str:
+    raw = spec.strip()
+    if not raw:
+        return ""
+    # Strip PEP 508 environment markers (e.g. "; python_version >= '3.11'").
+    raw = raw.split(";", 1)[0].strip()
+    # Extract the first semantic-like version token when present.
+    match = re.search(r"(\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9._-]+)?)", raw)
+    return match.group(1) if match else raw[:40]
+
+
+def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
+    """Read local manifest files and return declared dependencies (stays local).
+
+    Each item has ``ecosystem``, ``name``, ``version`` (version hint or empty),
+    ``spec`` (raw constraint), ``manifest``, and optional ``repo`` (for R Remotes).
+    """
+    found: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def add(
+        ecosystem: str,
+        name: str,
+        spec: str,
+        manifest: str,
+        *,
+        repo: str = "",
+    ) -> None:
+        clean_name = name.strip()
+        clean_repo = repo.strip().lower().removesuffix(".git")
+        if not clean_name and not clean_repo:
+            return
+        key = (
+            ecosystem,
+            normalize_package_name(ecosystem, clean_name) if clean_name else "",
+            clean_repo,
+        )
+        if key in seen:
+            return
+        seen.add(key)
+        entry: dict[str, str] = {
+            "ecosystem": ecosystem,
+            "name": clean_name,
+            "version": _extract_version_hint(spec),
+            "spec": spec.strip()[:64],
+            "manifest": manifest,
+        }
+        if clean_repo:
+            entry["repo"] = clean_repo
+        found.append(entry)
+
+    # R package DESCRIPTION
+    desc = _read_description(root / "DESCRIPTION")
+    if desc:
+        for field in ("Depends", "Imports", "LinkingTo", "Suggests"):
+            raw = desc.get(field, "")
+            if not raw:
+                continue
+            for token in raw.split(","):
+                match = _DESC_DEP_RE.match(token)
+                if not match:
+                    continue
+                pkg, constraint = match.group(1), match.group(2) or ""
+                if pkg == "R":
+                    continue
+                add("CRAN", pkg, constraint, "DESCRIPTION")
+        remotes = desc.get("Remotes", "")
+        if remotes:
+            for token in remotes.split(","):
+                cleaned = token.strip()
+                match = _DESC_REMOTE_RE.match(cleaned)
+                if not match:
+                    continue
+                slug = match.group(1).lower().removesuffix(".git")
+                pkg = slug.split("/")[-1]
+                add("CRAN", pkg, "", "DESCRIPTION", repo=slug)
+
+    # Python pyproject.toml
+    pyproject = _read_text(root / "pyproject.toml", MAX_MANIFEST_BYTES)
+    if pyproject:
+        try:
+            data = tomllib.loads(pyproject)
+        except tomllib.TOMLDecodeError:
+            data = {}
+        if isinstance(data, dict):
+            project = data.get("project") if isinstance(data.get("project"), dict) else {}
+            specs: list[str] = []
+            if isinstance(project.get("dependencies"), list):
+                specs.extend(s for s in project["dependencies"] if isinstance(s, str))
+            opt = project.get("optional-dependencies")
+            if isinstance(opt, dict):
+                for group_specs in opt.values():
+                    if isinstance(group_specs, list):
+                        specs.extend(s for s in group_specs if isinstance(s, str))
+            for item in specs:
+                match = _PY_SPEC_RE.match(item)
+                if match:
+                    add("PyPI", match.group(1), match.group(2), "pyproject.toml")
+            poetry = (
+                data.get("tool", {}).get("poetry")
+                if isinstance(data.get("tool"), dict)
+                and isinstance(data["tool"].get("poetry"), dict)
+                else {}
+            )
+            for table in (
+                poetry.get("dependencies"),
+                poetry.get("dev-dependencies"),
+            ):
+                if not isinstance(table, dict):
+                    continue
+                for pkg, val in table.items():
+                    if not isinstance(pkg, str) or pkg.lower() == "python":
+                        continue
+                    spec = (
+                        val
+                        if isinstance(val, str)
+                        else str(val.get("version") or "")
+                        if isinstance(val, dict)
+                        else ""
+                    )
+                    add("PyPI", pkg, spec, "pyproject.toml")
+
+    # JavaScript / TypeScript package.json
+    pkg_json = _read_text(root / "package.json", MAX_MANIFEST_BYTES)
+    if pkg_json:
+        try:
+            data = json.loads(pkg_json)
+        except ValueError:
+            data = {}
+        if isinstance(data, dict):
+            for section in ("dependencies", "devDependencies", "peerDependencies"):
+                table = data.get(section)
+                if not isinstance(table, dict):
+                    continue
+                for pkg, val in table.items():
+                    if isinstance(pkg, str) and isinstance(val, str):
+                        add("npm", pkg, val, "package.json")
+
+    # Rust Cargo.toml
+    cargo = _read_text(root / "Cargo.toml", MAX_MANIFEST_BYTES)
+    if cargo:
+        try:
+            data = tomllib.loads(cargo)
+        except tomllib.TOMLDecodeError:
+            data = {}
+        if isinstance(data, dict):
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                table = data.get(section)
+                if not isinstance(table, dict):
+                    continue
+                for pkg, val in table.items():
+                    if not isinstance(pkg, str):
+                        continue
+                    spec = (
+                        val
+                        if isinstance(val, str)
+                        else str(val.get("version") or "")
+                        if isinstance(val, dict)
+                        else ""
+                    )
+                    add("crates.io", pkg, spec, "Cargo.toml")
+
+    return found[:MAX_DEPS_PER_REPO]

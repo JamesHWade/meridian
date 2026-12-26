@@ -19,8 +19,9 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import tickets
+    from . import lockfiles, tickets
 else:
+    import lockfiles
     import tickets
 
 
@@ -402,6 +403,7 @@ def scan(
                 "behind": board.behind,
             }
     _resolve_dependencies(tasks, ticket_catalog)
+    supply_lines = _supply_lines(base, projects, links, watchports)
     specs = {
         base / project["path"] / name: text
         for project, board in zip(projects, boards)
@@ -414,8 +416,169 @@ def scan(
         "efforts": _efforts(ticket_catalog, specs),
         "closed": _closed(ticket_catalog),
         "sources": sources,
+        "supplyLines": supply_lines,
         "portfolio": public_portfolio,
     }
+
+
+def _supply_lines(
+    base: Path,
+    projects: list[dict[str, Any]],
+    links: Iterable[Mapping[str, str]],
+    watchports: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build deduplicated repo-to-repo Supply Lines from local manifests and config."""
+    by_pkg: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+    by_repo: dict[str, tuple[str, str]] = {}
+    watchport_by_name: dict[str, dict[str, Any]] = {}
+    watchport_by_repo: dict[str, dict[str, Any]] = {}
+
+    for project in projects:
+        root = base / project["path"]
+        pkgs = lockfiles.detect_packages(root)
+        if pkgs:
+            project["packages"] = [
+                {
+                    "ecosystem": p["ecosystem"],
+                    "name": p["name"],
+                    "version": p.get("version", ""),
+                    "manifest": p.get("manifest", ""),
+                }
+                for p in pkgs
+            ]
+        for pkg in pkgs:
+            key = (
+                pkg["ecosystem"],
+                lockfiles.normalize_package_name(pkg["ecosystem"], pkg["name"]),
+            )
+            by_pkg.setdefault(key, (project["id"], pkg))
+        repo = project.get("repo", "").lower()
+        if repo:
+            top_ver = pkgs[0].get("version", "") if pkgs else ""
+            by_repo.setdefault(repo, (project["id"], top_ver))
+
+    for wp in watchports:
+        repo = wp.get("repo", "").lower()
+        if not repo:
+            continue
+        watchport_by_repo[repo] = dict(wp)
+        short = repo.split("/")[-1]
+        watchport_by_name.setdefault(short, dict(wp))
+        if isinstance(wp.get("name"), str) and wp["name"].strip():
+            watchport_by_name.setdefault(wp["name"].strip().lower(), dict(wp))
+
+    edges: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    pair_seen: set[tuple[str, str, str]] = set()
+
+    def add_edge(edge: dict[str, Any]) -> None:
+        src, dst = edge["from"], edge["to"]
+        if not src or not dst or src == dst:
+            return
+        kind = edge.get("kind", "dependency")
+        pkg = edge.get("package", "").lower()
+        key = (src, dst, kind, pkg)
+        if key in seen:
+            return
+        # If an explicit config link duplicates an already-detected manifest edge
+        # for the same pair and kind, keep the richer manifest edge.
+        if edge.get("source") == "config" and not pkg and (src, dst, kind) in pair_seen:
+            return
+        seen.add(key)
+        pair_seen.add((src, dst, kind))
+        edges.append(edge)
+
+    for project in projects:
+        deps = lockfiles.detect_manifest_dependencies(base / project["path"])
+        for dep in deps:
+            eco = dep["ecosystem"]
+            norm = lockfiles.normalize_package_name(eco, dep["name"])
+            matched = by_pkg.get((eco, norm))
+            if matched and matched[0] != project["id"]:
+                upstream_id, upstream_pkg = matched
+                add_edge(
+                    {
+                        "from": upstream_id,
+                        "to": project["id"],
+                        "kind": "dependency",
+                        "ecosystem": eco,
+                        "package": upstream_pkg["name"],
+                        "declaredVersion": dep.get("version", ""),
+                        "declaredSpec": dep.get("spec", ""),
+                        "upstreamVersion": upstream_pkg.get("version", ""),
+                        "manifest": dep.get("manifest", ""),
+                        "source": "manifest",
+                    }
+                )
+                continue
+            dep_repo = dep.get("repo", "")
+            if dep_repo and dep_repo in by_repo and by_repo[dep_repo][0] != project["id"]:
+                upstream_id, upstream_ver = by_repo[dep_repo]
+                add_edge(
+                    {
+                        "from": upstream_id,
+                        "to": project["id"],
+                        "kind": "dependency",
+                        "ecosystem": eco,
+                        "package": dep["name"] or dep_repo.split("/")[-1],
+                        "declaredVersion": dep.get("version", ""),
+                        "declaredSpec": dep.get("spec", ""),
+                        "upstreamVersion": upstream_ver,
+                        "manifest": dep.get("manifest", ""),
+                        "source": "manifest",
+                    }
+                )
+                continue
+            wp = (
+                watchport_by_repo.get(dep_repo)
+                if dep_repo
+                else watchport_by_name.get(norm)
+                or watchport_by_name.get(dep["name"].lower())
+            )
+            if wp:
+                add_edge(
+                    {
+                        "from": f"watchport:{wp['repo']}",
+                        "to": project["id"],
+                        "kind": "dependency",
+                        "ecosystem": eco,
+                        "package": dep["name"] or wp["repo"].split("/")[-1],
+                        "declaredVersion": dep.get("version", ""),
+                        "declaredSpec": dep.get("spec", ""),
+                        "upstreamVersion": "",
+                        "manifest": dep.get("manifest", ""),
+                        "repo": wp["repo"],
+                        "source": "manifest",
+                    }
+                )
+
+    for wp in watchports:
+        repo = wp.get("repo", "").lower()
+        if not repo:
+            continue
+        for consumer in wp.get("usedBy", ()):
+            add_edge(
+                {
+                    "from": f"watchport:{repo}",
+                    "to": consumer,
+                    "kind": "dependency",
+                    "package": wp.get("name") or repo.split("/")[-1],
+                    "repo": repo,
+                    "source": "config",
+                }
+            )
+
+    for link in links:
+        add_edge(
+            {
+                "from": link["from"],
+                "to": link["to"],
+                "kind": link.get("kind", "dependency"),
+                "source": "config",
+            }
+        )
+
+    return edges
 
 
 def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, Any]]:
