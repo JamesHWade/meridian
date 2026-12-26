@@ -403,7 +403,7 @@ def scan(
                 "behind": board.behind,
             }
     _resolve_dependencies(tasks, ticket_catalog)
-    supply_lines = _supply_lines(base, projects, links, watchports)
+    supply_lines, supply_unread = _supply_lines(base, projects, links, watchports)
     specs = {
         base / project["path"] / name: text
         for project, board in zip(projects, boards)
@@ -417,6 +417,7 @@ def scan(
         "closed": _closed(ticket_catalog),
         "sources": sources,
         "supplyLines": supply_lines,
+        "supplyUnread": supply_unread,
         "portfolio": public_portfolio,
     }
 
@@ -426,16 +427,19 @@ def _supply_lines(
     projects: list[dict[str, Any]],
     links: Iterable[Mapping[str, str]],
     watchports: Iterable[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """Build deduplicated repo-to-repo Supply Lines from local manifests and config."""
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build deduplicated repo-to-repo Supply Lines and track unread manifests."""
     by_pkg: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
     by_repo: dict[str, tuple[str, str]] = {}
     watchport_by_name: dict[str, dict[str, Any]] = {}
     watchport_by_repo: dict[str, dict[str, Any]] = {}
+    unread: set[str] = set()
 
     for project in projects:
         root = base / project["path"]
-        pkgs = lockfiles.detect_packages(root)
+        pkgs, pkg_unread = lockfiles.detect_packages_checked(root)
+        if pkg_unread:
+            unread.add(project["id"])
         if pkgs:
             project["packages"] = [
                 {
@@ -489,7 +493,11 @@ def _supply_lines(
         edges.append(edge)
 
     for project in projects:
-        deps = lockfiles.detect_manifest_dependencies(base / project["path"])
+        deps, dep_unread = lockfiles.detect_manifest_dependencies_checked(
+            base / project["path"]
+        )
+        if dep_unread:
+            unread.add(project["id"])
         for dep in deps:
             eco = dep["ecosystem"]
             norm = lockfiles.normalize_package_name(eco, dep["name"])
@@ -578,7 +586,7 @@ def _supply_lines(
             }
         )
 
-    return edges
+    return edges, sorted(unread)
 
 
 def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, Any]]:

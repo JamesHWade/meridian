@@ -36,10 +36,7 @@ def _read_text(path: Path, limit: int) -> str | None:
         return None
 
 
-def _read_description(path: Path) -> dict[str, str]:
-    text = _read_text(path, MAX_MANIFEST_BYTES)
-    if not text:
-        return {}
+def _parse_description_text(text: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     current = ""
     for line in text.splitlines():
@@ -55,13 +52,57 @@ def _read_description(path: Path) -> dict[str, str]:
     return fields
 
 
-def detect_packages(root: Path) -> list[dict[str, Any]]:
-    """Return package registry metadata inferred from root manifest files."""
+def _read_description(path: Path) -> dict[str, str]:
+    text = _read_text(path, MAX_MANIFEST_BYTES)
+    if not text:
+        return {}
+    return _parse_description_text(text)
+
+
+def _read_manifest(path: Path, kind: str) -> tuple[Any, bool]:
+    """Read and parse a root manifest, returning ``(data, unread)``.
+
+    ``unread`` is True only when the file exists on disk (or cannot be stat'd)
+    and could not be read or parsed cleanly.
+    """
+    try:
+        exists = path.exists() or path.is_symlink()
+    except OSError:
+        return None, True
+    if not exists:
+        return None, False
+    text = _read_text(path, MAX_MANIFEST_BYTES)
+    if text is None:
+        return None, True
+    if kind == "description":
+        fields = _parse_description_text(text)
+        return (fields, False) if fields else (None, True)
+    if kind == "toml":
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return None, True
+        return (data, False) if isinstance(data, dict) else (None, True)
+    if kind == "json":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return None, True
+        return (data, False) if isinstance(data, dict) else (None, True)
+    return None, False
+
+
+def detect_packages_checked(root: Path) -> tuple[list[dict[str, Any]], bool]:
+    """Return ``(packages, unread)`` inferred from root manifest files."""
+    if not root.is_dir():
+        return [], True
 
     found: list[dict[str, Any]] = []
+    unread = False
 
-    desc = _read_description(root / "DESCRIPTION")
-    if desc.get("Package") and re.fullmatch(
+    desc, bad = _read_manifest(root / "DESCRIPTION", "description")
+    unread = unread or bad
+    if isinstance(desc, dict) and desc.get("Package") and re.fullmatch(
         r"[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]", desc["Package"]
     ):
         found.append(
@@ -74,12 +115,9 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
             }
         )
 
-    pyproject = _read_text(root / "pyproject.toml", MAX_MANIFEST_BYTES)
-    if pyproject:
-        try:
-            data = tomllib.loads(pyproject)
-        except tomllib.TOMLDecodeError:
-            data = {}
+    data, bad = _read_manifest(root / "pyproject.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
         project = data.get("project") if isinstance(data.get("project"), dict) else {}
         poetry = (
             data.get("tool", {}).get("poetry")
@@ -104,31 +142,24 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
                 }
             )
 
-    pkg_json = _read_text(root / "package.json", MAX_MANIFEST_BYTES)
-    if pkg_json:
-        try:
-            data = json.loads(pkg_json)
-        except ValueError:
-            data = {}
-        if isinstance(data, dict):
-            name = data.get("name")
-            if isinstance(name, str) and name.strip():
-                found.append(
-                    {
-                        "ecosystem": "npm",
-                        "name": name.strip(),
-                        "version": str(data.get("version") or ""),
-                        "private": bool(data.get("private")),
-                        "manifest": "package.json",
-                    }
-                )
+    data, bad = _read_manifest(root / "package.json", "json")
+    unread = unread or bad
+    if isinstance(data, dict):
+        name = data.get("name")
+        if isinstance(name, str) and name.strip():
+            found.append(
+                {
+                    "ecosystem": "npm",
+                    "name": name.strip(),
+                    "version": str(data.get("version") or ""),
+                    "private": bool(data.get("private")),
+                    "manifest": "package.json",
+                }
+            )
 
-    cargo = _read_text(root / "Cargo.toml", MAX_MANIFEST_BYTES)
-    if cargo:
-        try:
-            data = tomllib.loads(cargo)
-        except tomllib.TOMLDecodeError:
-            data = {}
+    data, bad = _read_manifest(root / "Cargo.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
         pkg = data.get("package") if isinstance(data.get("package"), dict) else {}
         name = pkg.get("name")
         if isinstance(name, str) and name.strip():
@@ -144,7 +175,12 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
                 }
             )
 
-    return found
+    return found, unread
+
+
+def detect_packages(root: Path) -> list[dict[str, Any]]:
+    """Return package registry metadata inferred from root manifest files."""
+    return detect_packages_checked(root)[0]
 
 
 # Dependency names leave the machine, so only those known to come from a public
@@ -561,14 +597,21 @@ def _extract_version_hint(spec: str) -> str:
     return match.group(1) if match else raw[:40]
 
 
-def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
-    """Read local manifest files and return declared dependencies (stays local).
+def detect_manifest_dependencies_checked(
+    root: Path,
+) -> tuple[list[dict[str, str]], bool]:
+    """Read local manifest files and return ``(dependencies, unread)`` (stays local).
 
-    Each item has ``ecosystem``, ``name``, ``version`` (version hint or empty),
-    ``spec`` (raw constraint), ``manifest``, and optional ``repo`` (for R Remotes).
+    ``unread`` is True when ``root`` is missing or any present manifest file
+    could not be read/parsed cleanly, so downstream Resupply checks will not
+    treat omitted edges as verified completion.
     """
+    if not root.is_dir():
+        return [], True
+
     found: list[dict[str, str]] = []
     seen: set[tuple[str, str, str]] = set()
+    unread = False
 
     def add(
         ecosystem: str,
@@ -602,8 +645,9 @@ def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
         found.append(entry)
 
     # R package DESCRIPTION
-    desc = _read_description(root / "DESCRIPTION")
-    if desc:
+    desc, bad = _read_manifest(root / "DESCRIPTION", "description")
+    unread = unread or bad
+    if isinstance(desc, dict):
         for field in ("Depends", "Imports", "LinkingTo", "Suggests"):
             raw = desc.get(field, "")
             if not raw:
@@ -628,88 +672,88 @@ def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
                 add("CRAN", pkg, "", "DESCRIPTION", repo=slug)
 
     # Python pyproject.toml
-    pyproject = _read_text(root / "pyproject.toml", MAX_MANIFEST_BYTES)
-    if pyproject:
-        try:
-            data = tomllib.loads(pyproject)
-        except tomllib.TOMLDecodeError:
-            data = {}
-        if isinstance(data, dict):
-            project = data.get("project") if isinstance(data.get("project"), dict) else {}
-            specs: list[str] = []
-            if isinstance(project.get("dependencies"), list):
-                specs.extend(s for s in project["dependencies"] if isinstance(s, str))
-            opt = project.get("optional-dependencies")
-            if isinstance(opt, dict):
-                for group_specs in opt.values():
-                    if isinstance(group_specs, list):
-                        specs.extend(s for s in group_specs if isinstance(s, str))
-            for item in specs:
-                match = _PY_SPEC_RE.match(item)
-                if match:
-                    add("PyPI", match.group(1), match.group(2), "pyproject.toml")
-            poetry = (
-                data.get("tool", {}).get("poetry")
-                if isinstance(data.get("tool"), dict)
-                and isinstance(data["tool"].get("poetry"), dict)
-                else {}
-            )
-            for table in (
-                poetry.get("dependencies"),
-                poetry.get("dev-dependencies"),
-            ):
-                if not isinstance(table, dict):
+    data, bad = _read_manifest(root / "pyproject.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
+        project = data.get("project") if isinstance(data.get("project"), dict) else {}
+        specs: list[str] = []
+        if isinstance(project.get("dependencies"), list):
+            specs.extend(s for s in project["dependencies"] if isinstance(s, str))
+        opt = project.get("optional-dependencies")
+        if isinstance(opt, dict):
+            for group_specs in opt.values():
+                if isinstance(group_specs, list):
+                    specs.extend(s for s in group_specs if isinstance(s, str))
+        for item in specs:
+            match = _PY_SPEC_RE.match(item)
+            if match:
+                add("PyPI", match.group(1), match.group(2), "pyproject.toml")
+        poetry = (
+            data.get("tool", {}).get("poetry")
+            if isinstance(data.get("tool"), dict)
+            and isinstance(data["tool"].get("poetry"), dict)
+            else {}
+        )
+        for table in (
+            poetry.get("dependencies"),
+            poetry.get("dev-dependencies"),
+        ):
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if not isinstance(pkg, str) or pkg.lower() == "python":
                     continue
-                for pkg, val in table.items():
-                    if not isinstance(pkg, str) or pkg.lower() == "python":
-                        continue
-                    spec = (
-                        val
-                        if isinstance(val, str)
-                        else str(val.get("version") or "")
-                        if isinstance(val, dict)
-                        else ""
-                    )
-                    add("PyPI", pkg, spec, "pyproject.toml")
+                spec = (
+                    val
+                    if isinstance(val, str)
+                    else str(val.get("version") or "")
+                    if isinstance(val, dict)
+                    else ""
+                )
+                add("PyPI", pkg, spec, "pyproject.toml")
 
     # JavaScript / TypeScript package.json
-    pkg_json = _read_text(root / "package.json", MAX_MANIFEST_BYTES)
-    if pkg_json:
-        try:
-            data = json.loads(pkg_json)
-        except ValueError:
-            data = {}
-        if isinstance(data, dict):
-            for section in ("dependencies", "devDependencies", "peerDependencies"):
-                table = data.get(section)
-                if not isinstance(table, dict):
-                    continue
-                for pkg, val in table.items():
-                    if isinstance(pkg, str) and isinstance(val, str):
-                        add("npm", pkg, val, "package.json")
+    data, bad = _read_manifest(root / "package.json", "json")
+    unread = unread or bad
+    if isinstance(data, dict):
+        for section in ("dependencies", "devDependencies", "peerDependencies"):
+            table = data.get(section)
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if isinstance(pkg, str) and isinstance(val, str):
+                    add("npm", pkg, val, "package.json")
 
     # Rust Cargo.toml
-    cargo = _read_text(root / "Cargo.toml", MAX_MANIFEST_BYTES)
-    if cargo:
-        try:
-            data = tomllib.loads(cargo)
-        except tomllib.TOMLDecodeError:
-            data = {}
-        if isinstance(data, dict):
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                table = data.get(section)
-                if not isinstance(table, dict):
+    data, bad = _read_manifest(root / "Cargo.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            table = data.get(section)
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if not isinstance(pkg, str):
                     continue
-                for pkg, val in table.items():
-                    if not isinstance(pkg, str):
-                        continue
-                    spec = (
-                        val
-                        if isinstance(val, str)
-                        else str(val.get("version") or "")
-                        if isinstance(val, dict)
-                        else ""
-                    )
-                    add("crates.io", pkg, spec, "Cargo.toml")
+                spec = (
+                    val
+                    if isinstance(val, str)
+                    else str(val.get("version") or "")
+                    if isinstance(val, dict)
+                    else ""
+                )
+                add("crates.io", pkg, spec, "Cargo.toml")
 
-    return found[:MAX_DEPS_PER_REPO]
+    if len(found) > MAX_DEPS_PER_REPO:
+        unread = True
+        found = found[:MAX_DEPS_PER_REPO]
+    return found, unread
+
+
+def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
+    """Read local manifest files and return declared dependencies (stays local).
+
+    Each item has ``ecosystem``, ``name``, ``version`` (version hint or empty),
+    ``spec`` (raw constraint), ``manifest``, and optional ``repo`` (for R Remotes).
+    """
+    return detect_manifest_dependencies_checked(root)[0]

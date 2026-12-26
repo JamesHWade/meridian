@@ -639,6 +639,47 @@ test('resupply errands track upstream version drift, honor Keep waivers, and cle
   assert.deepEqual(applySurvey(game2, survey, projects, 'player', NOW + 2000, null, null, supplyLines).posted, [])
 })
 
+test('resupply errands do not clear when consumer or upstream manifest is unread', () => {
+  const projects = new Map([
+    ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
+    ['app', { id: 'app', name: 'App', repo: 'player/app' }],
+  ])
+  const survey = { cities: { core: tidy(), app: tidy() } }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  const supplyLines = [
+    {
+      from: 'core',
+      to: 'app',
+      kind: 'dependency',
+      ecosystem: 'npm',
+      package: 'core-lib',
+      declaredVersion: '1.0.0',
+      upstreamVersion: '1.2.0',
+      manifest: 'package.json',
+      source: 'manifest',
+    },
+  ]
+
+  applySurvey(game, survey, projects, 'player', NOW, null, null, supplyLines, [])
+  assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
+  const goldBefore = game.gold
+
+  // Malformed consumer manifest empties supplyLines and flags app in supplyUnread.
+  const consumerUnread = applySurvey(game, survey, projects, 'player', NOW + 1000, null, null, [], ['app'])
+  assert.equal(consumerUnread.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
+  const check = errandCheck(game, 'errand:app/resupply', survey, projects, 'player', NOW + 1000, null, null, [], ['app'])
+  assert.equal(check.ready, false)
+  assert.match(check.error, /manifest/i)
+
+  // Malformed upstream manifest also holds the open resupply errand intact.
+  const upstreamUnread = applySurvey(game, survey, projects, 'player', NOW + 2000, null, null, [], ['core'])
+  assert.equal(upstreamUnread.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
+})
+
 test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],

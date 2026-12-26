@@ -693,3 +693,27 @@ def test_scan_detects_local_supply_lines_across_ecosystems_without_leaking_to_os
 
     # OSV.dev lockfile reader must still exclude editable/local private deps.
     assert lockfiles.read_lockfiles(py_app)["dependencies"] == []
+    assert result["supplyUnread"] == []
+
+
+def test_scan_marks_supply_unread_when_manifest_is_malformed(tmp_path: Path):
+    lib = _git_project(tmp_path, "js-lib")
+    (lib / "package.json").write_text(
+        json.dumps({"name": "js-lib", "version": "2.0.0"}), encoding="utf-8"
+    )
+    app = _git_project(tmp_path, "js-app")
+    (app / "package.json").write_text("{broken json", encoding="utf-8")
+
+    result = scan(tmp_path)
+    assert result["supplyLines"] == []
+    assert result["supplyUnread"] == ["js-app"]
+
+    # Upstream malformed manifest is also flagged.
+    (app / "package.json").write_text(
+        json.dumps({"name": "js-app", "dependencies": {"js-lib": "^1.0.0"}}),
+        encoding="utf-8",
+    )
+    (lib / "package.json").write_text("{broken json", encoding="utf-8")
+    result2 = scan(tmp_path)
+    assert result2["supplyLines"] == []
+    assert result2["supplyUnread"] == ["js-lib"]

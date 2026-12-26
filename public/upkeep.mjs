@@ -216,8 +216,34 @@ export function dependentCount(projectId, supplyLines = []) {
 
 const ms = (seconds) => seconds * 1000
 
-function hasSource(kind, city, signal, supplyLines = null) {
-  if (kind === 'resupply') return Array.isArray(supplyLines)
+function resupplyUnread(projectId, supplyUnread, errand = null, keptList = null) {
+  const unread =
+    supplyUnread instanceof Set ? supplyUnread : new Set(Array.isArray(supplyUnread) ? supplyUnread : [])
+  if (!unread.size) return false
+  if (projectId && unread.has(projectId)) return true
+  const keys = [
+    ...(Array.isArray(errand?.seen) ? errand.seen : []),
+    ...(Array.isArray(keptList) ? keptList : []),
+  ]
+  if (errand && !keys.length) return true
+  for (const key of keys) {
+    if (typeof key !== 'string') continue
+    const sep = key.indexOf(':')
+    if (sep > 0 && unread.has(key.slice(0, sep))) return true
+  }
+  return false
+}
+
+function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
+  if (kind === 'resupply') {
+    if (!Array.isArray(supplyLines)) return false
+    if (
+      supplyCtx &&
+      resupplyUnread(supplyCtx.project, supplyCtx.supplyUnread, supplyCtx.errand, supplyCtx.keptList)
+    )
+      return false
+    return true
+  }
   if (kind === 'detritus') return !!city?.detritus && !city.error
   if (kind === 'conflicts') return !!city?.conflicts && !city.error
   if (LOCAL_KINDS.has(kind)) return !!city && !city.error
@@ -532,7 +558,17 @@ function dropErrand(game, id) {
 
 // Compare a survey (and optional external signals) with the errands already
 // posted. Only cities on the map post errands. Unread sources change nothing.
-export function applySurvey(game, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null, supplyLines = []) {
+export function applySurvey(
+  game,
+  survey,
+  projects,
+  viewer,
+  now = Date.now(),
+  signals = null,
+  portfolio = null,
+  supplyLines = null,
+  supplyUnread = null,
+) {
   const posted = [],
     cleared = []
   let changed = false
@@ -551,16 +587,17 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
     if (!projects.has(project)) continue
     const city = survey ? survey.cities?.[project] : { error: 'Not surveyed yet' }
     const signal = signals?.cities?.[project]
-    if ((!city || city.error) && !signal && !supplyLines?.length) continue
+    if ((!city || city.error) && !signal && !Array.isArray(supplyLines)) continue
     // A long silence is judged last, because other errands can break it.
     for (const kind of orderedKinds) {
-      if (!hasSource(kind, city, signal, supplyLines)) continue
+      const id = errandId(project, kind)
+      const e = errands[id]
+      if (!hasSource(kind, city, signal, supplyLines, { project, supplyUnread, errand: e, keptList: waived[id] }))
+        continue
       const light = lights(game, survey, new Map([[project, projects.get(project)]]), owner, now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
       const maintainerAlert = light.stance !== 'sovereign' && (REMOTE_KINDS.has(kind) || kind === 'secret' || kind === 'resupply')
       const awake = light.rhythm !== 'resting' && !maintainerAlert
-      const id = errandId(project, kind)
-      const e = errands[id]
       if (e?.done) continue
       const ctx = { project, supplyLines, lights: allLights }
       // Prune kept items that have since left the repository or advisories.
@@ -640,15 +677,32 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
 }
 
 // Read-only live status of an open errand for the Review desk and errand page.
-export function errandCheck(game, id, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null, supplyLines = []) {
+export function errandCheck(
+  game,
+  id,
+  survey,
+  projects,
+  viewer,
+  now = Date.now(),
+  signals = null,
+  portfolio = null,
+  supplyLines = null,
+  supplyUnread = null,
+) {
   const e = game?.errands?.[id]
   if (!e || e.done) return null
   const t = { ...errandTask(id, e, now), unlocks: [] }
   const reward = G.reward(game, t, now)
   const city = survey?.cities?.[e.project]
   const signal = signals?.cities?.[e.project]
-  if (!hasSource(e.kind, city, signal, supplyLines)) {
-    const err = LOCAL_KINDS.has(e.kind) && city?.error ? city.error : ''
+  const supplyCtx = { project: e.project, supplyUnread, errand: e, keptList: game?.waived?.[id] }
+  if (!hasSource(e.kind, city, signal, supplyLines, supplyCtx)) {
+    const err =
+      LOCAL_KINDS.has(e.kind) && city?.error
+        ? city.error
+        : e.kind === 'resupply' && Array.isArray(supplyLines) && resupplyUnread(e.project, supplyUnread, e, game?.waived?.[id])
+          ? 'Could not read project manifest.'
+          : ''
     return {
       loading: !err,
       kind: e.kind,
@@ -694,13 +748,26 @@ export function errandCheck(game, id, survey, projects, viewer, now = Date.now()
 }
 
 // Mark specific branches, files, detritus or advisories as intentionally kept.
-export function keepItems(game, id, keys, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null, supplyLines = []) {
+export function keepItems(
+  game,
+  id,
+  keys,
+  survey,
+  projects,
+  viewer,
+  now = Date.now(),
+  signals = null,
+  portfolio = null,
+  supplyLines = null,
+  supplyUnread = null,
+) {
   const e = game?.errands?.[id]
   if (!e || e.done || !ITEM_KINDS.has(e.kind))
     return { cleared: [], waived: false, kept: 0, changed: false }
   const city = survey?.cities?.[e.project]
   const signal = signals?.cities?.[e.project]
-  if (!hasSource(e.kind, city, signal, supplyLines)) return { cleared: [], waived: false, kept: 0, changed: false }
+  if (!hasSource(e.kind, city, signal, supplyLines, { project: e.project, supplyUnread, errand: e, keptList: game?.waived?.[id] }))
+    return { cleared: [], waived: false, kept: 0, changed: false }
   const waived = (game.waived ||= {})
   const owner = household(projects, viewer)
   const allLights = lights(game, survey, projects, owner, now, portfolio)
@@ -739,7 +806,7 @@ export function keepItems(game, id, keys, survey, projects, viewer, now = Date.n
       e.goal = Math.max(0, after.count - Math.max(1, target - removed))
     }
   }
-  const { cleared } = applySurvey(game, survey, projects, viewer, now, signals, portfolio, supplyLines)
+  const { cleared } = applySurvey(game, survey, projects, viewer, now, signals, portfolio, supplyLines, supplyUnread)
   return { cleared, waived: false, kept: chosen.length, changed: true }
 }
 

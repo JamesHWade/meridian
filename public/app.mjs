@@ -502,7 +502,17 @@ function announceCleared(cleared, landed, prior = null) {
 function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
     return announce ? [] : { cleared: [], landed: [] }
-  const { posted, cleared, changed } = applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || [])
+  const { posted, cleared, changed } = applySurvey(
+    game,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   const renownEarned = applyRenown(game, projects, survey, signals)
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -789,7 +799,21 @@ function deskPage() {
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
     reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
-    check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || []) : null),
+    check: () =>
+      isErrand(e.task)
+        ? errandCheck(
+            game,
+            e.id,
+            survey,
+            projects,
+            watch.viewer,
+            Date.now(),
+            signals,
+            inventory?.portfolio,
+            inventory?.supplyLines ?? null,
+            inventory?.supplyUnread ?? null,
+          )
+        : null,
     resurvey: isErrand(e.task)
       ? (manual) => verifying.get(e.project) ||
           refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
@@ -2483,7 +2507,20 @@ function errandPage(t) {
   const done = t.status === 'done'
   const planned = game.plan.includes(t.id)
   const kept = keptOf(game, t.id)
-  const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || []) : null
+  const check = !done
+    ? errandCheck(
+        game,
+        t.id,
+        survey,
+        projects,
+        watch.viewer,
+        Date.now(),
+        signals,
+        inventory?.portfolio,
+        inventory?.supplyLines ?? null,
+        inventory?.supplyUnread ?? null,
+      )
+    : null
   const { items, extra } = evidenceItems(
     t.kind,
     survey?.cities[t.project],
@@ -2809,10 +2846,22 @@ async function inspect(t) {
   const { cleared, landed } = reckon(true, { announce: false })
   if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
   if (cleared.length) return announceCleared(cleared, landed)
-  const check = errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || [])
+  const check = errandCheck(
+    game,
+    t.id,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   notify(
     surveyNote ||
       survey?.cities[t.project]?.error ||
+      check?.error ||
       (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
       (check?.removed > 0 && check.canKeep
         ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
@@ -2834,10 +2883,22 @@ async function verifyErrand(id) {
     announceCleared(cleared, landed)
   } else {
     if (dialog.open) show()
-    const check = errandCheck(game, id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || [])
+    const check = errandCheck(
+      game,
+      id,
+      survey,
+      projects,
+      watch.viewer,
+      Date.now(),
+      signals,
+      inventory?.portfolio,
+      inventory?.supplyLines ?? null,
+      inventory?.supplyUnread ?? null,
+    )
     notify(
       surveyNote ||
         survey?.cities[t.project]?.error ||
+        check?.error ||
         (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
         (check?.removed > 0 && check.canKeep
           ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
@@ -2851,7 +2912,19 @@ function keepErrand(id, keys = null) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const { cleared, waived, kept, changed } = keepItems(game, id, keys, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || [])
+  const { cleared, waived, kept, changed } = keepItems(
+    game,
+    id,
+    keys,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -3104,7 +3177,17 @@ async function handle(a, id) {
       const key = cut < 0 ? '' : id.slice(cut + 1)
       const prior = structuredClone(game)
       if (!unwaive(game, eid, key)) return
-      applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || [])
+      applySurvey(
+        game,
+        survey,
+        projects,
+        watch.viewer,
+        Date.now(),
+        signals,
+        inventory?.portfolio,
+        inventory?.supplyLines ?? null,
+        inventory?.supplyUnread ?? null,
+      )
       save()
       renderWorld()
       show()
