@@ -67,6 +67,14 @@ def launch_desktop(args: list[str], path: Path, *, terminal: bool) -> None:
             os.close(master)
     if result.returncode:
         # The CLI may print private paths or account details. Only relay known causes.
+        if terminal and b"requires signing in with a Claude account" in result.stderr:
+            raise ValueError(
+                "Sign in with a Claude account using claude auth login before opening Claude Desktop."
+            )
+        if terminal and b"is open in another terminal" in result.stderr:
+            raise ValueError(
+                "This session is already open. Continue there or run /desktop from its Claude Code terminal."
+            )
         if terminal and b"No session found" in result.stderr:
             raise ValueError(
                 "Claude no longer has this session. Open the project instead."

@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,6 +28,10 @@ assert Path.cwd().name == "a"
 assert "SECRET" not in " ".join(sys.argv)
 def send(**data):
     print(json.dumps(data), flush=True)
+if message == "orphan":
+    import subprocess
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    sys.exit(0)
 if message == "wait":
     time.sleep(30)
 if message == "bad":
@@ -241,7 +246,7 @@ def test_native_clients_are_identified_by_bundle_and_rechecked(tmp_path, monkeyp
     assert claude.describe("claude")["capabilities"]["resumeDesktop"]
 
 
-def test_native_credential_free_terminal_and_failure_messages(tmp_path):
+def test_native_credential_free_terminal(tmp_path):
     from agent_commands import launch_desktop
 
     path = tmp_path / "checkout with spaces"
@@ -256,14 +261,29 @@ assert os.isatty(0) == os.isatty(1) == (sys.argv[1]=='tty')
             path,
             terminal=terminal,
         )
-    with pytest.raises(ValueError, match="no longer has") as caught:
+
+
+@pytest.mark.parametrize(
+    "stderr, hint",
+    [
+        ("No session found with ID SECRET", "no longer has"),
+        ("Session SECRET is open in another terminal.", "already open.*desktop"),
+        ("--desktop requires signing in with a Claude account. SECRET", "auth login"),
+    ],
+)
+def test_desktop_errors_are_actionable_and_private(tmp_path, stderr, hint):
+    from agent_commands import launch_desktop
+
+    with pytest.raises(ValueError, match=hint) as caught:
         launch_desktop(
             [
                 sys.executable,
                 "-c",
-                "import sys; sys.exit('No session found with ID SECRET')",
+                "import sys; sys.exit(sys.argv[1])",
+                stderr,
+                "--resume",
             ],
-            path,
+            tmp_path,
             terminal=True,
         )
     assert "SECRET" not in str(caught.value)
@@ -295,3 +315,23 @@ def test_shutdown_stops_active_direct_agents(hub):
     assert "Meridian stopped" in ask(hub, "show", thread=key)["error"]
     with pytest.raises(ValueError, match="shutting down"):
         ask(hub, "start", backend="custom", message="again")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_cancel_releases_checkout_after_launcher_exits(hub):
+    key = ask(hub, "start", backend="simple", message="orphan")["id"]
+    process = hub.local.running[key]
+    try:
+        # The child inherited stdout. The leader is gone, but consume is
+        # still blocked on the pipe and the checkout is still occupied.
+        assert process.wait(timeout=5) == 0
+        assert ask(hub, "cancel", thread=key)["stopping"]
+        assert finish(hub, key)["thread"]["status"] == "failed"
+        fresh = ask(hub, "start", backend="simple", message="new")["id"]
+        assert finish(hub, fresh)["thread"]["status"] == "completed"
+    finally:
+        if key in hub.local.running:
+            import signal
+
+            os.killpg(process.pid, signal.SIGKILL)
+            hub.local.close()

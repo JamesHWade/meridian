@@ -29,14 +29,15 @@ def now() -> str:
 
 
 def stop(process):
-    if process.poll() is None:
-        try:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-        except ProcessLookupError:
-            pass
+    try:
+        if os.name == "posix":
+            # Each launcher starts a new session. Its children can still hold
+            # stdout (and the checkout) after the group leader has exited.
+            os.killpg(process.pid, signal.SIGKILL)
+        elif process.poll() is None:
+            process.kill()
+    except ProcessLookupError:
+        pass
 
 
 class LocalAgents:
