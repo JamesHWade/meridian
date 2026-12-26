@@ -15,6 +15,7 @@ from uuid import UUID
 
 if __package__:
     from . import agent_commands, skills
+    from .desktop_inbox import DesktopInbox
     from .local_agents import LocalAgents
     from .starts import Starts
     from .t3_cli import T3CLI, T3Error, fingerprint
@@ -22,6 +23,7 @@ if __package__:
 else:
     import agent_commands
     import skills
+    from desktop_inbox import DesktopInbox
     from local_agents import LocalAgents
     from starts import Starts
     from t3_cli import T3CLI, T3Error, fingerprint
@@ -549,6 +551,7 @@ class AgentHub:
 
     def __init__(self, root: Path, data: Path, config: Path | None = None):
         self.t3 = Sessions(root)
+        self.desktop = DesktopInbox(root, self.t3.starts)
         commands, self.warning = agent_commands.discover(config)
         self.local = LocalAgents(root, data, self.t3.starts, commands)
 
@@ -588,7 +591,7 @@ class AgentHub:
             items = body.get("threads")
             if not isinstance(items, list) or len(items) > _MAX_WATCHED:
                 raise ValueError(f"Watch at most {_MAX_WATCHED} sessions.")
-            legacy, local = [], []
+            legacy, local, desktop = [], [], []
             for item in items:
                 if not isinstance(item, dict) or not isinstance(
                     item.get("thread"), str
@@ -596,9 +599,12 @@ class AgentHub:
                     continue
                 if destination(item["thread"]) == "t3":
                     legacy.append(item)
+                elif destination(item["thread"]) == "desktop":
+                    desktop.append((item.get("project"), item["thread"]))
                 else:
                     local.append((item.get("project"), item["thread"]))
             result = self.local.states(local, projects)
+            result.update(self.desktop.states(desktop))
             if legacy:
                 try:
                     result.update(
@@ -607,9 +613,11 @@ class AgentHub:
                         )["threads"]
                     )
                 except T3Error:
-                    if not local:
+                    if not local and not desktop:
                         raise
             return {"threads": result}
+        if action == "pending":
+            return {"tasks": self.t3.starts.pending()}
         if action in ("started", "filed"):
             return self.t3.request(body, projects)
         backend = body.get("backend", destination(thread))
@@ -617,6 +625,8 @@ class AgentHub:
             raise ValueError("This session belongs to another agent.")
         if backend == "t3":
             return self.t3.request(body, projects)
+        if backend == "desktop":
+            return self.desktop.request(body, projects)
         if backend not in self.local.commands:
             raise ValueError("Unknown agent. Check your local configuration.")
         return self.local.request(backend, body, projects)

@@ -69,3 +69,88 @@ session IDs in `agent-sessions.json` in the private data folder. Restarting
 loses the in-memory messages. The CLI may keep its own transcript. Check a
 running agent before restarting the server or retrying an interrupted turn.
 Changing an extension's ID breaks links to its previous sessions.
+
+## Use Meridian from a desktop app
+
+The optional [MCP server](meridian-mcp.mjs) runs on Node.js 22 or newer
+using only built-in modules. It reads the running Meridian server on the
+same computer. A browser tab can be closed. The Python game itself still
+works without Node.
+
+Start Meridian. From the stable checkout you intend to keep, use the
+command for your client. These commands register tools in your personal
+configuration. Use a client and account you trust with your portfolio.
+
+```sh
+claude mcp add --scope user --transport stdio meridian -- "$(command -v node)" "$PWD/integrations/meridian-mcp.mjs"
+```
+
+```sh
+codex mcp add meridian -- "$(command -v node)" "$PWD/integrations/meridian-mcp.mjs"
+```
+
+For a client that takes JSON, merge the entry into its local MCP settings.
+Use absolute paths for both files. Restart the client and check its tool list.
+
+```json
+{
+  "mcpServers": {
+    "meridian": {
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/meridian/integrations/meridian-mcp.mjs"]
+    }
+  }
+}
+```
+
+The default port is 7842. To use another local instance, append
+`--port 7843` to the argument list. The address is fixed to loopback.
+No HTTP MCP listener is added. The client launches the bridge over stdio.
+
+Try asking **“Show my Meridian quest board. Which scout would unblock the
+most work? Let me read the brief first.”**
+
+| Tool | Result |
+| --- | --- |
+| `get_realm` | Season, turn, gold and the condition of each local city |
+| `get_city` | One city's light, defenses and first page of available quests |
+| `list_quests` | Up to 24 quests in priority order. Use `project` or `offset` to narrow the list. |
+| `get_brief` | The game's build or scout draft without the private memo |
+| `survey_project` | Fresh Git counts for one checkout, without fetching or paying rewards |
+
+Clients supporting [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+can display the [interactive board](quests.html) when calling `list_quests`.
+Filter by Build, Scout or Yours and select a quest to read the brief.
+Other clients get the same list as structured data and text.
+
+If the game has no GitHub viewer, MCP drafts for projects with a remote
+ask the agent to keep changes local. Review ownership before publishing.
+
+The bridge reads the local inventory and save to apply the same filters
+as the game. Tool results can include project names, task titles, branch
+names, issue excerpts, ticket notes and acceptance checks. The client
+may send them to a model. Review tool permissions and treat ticket content
+as untrusted. No tool runs an agent, sends a prompt to another provider,
+edits a repository, completes a task or awards gold.
+
+### Let a desktop conversation return work
+
+The five tools above are read-only. For two more tools, append
+`--allow-claims` to the command arguments before registering. Leave it
+off if you only need the board. Require approval for these tools in your
+client if you want to review every claim and report.
+
+1. Read the brief and agree on its scope. Call `claim_task` with the task ID
+   and mode (`scout` or `build`). Keep the returned claim and project IDs.
+2. Do the work in that conversation using the desktop app's own controls.
+3. Call `submit_report` with the project ID, claim ID and final report.
+   For a scout, end with **Finish line** followed by Markdown checklist items.
+4. Return to Meridian. The game picks up the assignment on its next patrol
+   or when you open Morning dispatch. Open **With agents** to review it.
+   The existing survey and acceptance rules still apply.
+
+Claims and desktop reports live in the running server's memory. The save
+keeps a session reference only. If you restart the server before review,
+detach the missing session and consult the desktop conversation. An existing
+claim accepts a single report. Continuing a conversation in a desktop app
+does not publish its transcript to Meridian.

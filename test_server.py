@@ -296,3 +296,56 @@ def test_sessions_http_requires_post_same_origin_and_opt_in_header(running_serve
     assert (status, result) == (200, {"ok": True})
     assert calls == [{"action": "status"}]
     assert not list(server.state.data.iterdir())
+
+
+def test_desktop_claim_is_scoped_and_only_returns_a_report(running_server):
+    server, _, _ = running_server
+    root = server.state.root
+    for key in ("alpha", "local"):
+        (root / key / ".git").mkdir(parents=True)
+    for p in server.state.inventory_response()["projects"]:
+        p["path"] = p["id"]
+    task = {"source": "manual", "project": "alpha", "title": "A question"}
+    game = {
+        "copies": {"one": task, "other": task},
+        "changes": {"other": {"status": "blocked"}},
+        "gold": 92,
+    }
+    server.state.save(0, game)
+
+    def post(action, **fields):
+        code, result, _ = request(
+            server,
+            "POST",
+            "/api/sessions",
+            {"backend": "desktop", "action": action, "project": "alpha", **fields},
+            Origin=f"http://127.0.0.1:{server.server_address[1]}",
+            **{"X-Meridian-Sessions": "1"},
+        )
+        return code, result
+
+    claim = {"version": 1, "task": "one", "mode": "scout"}
+    for bad in (
+        {"version": 0},
+        {"project": "local"},
+        {"task": "absent"},
+        {"task": "other"},
+    ):
+        assert post("claim", **{**claim, **bad})[0] == 400
+    code, result = post("claim", **claim)
+    assert code == 200
+    thread = result["id"]
+    assert post("claim", **claim)[0] == 400
+    assert post("started")[1]["starts"][0]["thread"] == thread
+    assert post("pending")[1] == {"tasks": ["one"]}
+    assert post("report", project="local", thread=thread, message="wrong")[0] == 400
+    assert post("send", thread=thread, message="reply")[0] == 400
+    assert post("show", thread=thread)[1]["thread"]["status"] == "running"
+    assert post("report", thread=thread, message="result")[0] == 200
+    assert post("report", thread=thread, message="overwrite")[0] == 400
+    assert post("show", thread=thread)[1]["messages"] == [
+        {"role": "assistant", "text": "result"}
+    ]
+    items = [{"thread": thread, "project": "alpha"}]
+    assert post("states", threads=items)[1]["threads"][thread]["status"] == "completed"
+    assert server.state.load_save() == {"game": game, "version": 1}

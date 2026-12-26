@@ -940,7 +940,7 @@ async function patrol() {
     pollSignals()
     reckon()
     hail()
-    morning.recover()
+    morning.recover(true)
     freshen()
   }
   nextScout = setTimeout(patrol, 120000)

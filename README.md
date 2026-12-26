@@ -51,6 +51,8 @@ Open **[Sessions](http://127.0.0.1:7842/#sessions)** on the map or in a city. **
 
 Choose **Destination** in Sessions or Morning dispatch. Meridian remembers your choice in this browser. Opening a session always follows its original agent. Old saves still open T3 threads.
 
+You can also [bring the quest board into your desktop app](integrations/README.md#use-meridian-from-a-desktop-app). The optional MCP bridge reads your realm and drafts briefs. Enable claims to send a report back to the review desk.
+
 | Destination | What happens |
 | --- | --- |
 | Claude Code | Runs the signed-in `claude` CLI here. Builds use default permissions. Scouts and second opinions request plan mode with read tools. |
