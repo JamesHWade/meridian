@@ -1314,6 +1314,51 @@ export function collectStageDrawables(env, life, time, mood) {
     })
   }
 
+  // Harbor Star Pennant: a gilded mast on the quay honoring open-source standing (stars, packages, contributors).
+  const stand = env.standing
+  if (n >= 3 && stand && (stand.stars > 0 || stand.packages?.length > 0 || stand.contributors > 0)) {
+    const sx = 1312,
+      sy = 634
+    addGround(sy, 'harbor-star', (ctx, _images, hits) => {
+      oval(ctx, sx, sy + 2, 16, 4.2, '#13253844')
+      line(ctx, sx, sy, sx, sy - 76, '#5a361e', 4)
+      line(ctx, sx - 1, sy, sx - 1, sy - 76, '#b88542', 1.4)
+      oval(ctx, sx, sy - 78, 4.5, 4.5, '#ffe07d', '#5c3c16', 1.2)
+      const wave = sin(time * 3.1) * 3.5
+      ctx.fillStyle = '#c83c34'
+      ctx.strokeStyle = '#ffd97a'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(sx + 1, sy - 74)
+      ctx.lineTo(sx + 38, sy - 68 + wave)
+      ctx.lineTo(sx + 29, sy - 59 + wave * 0.7)
+      ctx.lineTo(sx + 38, sy - 50 + wave)
+      ctx.lineTo(sx + 1, sy - 48)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      // Gold star emblem on the pennant.
+      const gx = sx + 16,
+        gy = sy - 60 + wave * 0.45
+      ctx.fillStyle = '#fff2b0'
+      ctx.beginPath()
+      for (let k = 0; k < 10; k++) {
+        const a = (k * PI) / 5 - PI / 2
+        const rad = k % 2 === 0 ? 5.8 : 2.6
+        const px = gx + cos(a) * rad
+        const py = gy + sin(a) * rad
+        if (k === 0) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.closePath()
+      ctx.fill()
+      if (night || stand.stars >= 50) {
+        glowPool(ctx, gx, gy, 34, 'rgba(255, 224, 128, 0.85)', night ? 0.42 : 0.22)
+      }
+      hits.push({ kind: 'harborStar', x: 1326, y: 588, r: 34, standing: stand, label: 'Harbor standing pennant' })
+    })
+  }
+
   // Drifting petals shaken from Courtyard Blossom Trees drift in the overhead air pass.
   if (life?.petals?.length) {
     addAir('petals', (ctx) => {
@@ -1580,6 +1625,35 @@ export function drawAtmosphere(ctx, width, height, env, time, mood, weather) {
     ctx.fillRect(0, 0, width, height)
   }
   ctx.restore()
+
+  // Defense posture atmosphere: rising watchfire embers under siege/raid, or storm wisps when strained.
+  const pState = env.posture?.state
+  if (pState === 'besieged' || pState === 'raided') {
+    ctx.save()
+    const intense = pState === 'besieged'
+    const count = intense ? 26 : 14
+    for (let k = 0; k < count; k++) {
+      const p = (time * (intense ? 0.22 : 0.15) + k * 0.271) % 1
+      const edge = k % 2 === 0 ? 40 + ((k * 137) % 340) : width - 40 - ((k * 151) % 340)
+      const ex = edge + sin(time * 2.2 + k * 1.9) * 28
+      const ey = height - p * (height * 0.78)
+      const alpha = sin(p * PI) * (intense ? 0.88 : 0.62)
+      ctx.globalAlpha = alpha
+      const r = intense ? 2.6 + (k % 2) * 1.2 : 2.1
+      oval(ctx, ex, ey, r, r, k % 3 === 0 ? '#ffe082' : '#ff6b3d')
+    }
+    ctx.restore()
+  } else if (pState === 'strained') {
+    ctx.save()
+    for (let k = 0; k < 6; k++) {
+      const p = (time * 0.045 + k * 0.19) % 1
+      const wx = p * (width + 260) - 130
+      const wy = 72 + (k % 3) * 44 + sin(time * 0.9 + k) * 10
+      ctx.globalAlpha = 0.12 + 0.05 * sin(time + k)
+      oval(ctx, wx, wy, 120 + (k % 2) * 40, 16, '#cfdce8')
+    }
+    ctx.restore()
+  }
 
   if (weather === 'clear') return
 

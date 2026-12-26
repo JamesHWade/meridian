@@ -518,6 +518,34 @@ function air(ctx, images, place, n, time, festival, life) {
   return hits
 }
 
+function drawHoverHalo(ctx, hovered, time) {
+  if (!hovered || ['water', 'sky', 'spot'].includes(hovered.kind)) return
+  let cx = hovered.x
+  let cy = hovered.y
+  let r = Math.max(18, Math.min(54, (hovered.r || 28) * 0.82))
+  if (hovered.kind === 'plot' && hovered.plot) {
+    cx = hovered.plot.x
+    cy = hovered.plot.y - hovered.plot.size * 0.42
+    r = hovered.plot.size * 0.32
+  }
+  if (typeof cx !== 'number' || typeof cy !== 'number') return
+  const pulse = 0.72 + 0.28 * sin(time * 4.5)
+  ctx.save()
+  ctx.strokeStyle = `rgba(255, 232, 152, ${0.42 + 0.28 * pulse})`
+  ctx.lineWidth = 2.2
+  ctx.beginPath()
+  ctx.arc(cx, cy, r + pulse * 3, 0, 2 * PI)
+  ctx.stroke()
+  ctx.strokeStyle = `rgba(255, 246, 206, ${0.24 * pulse})`
+  ctx.lineWidth = 1.4
+  ctx.setLineDash([5, 5])
+  ctx.beginPath()
+  ctx.arc(cx, cy, r + 6 + pulse * 3, 0, 2 * PI)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.restore()
+}
+
 function drawPings(ctx, pings, time) {
   for (const ping of pings) {
     const age = time - ping.born
@@ -541,7 +569,7 @@ function drawPings(ctx, pings, time) {
   }
 }
 
-export function paint(ctx, images, model, time, trip, plot, progress, pings = [], env = null, life = null) {
+export function paint(ctx, images, model, time, trip, plot, progress, pings = [], env = null, life = null, hovered = null) {
   const { place, n, land, routes } = model
   const activeEnv = env || {
     n,
@@ -669,9 +697,10 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
 
   drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
 
-  // Floating emotes, Arrange Plaza pads, and click pings stay unobstructed above the scene.
+  // Floating emotes, Arrange Plaza pads, hover halos, and click pings stay unobstructed above the scene.
   for (const emote of emotes) emoteBubble(ctx, emote)
   if (activeEnv.arranging) hits.push(...drawArrangeOverlay(ctx, activeEnv, time))
+  if (hovered) drawHoverHalo(ctx, hovered, time)
   if (pings.length) drawPings(ctx, pings, time)
 
   return { crowd, hits }

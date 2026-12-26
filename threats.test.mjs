@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import * as G from './public/game.mjs'
 import * as R from './public/realm.mjs'
 import * as P from './public/panels.mjs'
@@ -381,4 +383,28 @@ test('a returned errand needs fresh evidence and pays only once, even on first s
   assert.equal(r.look().cleared.length, 1)
   assert.equal(r.game.envoys[id], undefined)
   assert.deepEqual(r.look().cleared, [])
+})
+
+test('every browser module in public/ parses without syntax errors', () => {
+  for (const name of fs.readdirSync('public').filter((f) => f.endsWith('.mjs'))) {
+    execFileSync(process.execPath, ['--check', `public/${name}`], { stdio: 'pipe' })
+  }
+})
+
+test('siegeLayer emits a one-shot lifting transition when a city recovers from siege to calm', () => {
+  const r = makeRealm({ alpha: baseCity() })
+  const drawn = new Map()
+  const besieged = new Map([['alpha', { state: 'besieged', tier: 4 }]])
+  const calm = new Map([['alpha', { state: 'calm', tier: 0 }]])
+
+  assert.match(R.siegeLayer(r.game, besieged, drawn), /siegeAura besieged/)
+  assert.equal(drawn.get('alpha'), 'besieged')
+
+  // Dropping from besieged to calm emits a lifting celebration aura once.
+  const liftedHtml = R.siegeLayer(r.game, calm, drawn)
+  assert.match(liftedHtml, /siegeAura lifting/)
+  assert.equal(drawn.get('alpha'), '')
+
+  // Subsequent calm renders emit nothing.
+  assert.equal(R.siegeLayer(r.game, calm, drawn), '')
 })

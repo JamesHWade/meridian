@@ -36,7 +36,7 @@ import {
   isFestivalActive,
   unlockedSouvenirs,
 } from './delight.mjs'
-import { season as seasonOf, date as dateOf } from './game.mjs'
+import { FOCUS_PRESETS, focusMinutes, season as seasonOf, date as dateOf } from './game.mjs'
 
 // What a city sells: your choice, or what its land is known for, or a guess from its name.
 export function goods(id, game = null) {
@@ -214,6 +214,7 @@ export function visitTown({
   onComplete = null,
   onPlan = null,
   onFocus = null,
+  onFocusDuration = null,
   onCommission = null,
   onCustomize = null,
   onMix = null,
@@ -319,6 +320,7 @@ export function visitTown({
     openDrawer = null, // null | 'board' | 'craft' | 'mood' | 'scrapbook'
     arranging = null, // null | placeable prop id being repositioned on the plaza
     sanctuary = !!sanctuaryStart,
+    hoveredHit = null,
     timerInterval = null
 
   const activeN = () => (eraPreview === null ? visible.n : eraPreview)
@@ -336,6 +338,8 @@ export function visitTown({
       name: projectName(id),
       season: seasonOf(game),
       upkeepStage: stage(),
+      posture: posture(),
+      standing: standing(),
       festival: eraPreview === null ? isFestivalActive(game, id, n) : n >= 36,
       mood: profile.mood,
       weather: profile.weather,
@@ -403,10 +407,22 @@ export function visitTown({
     bar.hidden = !sanctuary
     if (!sanctuary) return
     const t = game.timer && tasks.get(game.timer.id)
+    const activeMins = game.timer?.duration || focusMinutes(game)
     const left = game.timer ? Math.max(0, Math.ceil((game.timer.until - Date.now()) / 1000)) : 0
     const clock = game.timer ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Zen'
+    const ringC = 56.55
+    const frac = game.timer ? Math.min(1, left / (activeMins * 60)) : 1
+    const off = (ringC * (1 - frac)).toFixed(2)
+    const ringSvg = game.timer
+      ? `<svg class="focusRing" viewBox="0 0 22 22" aria-hidden="true"><circle class="track" cx="11" cy="11" r="9"/><circle class="progress" cx="11" cy="11" r="9" stroke-dasharray="${ringC}" stroke-dashoffset="${off}"/></svg>`
+      : icon('clock', 16)
+    const presets = `<span class="focusPresets" role="group" aria-label="Focus length">${FOCUS_PRESETS.map(
+      (m) =>
+        `<button type="button" data-sanctuary-len="${m}" class="focusLen${activeMins === m ? ' active' : ''}" aria-pressed="${activeMins === m}" title="Set focus length to ${m} minutes">${m}m</button>`,
+    ).join('')}</span>`
     bar.innerHTML = `
-      <span class="sanctuaryClock">${icon('clock', 16)}<b>${clock}</b></span>
+      <span class="sanctuaryClock">${ringSvg}<b>${clock}</b></span>
+      ${presets}
       <span class="sanctuaryTask">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
       ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape & mood', 'small')}
       ${local('sanctuary', icon('collapse', 16) + '<span>Exit zen</span>', 'Exit focus sanctuary', 'small')}
@@ -491,7 +507,7 @@ export function visitTown({
                   return `<div class="boardRow ${locked ? 'locked' : ''}">
                     <button type="button" class="box" data-board-complete="${esc(t.id)}" ${locked ? 'disabled' : ''} title="${locked ? 'Blocked' : 'Mark complete'}">${locked ? icon('lock', 13) : ''}</button>
                     <button type="button" class="boardTitle" data-nav="task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${planned ? 'On this turn · ' : ''}${locked ? 'Blocked' : 'Ready'}</small></button>
-                    ${locked ? '' : `<button type="button" class="bare" data-board-focus="${esc(t.id)}" title="Focus 25 min in sanctuary">${icon('clock', 15)}</button>`}
+                    ${locked ? '' : `<button type="button" class="bare" data-board-focus="${esc(t.id)}" title="Focus ${focusMinutes(game)} min in sanctuary">${icon('clock', 15)}</button>`}
                     ${locked || planned ? '' : `<button type="button" class="bare" data-board-plan="${esc(t.id)}" title="Add to turn">${icon('plus', 15)}</button>`}
                   </div>`
                 })
@@ -783,7 +799,7 @@ export function visitTown({
       eraPreview === null
         ? visible
         : { ...model, n, land: plots(model.place, n) }
-    const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, buildEnv(), life)
+    const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, buildEnv(), life, hoveredHit)
     crowd = painted.crowd || []
     hits = painted.hits || []
     trade(trip)
@@ -942,6 +958,22 @@ export function visitTown({
       if (onNavigate) return onNavigate('triumph', hit.pennant.id)
       return say(`Pennant for ${hit.pennant.title}.`, hit.x, hit.y - 24, 'hartley')
     }
+    if (hit?.kind === 'harborStar') {
+      sound?.play('flag')
+      ping(hit.x, hit.y, 36)
+      const st = hit.standing
+      const bits = [
+        st.stars ? `${st.stars.toLocaleString('en')} stars` : '',
+        st.downloadsMonth ? `${st.downloadsMonth.toLocaleString('en')} monthly downloads` : '',
+        st.contributors ? `${st.contributors} contributor${st.contributors === 1 ? '' : 's'}` : '',
+      ].filter(Boolean)
+      return say(
+        `${st.rank || 'Known Harbor'}: ${bits.join(' · ') || 'Word of this city travels far.'}`,
+        hit.x,
+        hit.y - 24,
+        'hartley',
+      )
+    }
     if (hit?.kind === 'advisor') {
       const { who, reason } = hit.advisor
       sound?.play('voice', { who })
@@ -1058,7 +1090,21 @@ export function visitTown({
       const sy = view.y + (e.clientY - r.top - view.h / 2) / view.sy
       life.hover(sx, sy, time, buildEnv())
       const hit = hitTest(sx, sy)
-      canvas.style.cursor = hit && !['water', 'sky'].includes(hit.kind) ? 'pointer' : ''
+      const nextHover = hit && !['water', 'sky'].includes(hit.kind) ? hit : null
+      const changed = hoveredHit?.kind !== nextHover?.kind || hoveredHit?.x !== nextHover?.x || hoveredHit?.y !== nextHover?.y
+      hoveredHit = nextHover
+      canvas.style.cursor = nextHover ? 'pointer' : ''
+      if (paused && changed) draw()
+    },
+    { signal },
+  )
+  canvas.addEventListener(
+    'pointerleave',
+    () => {
+      if (hoveredHit) {
+        hoveredHit = null
+        if (paused) draw()
+      }
     },
     { signal },
   )
@@ -1195,6 +1241,12 @@ export function visitTown({
       if (planBtn && onPlan) {
         onPlan(planBtn.dataset.boardPlan)
         renderDrawer()
+        return
+      }
+      const sanctuaryLenBtn = e.target.closest('[data-sanctuary-len]')
+      if (sanctuaryLenBtn && onFocusDuration) {
+        onFocusDuration(+sanctuaryLenBtn.dataset.sanctuaryLen)
+        renderSanctuaryBar()
         return
       }
       const focusBtn = e.target.closest('[data-board-focus]')
