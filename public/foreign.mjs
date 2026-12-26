@@ -12,11 +12,32 @@ export const EMBASSY_TIERS = [
   { tier: 4, min: 12, name: 'Honored Envoy', next: null },
 ]
 
+function repoOfReceipt(e) {
+  if (!e || typeof e !== 'object') return ''
+  if (typeof e.repo === 'string' && e.repo.includes('/')) return e.repo.toLowerCase()
+  if (typeof e.eventKey === 'string') {
+    const m = e.eventKey.match(/^(?:pr|issue):([^#]+)#\d+$/i)
+    if (m) return m[1].toLowerCase()
+  }
+  if (typeof e.task === 'string') {
+    const m = e.task.match(/^gh:([^#]+)#\d+$/i)
+    if (m) return m[1].toLowerCase()
+  }
+  if (typeof e.url === 'string') {
+    const m = e.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/\d+/i)
+    if (m) return m[1].toLowerCase()
+  }
+  if (typeof e.project === 'string' && e.project.startsWith('watchport:')) {
+    return e.project.slice('watchport:'.length).toLowerCase()
+  }
+  return ''
+}
+
 export function embassyStanding(projectId, game, repo = '') {
   const repoLow = String(repo || '').toLowerCase()
   const count = G.earned(game).filter((e) => {
     if (e.project === projectId) return true
-    if (repoLow && typeof e.repo === 'string' && e.repo.toLowerCase() === repoLow) return true
+    if (repoLow && repoOfReceipt(e) === repoLow) return true
     return false
   }).length
   let current = EMBASSY_TIERS[0]
@@ -91,28 +112,40 @@ export function applyTreaties(game, projects, lights, now = Date.now()) {
   const earned = []
   const gatesBonus = decree(game)?.id === 'gates' ? 10 : 0
 
+  const projectByRepo = new Map()
+  for (const p of projects.values()) {
+    if (p?.repo) projectByRepo.set(p.repo.toLowerCase(), p)
+  }
+
   for (const entry of game.history || []) {
     if (entry?.kind !== 'complete' || entry.origin !== 'pr' || !entry.project) continue
-    const l = lights.get(entry.project)
+    const receiptRepo = repoOfReceipt(entry)
+    const p = projects.get(entry.project) || (receiptRepo ? projectByRepo.get(receiptRepo) : null)
+    const projectId = p?.id || entry.project
+    const l = lights.get(projectId)
     if (l?.stance !== 'foreign') continue
-    const key = `treaty:${entry.project}`
-    if (milestones[key]) continue
-    const p = projects.get(entry.project)
-    const name = p?.name || entry.project
+    const repo = p?.repo || receiptRepo
+    const repoLow = repo.toLowerCase()
+    const key = `treaty:${projectId}`
+    const repoKey = repoLow ? `treaty:repo:${repoLow}` : ''
+    if (milestones[key] || (repoKey && milestones[repoKey])) continue
+    const name = p?.name || projectId
     const gold = 20 + gatesBonus
     milestones[key] = now
+    if (repoKey) milestones[repoKey] = now
     game.gold += gold
-    if (!seals.some((s) => s.id === entry.project)) {
+    if (!seals.some((s) => s.id === projectId || (repoLow && s.repo?.toLowerCase() === repoLow))) {
       seals.push({
-        id: entry.project,
+        id: projectId,
         name,
-        repo: p?.repo || '',
+        repo,
         at: entry.time || now,
       })
     }
     G.record(game, 'renown', `Treaty ratified at ${name}`, {
       time: now,
-      project: entry.project,
+      project: projectId,
+      ...(repo ? { repo } : {}),
       gold,
       milestone: key,
       diplomacy: true,

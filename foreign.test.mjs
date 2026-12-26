@@ -118,4 +118,34 @@ test('foreign repos and watchports stay off home slots and progress through Emba
   signals.cities['watchport:org/lighthouse'].github.waitingAtCourt[0].needsReply = false
   const wpCleared = applySurvey(game, survey, projects, 'me', NOW + 5000, signals, inventory.portfolio)
   assert.equal(wpCleared.cleared.length, 1)
+
+  // Embassy credit and Treaties survive when a clone-less watchport gains a local checkout
+  // (even for historical receipts that only recorded task/eventKey/url without `repo`).
+  G.record(game, 'complete', 'Merged #9 · Fix docs', {
+    project: 'watchport:org/lighthouse',
+    task: 'gh:org/lighthouse#9',
+    eventKey: 'pr:org/lighthouse#9',
+    url: 'https://github.com/org/lighthouse/pull/9',
+    origin: 'pr',
+    time: NOW + 6000,
+    gold: 10,
+  })
+  const clonedProjects = new Map([
+    ...projects,
+    ['lighthouse', { id: 'lighthouse', name: 'Lighthouse', repo: 'org/lighthouse' }],
+  ])
+  const clonedLights = lights(
+    game,
+    { cities: { ...survey.cities, lighthouse: { ...baseCity, mine: 0 } } },
+    clonedProjects,
+    'me',
+    NOW + 6000,
+    inventory.portfolio,
+  )
+  assert.equal(embassyStanding('lighthouse', game, 'org/lighthouse').name, "Wayfarer's Camp")
+  assert.equal(embassyStanding('lighthouse', game, 'org/lighthouse').count, 2)
+  const clonedTreaty = applyTreaties(game, clonedProjects, clonedLights, NOW + 6000)
+  assert.equal(clonedTreaty.length, 1)
+  // Running again never double-pays a Treaty across the watchport -> local transition.
+  assert.equal(applyTreaties(game, clonedProjects, clonedLights, NOW + 7000).length, 0)
 })

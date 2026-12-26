@@ -48,6 +48,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
       G.record(game, 'complete', title, {
         time,
         project: e.project,
+        repo: e.repo,
         task: t?.id || id,
         gold,
         url: e.url,
