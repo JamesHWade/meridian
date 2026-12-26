@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { backendPicker, chooseBackend, connect, destination, directNotice } from './public/backends.mjs'
+import { backendPicker, chooseBackend, connect, destination, directNotice, statusReady } from './public/backends.mjs'
 import { startRequest } from './public/dispatch.mjs'
 
 const agents = ['t3', 'claude', 'codex', 'custom', 'manual'].map((id) => ({ id, name: id, state: 'ready' }))
@@ -28,4 +28,11 @@ test('copy is local, command names are escaped and direct starts omit T3 options
     project: 'test', mode: 'scout', task: 'job', backend: 'codex', worktree: false,
     thread: '', message: 'Read', skills: [],
   })
+})
+
+test('completed local and desktop reports can be reviewed immediately after recovery', () => {
+  for (const backend of ['desktop', 'claude', 'codex', 'practice'])
+    assert.equal(statusReady(`local/${backend}/uuid`, 500, 500), true)
+  assert.equal(statusReady('legacy-t3', 500, 600), false)
+  assert.equal(statusReady('legacy-t3', 500, 20501), true)
 })

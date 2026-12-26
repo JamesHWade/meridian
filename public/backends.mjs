@@ -3,6 +3,12 @@ import { esc } from './dom.mjs'
 const key = 'meridian.destination'
 export const destination = (thread) => thread?.startsWith('local/') ? thread.split('/')[1] : 't3'
 
+// T3 can briefly show idle after a send. Local processes and desktop
+// reports have explicit completion events, including during recovery.
+export function statusReady(thread, sentAt, now = Date.now()) {
+  return destination(thread) !== 't3' || now - sentAt > 20000
+}
+
 export function rememberBackend(id) {
   try {
     localStorage.setItem(key, id)

@@ -9,6 +9,7 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { destination, statusReady } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -673,14 +674,13 @@ let nextHail,
 const team = () => envoys(game, tasks, reports)
 const envoyOf = (id) => game.envoys?.[id] && team().find((e) => e.id === id)
 
-// Ask T3 how sent work is going, and say so when something comes back.
+// Ask each agent how sent work is going, and say so when something comes back.
 async function hail() {
   if (hailing) return
   clearTimeout(nextHail)
   const now = Date.now()
   const before = team()
-  // A new thread can look idle for a moment before its first run starts.
-  const out = before.filter((e) => now - (resent.get(e.thread) || e.at) > 20000).slice(0, 40)
+  const out = before.filter((e) => statusReady(e.thread, resent.get(e.thread) || e.at, now)).slice(0, 40)
   if (out.length && !document.hidden) {
     hailing = true
     try {
@@ -721,7 +721,7 @@ async function hail() {
     nextHail = setTimeout(hail, team().some((e) => !phases[e.phase].yours) ? 45000 : 180000)
 }
 
-// The tie between a T3 session and the task it was given.
+// The tie between an agent session and the task it was given.
 function handoffFor(task) {
   const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
   const jobOf = (t, mode, briefs) => {
@@ -745,7 +745,8 @@ function handoffFor(task) {
     },
     seen: ({ id, status, waiting, branch }) => {
       const e = team().find((e) => e.thread === id)
-      if (e && Date.now() - e.at > 20000) reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
+      if (e && statusReady(id, resent.get(id) || e.at))
+        reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
     },
     sent(id, thread, mode) {
       const t = tasks.get(id)
@@ -757,7 +758,7 @@ function handoffFor(task) {
       save()
       renderWorld()
       clearTimeout(nextHail)
-      nextHail = setTimeout(hail, 45000)
+      nextHail = setTimeout(hail, destination(thread) === 't3' ? 45000 : 3000)
     },
     // Once the save has the session, the server can forget the start.
     async file(id, thread) {
@@ -835,7 +836,7 @@ function deskPage() {
       resent.set(e.thread, Date.now())
       reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false })
       clearTimeout(nextHail)
-      nextHail = setTimeout(hail, 45000)
+      nextHail = setTimeout(hail, destination(e.thread) === 't3' ? 45000 : 3000)
       renderWorld()
       showDesk(next)
       notify(delivery === 'queued' ? 'Queued for the agent' : 'Sent back to the agent')
