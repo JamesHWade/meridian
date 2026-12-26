@@ -41,6 +41,9 @@ const waivedLabels = {
   detritus: 'Repo detritus',
   stashes: 'Forgotten stashes',
   resupply: 'Upstream version drift',
+  review_duty: 'Requested PR reviews',
+  assigned_duty: 'Assigned issues',
+  own_pr_stale: 'PR feedback waiting on you',
 }
 const keptItemLabels = {
   idle: 'Kept branch',
@@ -53,6 +56,7 @@ const keptItemLabels = {
 
 const LOCAL_KINDS = new Set(['loose', 'unsent', 'beacon', 'idle', 'behind', 'detritus', 'stashes', 'conflicts', 'quiet'])
 const REMOTE_KINDS = new Set(['cve', 'ci', 'cran', 'prs', 'issues'])
+const ALLIED_DUTY_KINDS = new Set(['review_duty', 'assigned_duty', 'own_pr_stale'])
 
 // Specific branches, files, detritus or advisories the player chose to leave alone.
 export function keptOf(game, id) {
@@ -110,11 +114,12 @@ export function stanceOf(p, city, owner, game = null, portfolio = null, now = Da
   return { stance: override || inferred, owned, override: !!override }
 }
 
-// Someone else's repository moves without you. Only your own commits count.
+// Someone else's foreign repository moves without you (only your commits count).
+// Allied co-maintained cities share a hearth: teammate commits keep the city lit.
 function reading(p, city, owner, now, game = null, portfolio = null) {
   const { stance, owned } = stanceOf(p, city, owner, game, portfolio, now)
   const guest = stance !== 'sovereign'
-  const at = (guest ? city?.mine : city?.last) * 1000 || 0
+  const at = (stance === 'foreign' ? city?.mine : city?.last) * 1000 || 0
   return { stance, owned, guest, at, active: stance !== 'foreign' }
 }
 
@@ -271,6 +276,9 @@ function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
   if (kind === 'ci') return ['SUCCESS', 'FAILURE', 'ERROR'].includes(signal?.github?.ci?.state)
   if (kind === 'prs') return Array.isArray(signal?.github?.stalePrs)
   if (kind === 'issues') return Array.isArray(signal?.github?.staleIssues)
+  if (kind === 'review_duty') return Array.isArray(signal?.github?.reviewDuties)
+  if (kind === 'assigned_duty') return Array.isArray(signal?.github?.assignedDuties)
+  if (kind === 'own_pr_stale') return Array.isArray(signal?.github?.ownPrFeedback)
   // `secret` combines local tracked filenames and GitHub secret scanning. With
   // the checkout unread, GitHub can prove a leak but not that there is none.
   if (kind === 'secret') {
@@ -421,6 +429,18 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
     const count = signal?.github?.staleIssues?.length || 0
     return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
   }
+  if (kind === 'review_duty') {
+    const count = signal?.github?.reviewDuties?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
+  if (kind === 'assigned_duty') {
+    const count = signal?.github?.assignedDuties?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
+  if (kind === 'own_pr_stale') {
+    const count = signal?.github?.ownPrFeedback?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
   if (kind === 'stashes') {
     const { count, since } = oldStashes(city, now)
     return { count, rawCount: count, since, items: [], allNames: new Set(), complete: true }
@@ -479,6 +499,8 @@ function findingFor(kind, city, light, view, now) {
   if (kind === 'conflicts') return view.count ? { n: view.count, state: view.state } : undefined
   if (kind === 'prs') return view.count ? { n: view.count } : undefined
   if (kind === 'issues') return view.count ? { n: view.count } : undefined
+  if (kind === 'review_duty' || kind === 'assigned_duty' || kind === 'own_pr_stale')
+    return view.count ? { n: view.count } : undefined
   if (kind === 'detritus')
     return view.count ? { n: view.count, seen: view.items, raw: view.rawCount } : undefined
   if (kind === 'stashes')
@@ -535,7 +557,7 @@ function finished(e, city, light, view, removed) {
   if (e.kind === 'behind') return city.behind < 5
   if (e.kind === 'detritus' || e.kind === 'cve' || e.kind === 'resupply')
     return view.rawCount === 0 || (view.count === 0 && removed > 0)
-  if (['secret', 'ci', 'cran', 'conflicts', 'prs', 'issues', 'stashes'].includes(e.kind))
+  if (['secret', 'ci', 'cran', 'conflicts', 'prs', 'issues', 'stashes', 'review_duty', 'assigned_duty', 'own_pr_stale'].includes(e.kind))
     return view.count === 0
   return light.tended > e.at
 }
@@ -616,8 +638,10 @@ export function applySurvey(
         continue
       const light = lights(game, survey, new Map([[project, projects.get(project)]]), owner, now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
+      // Allied repos surface personal collaboration duties instead.
       const maintainerAlert = light.stance !== 'sovereign' && (REMOTE_KINDS.has(kind) || kind === 'secret' || kind === 'resupply')
-      const awake = light.rhythm !== 'resting' && !maintainerAlert
+      const wrongDutyStance = ALLIED_DUTY_KINDS.has(kind) && light.stance !== 'allied'
+      const awake = light.rhythm !== 'resting' && !maintainerAlert && !wrongDutyStance
       if (e?.done) continue
       const ctx = { project, supplyLines, lights: allLights }
       // Prune kept items that have since left the repository or advisories.

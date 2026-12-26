@@ -245,7 +245,7 @@ test('brief and turnBrief branch on diplomatic stance while keeping non-sovereig
   assert.match(foreign, /do not push or open a pull request/)
 
   const allied = brief(prerequisite, projects, tasks, null, { stance: 'allied' })
-  assert.match(allied, /do not push or open a pull request/)
+  assert.match(allied, /open one draft pull request/)
 
   const turn = turnBrief({ plan: [prerequisite.id] }, projects, tasks, null, () => 'foreign')
   assert.match(turn, /do not push or open a pull request/)

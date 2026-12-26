@@ -714,3 +714,79 @@ def test_targeted_check_during_patrol_runs_after_it(tmp_path: Path) -> None:
     monitor.check()
     assert refreshed.wait(2)
     assert calls == [["alpha", "beta"], ["alpha"]]
+
+
+def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None:
+    now = 1_750_000_000.0
+    old_iso = signals._now_iso(now - 10 * 86400)
+    recent_iso = signals._now_iso(now - 2 * 86400)
+    repo_data = {
+        "isPrivate": False,
+        "isArchived": False,
+        "url": "https://github.com/org/shared",
+        "openPrs": {
+            "totalCount": 3,
+            "nodes": [
+                {
+                    "number": 10,
+                    "title": "Teammate PR requesting viewer review",
+                    "url": "https://github.com/org/shared/pull/10",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "teammate"},
+                    "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                    "comments": {"nodes": []},
+                },
+                {
+                    "number": 11,
+                    "title": "Viewer PR awaiting maintainer quietly",
+                    "url": "https://github.com/org/shared/pull/11",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "me"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": [{"author": {"login": "me"}, "createdAt": recent_iso}]},
+                },
+                {
+                    "number": 12,
+                    "title": "Viewer PR with maintainer changes requested",
+                    "url": "https://github.com/org/shared/pull/12",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "CHANGES_REQUESTED",
+                    "author": {"login": "me"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": [{"author": {"login": "maintainer"}, "createdAt": recent_iso}]},
+                },
+            ],
+        },
+        "openIssues": {
+            "totalCount": 1,
+            "nodes": [
+                {
+                    "number": 21,
+                    "title": "Assigned aging issue",
+                    "url": "https://github.com/org/shared/issues/21",
+                    "createdAt": old_iso,
+                    "author": {"login": "pm"},
+                    "assignees": {"nodes": [{"login": "me"}]},
+                    "comments": {"totalCount": 1},
+                    "labels": {"nodes": []},
+                }
+            ],
+        },
+        "releases": {"totalCount": 0, "nodes": []},
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    assert [p["number"] for p in parsed["reviewDuties"]] == [10]
+    assert [i["number"] for i in parsed["assignedDuties"]] == [21]
+    assert [p["number"] for p in parsed["ownPrFeedback"]] == [12]
+    assert [(p["number"], p["needsReply"]) for p in parsed["waitingAtCourt"]] == [
+        (11, False),
+        (12, True),
+    ]

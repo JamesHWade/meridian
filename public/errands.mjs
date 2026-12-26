@@ -258,6 +258,45 @@ export const kinds = {
     advice:
       'Review changes in the upstream repository, bump the version constraint or pin in the manifest, run the test suite, and commit.',
   },
+  review_duty: {
+    icon: 'letter',
+    tier: 1,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Review ' + count(e.left, 'requested PR', 'requested PRs'),
+    story: () => 'Allies are waiting on your review before they can merge.',
+    reason: (e) => count(e.left, 'review waiting'),
+    done: (e) => 'Reviewed ' + count(e.cleared ?? e.n, 'allied PR', 'allied PRs'),
+    clears: () => 'No open pull requests in this allied repository request your review.',
+    advice:
+      'Read the diff and test plan, leave clear and kind feedback, or approve if ready.',
+  },
+  assigned_duty: {
+    icon: 'scroll',
+    tier: 1,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Tend ' + count(e.left, 'assigned issue', 'assigned issues'),
+    story: () => 'An issue assigned to you in an allied city has been waiting quietly.',
+    reason: (e) => count(e.left, 'assigned issue'),
+    done: (e) => 'Tended ' + count(e.cleared ?? e.n, 'assigned issue', 'assigned issues'),
+    clears: () => 'No aging issues remain assigned to you here.',
+    advice:
+      'Post a status update, ship a fix, or hand the issue off if priorities moved.',
+  },
+  own_pr_stale: {
+    icon: 'branch',
+    tier: 1,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Answer feedback on ' + count(e.left, 'pull request', 'pull requests'),
+    story: () => 'Reviewers replied or merge conflicts appeared on your open pull request.',
+    reason: (e) => count(e.left, 'PR needing reply', 'PRs needing reply'),
+    done: (e) => 'Updated ' + count(e.cleared ?? e.n, 'pull request', 'pull requests'),
+    clears: () => 'Your open pull requests have no unaddressed review feedback or conflicts.',
+    advice:
+      'Address review notes, resolve any merge conflicts, push updates, and reply on the thread.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind
@@ -723,6 +762,42 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
       items: raw.slice(0, MAX_SHOWN).map((iss) => ({
         key: '',
         text: `Issue #${iss.number} · ${iss.title} · ${iss.unanswered ? 'unanswered ' : ''}${iss.days}d${iss.external ? ' · by @' + iss.author : ''}`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'review_duty') {
+    const raw = signal?.github?.reviewDuties || []
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Open pull requests requesting your review' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((pr) => ({
+        key: '',
+        text: `PR #${pr.number} · ${pr.title} · by @${pr.author} · ${pr.days}d`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'assigned_duty') {
+    const raw = signal?.github?.assignedDuties || []
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Aging issues assigned to you' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((iss) => ({
+        key: '',
+        text: `Issue #${iss.number} · ${iss.title} · ${iss.days}d`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'own_pr_stale') {
+    const raw = signal?.github?.ownPrFeedback || []
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Your open PRs with conflicts or review feedback' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((pr) => ({
+        key: '',
+        text: `PR #${pr.number} · ${pr.title}${pr.conflicting ? ' · merge conflicts' : ''}${pr.reviewDecision === 'CHANGES_REQUESTED' ? ' · changes requested' : pr.maintainerReplied ? ' · new comment' : ''}`,
       })),
       extra: Math.max(0, raw.length - MAX_SHOWN),
     }

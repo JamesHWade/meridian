@@ -1488,7 +1488,7 @@ function renderWorld(remember = true) {
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
-      <strong>${p ? esc(p.name) : 'Settle'}</strong>${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
+      <strong>${p ? esc(p.name) : 'Settle'}</strong>${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
       ${lvl > 1 || added ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
         'city',
         p ? id : s,
@@ -2322,7 +2322,7 @@ function upkeep(p) {
   const pos = posture.get(p.id)
   if (!survey) return surveyNote ? `<p class="subtle">${esc(surveyNote)}</p>` : ''
   const stanceNote = !l.owned
-    ? `<span class="subtle">${l.stance === 'allied' ? 'Allied repository' : 'Foreign repository'}</span>`
+    ? `<span class="subtle">${l.stance === 'allied' ? `${i('globe', 13)} Allied city · shared hearth` : 'Foreign repository'}</span>`
     : ''
   const standing = `<div class="standing ${l.stage} ${pos?.state && pos.state !== 'calm' ? pos.state : ''}"><div><strong>${R.mood(l)}${pos?.label ? ' · ' + esc(pos.label) : ''}</strong>${stanceNote}</div>${R.spark(city?.weeks)}${R.stancePicker(p.id, l, option)}${R.rhythmPicker(p.id, l, option)}</div>`
   if (city?.error) return standing + `<p class="subtle">${esc(city.error)}. Its errands are on hold.</p>`

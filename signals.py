@@ -185,9 +185,14 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
     return outreach if isinstance(outreach, dict) else {}
 
 
-_PR_FIELDS = "number title url updatedAt mergeable isDraft author { login }"
+_PR_FIELDS = (
+    "number title url updatedAt mergeable isDraft reviewDecision author { login } "
+    "reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } } "
+    "comments(last: 1) { nodes { author { login } createdAt } }"
+)
 _ISSUE_FIELDS = (
-    "number title url createdAt author { login } comments { totalCount } labels(first: 10) { nodes { name } }"
+    "number title url createdAt author { login } assignees(first: 10) { nodes { login } } "
+    "comments { totalCount } labels(first: 10) { nodes { name } }"
 )
 # How to ask for more of a list, oldest first, and which finding it feeds.
 _GITHUB_LISTS = {
@@ -328,6 +333,10 @@ def _parse_github_repo(
     )
 
     stale_prs: list[dict[str, Any]] = []
+    review_duties: list[dict[str, Any]] = []
+    own_pr_feedback: list[dict[str, Any]] = []
+    waiting_at_court: list[dict[str, Any]] = []
+    viewer_low = viewer.lower()
     open_prs = repo_data.get("openPrs") or {}
     for pr in open_prs.get("nodes") or []:
         if not isinstance(pr, Mapping):
@@ -336,7 +345,9 @@ def _parse_github_repo(
         age_days = (now - updated) / 86400 if updated else 0
         conflicting = pr.get("mergeable") == "CONFLICTING"
         author = str((pr.get("author") or {}).get("login") or "")
-        external = bool(author) and author.lower() not in me and not author.endswith("[bot]")
+        author_low = author.lower()
+        external = bool(author) and author_low not in me and not author.endswith("[bot]")
+        review_decision = str(pr.get("reviewDecision") or "")
         if age_days >= STALE_PR_DAYS or conflicting:
             stale_prs.append(
                 {
@@ -349,8 +360,52 @@ def _parse_github_repo(
                     "author": author,
                 }
             )
+        if viewer_low:
+            req_nodes = (pr.get("reviewRequests") or {}).get("nodes") or []
+            requested = any(
+                str(((n or {}).get("requestedReviewer") or {}).get("login") or "").lower()
+                == viewer_low
+                for n in req_nodes
+                if isinstance(n, Mapping)
+            )
+            if requested and author_low != viewer_low:
+                review_duties.append(
+                    {
+                        "number": pr.get("number"),
+                        "title": str(pr.get("title") or "")[:120],
+                        "url": str(pr.get("url") or ""),
+                        "days": int(age_days),
+                        "author": author,
+                        "draft": bool(pr.get("isDraft")),
+                    }
+                )
+            if author_low == viewer_low:
+                comment_nodes = (pr.get("comments") or {}).get("nodes") or []
+                last_comment = comment_nodes[-1] if comment_nodes else None
+                last_commenter = (
+                    str(((last_comment or {}).get("author") or {}).get("login") or "").lower()
+                    if isinstance(last_comment, Mapping)
+                    else ""
+                )
+                maintainer_replied = bool(last_commenter) and last_commenter != viewer_low and not last_commenter.endswith("[bot]")
+                changes_requested = review_decision == "CHANGES_REQUESTED"
+                needs_reply = conflicting or changes_requested or maintainer_replied
+                court_item = {
+                    "number": pr.get("number"),
+                    "title": str(pr.get("title") or "")[:120],
+                    "url": str(pr.get("url") or ""),
+                    "days": int(age_days),
+                    "conflicting": conflicting,
+                    "reviewDecision": review_decision,
+                    "maintainerReplied": maintainer_replied,
+                    "needsReply": needs_reply,
+                }
+                waiting_at_court.append(court_item)
+                if needs_reply:
+                    own_pr_feedback.append(court_item)
 
     stale_issues: list[dict[str, Any]] = []
+    assigned_duties: list[dict[str, Any]] = []
     open_issues = repo_data.get("openIssues") or {}
     for issue in open_issues.get("nodes") or []:
         if not isinstance(issue, Mapping):
@@ -381,6 +436,23 @@ def _parse_github_repo(
                     "author": author,
                 }
             )
+        if viewer_low and age_days >= UNANSWERED_ISSUE_DAYS:
+            assignees = (issue.get("assignees") or {}).get("nodes") or []
+            assigned_to_me = any(
+                str((a or {}).get("login") or "").lower() == viewer_low
+                for a in assignees
+                if isinstance(a, Mapping)
+            )
+            if assigned_to_me:
+                assigned_duties.append(
+                    {
+                        "number": issue.get("number"),
+                        "title": str(issue.get("title") or "")[:120],
+                        "url": str(issue.get("url") or ""),
+                        "days": int(age_days),
+                        "author": author,
+                    }
+                )
 
     contributors: list[str] = []
     seen_c: set[str] = set()
@@ -427,8 +499,12 @@ def _parse_github_repo(
         "alertsTotal": int(vuln_conn.get("totalCount") or len(alerts)),
         "openPrs": int(open_prs.get("totalCount") or 0),
         "stalePrs": stale_prs[:12],
+        "reviewDuties": review_duties[:12],
+        "ownPrFeedback": own_pr_feedback[:12],
+        "waitingAtCourt": waiting_at_court[:12],
         "openIssues": int(open_issues.get("totalCount") or 0),
         "staleIssues": stale_issues[:12],
+        "assignedDuties": assigned_duties[:12],
         "releases": {
             "count": int(rel_conn.get("totalCount") or len(rel_nodes)),
             "latest": latest_rel,
@@ -442,8 +518,8 @@ def _parse_github_repo(
 # Which parsed fields each GitHub connection feeds.
 _GITHUB_SOURCES = {
     "vulnerabilityAlerts": ("alerts", "alertsTotal"),
-    "openPrs": ("openPrs", "stalePrs"),
-    "openIssues": ("openIssues", "staleIssues"),
+    "openPrs": ("openPrs", "stalePrs", "reviewDuties", "ownPrFeedback", "waitingAtCourt"),
+    "openIssues": ("openIssues", "staleIssues", "assignedDuties"),
 }
 
 
