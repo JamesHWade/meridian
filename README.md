@@ -61,7 +61,9 @@ Choose **Destination** in Sessions or Morning dispatch. Meridian remembers your 
 
 Direct agents run on the computer hosting Meridian, in the **current checkout**, including uncommitted changes. Sign in to the CLI first. Only use projects you trust. Local settings, hooks and tools may run, the agent can change files and provider usage may incur charges. Enter a model ID or leave it blank for the CLI default. Use one task per checkout per dispatch. **Stop agent** terminates the current run and leaves edits for review. Replies resume the original mode after a turn finishes. Start a new session to change mode. Direct reports stay in memory while Meridian runs. The private [agent index](integrations/README.md) lets you resume after a restart.
 
-**Open project** opens the checkout on the host computer without sending your draft. Copy it first if you want to paste it. On supported [Claude Desktop installations](https://code.claude.com/docs/en/desktop), **Continue in Claude Desktop** opens an eligible finished local session using its native ID. Session transfer requires a compatible subscription and CLI. For Codex on macOS, Meridian opens the project when it finds Codex.app. Further turns in desktop apps aren't automatically streamed back.
+With Claude Code or Codex selected, **Open project** opens the checkout on the computer running Meridian. Write a draft and the same button becomes **Copy brief & open**. Paste it into the app and review it before sending. Neither action starts a turn or assigns the task.
+
+On supported [Claude Desktop installations](https://code.claude.com/docs/en/desktop), **Continue in Claude Desktop** opens an eligible finished local session using its native ID. Session transfer requires a compatible subscription and CLI. For Codex on macOS, Meridian recognizes Codex.app and ChatGPT.app builds with the Codex bundle ID. Further turns in desktop apps aren't automatically streamed back.
 
 Every open task shows who should take it next, with the reason on its page. Use the filters in **Tasks** to list each group.
 

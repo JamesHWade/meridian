@@ -240,7 +240,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       : '<h3>No local checkouts</h3>'
     $('.sessionHost').innerHTML = direct()
       ? connected() && current && host?.capabilities?.desktop
-        ? button('desktop', backend === 'claude' ? 'Open project in Claude Desktop' : 'Open project in Codex', 'small')
+        ? button('desktop', 'Open project in ' + esc(host.desktopName), 'small')
         : ''
       : connected()
       ? `<span>Local T3 Code</span>${link()}`
@@ -277,7 +277,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     $('.threadHead').innerHTML = `<div><h3>${esc(t.title)}</h3>
       <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}
       ${host.capabilities?.cancel && t.status === 'running' ? button('cancel', 'Stop agent') : ''}
-      ${backend === 'claude' && t.status !== 'running' && t.resumable ? button('resume', 'Continue in Claude Desktop') : ''}`
+      ${host.capabilities?.resumeDesktop && t.status !== 'running' && t.resumable ? button('resume', 'Continue in ' + esc(host.desktopName)) : ''}`
     box.innerHTML =
       result.messages
         .map(
@@ -448,6 +448,12 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const send = $('[data-session="send"]')
     if (!send) return
     const draft = fields()
+    const open = $('[data-session="desktop"], [data-session="copyOpen"]')
+    if (open) {
+      const copy = !selected && draft.message.trim()
+      open.dataset.session = copy ? 'copyOpen' : 'desktop'
+      open.textContent = (copy ? 'Copy brief & open ' : 'Open project in ') + host.desktopName
+    }
     const useDefault = !direct() && !selected && host.defaults.includes(current.id) && !$('[data-field="provider"]').value
     const waiting = selected && handingOff() && detail?.thread.waiting
     const target = detail?.thread
@@ -560,17 +566,23 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   async function act(action, thread, mode) {
     if (posting) return
     report('')
-    if (action === 'copy' || (action === 'send' && manual())) {
+    // Only the explicit copy action touches the clipboard. The launch request
+    // never carries a prompt, and opening a folder never starts a turn.
+    const copyOpen = action === 'copyOpen'
+    if (action === 'copy' || (action === 'send' && manual()) || copyOpen) {
       const area = $('textarea')
       if (!area.value.trim()) return report('Write a brief first.')
+      const token = revision
       try {
         await navigator.clipboard.writeText(area.value)
-        if (!closed) report('Brief copied. No session started.')
       } catch {
+        if (closed || token !== revision) return
         area.select()
-        if (!closed) report('Use Copy to put the selected brief on the clipboard.')
+        return report('Use Copy to put the selected brief on the clipboard.')
       }
-      return
+      if (closed || token !== revision) return
+      if (!copyOpen) return report('Brief copied. No session started.')
+      action = 'desktop'
     }
     if (action === 'cleanup' || action === 'guidance') {
       if (selected) return
@@ -627,7 +639,10 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           backend, project: current.id, thread: action === 'desktop' ? '' : selected,
         })
         if (closed) return
-        report(cancel ? 'Stopping agent…' : action === 'resume' ? 'Opened in Claude Desktop. Further work there is separate from this report.' : 'Project opened. No instructions sent.')
+        report(cancel ? 'Stopping agent…'
+          : action === 'resume' ? `Opened in ${host.desktopName}. Further work there is separate from this report.`
+          : copyOpen ? `Brief copied. Paste it in ${host.desktopName} and review before sending.`
+          : 'Project opened. No instructions sent.')
         if (!cancel) return
       } else if (action === 'send') {
         report('Sending to ' + host.name + '…')
@@ -705,7 +720,8 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       report(
         err.unsure
           ? err.message + ' Look in T3 first. If you start it again, Meridian searches for this session before it sends.'
-          : action === 'send' ? err.message + ' Check the session before retrying.' : err.message,
+          : action === 'send' ? err.message + ' Check the session before retrying.'
+          : copyOpen ? 'Brief copied. ' + err.message : err.message,
         true,
       )
       return
