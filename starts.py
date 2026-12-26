@@ -38,8 +38,8 @@ class _Start:
     mode: str
     began: float
     find: Find
-    # When a start last timed out, or 0. It may still be under way in T3.
     backend: str = "t3"
+    # When a start last timed out, or 0. It may still be under way in T3.
     slow: float = 0.0
     thread: str = ""
     # T3 never said what happened. Only the player may start this one again.

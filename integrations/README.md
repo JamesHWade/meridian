@@ -61,7 +61,8 @@ stderr. Meridian discards stderr and keeps the latest 20 messages in memory,
 up to 64,000 characters each. A failed process, invalid output or missing
 completion marks the session as stopped early. The server permits one active
 direct turn per checkout, up to eight at a time, for up to an hour each.
-Stopping a process leaves any edits in place.
+Closing the game tab leaves the agent running. Stopping the server normally
+ends running direct agents. Any edits they made stay in place.
 
 Meridian stores routing metadata, timestamps, a brief fingerprint and native
 session IDs in `agent-sessions.json` in the private data folder. Restarting

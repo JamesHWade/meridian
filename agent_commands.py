@@ -4,12 +4,80 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
+from xml.parsers.expat import ExpatError
+
+_MAC_FOLDERS = (Path("/Applications"), Path.home() / "Applications")
+
+
+def _mac_app(names: tuple[str, ...], identifier: str) -> str:
+    """An older ChatGPT app can share the name without handling Codex workspaces."""
+    for folder in _MAC_FOLDERS:
+        for name in names:
+            try:
+                with (folder / f"{name}.app/Contents/Info.plist").open("rb") as info:
+                    bundle = plistlib.load(info)
+                if (
+                    isinstance(bundle, dict)
+                    and bundle.get("CFBundleIdentifier") == identifier
+                ):
+                    return name
+            except (OSError, plistlib.InvalidFileException, ExpatError, ValueError):
+                continue
+    return ""
+
+
+def launch_desktop(args: list[str], path: Path, *, terminal: bool) -> None:
+    """Keep the desktop launcher separate from the noninteractive agent process.
+
+    Claude requires terminal input AND output, even to just open a folder.
+    Never attach the player's terminal, forward a brief or answer a prompt.
+    """
+    master = slave = None
+    try:
+        if terminal:
+            master, slave = os.openpty()
+        result = subprocess.run(
+            args,
+            cwd=path,
+            check=False,
+            stdin=slave if terminal else subprocess.DEVNULL,
+            stdout=slave if terminal else subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=20,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError(
+            "The launcher did not finish. Check the desktop app before trying again."
+        ) from None
+    except OSError:
+        raise ValueError(
+            "Could not start the desktop launcher. Check the CLI installation."
+        ) from None
+    finally:
+        if slave is not None:
+            os.close(slave)
+            os.close(master)
+    if result.returncode:
+        # The CLI may print private paths or account details. Only relay known causes.
+        if terminal and b"No session found" in result.stderr:
+            raise ValueError(
+                "Claude no longer has this session. Open the project instead."
+            )
+        if terminal and "--resume" in args:
+            raise ValueError(
+                "Cannot move this session. Close other active turns and check your Claude subscription."
+            )
+        raise ValueError(
+            "Could not open the desktop app. Check its installation, CLI version and sign-in."
+        )
 
 
 @dataclass(frozen=True)
@@ -24,18 +92,24 @@ class Command:
         return self.executable.is_file() and os.access(self.executable, os.X_OK)
 
     @property
-    def desktop(self) -> bool:
-        return self.protocol == "claude" or (
-            self.protocol == "codex"
-            and sys.platform == "darwin"
-            and any(
-                (root / "Codex.app").is_dir()
-                for root in (Path("/Applications"), Path.home() / "Applications")
-            )
-        )
+    def desktop(self) -> str:
+        if self.protocol == "claude" and hasattr(os, "openpty"):
+            if sys.platform == "darwin":
+                return (
+                    "Claude Desktop"
+                    if _mac_app(("Claude",), "com.anthropic.claudefordesktop")
+                    else ""
+                )
+            if sys.platform.startswith("linux") and shutil.which("claude-desktop"):
+                return "Claude Desktop"
+        if self.protocol == "codex" and sys.platform == "darwin":
+            return _mac_app(("Codex", "ChatGPT"), "com.openai.codex")
+        return ""
 
     def describe(self, key: str) -> dict:
+        name = self.desktop if self.available else ""
         return {
+            "desktopName": name,
             "id": key,
             "name": self.name,
             "state": "ready" if self.available else "missing",
@@ -43,7 +117,8 @@ class Command:
                 "start": True,
                 "reply": self.protocol != "text",
                 "cancel": True,
-                "desktop": self.desktop,
+                "desktop": bool(name),
+                "resumeDesktop": bool(name) and self.protocol == "claude",
                 "model": self.protocol in ("claude", "codex"),
             },
         }
@@ -93,20 +168,17 @@ class Command:
         return args, message.encode()
 
     def open_app(self, native: str) -> list[str]:
+        if not self.desktop:
+            raise ValueError("Install a compatible desktop app on this computer first.")
         if self.protocol == "claude":
             return [
                 str(self.executable),
                 "--desktop",
-                *(["--resume", native] if native else []),
+                *(["--resume", str(UUID(native))] if native else []),
             ]
-        if self.protocol == "codex" and self.desktop:
-            if not any(
-                (root / "Codex.app").is_dir()
-                for root in (Path("/Applications"), Path.home() / "Applications")
-            ):
-                raise ValueError("Install the Codex app on this Mac first.")
+        if self.protocol == "codex" and not native:
             return [str(self.executable), "app", "."]
-        raise ValueError("This agent has no desktop handoff.")
+        raise ValueError("This agent can open a project only.")
 
     def event(self, raw: bytes) -> tuple[str, str, bool, bool]:
         """Only assistant text and a native resume ID cross the CLI boundary."""

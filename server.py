@@ -262,6 +262,10 @@ class MeridianServer(ThreadingHTTPServer):
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
 
+    def server_close(self):
+        self.sessions.local.close()
+        super().server_close()
+
 
 class MeridianRequestHandler(BaseHTTPRequestHandler):
     """Request handler with a deliberately small API surface."""

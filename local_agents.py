@@ -15,11 +15,11 @@ from pathlib import Path
 from uuid import uuid4
 
 if __package__:
-    from .agent_commands import Command
+    from .agent_commands import Command, launch_desktop
     from .t3_cli import fingerprint
     from .t3_projects import checkout
 else:
-    from agent_commands import Command
+    from agent_commands import Command, launch_desktop
     from t3_cli import fingerprint
     from t3_projects import checkout
 
@@ -45,6 +45,8 @@ class LocalAgents:
         self.index = Path(data) / "agent-sessions.json"
         self.lock = threading.RLock()
         self.running = {}
+        self.closed = False
+        self.workers = set()
         self.messages = {}
         self.rows = {}
         if self.index.exists():
@@ -90,7 +92,11 @@ class LocalAgents:
         with self.lock:
             for project, key in items:
                 row = self.rows.get(key)
-                if not row or row["project"] != project:
+                if (
+                    not row
+                    or row["project"] != project
+                    or row["backend"] not in self.commands
+                ):
                     result[key] = {"missing": True}
                     continue
                 try:
@@ -151,6 +157,7 @@ class LocalAgents:
                             if r["backend"] == backend
                             and r["path"] == str(path)
                             and r["project"] == project
+                            and r["mode"] == mode
                             and r["brief"] == brief
                             and r["began"] >= since
                         ),
@@ -238,25 +245,14 @@ class LocalAgents:
                     raise ValueError("Unknown session action.")
                 args = command.open_app(row["native"])
         # Handoffs never receive a draft, only the verified directory or session.
-        try:
-            subprocess.run(
-                args,
-                cwd=path,
-                check=True,
-                timeout=20,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except (OSError, subprocess.SubprocessError):
-            raise ValueError(
-                "Could not open the desktop app. Check its installation and sign-in."
-            ) from None
+        launch_desktop(args, path, terminal=command.protocol == "claude")
         return {"opened": True}
 
     def launch(self, command, row, message):
         key = row["id"]
         args, payload = command.turn(message, row["mode"], row["model"], row["native"])
+        if self.closed:
+            raise ValueError("Meridian is shutting down.")
         if len(self.running) >= 8 or any(
             self.rows[k]["path"] == row["path"] for k in self.running
         ):
@@ -288,10 +284,25 @@ class LocalAgents:
         self.messages.setdefault(key, deque(maxlen=20)).append(
             {"role": "user", "text": message}
         )
-        threading.Thread(
+        worker = threading.Thread(
             target=self.consume, args=(command, updated, process, payload), daemon=True
-        ).start()
+        )
+        self.workers.add(worker)
+        worker.start()
         return {"id": key, "delivery": "sent" if prior else "started"}
+
+    def close(self):
+        """Do not leave unattended local turns writing after server shutdown."""
+        with self.lock:
+            self.closed = True
+            for key, process in self.running.items():
+                self.rows[key]["error"] = (
+                    "Meridian stopped. Review any partial changes."
+                )
+                stop(process)
+            workers = list(self.workers)
+        for worker in workers:
+            worker.join(timeout=2)
 
     def consume(self, command, row, process, payload):
         key = row["id"]
@@ -357,6 +368,7 @@ class LocalAgents:
             timer.cancel()
             with self.lock:
                 self.running.pop(key)
+                self.workers.discard(threading.current_thread())
                 if not success and not row["error"]:
                     row["error"] = (
                         "Agent stopped without a successful result. Check its login, permissions and version."

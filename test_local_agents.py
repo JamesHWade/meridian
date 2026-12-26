@@ -179,7 +179,8 @@ def test_guards_and_cancel(hub, tmp_path):
         ask(hub, "start", backend="claude", message="no")
 
 
-def test_commands_and_config(tmp_path):
+def test_commands_and_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(Command, "desktop", "Claude Desktop")
     claude = Command("Claude", Path("/claude"), "claude")
     args, payload = claude.turn("hi", "review", "opus", "")
     assert (
@@ -207,3 +208,90 @@ def test_malformed_t3_runtime_does_not_disable_other_agents(hub, monkeypatch):
     choices = {b["id"]: b["state"] for b in ask(hub, "backends")["backends"]}
     assert choices["t3"] == "unavailable"
     assert choices["claude"] == "ready"
+
+
+def test_native_clients_are_identified_by_bundle_and_rechecked(tmp_path, monkeypatch):
+    import plistlib
+
+    import agent_commands
+
+    monkeypatch.setattr(agent_commands.sys, "platform", "darwin")
+    monkeypatch.setattr(agent_commands, "_MAC_FOLDERS", (tmp_path,))
+    codex = Command("Codex", Path(sys.executable), "codex")
+    claude = Command("Claude Code", Path(sys.executable), "claude")
+    assert not claude.describe("claude")["capabilities"]["desktop"]
+    info = tmp_path / "ChatGPT.app/Contents/Info.plist"
+    info.parent.mkdir(parents=True)
+    info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.openai.chat"}))
+    assert not codex.desktop
+    info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.openai.codex"}))
+    assert codex.describe("codex")["desktopName"] == "ChatGPT"
+    assert not codex.describe("codex")["capabilities"]["resumeDesktop"]
+    assert codex.open_app("") == [sys.executable, "app", "."]
+    with pytest.raises(ValueError, match="project only"):
+        codex.open_app(NATIVE)
+    info.write_bytes(b"bad")
+    with pytest.raises(ValueError, match="Install"):
+        codex.open_app("")
+    info = tmp_path / "Claude.app/Contents/Info.plist"
+    info.parent.mkdir(parents=True)
+    info.write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "com.anthropic.claudefordesktop"})
+    )
+    assert claude.describe("claude")["capabilities"]["resumeDesktop"]
+
+
+def test_native_credential_free_terminal_and_failure_messages(tmp_path):
+    from agent_commands import launch_desktop
+
+    path = tmp_path / "checkout with spaces"
+    path.mkdir()
+    check = """import os,sys
+assert os.path.basename(os.getcwd())=='checkout with spaces'
+assert os.isatty(0) == os.isatty(1) == (sys.argv[1]=='tty')
+"""
+    for terminal in (True, False):
+        launch_desktop(
+            [sys.executable, "-c", check, "tty" if terminal else "pipes"],
+            path,
+            terminal=terminal,
+        )
+    with pytest.raises(ValueError, match="no longer has") as caught:
+        launch_desktop(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.exit('No session found with ID SECRET')",
+            ],
+            path,
+            terminal=True,
+        )
+    assert "SECRET" not in str(caught.value)
+
+
+def test_handoff_only_opens_registered_checkout_or_native_session(hub, monkeypatch):
+    calls = []
+    monkeypatch.setattr(Command, "desktop", "Claude Desktop")
+    monkeypatch.setattr(
+        "local_agents.launch_desktop",
+        lambda args, path, terminal: calls.append((args[1:], path.name, terminal)),
+    )
+    assert ask(hub, "open", backend="claude", message="SECRET")["opened"]
+    key = ask(hub, "start", backend="claude", message="test")["id"]
+    finish(hub, key)
+    with pytest.raises(ValueError):
+        ask(hub, "open", thread=key, project="b")
+    assert ask(hub, "open", thread=key)["opened"]
+    assert calls == [
+        (["--desktop"], "a", True),
+        (["--desktop", "--resume", NATIVE], "a", True),
+    ]
+
+
+def test_shutdown_stops_active_direct_agents(hub):
+    key = ask(hub, "start", backend="claude", message="wait")["id"]
+    hub.local.close()
+    assert not hub.local.running
+    assert "Meridian stopped" in ask(hub, "show", thread=key)["error"]
+    with pytest.raises(ValueError, match="shutting down"):
+        ask(hub, "start", backend="custom", message="again")
