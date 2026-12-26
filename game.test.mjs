@@ -346,5 +346,42 @@ test('a new game settles whatever the player has, in order, and plans nothing', 
   const game = G.initial({ projects, tasks: [] })
   assert.deepEqual(game.pins.flat(), projects.slice(0, 18).map((p) => p.id))
   assert.deepEqual(game.plan, [])
+  assert.deepEqual(game.stances, {})
+  assert.deepEqual(game.leagues, [])
   assert.deepEqual(G.initial({ projects: projects.slice(0, 2), tasks: [] }).pins[0], ['p0', 'p1', null, null, null, null])
+})
+
+test('migrate preserves legacy saves while initializing and validating stances and leagues', () => {
+  const legacy = G.migrate({ turn: 5, gold: 120, pins: [['tidepool']] })
+  assert.equal(legacy.turn, 5)
+  assert.equal(legacy.gold, 120)
+  assert.deepEqual(legacy.stances, {})
+  assert.deepEqual(legacy.leagues, [])
+
+  const migrated = G.migrate({
+    turn: 2,
+    gold: 50,
+    stances: {
+      'Org/Shared': 'ALLIED',
+      upstream: 'foreign',
+      mine: 'sovereign',
+      bogus: 'neutral',
+      '': 'allied',
+      num: 7,
+    },
+    leagues: [
+      { id: 'Verse Suite', name: 'Verse Suite', members: ['core', 'web', 'core', ''] },
+      { id: 'verse-suite', name: 'Duplicate', members: ['x'] },
+      { name: 'Solo', members: [] },
+      null,
+    ],
+  })
+  assert.deepEqual(migrated.stances, {
+    'org/shared': 'allied',
+    upstream: 'foreign',
+    mine: 'sovereign',
+  })
+  assert.deepEqual(migrated.leagues, [
+    { id: 'verse-suite', name: 'Verse Suite', members: ['core', 'web'] },
+  ])
 })

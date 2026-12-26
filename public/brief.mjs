@@ -47,10 +47,16 @@ function reading(t, project) {
 
 // Say how the work comes back. A merged pull request that closes its issue or
 // ticks its ticket is also what lets Meridian mark the task done by itself.
-function delivery(t, project, guest) {
+function resolveStance(stanceOrGuest) {
+  if (typeof stanceOrGuest === 'string' && stanceOrGuest) return stanceOrGuest
+  return stanceOrGuest ? 'foreign' : 'sovereign'
+}
+
+function delivery(t, project, stanceOrGuest) {
   const own = t.checklist?.some((c) => cleanupSteps.includes(c.text))
   if (t.source === 'errand' ? t.kind !== 'quiet' : own || !project?.path) return ''
-  if (guest)
+  const stance = resolveStance(stanceOrGuest)
+  if (stance !== 'sovereign')
     return 'Deliver: if you change files, commit them to your own branch. This repository belongs to someone else, so do not push or open a pull request.'
   if (!project.repo)
     return 'Deliver: if you change files, commit them to your own branch and leave the merge to me.'
@@ -138,7 +144,7 @@ function promptGuidance(items, projects) {
 }
 
 // What a ready task needs beyond its description: sources, checks, a way back.
-function assignment(t, projects, guest) {
+function assignment(t, projects, stanceOrGuest) {
   if (blocked(t) || t.status === 'done' || t.missing) return ''
   const project = projects.get(t.project)
   const open = t.source !== 'errand' && !t.checklist?.length
@@ -146,7 +152,7 @@ function assignment(t, projects, guest) {
     reading(t, project),
     open &&
       'Finish line: none was written down. State the checks you will hold this to before you edit, then meet them.',
-    delivery(t, project, guest),
+    delivery(t, project, stanceOrGuest),
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -154,10 +160,11 @@ function assignment(t, projects, guest) {
 
 const join = (...parts) => parts.filter(Boolean).join('\n\n')
 
-export function brief(t, projects, tasks, survey, { guest = false, kept = null, signals = null } = {}) {
+export function brief(t, projects, tasks, survey, { stance, guest = false, kept = null, signals = null } = {}) {
+  const effective = stance || (guest ? 'foreign' : 'sovereign')
   return join(
     description(t, projects, tasks, survey, kept, signals),
-    assignment(t, projects, guest),
+    assignment(t, projects, effective),
     promptGuidance([t], projects),
   )
 }
@@ -196,7 +203,7 @@ export function reviewBrief(t, projects, tasks, thread) {
   )
 }
 
-export function turnBrief(game, projects, tasks, survey, guests = () => false, signals = null) {
+export function turnBrief(game, projects, tasks, survey, stances = () => false, signals = null) {
   const open = game.plan
     .map((id) => tasks.get(id))
     .filter((t) => t && t.status !== 'done' && !t.archived)
@@ -209,7 +216,7 @@ export function turnBrief(game, projects, tasks, survey, guests = () => false, s
     )
   const work = open.map(
     (t, i) =>
-      `${i + 1}. ${join(description(t, projects, tasks, survey, Array.isArray(game.waived?.[t.id]) ? new Set(game.waived[t.id]) : null, signals), assignment(t, projects, guests(t.project)))}`,
+      `${i + 1}. ${join(description(t, projects, tasks, survey, Array.isArray(game.waived?.[t.id]) ? new Set(game.waived[t.id]) : null, signals), assignment(t, projects, stances(t.project)))}`,
   )
   return (
     lines.join('\n') +

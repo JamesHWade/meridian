@@ -54,7 +54,8 @@ function linkedWork(p, links, open, synced) {
 // Null means there is nothing to say: no survey yet, no checkout, or a
 // repository whose direction belongs to someone else.
 export function outlook(game, p, city, light, open = [], synced = false, now = Date.now()) {
-  if (!p?.path || light?.guest || !city || city.error || city.roadmap === undefined) return null
+  const stance = light?.stance || (light?.guest ? 'foreign' : 'sovereign')
+  if (!p?.path || stance !== 'sovereign' || !city || city.error || city.roadmap === undefined) return null
   const road = city.roadmap
   const view = (state, rest = {}) => ({ state, road, answers: {}, gaps: [], verdict: null, ...rest })
   const named = (v) => ({ ...v, name: states[v.state](v.gaps.length) })

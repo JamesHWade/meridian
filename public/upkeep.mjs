@@ -66,14 +66,54 @@ export function household(projects, viewer) {
   return [...owners].sort((a, b) => b[1] - a[1])[0]?.[0] || ''
 }
 
-// Someone else's repository moves without you. Only your own commits count.
-function reading(p, city, owner, now) {
-  const guest = !!p?.repo && !!owner && p.repo.split('/')[0].toLowerCase() !== owner
-  const at = (guest ? city?.mine : city?.last) * 1000 || 0
-  return { guest, at, active: !guest || now - at < 90 * DAY }
+export const STANCES = ['sovereign', 'allied', 'foreign']
+export const stanceLabels = {
+  sovereign: 'Sovereign',
+  allied: 'Allied',
+  foreign: 'Foreign',
 }
 
-export function lights(game, survey, projects, viewer, now = Date.now()) {
+function validStance(value) {
+  return typeof value === 'string' && STANCES.includes(value.toLowerCase()) ? value.toLowerCase() : ''
+}
+
+// In-game overrides outrank portfolio.json entries; both accept project id or owner/repo.
+export function configuredStance(p, game = null, portfolio = null) {
+  const keys = [p?.id, p?.repo].filter((k) => typeof k === 'string' && k).map((k) => k.toLowerCase())
+  for (const source of [game?.stances, portfolio?.stances]) {
+    if (!source || typeof source !== 'object') continue
+    for (const key of keys) {
+      const hit = validStance(source[key])
+      if (hit) return hit
+    }
+  }
+  return ''
+}
+
+// Resolve a project's diplomatic stance from ownership, 90-day personal activity, and overrides.
+export function stanceOf(p, city, owner, game = null, portfolio = null, now = Date.now()) {
+  const owned = !p?.watchport && (!p?.repo || !owner || p.repo.split('/')[0].toLowerCase() === owner)
+  const override = configuredStance(p, game, portfolio)
+  const mineAt = (city?.mine || 0) * 1000
+  const inferred = p?.watchport
+    ? 'foreign'
+    : owned
+      ? 'sovereign'
+      : mineAt > 0 && now - mineAt < 90 * DAY
+        ? 'allied'
+        : 'foreign'
+  return { stance: override || inferred, owned, override: !!override }
+}
+
+// Someone else's repository moves without you. Only your own commits count.
+function reading(p, city, owner, now, game = null, portfolio = null) {
+  const { stance, owned } = stanceOf(p, city, owner, game, portfolio, now)
+  const guest = stance !== 'sovereign'
+  const at = (guest ? city?.mine : city?.last) * 1000 || 0
+  return { stance, owned, guest, at, active: stance !== 'foreign' }
+}
+
+export function lights(game, survey, projects, viewer, now = Date.now(), portfolio = null) {
   const owner = household(projects, viewer)
   const visits = new Map()
   for (const e of G.earned(game)) {
@@ -84,14 +124,14 @@ export function lights(game, survey, projects, viewer, now = Date.now()) {
   const result = new Map()
   for (const p of projects.values()) {
     const city = survey?.cities[p.id]
-    const { guest, at, active } = reading(p, city, owner, now)
+    const { stance, owned, guest, at, active } = reading(p, city, owner, now, game, portfolio)
     const rhythm = game.rhythms?.[p.id] || (active ? 'monthly' : 'resting')
     const tended = Math.max(at, visits.get(p.id) || 0, p.founded || 0)
     const quiet = tended ? days(tended, now) : null
     const ratio = quiet === null ? 0 : quiet / rhythms[rhythm].days
     const stage =
       rhythm === 'resting' ? 'resting' : ratio >= 2 ? 'misted' : ratio >= 1 ? 'fading' : 'lit'
-    result.set(p.id, { stage, rhythm, tended, days: quiet, guest })
+    result.set(p.id, { stage, rhythm, tended, days: quiet, guest, stance, owned })
   }
   return result
 }
@@ -440,7 +480,7 @@ function dropErrand(game, id) {
 
 // Compare a survey (and optional external signals) with the errands already
 // posted. Only cities on the map post errands. Unread sources change nothing.
-export function applySurvey(game, survey, projects, viewer, now = Date.now(), signals = null) {
+export function applySurvey(game, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null) {
   const posted = [],
     cleared = []
   let changed = false
@@ -461,9 +501,9 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
     // A long silence is judged last, because other errands can break it.
     for (const kind of orderedKinds) {
       if (!hasSource(kind, city, signal)) continue
-      const light = lights(game, survey, new Map([[project, projects.get(project)]]), household(projects, viewer), now).get(project)
+      const light = lights(game, survey, new Map([[project, projects.get(project)]]), household(projects, viewer), now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
-      const maintainerAlert = light.guest && (REMOTE_KINDS.has(kind) || kind === 'secret')
+      const maintainerAlert = light.stance !== 'sovereign' && (REMOTE_KINDS.has(kind) || kind === 'secret')
       const awake = light.rhythm !== 'resting' && !maintainerAlert
       const id = errandId(project, kind)
       const e = errands[id]
@@ -545,7 +585,7 @@ export function applySurvey(game, survey, projects, viewer, now = Date.now(), si
 }
 
 // Read-only live status of an open errand for the Review desk and errand page.
-export function errandCheck(game, id, survey, projects, viewer, now = Date.now(), signals = null) {
+export function errandCheck(game, id, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null) {
   const e = game?.errands?.[id]
   if (!e || e.done) return null
   const t = { ...errandTask(id, e, now), unlocks: [] }
@@ -572,7 +612,7 @@ export function errandCheck(game, id, survey, projects, viewer, now = Date.now()
   }
   const project = projects.get(e.project)
   const light = project
-    ? lights(game, survey, new Map([[e.project, project]]), household(projects, viewer), now).get(e.project)
+    ? lights(game, survey, new Map([[e.project, project]]), household(projects, viewer), now, portfolio).get(e.project)
     : null
   const kept = keptOf(game, id)
   const view = errandView(e.kind, city, kept, signal, now)
@@ -598,7 +638,7 @@ export function errandCheck(game, id, survey, projects, viewer, now = Date.now()
 }
 
 // Mark specific branches, files, detritus or advisories as intentionally kept.
-export function keepItems(game, id, keys, survey, projects, viewer, now = Date.now(), signals = null) {
+export function keepItems(game, id, keys, survey, projects, viewer, now = Date.now(), signals = null, portfolio = null) {
   const e = game?.errands?.[id]
   if (!e || e.done || !ITEM_KINDS.has(e.kind))
     return { cleared: [], waived: false, kept: 0, changed: false }
@@ -640,7 +680,7 @@ export function keepItems(game, id, keys, survey, projects, viewer, now = Date.n
       e.goal = Math.max(0, after.count - Math.max(1, target - removed))
     }
   }
-  const { cleared } = applySurvey(game, survey, projects, viewer, now, signals)
+  const { cleared } = applySurvey(game, survey, projects, viewer, now, signals, portfolio)
   return { cleared, waived: false, kept: chosen.length, changed: true }
 }
 
