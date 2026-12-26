@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { send, envoys } from './public/handoff.mjs'
 import { dispatchable } from './public/sessions.mjs'
-import { agentFor, approval, choose, createRun, crowded, levelsFor, rank, room, startRequest, swap } from './public/dispatch.mjs'
+import { agentFor, approval, choose, createRun, crowded, levelsFor, rank, retryTarget, room, startRequest, swap } from './public/dispatch.mjs'
 
 const checks = [
   { text: 'The export opens in Excel', done: false },
@@ -376,4 +376,20 @@ test('the save keeps the day and the answer, and survives a damaged one', () => 
     assert.ok(!('morning' in saved), JSON.stringify(bad))
     assert.equal(saved.gold, 7)
   }
+})
+
+test('uncertain retries reconnect to the recorded destination, including legacy T3 starts', async () => {
+  const requests = []
+  const request = async (action, { backend }) => {
+    requests.push([action, backend])
+    return { state: backend === 'gone' ? 'missing' : 'ready', id: backend }
+  }
+  const direct = await retryTarget(request, { backend: 'claude', skills: [] }, [])
+  assert.equal(direct.host.id, 'claude')
+  assert.equal(direct.backend, 'claude')
+  const legacy = await retryTarget(request, { skills: ['diagnosing-bugs'] }, [])
+  assert.equal(legacy.backend, 't3')
+  assert.deepEqual(legacy.skills, ['diagnosing-bugs'])
+  await assert.rejects(retryTarget(request, { backend: 'gone' }, []), /original agent is unavailable/)
+  assert.deepEqual(requests, [['status', 'claude'], ['status', 't3'], ['status', 'gone']])
 })

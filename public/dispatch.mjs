@@ -359,11 +359,21 @@ export function createRun({ start, healthy, changed }) {
   }
 }
 
-// A note in this browser that a start has no clear answer yet, so a reloaded
-// page knows to ask about it. It holds task ids, times and any skill chosen,
-// and stays out of the save.
+// A retry belongs to its original destination, even when the player has
+// changed the default for new tasks. Older notes predate direct agents.
+export async function retryTarget(request, { backend = 't3', skills = [] }, projects) {
+  const host = await connect(request, backend, projects)
+  if (backend === 'manual' || host.state !== 'ready')
+    throw new Error('The original agent is unavailable. Check its installation and try again.')
+  return { backend, host, skills }
+}
+
+// Recovery notes contain the task, time, destination and any chosen skills.
+// Keep them in this tab if browser storage is unavailable.
 const NOTES = 'meridian.starting'
+let memoryNotes
 function notes() {
+  if (memoryNotes) return memoryNotes
   try {
     const kept = JSON.parse(localStorage.getItem(NOTES))
     if (!kept || Array.isArray(kept) || typeof kept !== 'object') return new Map()
@@ -381,7 +391,7 @@ function note(id, on, skills = [], backend = 't3') {
     if (kept.size) localStorage.setItem(NOTES, JSON.stringify(Object.fromEntries(kept)))
     else localStorage.removeItem(NOTES)
   } catch {
-    // Without storage, opening the dispatch still asks the server.
+    memoryNotes = kept
   }
 }
 
@@ -469,8 +479,12 @@ export function createMorning(app) {
     const refuse = (text, kind) => {
       throw Object.assign(new Error(text), { unsure: again, ...kind })
     }
+    const original = again ? notes().get(id) || {} : null
+    const target = again
+      ? await retryTarget(app.request, original, [...app.world().projects.values()]).catch((err) => refuse(err.message))
+      : { backend, host, skills: chosen(id) }
     if (!ready(id)) refuse('This task can’t be sent any more.')
-    if (!host || host.state !== 'ready' || backend === 'manual') refuse('Choose an available agent.')
+    if (target.host?.state !== 'ready' || target.backend === 'manual') refuse('Choose an available agent.')
     const { game, projects, tasks, supplyLines = [] } = app.world()
     const job = app.job(id)
     if (job?.mode === 'build') {
@@ -482,29 +496,30 @@ export function createMorning(app) {
       if (blockedByActiveUpstream(tasks.get(id), outTasks, outProjects, upstreamByDownstream))
         refuse('An upstream supply-line session is already running.')
     }
-    const { agent, hasDefault } = settings()
-    const body = startRequest(job, agent, chosen(id))
+    const { agent, hasDefault } = settings(target)
+    const body = startRequest(job, agent, target.skills)
     const problem = draftError(body, hasDefault)
     if (problem) refuse(problem)
     // A session the save can't record would be lost, so check the save first.
     const stale = await app.current()
     if (stale) refuse(stale, { halt: true })
-    note(id, true, body.skills, backend)
+    note(id, true, body.skills, target.backend)
     // Before a second try, look for the first. This page may know of a start
     // that the server has forgotten.
-    let reply = again ? await lookFor(id).catch((err) => refuse(err.message)) : {}
+    let reply = again ? await lookFor(id, original).catch((err) => refuse(err.message)) : {}
     try {
       if (!reply.id) reply = await app.request('start', again ? { ...body, again } : body)
     } catch (err) {
       // No readable reply says nothing about the start.
       if (err instanceof TypeError || err instanceof SyntaxError)
         refuse('Meridian’s server did not answer.', { unsure: true })
+      if (again) refuse(err.message)
       note(id, false)
       throw err
     }
     const thread = reply.id
     if (!thread) refuse(reply.unsure || 'The agent did not confirm the start.', { unsure: true })
-    if (backend === 't3') keepAgent(JSON.stringify([host.environment, projects.get(job.project).path]), agent)
+    if (target.backend === 't3') keepAgent(JSON.stringify([target.host.environment, projects.get(job.project).path]), agent)
     app.sent(id, thread, job.mode)
     leaving.push(tasks.get(id).project)
     app.sound('tick', { done: true })
@@ -518,9 +533,9 @@ export function createMorning(app) {
     note(id, false)
   }
 
-  // Search T3 for a start that nobody confirmed. This only reads.
-  const lookFor = (id) => {
-    const { at = 0, skills = chosen(id), backend: original = 't3' } = notes().get(id) || {}
+  // Check the same destination and skill selection used for the retry.
+  const lookFor = (id, record = notes().get(id)) => {
+    const { at = 0, skills = [], backend: original = 't3' } = record || {}
     return app.request('check', { ...startRequest(app.job(id), { backend: original }, skills), since: at / 1000 })
   }
 
@@ -618,10 +633,10 @@ export function createMorning(app) {
     draw()
   }
 
-  function settings() {
-    if (backend !== 't3') return { agent: { backend }, hasDefault: true }
+  function settings(target = { backend, host }) {
+    if (target.backend !== 't3') return { agent: { backend: target.backend }, hasDefault: true }
     const rows = list.rows.filter((r) => marks.get(r.id)?.state !== 'sent')
-    return agentFor(host, rows.map((r) => task(r.id).project), choice || lastAgent())
+    return agentFor(target.host, rows.map((r) => task(r.id).project), choice || lastAgent())
   }
   // Skills this row's session would find. Ask once, and draw again when it's here.
   function installed(id) {
@@ -767,11 +782,13 @@ export function createMorning(app) {
   }
 
   function askView({ id }, { error, busy, looked }) {
-    const link = looked && host?.url ? ` <a href="${esc(threadUrl(host))}" target="_blank" rel="noreferrer">Open T3 Code</a>` : ''
+    const original = notes().get(id)?.backend || 't3'
+    const name = catalog.find((b) => b.id === original)?.name || original
+    const link = looked && original === 't3' && host?.url ? ` <a href="${esc(threadUrl(host))}" target="_blank" rel="noreferrer">Open T3 Code</a>` : ''
     // Not `disabled`, which would drop the keyboard's place.
     const off = busy || run.under ? 'aria-disabled="true"' : ''
     return `<div data-key="note" class="rowNote"><p><strong>Not sure it started.</strong> ${esc(error)}${link}</p>
-      <div class="rowAsk">${act('check', busy ? 'Checking…' : 'Check sessions', 'small', id, '', off)}${act('retry', 'Try again', 'small', id, '', off)}</div></div>`
+      <div class="rowAsk">${act('check', busy ? 'Checking…' : 'Check sessions', 'small', id, '', off)}${act('retry', 'Retry with ' + esc(name), 'small', id, '', off)}</div></div>`
   }
 
   function briefView(row) {
@@ -1025,6 +1042,8 @@ export function createMorning(app) {
       backend = preferredBackend()
       host = null
       picked.clear()
+      for (const [id, record] of notes())
+        if (record.skills.length) picked.set(id, record.skills[0])
     }
     finding = null
     open = ''
