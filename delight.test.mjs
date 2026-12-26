@@ -30,7 +30,7 @@ import {
 import { paint, plots, voyageFrame } from './public/square.mjs'
 import { goods } from './public/town.mjs'
 import { person, cat, swan, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
-import { inWaterZone } from './public/world-toys.mjs'
+import { inWaterZone, siegeLiftFX, unlockSparks } from './public/world-toys.mjs'
 import { chartPanel, islandPanel, ocean } from './public/sea.mjs'
 import * as W from './public/wonders.mjs'
 import { islands } from './public/voyage.mjs'
@@ -437,4 +437,60 @@ test('world map wonders depth-sort by y and Veiled Sea drift bottle avoids overl
     const my = n === 0 ? 58 : p.y
     assert.ok(Math.hypot(bx - p.x, by - my) > 8, `drift bottle (${bx},${by}) must stay clear of island ${n} (${p.x},${my})`)
   }
+})
+
+test('focus session presets persist cleanly through migration and reject invalid durations', () => {
+  assert.deepEqual(G.FOCUS_PRESETS, [15, 25, 45])
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  assert.equal(G.focusMinutes(game), 25)
+
+  game.focusMin = 45
+  assert.equal(G.focusMinutes(game), 45)
+  const kept = G.migrate(structuredClone(game))
+  assert.equal(kept.focusMin, 45)
+  assert.equal(G.focusMinutes(kept), 45)
+
+  const invalid = G.migrate({ ...structuredClone(game), focusMin: 99 })
+  assert.equal(invalid.focusMin, undefined)
+  assert.equal(G.focusMinutes(invalid), 25)
+})
+
+test('town painter renders harbor star pennant, defense embers, and hover halos, and world-toys FX degrade safely without DOM', () => {
+  const game = { pins, history: [], built: [] }
+  const place = site(game, 'tidepool')
+  const model = { id: 'tidepool', place, n: 12, land: plots(place, 12), routes: [] }
+  const life = createTownLife()
+  const env = {
+    n: 12,
+    place,
+    name: 'Tidepool',
+    season: 0,
+    upkeepStage: 'lit',
+    posture: { state: 'besieged', tier: 4, label: 'Under siege' },
+    standing: { stars: 42, downloadsMonth: 1200, contributors: 3, rank: 'Renowned Capital' },
+    festival: false,
+    mood: 'day',
+    weather: 'clear',
+    profile: { props: [], color: '#286093', motto: '', ware: '', layout: {} },
+    errands: [],
+    envoys: [],
+    pennants: [],
+    openTasks: [],
+    regionWonders: [],
+    souvenirs: [],
+    arranging: null,
+  }
+  const hovered = { kind: 'bell', x: 1228, y: 598, r: 38 }
+  const ctx = mockCanvas()
+  const { hits } = paint(ctx, {}, model, 2.5, voyageFrame(10), null, 1, [], env, life, hovered)
+  assert.ok(hits.some((h) => h.kind === 'harborStar'), 'expected clickable harborStar standing pennant on the quay')
+  assert.ok(ctx.ops.length > 30)
+
+  // Strained posture storm wisps also render cleanly.
+  const strainedEnv = { ...env, posture: { state: 'strained', tier: 2, label: 'Walls strained' } }
+  assert.doesNotThrow(() => paint(mockCanvas(), {}, model, 3.0, voyageFrame(10), null, 1, [], strainedEnv, life, { kind: 'plot', plot: model.land[0] }))
+
+  // World-toys FX functions degrade cleanly when no DOM stage is available.
+  assert.doesNotThrow(() => unlockSparks(null, [20, 30], [[50, 40]]))
+  assert.doesNotThrow(() => siegeLiftFX(null, [20, 30]))
 })

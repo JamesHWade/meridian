@@ -584,6 +584,39 @@
 .siegeAura.cluttered i {
   background: radial-gradient(ellipse closest-side, #4b5f3a14 20%, #3a4f2c73 74%, transparent);
 }
+.siegeAura.lifting i {
+  background: radial-gradient(circle, #fff5c488 0%, #ffd26a44 46%, transparent 74%);
+  animation: siegeBreak 2.1s ease-out both;
+}
+.siegeAura.lifting b {
+  inset: 14%;
+  border: 2px solid #ffe48f99;
+  animation: siegeBreakRing 1.9s ease-out both;
+}
+@keyframes siegeBreak {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+@keyframes siegeBreakRing {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.65);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
 @keyframes siegePulse {
   from {
     opacity: 0.65;
@@ -799,6 +832,9 @@
   .siegeAura b,
   .pip.cve.alert {
     animation: none;
+  }
+  .siegeAura.lifting {
+    display: none;
   }
 }
 .dawn .caravan {

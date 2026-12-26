@@ -24,17 +24,24 @@ export function mistLayer(game, lights, drawn) {
     .join('')
 }
 
+const threatened = new Set(['besieged', 'raided', 'strained'])
+
 // Storm clouds, overgrown ivy and siege embers sit over strained or attacked
-// cities without erasing the painted buildings underneath.
-export function siegeLayer(game, postureMap) {
+// cities without erasing the painted buildings underneath. When a threat clears,
+// `drawn` lets the aura lift in a golden sunbreak instead of vanishing abruptly.
+export function siegeLayer(game, postureMap, drawn = null) {
   if (!postureMap) return ''
   return game.pins[game.region]
     .map((id) => {
       if (!id) return ''
       const p = postureMap.get(id)
-      if (!p || !p.tier) return ''
+      const state = p?.tier ? p.state : ''
+      const was = drawn?.get(id) || ''
+      if (drawn) drawn.set(id, state)
+      const lifting = !state && threatened.has(was)
+      if (!state && !lifting) return ''
       const [x, y, w] = site(game, id).keep
-      return `<span class="siegeAura ${p.state}" style="left:${x}%;top:${y - w * 0.45}%;width:${w * 2.2}%"><i></i><b></b></span>`
+      return `<span class="siegeAura ${lifting ? 'lifting' : state}" style="left:${x}%;top:${y - w * 0.45}%;width:${w * (lifting ? 2.4 : 2.2)}%"><i></i><b></b></span>`
     })
     .join('')
 }
