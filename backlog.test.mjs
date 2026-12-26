@@ -1,13 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
-import { backlog, backlogTable, notesView, overdue, summary } from './public/backlog.mjs'
+import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './public/backlog.mjs'
 import { brief } from './public/brief.mjs'
 import { campaigns } from './public/campaigns.mjs'
 import { rank } from './public/dispatch.mjs'
 import { handoff } from './public/handoff.mjs'
 
 const HOUR = 3600000
+test('open PRs have a one-tap shortcut, full cross-repo links and a visible stale state', () => {
+  const t = { openPulls: [{ repo: 'owner/port', number: 3 }, { repo: 'owner/app', number: 5 }] }
+  assert.match(pullLinks(t, true), /href="https:\/\/github.com\/owner\/port\/pull\/3"/)
+  assert.doesNotMatch(pullLinks(t, true), /app\/pull/)
+  assert.match(pullLinks(t), /PR open[\s\S]*owner\/port#3[\s\S]*owner\/app#5/)
+  assert.match(pullLinks({ ...t, pullsStale: true }), /stale.*Last issue refresh failed/s)
+  assert.equal(pullLinks({ ...t, status: 'done' }), '')
+  assert.equal(pullLinks({}), '')
+})
 const port = { id: 'port', name: 'Port <1>', path: 'port', repo: 'player/port' }
 const cove = { id: 'cove', name: 'Cove', path: 'cove', repo: 'someone/cove' }
 const reef = { id: 'reef', name: 'Reef', path: 'reef', repo: '' }

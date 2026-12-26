@@ -41,7 +41,14 @@ class FakeGitHub:
                 "truncated": [],
             }
         return {
-            "tasks": [{"id": "gh-1", "title": "Issue", "project": "alpha"}],
+            "tasks": [
+                {
+                    "id": "gh-1",
+                    "title": "Issue",
+                    "project": "alpha",
+                    "openPulls": [{"repo": "team/alpha", "number": 5}],
+                }
+            ],
             "efforts": [{"id": "gh-9", "project": "alpha"}],
             "errors": {},
             "fetched": ["alpha"],
@@ -144,7 +151,8 @@ def test_failed_refresh_keeps_the_previous_github_cache(running_server):
     )
     assert status == 200
     assert result["errors"] == {"alpha": "offline"}
-    assert any(task["id"] == "gh-1" for task in result["tasks"])
+    saved = next(task for task in result["tasks"] if task["id"] == "gh-1")
+    assert saved["openPulls"] == [{"repo": "team/alpha", "number": 5}]
 
 
 def test_empty_refresh_only_rescans_locally(running_server):

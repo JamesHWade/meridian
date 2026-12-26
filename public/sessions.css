@@ -168,6 +168,9 @@ dialog.sessions { width: min(1060px, 96vw); }
 .sendLine kbd { font: inherit; color: var(--bright); white-space: nowrap; margin-right: 4px; }
 .conversation:not(:empty) + .sessionComposer:has(.handoff) { flex-basis: 280px; }
 .taskrow [data-act="dispatch"] { flex: none; }
+.pullShortcut { flex: none; font-size: 14px; white-space: nowrap; }
+.pullShortcut a { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.pullNotice { margin: 12px 0; overflow-wrap: anywhere; }
 .dispatchHint { color: var(--muted); }
 @media (max-width: 700px) { .dispatchHint { display: none; } }
 

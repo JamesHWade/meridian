@@ -6,8 +6,8 @@ import { createAudio } from './audio.mjs'
 import { createFx } from './fx.mjs'
 import * as P from './panels.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
-import { backlog, backlogTable, notesView, overdue, summary } from './backlog.mjs'
-import { envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
+import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -2218,7 +2218,7 @@ function matches(t) {
     return false
   if (state.filter === 'archive') return !!t.archived
   if (t.archived) return false
-  const ready = s === 'todo' || s === 'doing'
+  const ready = (s === 'todo' || s === 'doing') && !buildHold(t)
   const lane = ready && !game.envoys?.[t.id] && handoff(t).lane
   return {
     open: s !== 'done',
@@ -2314,11 +2314,12 @@ function taskRow(t, picking = false) {
       ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
       ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
-      ${locked || done || t.archived ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
+      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
     </small>`,
       'tasktitle',
       t.id,
     )}
+    ${pullLinks(t, true)}
     ${game.envoys?.[t.id] ? ib('envoy', 'sessions', 'Open its session · ' + t.title, t.id, 'slotbutton chosen', 17) : canDispatch(t) ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', 17) : ''}
     ${done || locked || t.archived ? '' : button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16) + (picking && !planned ? ' Pick' : ''), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}
   </div>`
@@ -2413,6 +2414,8 @@ function taskPage(t) {
   const reason = gate && gate !== t.clearance ? gate : links.length ? '' : 'Manual review'
   const details = `<div class="meta">${chip(statuses[t.status])}${chip(t.priority || 'Normal priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + t.due) : ''}${planned ? chip('This turn') : ''}</div>
     <div class="subtle path">${sourceLink(t)}${t.mergedPR && projects.get(t.project)?.repo ? ` · <a href="https://github.com/${esc(projects.get(t.project).repo)}/pull/${esc(t.mergedPR)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)} ${i('out', 14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
+    ${pullLinks(t)}
+    ${t.hasOpenChildren && !done ? '<p class="subtle">Finish the open sub-issues first. This parent stays out of dispatch.</p>' : ''}
     ${locked ? `<div class="warning">${i('lock', 15)} Waiting for<br>${esc(reason)}${links.map((x) => button('task', esc(projectName(x.project) + ' · ' + x.title), 'text dependency', x.id)).join('')}</div>` : ''}
     ${
       t.archived
@@ -3573,7 +3576,7 @@ async function playPrologue(first = false) {
   const placed = !skipped && choice >= 0
   const id = placed ? game.pins[0][choice] : ''
   if (placed && !projects.has(id)) return go(projects.size ? 'choose' : 'new-project', choice)
-  const next = id && openWork(id).find((t) => t.status !== 'blocked' && !t.missing)
+  const next = id && openWork(id).find((t) => t.status !== 'blocked' && !t.missing && !buildHold(t))
   speak(D.firstStep(id && { id, name: projectName(id), built: deeds(id) }, next && { id: next.id, title: short(next) }), 26000)
   fx.cheerFox()
 }
