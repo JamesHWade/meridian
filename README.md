@@ -326,6 +326,12 @@ Choose a region name to replace a city. A displaced project remains in **Project
 
 Press **N** on the map, type a task and press **Enter** to save. Expand the optional fields to set a due date, priority, notes, checklist or prerequisite. Use **/** or **⌘ K** to search tasks and projects together. **Enter** opens the first match. Press **Enter** on the map for the turn button. Use **M** for the morning dispatch, **B** to build, **?** for help, the arrow keys to travel, **+** and **−** to zoom, and **0** to recenter. **Escape** goes back. The speaker toggles musical feedback.
 
+### Compare the last slot
+
+With two tasks planned, choose **Compare last slot** under **This turn** or in the turn editor. Each map shows what finishing one candidate now would change. The flag marks its city. Numbers point to projects where a task would become ready. The list also includes work in other regions and off the map.
+
+Change either selection to try another task. **Add A** or **Add B** fills the last slot. **Cancel** or **Escape** leaves your plan alone. Previews never start sessions, change timers or pay rewards. An errand still needs a later check to clear.
+
 ## Where the backlog comes from
 
 Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → Open work by project** lists them all, with notes on where they were read and what was left out.

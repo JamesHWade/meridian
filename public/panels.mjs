@@ -105,6 +105,7 @@ export function planPanel({ key, id, game, tasks, taskList, crest, projectName, 
     swap ? 'Choose a task to swap' : 'Turn plan',
     `<p>${swap ? 'Make room for “' + esc(tasks.get(id).title) + '”. The task you replace stays in your list.' : 'Choose up to three tasks. Each pays 5 extra gold the first time you complete it.'}</p>${rows}
     ${game.plan.length < 3 ? row(button('pick', i('plus', 16) + 'Choose a task', 'gold'), button('suggest', 'Fill open slots', 'secondary')) : ''}
+    ${!swap && game.plan.length === 2 ? button('compare', i('map', 17) + 'Compare last slot', 'secondary') : ''}
     ${!swap ? row(button('tasks', 'All tasks', 'text'), button('close', 'Back to map', 'text')) : ''}`,
     '',
     'Turn ' + game.turn + ' · ' + game.plan.length + '/3',

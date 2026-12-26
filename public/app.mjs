@@ -5,6 +5,7 @@ import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
 import { createFx } from './fx.mjs'
 import * as P from './panels.mjs'
+import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
@@ -1235,6 +1236,7 @@ function turnPanel(plan, next) {
     ${state.folded ? '' : R.edict(game, button, esc)}
     ${state.folded ? '' : envoyStrip(plan.length < 3 ? 1 : 0)}
     <div class="orders">${rows}
+    ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
     ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Review turn' + i('right', 15), 'victory') : ''}
     </div>
@@ -1689,6 +1691,7 @@ const POPUP_PAGES = new Set([
   'new',
   'swap',
   'edit-plan',
+  'compare',
   'released',
   'bottle',
   'island',
@@ -1999,6 +2002,7 @@ function show() {
   if (key === 'review') return turnPage()
   if (key === 'settings' || key === 'guide') return settings(key)
   if (key === 'edit-plan' || key === 'swap') return planPage(key, id)
+  if (key === 'compare') return page(...comparison(comparisonWorld()))
 }
 const active = (t) => !t.archived && t.status !== 'done'
 // Any folders of projects the player has named. See portfolio() in inventory.py.
@@ -2888,6 +2892,10 @@ function download(csv) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
+function comparisonWorld() {
+  return { game, tasks, inventory, projectName, survey, light }
+}
+
 function addPlan(t) {
   if (t.status === 'blocked') return notify('Check the prerequisites before planning this task.')
   if (game.plan.length >= 3) return go('swap', t.id)
@@ -3190,6 +3198,23 @@ async function handle(a, id) {
       return notify(game.ambience ? 'Ambience on' : 'Ambience off')
     case 'plan':
       return addPlan(t)
+    case 'choose-third': {
+      // Background imports wait while an editor is open. Recheck the chosen
+      // task against that newer list before committing the plan.
+      if (arrived) {
+        inventory = arrived
+        arrived = null
+        recalculate()
+      }
+      if (!planThird(comparisonWorld(), id)) {
+        renderWorld()
+        show()
+        return notify('That choice is no longer available. Check the updated options.')
+      }
+      sound.play('plan')
+      update('back')
+      return notify('Added to turn ' + game.turn)
+    }
     case 'replace':
       game.plan[game.plan.indexOf(id)] = state.id
       G.remember(game, tasks.get(state.id))
@@ -3339,6 +3364,7 @@ dialog.addEventListener('input', (e) => {
 })
 dialog.addEventListener('change', (e) => {
   const el = e.target
+  if (el.hasAttribute('data-choice')) return switchChoice(dialog, el, comparisonWorld())
   if (el.dataset.task) {
     const t = tasks.get(el.dataset.task)
     const item = t.checklist[+el.dataset.n]

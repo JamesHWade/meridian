@@ -2158,6 +2158,13 @@ dialog #save-error:not(:empty) {
   flex: none;
   font-size: 15px;
 }
+/* Keep the way into the turn plan clear of the decree medal. */
+@media (max-width: 470px) {
+  .plan.folded {
+    bottom: 79px;
+    width: min(230px, calc(100vw - 74px));
+  }
+}
 @media (max-width: 360px) {
   .plan:not(.folded) .fold {
     padding-left: 53px;

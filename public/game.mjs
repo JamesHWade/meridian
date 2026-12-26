@@ -516,13 +516,15 @@ function actionable(t) {
   )
 }
 
+export const candidate = (game, t) => !!actionable(t) && !game.plan.includes(t.id) && !game.envoys?.[t.id]
+
 // Keep one place for upkeep, or two under a decree that calls for it. The
 // busiest city would otherwise take every slot.
 export function suggest(game, tasks, limit = 3) {
   if (limit <= 0) return []
   const recent = recentCompletions(game)
   const candidates = [...tasks.values()]
-    .filter((t) => !game.plan.includes(t.id) && !game.envoys?.[t.id] && actionable(t))
+    .filter((t) => candidate(game, t))
     .map((t) => ({ t, score: urgency(t, game) - (freshUnlock(t, recent) ? 35 : 0) }))
   const seen = new Set()
   // Diversity only breaks ties. An urgent second task in a city still wins.
