@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { brief, reviewBrief, scoutBrief } from './public/brief.mjs'
 import { buildFrom, draftError } from './public/sessions.mjs'
-import { envoys, finishLine, handoff, phase, returnedErrands, send, yours } from './public/handoff.mjs'
+import { envoys, finishLine, handoff, phase, returnVerified, returnedErrands, send, yours } from './public/handoff.mjs'
 
 const checks = [{ text: 'The export opens in Excel', done: false }]
 const lane = (fields) => handoff({ source: 'github', title: 'Add an export', ...fields }).lane
@@ -141,4 +141,14 @@ test('returned errands batch projects and skip scouts and ordinary tasks', () =>
   const seen = new Map()
   assert.deepEqual(returnedErrands(rows, reports, seen), { local: ['port', 'cove'], remote: ['cove'] })
   assert.deepEqual(returnedErrands(rows, reports, seen), { local: [], remote: [] })
+})
+
+test('a failed or partial GitHub refresh leaves the return eligible for another poll', () => {
+  const e = { project: 'port', task: { kind: 'issues' } }
+  const result = (checkedAt, unread) => ({ cities: { port: { github: { checkedAt, unread, staleIssues: [] } } } })
+  const old = result(10)
+  assert.equal(returnVerified(e, old, old, false), false)
+  assert.equal(returnVerified(e, old, old, true), false)
+  assert.equal(returnVerified(e, old, result(11, ['staleIssues']), true), false)
+  assert.equal(returnVerified(e, old, result(12, ['stalePrs']), true), true)
 })

@@ -7,7 +7,7 @@ import { createFx } from './fx.mjs'
 import * as P from './panels.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, summary } from './backlog.mjs'
-import { envoys, handoff, lanes, phases, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -558,7 +558,7 @@ async function freshSignals(ids) {
     signalWait--
   }
   if (signals.running) signalTimer = setTimeout(() => pollSignals(), 3000)
-  return true
+  return !signals.running && !signals.errors?.length
 }
 
 async function pollSignals(action = '', ids = null) {
@@ -603,11 +603,13 @@ async function refreshErrands(local, remote) {
 async function checkReturns(out) {
   const { local, remote } = returnedErrands(out, reports, checkedReturns)
   if (!local.length) return
+  const previous = signals
   const pending = refreshErrands(local, remote)
   for (const project of local) verifying.set(project, pending)
   const refreshed = await pending
-  if (!refreshed) {
-    for (const e of out) if (checkedReturns.get(e.id) === e.thread) checkedReturns.delete(e.id)
+  for (const e of out) {
+    if (!local.includes(e.project) || checkedReturns.get(e.id) !== e.thread) continue
+    if (!returnVerified(e, previous, signals, refreshed)) checkedReturns.delete(e.id)
   }
   for (const project of local) if (verifying.get(project) === pending) verifying.delete(project)
 

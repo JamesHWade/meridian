@@ -454,6 +454,7 @@ def _keep_unread(
 
     for source, fields in _GITHUB_SOURCES.items():
         if not isinstance(repo_data.get(source), Mapping):
+            parsed.setdefault("unread", []).extend(fields)
             for field in fields:
                 parsed[field] = previous.get(field)
 
@@ -515,6 +516,7 @@ def _read_further(
             page = more
             parsed[finding] = _parse_github_repo({source: page}, repo, viewer, now)[finding]
         if not parsed[finding] and not settled:
+            parsed.setdefault("unread", []).append(finding)
             parsed[finding] = previous.get(finding)
 
 

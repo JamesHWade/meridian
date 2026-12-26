@@ -427,6 +427,7 @@ def test_unread_github_alerts_keep_the_last_answer() -> None:
     known = {"alerts": [{"id": "CVE-1"}], "secretAlerts": [{"number": 3}], "stalePrs": [{"number": 1}]}
     kept = fetch({"alpha": {"github": known}})
     assert {key: kept[key] for key in known} == known
+    assert "stalePrs" in kept["unread"]
     unknown = fetch(None)
     assert unknown["alerts"] is unknown["secretAlerts"] is unknown["stalePrs"] is None
 

@@ -102,3 +102,13 @@ export function returnedErrands(team, reports, seen) {
   }
   return { local: [...local], remote: [...remote] }
 }
+
+// A successful HTTP response can carry yesterday's list during a GitHub outage.
+export function returnVerified(e, previous, signals, refreshed) {
+  if (!refreshed) return false
+  const field = { issues: 'staleIssues', prs: 'stalePrs' }[e.task.kind]
+  if (!field) return true
+  const github = signals.cities?.[e.project]?.github
+  return Array.isArray(github?.[field]) && !github.unread?.includes(field) &&
+    github.checkedAt > (previous.cities?.[e.project]?.github?.checkedAt || 0)
+}
