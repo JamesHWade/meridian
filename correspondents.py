@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence
 
 CORRESPONDENTS_CACHE = "correspondents.json"
+CORRESPONDENTS_TTL = 60
 
 
 class CorrespondentProvider(Protocol):
@@ -156,11 +157,17 @@ class CorrespondentHub:
         self,
         data_dir: Path,
         provider_factory,
+        *,
+        ttl: float = CORRESPONDENTS_TTL,
     ) -> None:
         self.data_dir = Path(data_dir)
         self._provider_factory = provider_factory
+        self._ttl = max(0.0, float(ttl))
         self._lock = threading.Lock()
         self._cache: dict[str, Any] | None = None
+        self._cache_key: Any = None
+        # Persisted cache is warmed for resilience, but must revalidate on startup.
+        self._hydrated = False
         cache_path = self.data_dir / CORRESPONDENTS_CACHE
         try:
             stored = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -168,6 +175,40 @@ class CorrespondentHub:
                 self._cache = stored
         except (OSError, ValueError):
             pass
+
+    def _input_key(
+        self,
+        projects: Sequence[Mapping[str, Any]],
+        leagues: Sequence[Mapping[str, Any]],
+        scratch_inquiries: Sequence[Mapping[str, Any]],
+    ) -> tuple[Any, ...]:
+        portfolio_path = self.data_dir / "portfolio.json"
+        try:
+            st = portfolio_path.stat()
+            portfolio_sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            portfolio_sig = (0, 0)
+        proj_sig = tuple(
+            (str(p.get("id") or ""), str(p.get("name") or ""), str(p.get("repo") or ""))
+            for p in projects
+        )
+        league_sig = tuple(
+            (
+                str(l.get("id") or ""),
+                str(l.get("name") or ""),
+                tuple(str(m) for m in (l.get("members") or ())),
+            )
+            for l in leagues
+        )
+        scratch_sig = tuple(
+            (
+                str(i.get("id") or ""),
+                int(i.get("updatedAt") or 0),
+                str(i.get("status") or ""),
+            )
+            for i in scratch_inquiries
+        )
+        return (portfolio_sig, proj_sig, league_sig, scratch_sig)
 
     def read(
         self,
@@ -178,10 +219,18 @@ class CorrespondentHub:
         force: bool = False,
         now: float | None = None,
     ) -> dict[str, Any]:
-        with self._lock:
-            if self._cache is not None and not force:
-                return dict(self._cache)
         ts = time.time() if now is None else now
+        key = self._input_key(projects, leagues, scratch_inquiries)
+        with self._lock:
+            if (
+                not force
+                and self._hydrated
+                and self._cache is not None
+                and self._cache_key == key
+            ):
+                age = ts - float(self._cache.get("checkedAt") or 0)
+                if 0 <= age < self._ttl:
+                    return dict(self._cache)
         providers = list(self._provider_factory())
         fragments: list[Mapping[str, Any]] = []
         for provider in providers:
@@ -199,6 +248,8 @@ class CorrespondentHub:
         merged = merge_feeds(fragments, scratch_inquiries=scratch_inquiries, now=ts)
         with self._lock:
             self._cache = merged
+            self._cache_key = key
+            self._hydrated = True
             try:
                 _write_json_atomic(self.data_dir / CORRESPONDENTS_CACHE, merged)
             except OSError:

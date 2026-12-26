@@ -264,3 +264,34 @@ def test_correspondents_endpoint_merges_saved_game_leagues_over_portfolio(
     assert resp.status == 200
     assert payload["tasks"][0]["leagues"] == ["custom-suite"]
     assert payload["inquiries"][0]["leagues"] == ["custom-suite"]
+
+
+def test_correspondent_hub_revalidates_persisted_cache_on_startup_and_expiry(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "Obsidian"
+    (vault / "Study").mkdir(parents=True)
+    note = vault / "Study" / "draft.md"
+    note.write_text("- [ ] Open item\n", encoding="utf-8")
+
+    data = tmp_path / ".private"
+    data.mkdir(parents=True)
+    cfg = {"vaults": ({"id": "main", "path": str(vault), "estates": ({"id": "study", "name": "Study", "folder": "Study"},)},)}
+    factory = lambda: [notes.ObsidianVaultProvider(cfg)]
+
+    hub1 = correspondents.CorrespondentHub(data, factory, ttl=60)
+    first = hub1.read(projects=[], leagues=[], now=NOW)
+    assert first["tasks"][0]["status"] == "todo"
+
+    # Simulate checking off the item while Meridian is closed, then restarting.
+    note.write_text("- [x] Open item\n", encoding="utf-8")
+    hub2 = correspondents.CorrespondentHub(data, factory, ttl=60)
+    restarted = hub2.read(projects=[], leagues=[], now=NOW + 5)
+    assert restarted["tasks"][0]["status"] == "done"
+
+    # Within TTL with identical inputs, cache is reused; once TTL expires it rescans.
+    note.write_text("- [ ] Open item\n", encoding="utf-8")
+    cached = hub2.read(projects=[], leagues=[], now=NOW + 10)
+    assert cached["tasks"][0]["status"] == "done"
+    refreshed = hub2.read(projects=[], leagues=[], now=NOW + 70)
+    assert refreshed["tasks"][0]["status"] == "todo"
