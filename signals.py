@@ -188,7 +188,9 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
 _PR_FIELDS = (
     "number title url updatedAt mergeable isDraft reviewDecision author { login } "
     "reviewRequests(first: 50) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } "
-    "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } }"
+    "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } "
+    "reviews(last: 10) { totalCount nodes { author { __typename login } state submittedAt } } "
+    "reviewThreads(first: 20) { totalCount pageInfo { hasNextPage } nodes { isResolved comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } } }"
 )
 _KNOWN_BOTS = frozenset(
     {"dependabot", "renovate", "github-actions", "codecov", "coveralls", "netlify", "vercel"}
@@ -207,25 +209,111 @@ def _is_bot_author(author: Any) -> bool:
 def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
     """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
 
-    Walks comment history newest-first skipping bots so a CI/coverage bot
-    cannot mask an unanswered maintainer comment. If the returned window holds
-    only bots and earlier comments exist, ``uncertain`` is True.
+    Inspects unresolved inline review threads, PR reviews (including COMMENTED
+    reviews without CHANGES_REQUESTED), and conversation comments while skipping
+    bots. If a truncated connection hides whether human feedback remains
+    unanswered, ``uncertain`` is True.
     """
+    uncertain = False
+
+    # 1. Unresolved inline review threads where another human spoke last.
+    threads_conn = pr.get("reviewThreads") or {}
+    thread_nodes = [
+        n for n in (threads_conn.get("nodes") or []) if isinstance(n, Mapping)
+    ]
+    threads_truncated = bool((threads_conn.get("pageInfo") or {}).get("hasNextPage")) or (
+        int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes)
+    )
+    for thread in thread_nodes:
+        if thread.get("isResolved"):
+            continue
+        t_conn = thread.get("comments") or {}
+        t_nodes = [n for n in (t_conn.get("nodes") or []) if isinstance(n, Mapping)]
+        t_total = int(t_conn.get("totalCount") or len(t_nodes))
+        t_human = ""
+        for comment in reversed(t_nodes):
+            author = comment.get("author")
+            if _is_bot_author(author):
+                continue
+            login = (
+                str((author or {}).get("login") or "").lower()
+                if isinstance(author, Mapping)
+                else ""
+            )
+            if login:
+                t_human = login
+                break
+        if t_human and t_human != viewer_low:
+            return (True, False)
+        if not t_human and t_total > len(t_nodes):
+            uncertain = True
+    if threads_truncated:
+        uncertain = True
+
+    # 2. Conversation comments and submitted PR reviews.
     comments_conn = pr.get("comments") or {}
-    nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
-    total = int(comments_conn.get("totalCount") or len(nodes))
-    last_human = ""
-    for comment in reversed(nodes):
+    c_nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
+    c_total = int(comments_conn.get("totalCount") or len(c_nodes))
+    last_comment_human = ""
+    latest_maintainer_ts = 0.0
+    latest_viewer_ts = 0.0
+    for comment in c_nodes:
         author = comment.get("author")
         if _is_bot_author(author):
             continue
-        login = str((author or {}).get("login") or "").lower() if isinstance(author, Mapping) else ""
-        if login:
-            last_human = login
-            break
-    if last_human:
-        return (last_human != viewer_low, False)
-    return (False, total > len(nodes))
+        login = (
+            str((author or {}).get("login") or "").lower()
+            if isinstance(author, Mapping)
+            else ""
+        )
+        if not login:
+            continue
+        last_comment_human = login
+        ts = _parse_iso(comment.get("createdAt"))
+        if login == viewer_low:
+            latest_viewer_ts = max(latest_viewer_ts, ts)
+        else:
+            latest_maintainer_ts = max(latest_maintainer_ts, ts)
+    if not last_comment_human and c_total > len(c_nodes):
+        uncertain = True
+
+    reviews_conn = pr.get("reviews") or {}
+    r_nodes = [n for n in (reviews_conn.get("nodes") or []) if isinstance(n, Mapping)]
+    r_total = int(reviews_conn.get("totalCount") or len(r_nodes))
+    saw_human_review = False
+    saw_maintainer_review = False
+    for review in r_nodes:
+        state = str(review.get("state") or "").upper()
+        if state == "PENDING":
+            continue
+        author = review.get("author")
+        if _is_bot_author(author):
+            continue
+        login = (
+            str((author or {}).get("login") or "").lower()
+            if isinstance(author, Mapping)
+            else ""
+        )
+        if not login:
+            continue
+        saw_human_review = True
+        ts = _parse_iso(review.get("submittedAt"))
+        if login == viewer_low:
+            latest_viewer_ts = max(latest_viewer_ts, ts)
+        elif state in ("COMMENTED", "CHANGES_REQUESTED"):
+            saw_maintainer_review = True
+            latest_maintainer_ts = max(latest_maintainer_ts, ts)
+    if not saw_human_review and r_total > len(r_nodes):
+        uncertain = True
+
+    if latest_maintainer_ts > latest_viewer_ts:
+        return (True, False)
+    if latest_maintainer_ts == latest_viewer_ts:
+        if last_comment_human and last_comment_human != viewer_low:
+            return (True, False)
+        if saw_maintainer_review and last_comment_human != viewer_low:
+            return (True, False)
+    return (False, uncertain)
 _ISSUE_FIELDS = (
     "number title url createdAt author { login } "
     "assignees(first: 50) { totalCount pageInfo { hasNextPage } nodes { login } } "

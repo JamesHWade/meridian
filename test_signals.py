@@ -1055,3 +1055,69 @@ def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None
     assert parsed["assignedDuties"] == prev["assignedDuties"]
     assert "reviewDuties" in parsed["unread"]
     assert "assignedDuties" in parsed["unread"]
+
+
+def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
+    now = 1_750_000_000.0
+    t1 = signals._now_iso(now - 3 * 86400)
+    t2 = signals._now_iso(now - 2 * 86400)
+    base_pr = {
+        "number": 55,
+        "title": "PR with inline feedback",
+        "url": "https://github.com/org/ext/pull/55",
+        "updatedAt": t2,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {"totalCount": 0, "nodes": []},
+    }
+
+    # Unresolved inline review thread from maintainer sets needsReply=True.
+    pr_inline = {
+        **base_pr,
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": False,
+                    "comments": {
+                        "totalCount": 1,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": t1}
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline]}}, "org/ext", "me", now)
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+
+    # COMMENTED review without CHANGES_REQUESTED also sets needsReply=True until viewer replies.
+    pr_commented = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 1,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "maintainer"}, "state": "COMMENTED", "submittedAt": t1}
+            ],
+        },
+    }
+    parsed2 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_commented]}}, "org/ext", "me", now)
+    assert parsed2["waitingAtCourt"][0]["needsReply"] is True
+
+    # Viewer reply after the COMMENTED review clears needsReply.
+    pr_answered = {
+        **pr_commented,
+        "comments": {
+            "totalCount": 1,
+            "nodes": [{"author": {"__typename": "User", "login": "me"}, "createdAt": t2}],
+        },
+    }
+    parsed3 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_answered]}}, "org/ext", "me", now)
+    assert parsed3["waitingAtCourt"][0]["needsReply"] is False
+    assert parsed3["waitingAtCourtNeedsReply"] == 0
