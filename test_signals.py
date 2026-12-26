@@ -787,9 +787,10 @@ def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None
     assert [i["number"] for i in parsed["assignedDuties"]] == [21]
     assert [p["number"] for p in parsed["ownPrFeedback"]] == [12]
     assert [(p["number"], p["needsReply"]) for p in parsed["waitingAtCourt"]] == [
-        (11, False),
         (12, True),
+        (11, False),
     ]
+    assert parsed["waitingAtCourtNeedsReply"] == 1
 
 
 def test_read_further_paginates_duties_and_preserves_previous_on_pagination_failure() -> None:
@@ -859,3 +860,73 @@ def test_read_further_paginates_duties_and_preserves_previous_on_pagination_fail
     signals._read_further(parsed_fail, first_page, "org/shared", "me", prev, fail_gh, now)
     assert parsed_fail["reviewDuties"] == prev["reviewDuties"]
     assert "reviewDuties" in parsed_fail["unread"]
+
+
+def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    calm_prs = [
+        {
+            "number": n,
+            "title": f"Calm PR {n}",
+            "url": f"https://github.com/org/ext/pull/{n}",
+            "updatedAt": recent,
+            "mergeable": "MERGEABLE",
+            "isDraft": False,
+            "reviewDecision": "",
+            "author": {"login": "me"},
+            "reviewRequests": {"nodes": []},
+            "comments": {"nodes": [{"author": {"login": "me"}, "createdAt": recent}]},
+        }
+        for n in range(1, 14)
+    ]
+    reply_pr = {
+        "number": 99,
+        "title": "Needs reply after 13 calm PRs",
+        "url": "https://github.com/org/ext/pull/99",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "CHANGES_REQUESTED",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {"nodes": [{"author": {"login": "maintainer"}, "createdAt": recent}]},
+    }
+    parsed = signals._parse_github_repo(
+        {"openPrs": {"totalCount": 14, "nodes": calm_prs + [reply_pr]}},
+        "org/ext",
+        "me",
+        now,
+    )
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert parsed["waitingAtCourt"][0]["number"] == 99
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+
+    # Also preserved when the reply-needed PR arrives on a later page.
+    page1 = {
+        "openPrs": {
+            "totalCount": 14,
+            "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            "nodes": calm_prs,
+        }
+    }
+    page2 = {
+        "data": {
+            "repository": {
+                "page": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                    "nodes": [reply_pr],
+                }
+            }
+        }
+    }
+
+    class Resp:
+        stdout = json.dumps(page2)
+
+    paged = signals._parse_github_repo(page1, "org/ext", "me", now)
+    assert paged["waitingAtCourtNeedsReply"] == 0
+    signals._read_further(paged, page1, "org/ext", "me", {}, lambda q, v: Resp(), now)
+    assert paged["waitingAtCourtNeedsReply"] == 1
+    assert paged["waitingAtCourt"][0]["number"] == 99
+    assert paged["waitingAtCourt"][0]["needsReply"] is True

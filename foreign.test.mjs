@@ -86,10 +86,19 @@ test('foreign repos and watchports stay off home slots and progress through Emba
   assert.equal(game.portSeals[0].id, 'ext')
   assert.equal(embassyStanding('ext', game).name, "Wayfarer's Camp")
 
-  // Sea chart renders unlocked Port Seals cleanly.
+  // Sea chart renders unlocked Port Seals cleanly and escapes HTML/quotes.
+  game.portSeals.push({
+    id: 'xss',
+    name: '<img src=x onerror="alert(1)">',
+    repo: 'org/"quoted"&<repo>',
+    at: NOW + 3500,
+  })
   const chart = chartPanel(game, (a, label) => `<button>${label}</button>`)
   assert.match(chart, /Port Seals/)
   assert.match(chart, /Upstream Lib/)
+  assert.doesNotMatch(chart, /<img src=x/)
+  assert.match(chart, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/)
+  assert.match(chart, /org\/&quot;quoted&quot;&amp;&lt;repo&gt;/)
 
   // foreignPorts lists both local foreign clone (with fork status) and clone-less watchport (with release).
   const ports = foreignPorts(projects, lightMap, inventory.portfolio, survey, signals, game)

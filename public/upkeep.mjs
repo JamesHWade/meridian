@@ -466,7 +466,8 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
     return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
   }
   if (kind === 'envoy_reply') {
-    const count = (signal?.github?.waitingAtCourt || []).filter((pr) => pr.needsReply).length
+    const listed = (signal?.github?.waitingAtCourt || []).filter((pr) => pr.needsReply).length
+    const count = Math.max(listed, signal?.github?.waitingAtCourtNeedsReply || 0)
     return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
   }
   if (kind === 'stashes') {

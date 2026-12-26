@@ -487,6 +487,9 @@ def _parse_github_repo(
             "url": str(first.get("url") or ""),
         }
 
+    waiting_at_court.sort(key=lambda pr: not pr.get("needsReply"))
+    waiting_needs_reply = sum(1 for pr in waiting_at_court if pr.get("needsReply"))
+
     return {
         "isPrivate": bool(repo_data.get("isPrivate")),
         "isArchived": bool(repo_data.get("isArchived")),
@@ -502,6 +505,7 @@ def _parse_github_repo(
         "reviewDuties": review_duties[:12],
         "ownPrFeedback": own_pr_feedback[:12],
         "waitingAtCourt": waiting_at_court[:12],
+        "waitingAtCourtNeedsReply": waiting_needs_reply,
         "openIssues": int(open_issues.get("totalCount") or 0),
         "staleIssues": stale_issues[:12],
         "assignedDuties": assigned_duties[:12],
@@ -518,7 +522,14 @@ def _parse_github_repo(
 # Which parsed fields each GitHub connection feeds.
 _GITHUB_SOURCES = {
     "vulnerabilityAlerts": ("alerts", "alertsTotal"),
-    "openPrs": ("openPrs", "stalePrs", "reviewDuties", "ownPrFeedback", "waitingAtCourt"),
+    "openPrs": (
+        "openPrs",
+        "stalePrs",
+        "reviewDuties",
+        "ownPrFeedback",
+        "waitingAtCourt",
+        "waitingAtCourtNeedsReply",
+    ),
     "openIssues": ("openIssues", "staleIssues", "assignedDuties"),
 }
 
@@ -561,7 +572,13 @@ _GITHUB_DUTY_FIELDS = {
 _MERGEABLE_SENSITIVE = frozenset({"stalePrs", "ownPrFeedback", "waitingAtCourt"})
 
 
-def _merge_numbered(existing: list[dict[str, Any]], incoming: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
+def _merge_numbered(
+    existing: list[dict[str, Any]],
+    incoming: list[dict[str, Any]],
+    limit: int = 12,
+    *,
+    prioritize: Any = None,
+) -> list[dict[str, Any]]:
     seen = {item.get("number") for item in existing}
     merged = list(existing)
     for item in incoming:
@@ -570,9 +587,11 @@ def _merge_numbered(existing: list[dict[str, Any]], incoming: list[dict[str, Any
             continue
         seen.add(num)
         merged.append(item)
-        if len(merged) >= limit:
+        if prioritize is None and len(merged) >= limit:
             break
-    return merged
+    if prioritize is not None:
+        merged.sort(key=prioritize)
+    return merged[:limit]
 
 
 def _read_further(
@@ -615,20 +634,40 @@ def _read_further(
             page = more
             chunk = _parse_github_repo({source: page}, repo, viewer, now)
             for field in fields:
-                parsed[field] = _merge_numbered(parsed.get(field) or [], chunk.get(field) or [])
+                prioritize = (
+                    (lambda pr: not pr.get("needsReply"))
+                    if field == "waitingAtCourt"
+                    else None
+                )
+                parsed[field] = _merge_numbered(
+                    parsed.get(field) or [],
+                    chunk.get(field) or [],
+                    prioritize=prioritize,
+                )
+            if source == "openPrs":
+                parsed["waitingAtCourtNeedsReply"] = int(
+                    parsed.get("waitingAtCourtNeedsReply") or 0
+                ) + int(chunk.get("waitingAtCourtNeedsReply") or 0)
 
         for field in fields:
             settled = pages_complete and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
             if settled:
                 continue
             empty = (
-                not any(pr.get("needsReply") for pr in (parsed.get(field) or []))
+                not (
+                    int(parsed.get("waitingAtCourtNeedsReply") or 0) > 0
+                    or any(pr.get("needsReply") for pr in (parsed.get(field) or []))
+                )
                 if field == "waitingAtCourt"
                 else not parsed.get(field)
             )
             if empty:
                 parsed.setdefault("unread", []).append(field)
                 parsed[field] = previous.get(field)
+                if field == "waitingAtCourt":
+                    parsed["waitingAtCourtNeedsReply"] = previous.get(
+                        "waitingAtCourtNeedsReply"
+                    )
 
 
 def fetch_github_signals(

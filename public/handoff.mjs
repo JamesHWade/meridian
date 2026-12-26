@@ -90,7 +90,18 @@ export function envoys(game, tasks, reports) {
 export const REVIEW_LIMIT = 3
 export const yours = (list) => list.filter((e) => phases[e.phase].yours).length
 
-export const SIGNAL_KINDS = ['cve', 'secret', 'ci', 'cran', 'prs', 'issues']
+export const SIGNAL_KINDS = [
+  'cve',
+  'secret',
+  'ci',
+  'cran',
+  'prs',
+  'issues',
+  'review_duty',
+  'assigned_duty',
+  'own_pr_stale',
+  'envoy_reply',
+]
 
 // Reports are transient. A completed session may first be seen after a reload.
 // Ask for evidence once per return, even when several errands share a city.
@@ -115,7 +126,14 @@ export function returnedErrands(team, reports, seen) {
 // A successful HTTP response can carry yesterday's list during a GitHub outage.
 export function returnVerified(e, previous, signals, refreshed) {
   if (!refreshed) return false
-  const field = { issues: 'staleIssues', prs: 'stalePrs' }[e.task.kind]
+  const field = {
+    issues: 'staleIssues',
+    prs: 'stalePrs',
+    review_duty: 'reviewDuties',
+    assigned_duty: 'assignedDuties',
+    own_pr_stale: 'ownPrFeedback',
+    envoy_reply: 'waitingAtCourt',
+  }[e.task.kind]
   if (!field) return true
   const github = signals.cities?.[e.project]?.github
   return Array.isArray(github?.[field]) && !github.unread?.includes(field) &&
