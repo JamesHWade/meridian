@@ -1,0 +1,63 @@
+1
+00:00:00,250 --> 00:00:02,390
+This is your side project.
+
+2
+00:00:02,440 --> 00:00:04,330
+It’s… mostly grass.
+
+3
+00:00:04,380 --> 00:00:06,090
+But finish one task…
+
+4
+00:00:06,140 --> 00:00:07,650
+Ooh! A tent!
+
+5
+00:00:07,700 --> 00:00:10,737
+Keep going, and it’s a village. A town!
+
+6
+00:00:11,240 --> 00:00:12,910
+Who ordered a castle?
+
+7
+00:00:12,960 --> 00:00:15,012
+ASHLAR: Nobody. It adds up.
+
+8
+00:00:18,960 --> 00:00:21,193
+Got agents? Send them out at dawn.
+
+9
+00:00:21,740 --> 00:00:23,391
+MAUD: Did you run the tests?
+
+10
+00:00:23,480 --> 00:00:25,050
+ASHLAR: It will stand.
+
+11
+00:00:25,100 --> 00:00:30,087
+HARTLEY: And then, as it must to every great work, came Tuesday.
+
+12
+00:00:33,680 --> 00:00:35,300
+TOLLIVER: Raise a wonder!
+
+13
+00:00:35,380 --> 00:00:36,250
+[Explosion]
+
+14
+00:00:36,960 --> 00:00:38,780
+TOLLIVER: [coughs] …Ship it.
+
+15
+00:00:41,680 --> 00:00:42,670
+Meridian.
+
+16
+00:00:42,720 --> 00:00:44,897
+Put your to-do list on the map.

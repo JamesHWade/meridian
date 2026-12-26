@@ -1,5 +1,23 @@
 # Meridian trailers
 
+## Came Tuesday
+
+[Watch the 1080p trailer](came-tuesday/Meridian-Came-Tuesday.mp4) or [get the smaller 720p copy](came-tuesday/Meridian-Came-Tuesday-720p.mp4). Follows one real repository (`my-app`) from start to finish: empty grass to tent to castle, stepping inside its living streets and twilight Focus Sanctuary, dispatching coding agents at dawn and checking their tests at the Review Desk, real repo trouble arriving on Tuesday (broken CI, critical CVE and exposed secret putting the city under siege until a merged PR lifts it in a golden sunbreak), Harbor & World Standing on the Veiled Sea, raising a wonder that explodes, and shipping it into a Golden Age with all six council advisors taking a bow. It runs for 46.0 seconds at 30 fps. Both files include optional English captions, also available as a [separate SRT](came-tuesday/Meridian-Came-Tuesday.srt).
+
+**Voices.** Uses the canonical ElevenLabs v4 performances already in the repository (`public/audio/voices/` and `mostly-grass/voice/`): George as Tolliver, Harriet as Maud, Lynda as Ashlar and Elder Rowan as Hartley. `came-tuesday/sound.py` trims, levels and places them, and merges lip-sync tracks from `public/voices.json` and `mostly-grass/phones.json` into `came-tuesday/timing.json`.
+
+**Animation.** `came-tuesday/film.mjs` stages the full story using the game's high-res `public/art/fine/` maps, the live town square renderer (`public/square.mjs` and `public/town-life.mjs`), and the full-res animated puppets (`public/puppet.mjs`, `public/rigs.mjs`, `public/acting.mjs`).
+
+**Music & foley.** Edited directly from the game's mastered soundtrack (`crownlands.mp3`, `town.mp3`, `skyreach.mp3`, `overture.mp3`, `sea.mp3` and `anthem.mp3`) with synthesized effects from `foley.py` and `came-tuesday/sound.py`.
+
+To render it again from this directory (requires Chrome, Node, FFmpeg, and Python with `numpy` and `scipy`; no external soundfont or Playwright install needed):
+
+```sh
+sh came-tuesday/build.sh came-tuesday
+```
+
+For a quick check, `node came-tuesday/render.cjs /tmp/stills 1.6 15.8 29.4 45.1` creates individual frames.
+
 ## Mostly Grass
 
 [Watch the 1080p trailer](mostly-grass/Meridian-Mostly-Grass.mp4) or [get the smaller 720p copy](mostly-grass/Meridian-Mostly-Grass-720p.mp4). A side project starts as an empty meadow and grows into a castle. Then the fox raises a wonder, it explodes, and he ships it anyway. He stays singed for the rest of the trailer. It runs for 29.9 seconds at 30 fps. Both files include optional English captions, also available as a [separate SRT](mostly-grass/Meridian-Mostly-Grass.srt).
