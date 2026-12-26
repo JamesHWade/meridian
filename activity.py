@@ -105,6 +105,20 @@ class Watch:
         try:
             portfolio = self.state.inventory_response()
             projects = [p for p in portfolio["projects"] if p.get("repo")]
+            seen_repos = {p["repo"].lower() for p in projects}
+            for wp in (portfolio.get("portfolio") or {}).get("watchports") or []:
+                repo = str(wp.get("repo") or "").strip().lower()
+                if not repo or repo in seen_repos:
+                    continue
+                seen_repos.add(repo)
+                projects.append(
+                    {
+                        "id": f"watchport:{repo}",
+                        "name": str(wp.get("name") or repo.split("/")[-1]),
+                        "repo": repo,
+                        "watchport": True,
+                    }
+                )
             if not projects:
                 with self.lock:
                     self.errors = [

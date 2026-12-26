@@ -187,7 +187,7 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
 
 _PR_FIELDS = (
     "number title url updatedAt mergeable isDraft reviewDecision author { login } "
-    "reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } } "
+    "reviewRequests(first: 50) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } "
     "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } }"
 )
 _KNOWN_BOTS = frozenset(
@@ -227,7 +227,8 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         return (last_human != viewer_low, False)
     return (False, total > len(nodes))
 _ISSUE_FIELDS = (
-    "number title url createdAt author { login } assignees(first: 10) { nodes { login } } "
+    "number title url createdAt author { login } "
+    "assignees(first: 50) { totalCount pageInfo { hasNextPage } nodes { login } } "
     "comments { totalCount } labels(first: 10) { nodes { name } }"
 )
 # How to ask for more of a list, oldest first, and which finding it feeds.
@@ -644,6 +645,8 @@ def _read_further(
         pages_complete = True
         mergeable_unknown = False
         comments_uncertain = False
+        review_requests_truncated = False
+        assignees_truncated = False
         for turn in range(MAX_GITHUB_PAGES):
             nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
             # GitHub works out conflicts in the background and says UNKNOWN until then.
@@ -651,14 +654,44 @@ def _read_further(
                 mergeable_unknown = True
             if source == "openPrs" and viewer_low:
                 for node in nodes:
-                    if str((node.get("author") or {}).get("login") or "").lower() != viewer_low:
+                    author_low = str((node.get("author") or {}).get("login") or "").lower()
+                    if author_low != viewer_low:
+                        req_conn = node.get("reviewRequests") or {}
+                        req_nodes = [
+                            n for n in (req_conn.get("nodes") or []) if isinstance(n, Mapping)
+                        ]
+                        req_has_more = bool((req_conn.get("pageInfo") or {}).get("hasNextPage")) or (
+                            int(req_conn.get("totalCount") or len(req_nodes)) > len(req_nodes)
+                        )
+                        if req_has_more and not any(
+                            str(((n.get("requestedReviewer") or {}).get("login") or "")).lower()
+                            == viewer_low
+                            for n in req_nodes
+                        ):
+                            review_requests_truncated = True
                         continue
                     if node.get("mergeable") == "CONFLICTING" or node.get("reviewDecision") == "CHANGES_REQUESTED":
                         continue
                     replied, uncertain = _pr_comment_state(node, viewer_low)
                     if not replied and uncertain:
                         comments_uncertain = True
-                        break
+            if source == "openIssues" and viewer_low:
+                for node in nodes:
+                    created = _parse_iso(node.get("createdAt"))
+                    age_days = (now - created) / 86400 if created else 0
+                    if age_days < UNANSWERED_ISSUE_DAYS:
+                        continue
+                    ass_conn = node.get("assignees") or {}
+                    ass_nodes = [
+                        n for n in (ass_conn.get("nodes") or []) if isinstance(n, Mapping)
+                    ]
+                    ass_has_more = bool((ass_conn.get("pageInfo") or {}).get("hasNextPage")) or (
+                        int(ass_conn.get("totalCount") or len(ass_nodes)) > len(ass_nodes)
+                    )
+                    if ass_has_more and not any(
+                        str(n.get("login") or "").lower() == viewer_low for n in ass_nodes
+                    ):
+                        assignees_truncated = True
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 break
@@ -696,6 +729,8 @@ def _read_further(
                 pages_complete
                 and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
                 and (not comments_uncertain or field not in _COMMENT_SENSITIVE)
+                and (not review_requests_truncated or field != "reviewDuties")
+                and (not assignees_truncated or field != "assignedDuties")
             )
             if settled:
                 continue

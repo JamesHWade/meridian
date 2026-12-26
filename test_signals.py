@@ -995,3 +995,63 @@ def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
     assert flooded["waitingAtCourtNeedsReply"] == 1
     assert "ownPrFeedback" in flooded["unread"]
     assert "waitingAtCourt" in flooded["unread"]
+
+
+def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    old = signals._now_iso(now - 20 * 86400)
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "number": 7,
+                    "title": "Large team PR",
+                    "url": "https://github.com/org/shared/pull/7",
+                    "updatedAt": recent,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "teammate"},
+                    "reviewRequests": {
+                        "totalCount": 60,
+                        "pageInfo": {"hasNextPage": True},
+                        "nodes": [{"requestedReviewer": {"login": "someone-else"}}],
+                    },
+                    "comments": {"totalCount": 0, "nodes": []},
+                }
+            ],
+        },
+        "openIssues": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "number": 8,
+                    "title": "Crowded issue",
+                    "url": "https://github.com/org/shared/issues/8",
+                    "createdAt": old,
+                    "author": {"login": "pm"},
+                    "assignees": {
+                        "totalCount": 60,
+                        "pageInfo": {"hasNextPage": True},
+                        "nodes": [{"login": "someone-else"}],
+                    },
+                    "comments": {"totalCount": 1},
+                    "labels": {"nodes": []},
+                }
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    prev = {
+        "reviewDuties": [{"number": 7, "title": "Large team PR"}],
+        "assignedDuties": [{"number": 8, "title": "Crowded issue"}],
+    }
+    signals._read_further(parsed, repo_data, "org/shared", "me", prev, lambda q, v: None, now)
+    assert parsed["reviewDuties"] == prev["reviewDuties"]
+    assert parsed["assignedDuties"] == prev["assignedDuties"]
+    assert "reviewDuties" in parsed["unread"]
+    assert "assignedDuties" in parsed["unread"]
