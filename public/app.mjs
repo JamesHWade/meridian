@@ -861,6 +861,13 @@ const morning = createMorning({
 // ask GitHub about mapped projects no more than twice an hour.
 let asked = 0,
   arrived
+function applyImports() {
+  inventory = arrived ?? inventory
+  arrived = null
+  collect()
+  recalculate()
+}
+
 async function freshen() {
   if (!busy) {
     const now = Date.now()
@@ -874,10 +881,7 @@ async function freshen() {
       arrived = JSON.stringify(latest) === JSON.stringify(inventory) ? null : latest
   }
   if (!arrived || !settled()) return
-  inventory = arrived
-  arrived = null
-  collect()
-  recalculate()
+  applyImports()
   renderWorld()
   town?.refresh(tasks, projects)
 }
@@ -3199,13 +3203,9 @@ async function handle(a, id) {
     case 'plan':
       return addPlan(t)
     case 'choose-third': {
-      // Background imports wait while an editor is open. Recheck the chosen
-      // task against that newer list before committing the plan.
-      if (arrived) {
-        inventory = arrived
-        arrived = null
-        recalculate()
-      }
+      // Both feeds wait while the editor is open. A completion can arrive
+      // through the activity journal even when the issue list is unchanged.
+      if (arrived || watch.checked !== appliedCheck) applyImports()
       if (!planThird(comparisonWorld(), id)) {
         renderWorld()
         show()

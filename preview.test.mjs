@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import { applyActivity } from './public/arrivals.mjs'
 import { choices, comparison, forecast, planThird } from './public/preview.mjs'
 
 const task = (id, project, more = {}) => ({
@@ -100,6 +101,33 @@ test('the initial pair respects upkeep already in the turn, without hiding extra
   const pool = choices(w)
   assert.deepEqual(pool.map((t) => t.id), ['other', 'two', 'second'])
   assert.deepEqual(pool.slice(0, 2), G.suggest(game, w.tasks, 2))
+})
+
+test('activity alone can finish both choices and free a new one for the last slot', () => {
+  const repo = 'owner/port'
+  const id = 'gh:' + repo + '#42'
+  const ref = 'tickets/ship.md'
+  const { game, inventory, world } = setup(
+    task(id, 'port', { source: 'github' }), task('ship', 'port', { ref }),
+    task('next', 'mill', { blockedBy: [id, 'ship'] }),
+  )
+  inventory.projects[0].repo = repo
+  assert.deepEqual(choices(world()).map((t) => t.id), [id, 'ship'])
+
+  // The issue list hasn't changed. A teammate closed the issue and our PR finished the ticket.
+  const event = { project: 'port', repo, at: '2026-01-01T00:00:00Z', title: 'Ship', url: 'https://github.com/' + repo }
+  applyActivity(game, inventory, [
+    { ...event, kind: 'issue', number: 42, personal: false },
+    { ...event, kind: 'pr', number: 43, personal: true },
+  ], [{ id: 'ship', project: 'port', repo, ref, pr: 43, done: true, checklist: [] }])
+  const updated = world()
+  assert.equal(planThird(updated, id), false)
+  assert.equal(planThird(updated, 'ship'), false)
+  assert.deepEqual(game.plan, ['one', 'two'])
+  assert.deepEqual(choices(updated).map((t) => t.id), ['next'])
+  assert.equal(planThird(updated, 'next'), true)
+  assert.equal(game.history.length, 1)
+  assert.deepEqual(game.history[0].links, ['ship'])
 })
 
 test('a fresh check refuses stale, covered, busy, blocked or vanished choices', () => {
