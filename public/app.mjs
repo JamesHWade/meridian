@@ -22,6 +22,7 @@ import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
+import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
@@ -820,7 +821,7 @@ function showDesk(id) {
 
 // The morning dispatch borrows the game. Its page and its queue live apart.
 const morning = createMorning({
-  world: () => ({ game, tasks, projects, team: team(), day: G.today() }),
+  world: () => ({ game, tasks, projects, team: team(), supplyLines: inventory?.supplyLines || [], day: G.today() }),
   job: (id) => handoffFor(tasks.get(id)).job,
   sent: (id, thread, mode) => handoffFor().sent(id, thread, mode),
   request,
@@ -1107,6 +1108,18 @@ function routeMap(next) {
       `<path d="${arc}" class="supplyLine${strained ? ' strained' : ''}${active ? ' active' : ''}" data-from="${esc(line.from)}" data-to="${esc(line.to)}"/>`,
     )
   }
+  const harmonyPaths = []
+  for (const league of allLeagues(game, inventory?.portfolio)) {
+    if (!leagueHarmony(league, light).harmonious) continue
+    const inRegion = league.members.map((m) => pins.indexOf(m)).filter((idx) => idx >= 0)
+    for (let k = 0; k + 1 < inRegion.length; k++) {
+      const a = inRegion[k],
+        b = inRegion[k + 1]
+      const [[x, y], [u, v]] = [sites[a], sites[b]]
+      const arc = `M${x * 10} ${y * 6} Q${(x + u) * 5} ${(y + v) * 3} ${u * 10} ${v * 6}`
+      harmonyPaths.push(`<path d="${arc}" class="harmonyLine"/>`)
+    }
+  }
   const paths = new Set()
   let idx = 0
   for (const [from, to] of routes()) {
@@ -1121,8 +1134,8 @@ function routeMap(next) {
       `<path d="${arc}" class="base"/><path d="${arc}" class="trail"/><circle class="routeSpark" r="4.4"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${arc}"/></circle>`,
     )
   }
-  if (!paths.size && !supplyPaths.length && !state.routes) return ''
-  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${supplyPaths.join('')}${[...paths].join('')}</svg>`
+  if (!paths.size && !supplyPaths.length && !harmonyPaths.length && !state.routes) return ''
+  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${harmonyPaths.join('')}${supplyPaths.join('')}${[...paths].join('')}</svg>`
 }
 
 function routePage() {
@@ -2000,6 +2013,7 @@ function show() {
     return
   }
   if (key === 'projects' || key === 'choose') return projectPage(key)
+  if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
@@ -2045,6 +2059,7 @@ function projectPage(key) {
     row(
       queryBox('Search projects'),
       pick('scope', scopes, state.scope),
+      key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
       button('new-project', i('plus', 16) + 'New project', 'gold'),
     ) +
       (key === 'projects' ? frontierNote() : '') +
@@ -2053,6 +2068,84 @@ function projectPage(key) {
     projects.size + ' projects · ' + slots().filter(Boolean).length + ' mapped',
   )
   results()
+}
+function leaguePage(key, id) {
+  const leagues = allLeagues(game, inventory?.portfolio)
+  if (key === 'new-league') {
+    const memberChecks = [...projects.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(
+        (p) =>
+          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}"> ${esc(p.name)}</label>`,
+      )
+      .join('')
+    return page(
+      'Form a league',
+      form(
+        'new-league',
+        entry('League name', 'name', '', 'required autofocus maxlength="65"') +
+          `<div class="field"><label>Members</label><div class="memberList">${memberChecks || '<p class="subtle">No projects yet.</p>'}</div></div>` +
+          submit('Create league'),
+      ),
+      'detail',
+      'Unite related projects under one joint backlog',
+    )
+  }
+  if (key === 'league') {
+    const league = leagues.find((l) => l.id === id)
+    if (!league) return go('leagues')
+    const harmony = leagueHarmony(league, light)
+    const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
+    const header = `<div class="standing ${harmony.harmonious ? 'lit' : ''}"><div><strong>${esc(league.name)}${
+      harmony.harmonious ? ' · League Harmony' : ''
+    }</strong><span class="subtle">${league.members.map((m) => esc(projectName(m))).join(' · ')}</span></div>${
+      league.source === 'save' ? button('delete-league', 'Dissolve', 'secondary', league.id) : ''
+    }</div>`
+    const items = rows.length
+      ? rows
+          .map(({ task: t, waitingCrossRepo, unlocksCrossRepo }) => {
+            const notes = [
+              unlocksCrossRepo.length
+                ? `Unlocks ${unlocksCrossRepo.map((x) => projectName(x.project)).join(', ')}`
+                : '',
+              waitingCrossRepo.length
+                ? `Waits on ${waitingCrossRepo.map((x) => projectName(x.project)).join(', ')}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return taskRow(t, notes)
+          })
+          .join('')
+      : empty('No open tasks across this league.')
+    return page(
+      league.name,
+      header + items,
+      'wide',
+      `${count(rows.length, 'open task')} · ${count(league.members.length, 'member')}`,
+    )
+  }
+  const cards = leagues
+    .map((league) => {
+      const harmony = leagueHarmony(league, light)
+      const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
+      return button(
+        'league',
+        `<div><h3>${esc(league.name)}${harmony.harmonious ? ' <span class="tag">Harmony</span>' : ''}</h3><span>${league.members
+          .map((m) => esc(projectName(m)))
+          .join(' · ')}</span><small>${count(rows.length, 'open task')} · ${harmony.lit}/${harmony.awake} awake lit</small></div>`,
+        'card' + (harmony.harmonious ? ' lit' : ''),
+        league.id,
+      )
+    })
+    .join('')
+  return page(
+    'Leagues',
+    row(button('new-league', i('plus', 16) + 'Form a league', 'gold')) +
+      (cards ? `<div class="cards">${cards}</div>` : empty('No leagues yet. Group related repositories into a league to share a joint backlog.')),
+    'wide',
+    count(leagues.length, 'league'),
+  )
 }
 function frontierNote() {
   const f = frontier(game, survey, projects, light)
@@ -2997,6 +3090,12 @@ async function handle(a, id) {
       show()
       return notify(key ? `Watching ${key} again.` : 'Watching this again.', button('undo', 'Undo', 'text'), prior)
     }
+    case 'delete-league': {
+      if (!removeLeague(game, id)) return
+      save()
+      renderWorld()
+      return go('leagues', '', true)
+    }
     case 'campaign':
       held = null
       return go(a, id)
@@ -3469,6 +3568,16 @@ dialog.addEventListener('submit', (e) => {
       null,
       remark('dispatch', true),
     )
+  }
+  if (el.dataset.form === 'new-league') {
+    const fd = new FormData(el)
+    const name = String(fd.get('name') || '').trim()
+    const members = fd.getAll('members').map(String)
+    const created = saveLeague(game, { name, members })
+    if (!created) return notify('Name the league and pick at least one member.')
+    save()
+    renderWorld()
+    return go('league', created.id, true)
   }
   if (el.dataset.form === 'new-project') {
     const key = 'personal:' + crypto.randomUUID()

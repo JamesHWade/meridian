@@ -2327,6 +2327,12 @@ dialog #save-error:not(:empty) {
   stroke: rgba(242, 166, 90, 0.78);
   stroke-width: 2.8;
 }
+.lines .harmonyLine {
+  stroke: rgba(255, 226, 138, 0.48);
+  stroke-width: 3.2;
+  stroke-dasharray: 2 9;
+  filter: drop-shadow(0 0 6px rgba(255, 214, 102, 0.55));
+}
 @keyframes travel {
   to {
     stroke-dashoffset: -30;

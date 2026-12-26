@@ -4,6 +4,7 @@
 
 import { externalGate, record } from './game.mjs'
 import { DAY, count } from './errands.mjs'
+import { allLeagues } from './leagues.mjs'
 
 const LEAST = 3
 const folder = (id) => id.slice(0, id.lastIndexOf('/'))
@@ -28,7 +29,7 @@ function parentOf(t) {
 const needed = (t) => [...(t.blockedBy || []), ...(t.dependency ? [t.dependency] : [])]
 
 // Collect the groups that already have a name and an end.
-function groups(tasks, inventory) {
+function groups(tasks, inventory, game = null) {
   const known = new Map((inventory.efforts || []).map((e) => [e.id, e]))
   const pool = [...tasks.values()].filter(
     (t) => t.source !== 'errand' && !t.archived && (!t.missing || t.status === 'done'),
@@ -126,6 +127,37 @@ function groups(tasks, inventory) {
     if (own.length < LEAST) continue
     const t = tasks.get(id)
     claim({ id: 'road:' + id, title: named(t.title), goal: '', project: t.project, ids: own, last: id, past: [] })
+  }
+
+  // Cross-repo League efforts: when unclaimed tasks across 2+ member projects
+  // of a League form an effort of at least LEAST tasks linked by prerequisites
+  // or Supply Lines, unite them into a League Campaign.
+  const leagues = allLeagues(game, inventory?.portfolio)
+  for (const league of leagues) {
+    const members = new Set(league.members)
+    const openOrDone = pool.filter((t) => !claimed.has(t.id) && members.has(t.project))
+    const touchedProjects = new Set(openOrDone.map((t) => t.project))
+    if (openOrDone.length < LEAST || touchedProjects.size < 2) continue
+    const hasCrossLink =
+      openOrDone.some((t) =>
+        needed(t).some((depId) => {
+          const dep = tasks.get(depId)
+          return dep && dep.project !== t.project && members.has(dep.project)
+        }),
+      ) ||
+      (inventory?.supplyLines || []).some(
+        (l) => members.has(l.from) && members.has(l.to) && touchedProjects.has(l.from) && touchedProjects.has(l.to),
+      )
+    if (!hasCrossLink) continue
+    claim({
+      id: 'league:' + league.id,
+      title: league.name,
+      goal: `Joint effort across ${league.members.length} linked projects.`,
+      project: openOrDone[0].project,
+      league: league.id,
+      ids: openOrDone.map((t) => t.id),
+      past: [],
+    })
   }
   return found
 }
@@ -242,7 +274,7 @@ function standing(s, by, tasks, game) {
 // those nearest to their end.
 export function campaigns(game, tasks, inventory = {}) {
   const projects = new Map((inventory.projects || []).map((p) => [p.repo, p.id]))
-  return groups(tasks, inventory)
+  return groups(tasks, inventory, game)
     .map((group) => {
       const { ids, kids, past, ...base } = group
       return chart(base, stopsOf(group, tasks, projects), tasks, game)
@@ -264,12 +296,13 @@ export function follow(game, c, now = Date.now()) {
     ...(done ? { done } : {}),
     ...(before ? { before } : {}),
   })
-  const { id, title, goal, project, began, last } = c
+  const { id, title, goal, project, began, last, league } = c
   game.campaign = {
     id,
     title,
     goal: goal || '',
     project,
+    ...(league ? { league } : {}),
     ...(began ? { began } : {}),
     ...(last ? { last } : {}),
     since: now,
@@ -376,12 +409,15 @@ function recount(game, c, now) {
   const at = final.done > 1 ? final.done : now
   const cities = new Map()
   for (const s of done) cities.set(s.project, (cities.get(s.project) || 0) + 1)
+  const cityList = [...cities].sort((a, b) => b[1] - a[1]).map(([id]) => id)
   return {
     id: c.id,
     title: c.title,
     goal: c.goal,
     project: c.project,
-    cities: [...cities].sort((a, b) => b[1] - a[1]).map(([id]) => id),
+    ...(c.league ? { league: c.league } : {}),
+    ...(c.league || cityList.length > 1 ? { leaguePennant: true } : {}),
+    cities: cityList,
     count: done.length,
     before: done.filter((s) => s.before).length,
     left: c.stops.length - done.length,

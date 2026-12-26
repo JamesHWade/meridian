@@ -71,8 +71,33 @@ const needsPeople = (t) => /\b(human|in person|(intended|another|real)[- ](perso
 const asks = (t) => /(#|\*\*)\s*(question|find out|open questions?)\b/i.test(t.notes || '')
 
 // Rank every task that could start now, by lane. Lower scores come first.
-export function rank({ game, tasks, projects, now = Date.now() }) {
+export function rank({ game, tasks, projects, supplyLines = [], now = Date.now() }) {
   const { waits, leads, parents } = ties(tasks, projects)
+  // Projects that currently have an active agent out, plus downstream dependents
+  // that should wait for an upstream library agent to finish first.
+  const outTasks = new Set(Object.keys(game.envoys || {}))
+  const outProjects = new Set(
+    [...outTasks].map((id) => tasks.get(id)?.project || game.envoys?.[id]?.project).filter(Boolean),
+  )
+  const upstreamByDownstream = new Map()
+  const supplyDependents = new Map()
+  for (const line of supplyLines || []) {
+    if (!line?.from || !line?.to || line.from === line.to) continue
+    const up = upstreamByDownstream.get(line.to) || new Set()
+    up.add(line.from)
+    upstreamByDownstream.set(line.to, up)
+    const down = supplyDependents.get(line.from) || new Set()
+    down.add(line.to)
+    supplyDependents.set(line.from, down)
+  }
+  const waitingOnUpstreamAgent = (t) => {
+    const deps = [...(t.blockedBy || []), ...(t.dependency ? [t.dependency] : [])]
+    if (deps.some((id) => outTasks.has(id))) return true
+    const upProjects = upstreamByDownstream.get(t.project)
+    if (!upProjects) return false
+    for (const up of upProjects) if (outProjects.has(up)) return true
+    return false
+  }
   // Every mapped city counts, not only the ones on the map in view.
   const flat = { ...game, plan: [], region: 0, pins: [game.pins.flat()] }
   const care = {}
@@ -89,10 +114,16 @@ export function rank({ game, tasks, projects, now = Date.now() }) {
     let lane = handoff(t).lane
     // A task in progress has the player's own hands on it.
     if (t.source !== 'errand' && (t.status === 'doing' || (lane === 'send' && personal(t)))) lane = 'self'
+    if (lane === 'send' && waitingOnUpstreamAgent(t)) continue
     if (lane === 'self' ? t.role === 'needs-info' || t.source === 'errand' : !dispatchable(t, projects)) continue
     // "One small improvement" names no work. A real task there lifts the mist too.
     if (t.kind === 'quiet') continue
-    let score = urgency(t, flat) - Math.min(15, care[t.project] || 0) - (waiting && 6 + Math.min(30, 6 * waiting))
+    const supplyReach = supplyDependents.get(t.project)?.size || 0
+    let score =
+      urgency(t, flat) -
+      Math.min(15, care[t.project] || 0) -
+      (waiting && 6 + Math.min(30, 6 * waiting)) -
+      Math.min(18, supplyReach * 6)
     if (planned) score -= 100
     if (reason(t, game) === 'Newly unlocked') score -= 35
     if (lane === 'send') {
@@ -153,8 +184,8 @@ export function room(team) {
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
 
 // What to send today. The same portfolio always gives the same list.
-export function choose({ game, tasks, projects, team, now }) {
-  const pools = rank({ game, tasks, projects, now })
+export function choose({ game, tasks, projects, team, supplyLines = [], now }) {
+  const pools = rank({ game, tasks, projects, supplyLines, now })
   const { builds, scouts, note } = room(team)
   const project = projectOf(tasks)
   const spread = (pool, size, taken = new Set()) => {
