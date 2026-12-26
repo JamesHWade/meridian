@@ -1,7 +1,7 @@
 import { esc, button, ib, morphChildren } from './dom.mjs'
 import { icon as i } from './icons.mjs'
 import { count } from './errands.mjs'
-import { finishLine, phases } from './handoff.mjs'
+import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -273,14 +273,19 @@ export function checksView({ facts, error, busy, errand = false, check = null })
   const card = (state, icon, title, note = '', more = '') =>
     `${head}<div class="verdict ${state}"><span class="lampIcon">${i(icon, 17)}</span><div><strong>${esc(title)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div></div>${more}`
   if (repoCheck) {
+    const remote = SIGNAL_KINDS.includes(check?.kind)
+    if (remote && (busy || check.loading))
+      return card('wait', 'clock', check.kind === 'issues' || check.kind === 'prs' ? 'Checking GitHub…' : 'Checking project…')
     if (!check || check.loading) return card('wait', 'clock', 'Checking repository…')
     if (check.error) return card('unknown', 'help', 'Checkout can’t be read', check.error)
+    if (remote && !check.ready && ['issues', 'prs'].includes(check.kind))
+      return card('none', 'minus', 'Still open on GitHub', check.clears)
     if (check.ready) {
       const note =
         check.canKeep && check.remainingCount > 0
           ? `${itemCount(check.remainingCount, check.kind)} still remain for later, or keep them now.`
-          : 'Git confirms this errand is done.'
-      return card('passed', 'check', 'Verified in Git', note)
+          : remote ? 'The latest check confirms this errand is done.' : 'Git confirms this errand is done.'
+      return card('passed', 'check', remote ? 'Verified' : 'Verified in Git', note)
     }
     if (check.removed > 0) {
       const title = itemCount(check.removed, check.kind) + ' cleared'
@@ -368,9 +373,11 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
         : ''
     const head = `<div class="deskHead"><h2>Finish line</h2>${tally}</div>`
     const clears = check?.clears || t.clears
-    const lead = check?.ready
-      ? `<p>${esc(clears)} Git confirms it is done.</p>`
-      : `<p>${esc(clears)} ${check?.loading ? 'Checking the repository…' : 'Meridian checks this directly against Git.'}</p>`
+    const lead = SIGNAL_KINDS.includes(t.kind)
+      ? `<p>${esc(clears)}</p>`
+      : check?.ready
+        ? `<p>${esc(clears)} Git confirms it is done.</p>`
+        : `<p>${esc(clears)} ${check?.loading ? 'Checking the repository…' : 'Meridian checks this directly against Git.'}</p>`
     const items = check?.items || []
     const list = items.length
       ? `<ul class="deskEvidence">${items
@@ -553,7 +560,7 @@ export function openDesk({
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
       'keep-complete': `<button type="button" class="${c?.ready ? 'secondary' : 'gold'}" data-desk="keep-complete">${c?.ready ? 'Keep remaining & complete' : `Keep remaining & complete${goldText(c?.reward)}`}</button>`,
       waive: `<button type="button" class="secondary" data-desk="waive">${c?.canKeep ? 'Leave these be' : 'Leave it be'}</button>`,
-      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Check repository'}</button>`,
+      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : SIGNAL_KINDS.includes(c?.kind) ? 'Check again' : 'Check repository'}</button>`,
     }
     morphChildren(box, list.map((key) => made[key]).join(''))
   }
@@ -568,7 +575,7 @@ export function openDesk({
     if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
   }
 
-  async function load() {
+  async function load(manual = false) {
     const turn = ++serial
     busy = true
     if (errand) paint()
@@ -576,7 +583,7 @@ export function openDesk({
       const error = 'T3 no longer lists this session.'
       kept.report ||= { error }
       kept.facts ||= { error }
-      if (errand && resurvey) await resurvey().catch(() => {})
+      if (errand && resurvey) await resurvey(manual).catch(() => {})
       if (closed || turn !== serial) return
       busy = false
       return paint()
@@ -600,7 +607,7 @@ export function openDesk({
         return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch }
       }),
       scout || fill('facts', () => read(e, stop.signal)),
-      errand && resurvey ? resurvey().catch(() => {}) : null,
+      errand && resurvey ? resurvey(manual).catch(() => {}) : null,
     ])
     if (closed || turn !== serial) return
     busy = false
@@ -647,7 +654,7 @@ export function openDesk({
     const el = event.target.closest('[data-desk]')
     if (!el || el.disabled) return
     const act = el.dataset.desk
-    if (act === 'again') load()
+    if (act === 'again') load(true)
     else if (act === 'whole') {
       kept.whole = !kept.whole
       paintReport()

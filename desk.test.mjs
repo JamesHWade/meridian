@@ -284,3 +284,10 @@ test('The queue holds only what waits for the player, and an empty desk says wha
   const quiet = clearDesk({ out: 0, finished: 0, ready: false })
   assert.doesNotMatch(quiet, /finished today|still at work|data-act="morning"/)
 })
+
+test('aging issues show the GitHub check instead of a local Git verdict', () => {
+  const check = { kind: 'issues', clears: 'Resolve the aging issue.' }
+  assert.match(checksView({ errand: true, check, busy: true }), /Checking GitHub/)
+  assert.match(checksView({ errand: true, check }), /Still open on GitHub/)
+  assert.doesNotMatch(checksView({ errand: true, check: { ...check, ready: true } }), /Verified in Git/)
+})
