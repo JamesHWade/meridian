@@ -323,45 +323,139 @@ export function itemName(kind, key) {
 
 function parseVersionParts(raw) {
   if (typeof raw !== 'string') return null
-  const match = raw.match(/(\d+(?:\.\d+){1,3})/)
+  const match = raw.match(/(\d+(?:\.\d+){0,3})/)
   if (!match) return null
   return match[1].split('.').map((n) => Number.parseInt(n, 10))
+}
+
+function compareParts(a, b) {
+  const len = Math.max(a.length, b.length)
+  for (let idx = 0; idx < len; idx++) {
+    const left = a[idx] || 0
+    const right = b[idx] || 0
+    if (left !== right) return left < right ? -1 : 1
+  }
+  return 0
 }
 
 export function semverBehind(declared, upstream) {
   const a = parseVersionParts(declared)
   const b = parseVersionParts(upstream)
   if (!a || !b) return false
-  const len = Math.max(a.length, b.length)
-  for (let idx = 0; idx < len; idx++) {
-    const left = a[idx] || 0
-    const right = b[idx] || 0
-    if (left !== right) return left < right
-  }
-  return false
+  return compareParts(a, b) < 0
 }
 
-export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null) {
+function prefixMatches(upstream, prefix) {
+  for (let idx = 0; idx < prefix.length; idx++) {
+    if ((upstream[idx] || 0) !== prefix[idx]) return false
+  }
+  return true
+}
+
+function clauseSatisfied(clause, upstream) {
+  const trimmed = clause.trim()
+  if (!trimmed || trimmed === '*' || trimmed === 'x' || trimmed === 'X') return true
+  const match = trimmed.match(/^(===|==|!=|>=|<=|~=|~|\^|>|<|=)?\s*v?(.*)$/)
+  if (!match) return null
+  const op = match[1] || ''
+  const rhs = (match[2] || '').trim()
+  const wildcard = /(?:\.|^)(?:\*|x|X)$/.test(rhs)
+  const target = parseVersionParts(rhs)
+  if (!target) return null
+  if (op === '==' || op === '===' || op === '=' || op === '') {
+    return wildcard ? prefixMatches(upstream, target) : compareParts(upstream, target) === 0
+  }
+  if (op === '!=') {
+    return wildcard ? !prefixMatches(upstream, target) : compareParts(upstream, target) !== 0
+  }
+  if (op === '>=') return compareParts(upstream, target) >= 0
+  if (op === '>') return compareParts(upstream, target) > 0
+  if (op === '<=') return compareParts(upstream, target) <= 0
+  if (op === '<') return compareParts(upstream, target) < 0
+  if (op === '~=') {
+    if (compareParts(upstream, target) < 0) return false
+    const upper = target.length >= 2 ? [...target.slice(0, -2), target[target.length - 2] + 1] : [target[0] + 1]
+    return compareParts(upstream, upper) < 0
+  }
+  if (op === '~') {
+    if (compareParts(upstream, target) < 0) return false
+    const upper = target.length === 1 ? [target[0] + 1] : [target[0], target[1] + 1]
+    return compareParts(upstream, upper) < 0
+  }
+  if (op === '^') {
+    if (compareParts(upstream, target) < 0) return false
+    const firstNonZero = target.findIndex((n) => n > 0)
+    const bumpAt = firstNonZero >= 0 ? firstNonZero : target.length - 1
+    const upper = [...target.slice(0, bumpAt), target[bumpAt] + 1]
+    return compareParts(upstream, upper) < 0
+  }
+  return null
+}
+
+// Whether a declared version constraint explicitly excludes the upstream version.
+export function specExcludes(declaredSpec, upstreamVersion) {
+  if (typeof declaredSpec !== 'string' || !declaredSpec.trim()) return false
+  const upstream = parseVersionParts(upstreamVersion)
+  if (!upstream) return false
+  const raw = declaredSpec.split(';', 1)[0].trim()
+  if (!raw) return false
+  const branches = raw.split('||').map((b) => b.trim()).filter(Boolean)
+  let recognizedAny = false
+  for (const branch of branches) {
+    const hyphen = branch.match(/^v?(\d+(?:\.\d+){0,3})\s+-\s+v?(\d+(?:\.\d+){0,3})$/)
+    if (hyphen) {
+      recognizedAny = true
+      const lo = parseVersionParts(hyphen[1])
+      const hi = parseVersionParts(hyphen[2])
+      if (lo && hi && compareParts(upstream, lo) >= 0 && compareParts(upstream, hi) <= 0) return false
+      continue
+    }
+    const normalized = branch.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
+    const clauses = normalized.split(/[\s,]+/).filter(Boolean)
+    let branchRecognized = false
+    let branchOk = true
+    for (const clause of clauses) {
+      const verdict = clauseSatisfied(clause, upstream)
+      if (verdict === null) continue
+      branchRecognized = true
+      recognizedAny = true
+      if (!verdict) {
+        branchOk = false
+        break
+      }
+    }
+    if (branchRecognized && branchOk) return false
+  }
+  return recognizedAny
+}
+
+export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null, { includeForeign = false } = {}) {
   if (!projectId || !Array.isArray(supplyLines)) return []
   const rows = []
   const seen = new Set()
   for (const line of supplyLines) {
     if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
-    if (!line.declaredVersion || !line.upstreamVersion) continue
-    const upstreamStance = lightMap?.get(line.from)?.stance
-    if (upstreamStance === 'foreign') continue
-    if (!semverBehind(line.declaredVersion, line.upstreamVersion)) continue
+    if (!line.upstreamVersion) continue
+    if (!line.declaredVersion && !line.declaredSpec) continue
+    const foreign = lightMap?.get(line.from)?.stance === 'foreign'
+    if (foreign && !includeForeign) continue
+    const excluded = specExcludes(line.declaredSpec, line.upstreamVersion)
+    const behind = line.declaredVersion ? semverBehind(line.declaredVersion, line.upstreamVersion) : false
+    if (!excluded && !behind) continue
     const key = `${line.from}:${line.package.toLowerCase()}`
     if (seen.has(key)) continue
     seen.add(key)
+    const pinLabel = line.declaredVersion || line.declaredSpec
     rows.push({
       key,
       from: line.from,
       package: line.package,
-      declaredVersion: line.declaredVersion,
+      declaredVersion: line.declaredVersion || '',
+      declaredSpec: line.declaredSpec || '',
       upstreamVersion: line.upstreamVersion,
       manifest: line.manifest || '',
-      text: `${line.package} pinned at ${line.declaredVersion} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
+      foreign,
+      text: `${line.package} pinned at ${pinLabel} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
     })
   }
   return rows

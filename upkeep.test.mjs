@@ -680,6 +680,47 @@ test('resupply errands do not clear when consumer or upstream manifest is unread
   assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
 })
 
+test('resupply respects constraint semantics regardless of clause order and drops without pay when upstream turns foreign', () => {
+  const projects = new Map([
+    ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
+    ['app', { id: 'app', name: 'App', repo: 'player/app' }],
+  ])
+  const survey = { cities: { core: tidy(), app: tidy() } }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  const ordered = [
+    {
+      from: 'core',
+      to: 'app',
+      kind: 'dependency',
+      ecosystem: 'PyPI',
+      package: 'core',
+      declaredVersion: '1.0.0',
+      declaredSpec: '>=1.0.0,<2.0.0',
+      upstreamVersion: '2.0.0',
+      manifest: 'pyproject.toml',
+      source: 'manifest',
+    },
+  ]
+
+  applySurvey(game, survey, projects, 'player', NOW, null, null, ordered, [])
+  assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
+  const goldBefore = game.gold
+
+  // Reordering the equivalent constraint (even if declaredVersion were empty or upper-bounded) must NOT clear.
+  const reordered = [{ ...ordered[0], declaredVersion: '', declaredSpec: '<2.0.0,>=1.0.0' }]
+  const stillOpen = applySurvey(game, survey, projects, 'player', NOW + 1000, null, null, reordered, [])
+  assert.equal(stillOpen.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
+
+  // Changing upstream stance to Foreign drops the ineligible errand cleanly with zero gold.
+  game.stances = { core: 'foreign' }
+  const dropped = applySurvey(game, survey, projects, 'player', NOW + 2000, null, null, reordered, [])
+  assert.equal(dropped.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.equal(game.errands['errand:app/resupply'], undefined)
+})
+
 test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],

@@ -717,3 +717,12 @@ def test_scan_marks_supply_unread_when_manifest_is_malformed(tmp_path: Path):
     result2 = scan(tmp_path)
     assert result2["supplyLines"] == []
     assert result2["supplyUnread"] == ["js-lib"]
+
+
+def test_extract_version_hint_is_order_independent_for_upper_bounds() -> None:
+    import lockfiles
+
+    assert lockfiles._extract_version_hint(">=1.0.0,<2.0.0") == "1.0.0"
+    assert lockfiles._extract_version_hint("<2.0.0,>=1.0.0") == "1.0.0"
+    assert lockfiles._extract_version_hint("<2.0.0") == ""
+    assert lockfiles._extract_version_hint(">= 1.2.0, < 2.0.0; python_version >= '3.11'") == "1.2.0"

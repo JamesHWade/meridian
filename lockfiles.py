@@ -586,15 +586,42 @@ def normalize_package_name(ecosystem: str, name: str) -> str:
     return clean
 
 
+_CLAUSE_VER_RE = re.compile(r"(\d+(?:\.\d+){0,3}(?:[-+][A-Za-z0-9._-]+)?)")
+
+
 def _extract_version_hint(spec: str) -> str:
+    """Extract an order-independent lower/exact version hint from a constraint.
+
+    Pure upper or exclusion bounds (``<``, ``<=``, ``!=``) are ignored here so
+    reordering ``>=1.0.0,<2.0.0`` to ``<2.0.0,>=1.0.0`` produces the same hint.
+    The raw ``spec`` is always preserved for full constraint evaluation.
+    """
     raw = spec.strip()
     if not raw:
         return ""
     # Strip PEP 508 environment markers (e.g. "; python_version >= '3.11'").
     raw = raw.split(";", 1)[0].strip()
-    # Extract the first semantic-like version token when present.
-    match = re.search(r"(\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9._-]+)?)", raw)
-    return match.group(1) if match else raw[:40]
+    if not raw:
+        return ""
+    normalized = re.sub(r"(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+", r"\1", raw)
+    candidates: list[tuple[tuple[int, ...], str]] = []
+    saw_bound = False
+    for token in re.split(r"[\s,]+", normalized):
+        if not token or token == "||" or token == "-":
+            continue
+        if token.startswith(("<", "!=")):
+            saw_bound = True
+            continue
+        match = _CLAUSE_VER_RE.search(token)
+        if not match:
+            continue
+        ver = match.group(1)
+        nums = tuple(int(p) for p in re.split(r"[-+]", ver, maxsplit=1)[0].split("."))
+        candidates.append((nums, ver))
+    if candidates:
+        candidates.sort(key=lambda pair: pair[0])
+        return candidates[-1][1]
+    return "" if saw_bound else raw[:40]
 
 
 def detect_manifest_dependencies_checked(

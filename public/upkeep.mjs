@@ -268,12 +268,17 @@ function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
 // Filter one finding against the items the player already decided to keep.
 function errandView(kind, city, kept, signal = null, now = Date.now(), extraContext = null) {
   if (kind === 'resupply') {
-    const list = supplyDriftEntries(extraContext?.project, extraContext?.supplyLines, extraContext?.lights)
-    const allNames = new Set(list.map((x) => x.key))
-    const open = kept ? list.filter((x) => !kept.has(x.key)) : list
+    // Keep foreign upstreams in allNames/rawCount so switching an upstream to
+    // Foreign drops the ineligible errand cleanly instead of rewarding it.
+    const all = supplyDriftEntries(extraContext?.project, extraContext?.supplyLines, extraContext?.lights, {
+      includeForeign: true,
+    })
+    const eligible = all.filter((x) => !x.foreign)
+    const allNames = new Set(all.map((x) => x.key))
+    const open = kept ? eligible.filter((x) => !kept.has(x.key)) : eligible
     return {
       count: open.length,
-      rawCount: list.length,
+      rawCount: all.length,
       since: 0,
       items: open.map((x) => x.key),
       allNames,
