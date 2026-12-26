@@ -13,6 +13,7 @@ import {
   kinds,
   mergedVulns,
   supplyDriftEntries,
+  supplyInconclusiveKeys,
 } from './errands.mjs'
 
 // How often a city should hear from you. Resting is a decision, not a failure.
@@ -216,20 +217,28 @@ export function dependentCount(projectId, supplyLines = []) {
 
 const ms = (seconds) => seconds * 1000
 
-function resupplyUnread(projectId, supplyUnread, errand = null, keptList = null) {
+function resupplyUnread(projectId, supplyUnread, errand = null, keptList = null, supplyLines = null) {
   const unread =
     supplyUnread instanceof Set ? supplyUnread : new Set(Array.isArray(supplyUnread) ? supplyUnread : [])
-  if (!unread.size) return false
-  if (projectId && unread.has(projectId)) return true
-  const keys = [
-    ...(Array.isArray(errand?.seen) ? errand.seen : []),
-    ...(Array.isArray(keptList) ? keptList : []),
-  ]
-  if (errand && !keys.length) return true
-  for (const key of keys) {
-    if (typeof key !== 'string') continue
-    const sep = key.indexOf(':')
-    if (sep > 0 && unread.has(key.slice(0, sep))) return true
+  if (unread.size) {
+    if (projectId && unread.has(projectId)) return true
+    const keys = [
+      ...(Array.isArray(errand?.seen) ? errand.seen : []),
+      ...(Array.isArray(keptList) ? keptList : []),
+    ]
+    if (errand && !keys.length) return true
+    for (const key of keys) {
+      if (typeof key !== 'string') continue
+      const sep = key.indexOf(':')
+      if (sep > 0 && unread.has(key.slice(0, sep))) return true
+    }
+  }
+  if (errand && Array.isArray(supplyLines)) {
+    const inconclusive = supplyInconclusiveKeys(projectId, supplyLines)
+    if (inconclusive.size) {
+      const seen = Array.isArray(errand.seen) ? errand.seen : []
+      if (!seen.length || seen.some((key) => inconclusive.has(key))) return true
+    }
   }
   return false
 }
@@ -239,7 +248,13 @@ function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
     if (!Array.isArray(supplyLines)) return false
     if (
       supplyCtx &&
-      resupplyUnread(supplyCtx.project, supplyCtx.supplyUnread, supplyCtx.errand, supplyCtx.keptList)
+      resupplyUnread(
+        supplyCtx.project,
+        supplyCtx.supplyUnread,
+        supplyCtx.errand,
+        supplyCtx.keptList,
+        supplyLines,
+      )
     )
       return false
     return true
@@ -705,7 +720,9 @@ export function errandCheck(
     const err =
       LOCAL_KINDS.has(e.kind) && city?.error
         ? city.error
-        : e.kind === 'resupply' && Array.isArray(supplyLines) && resupplyUnread(e.project, supplyUnread, e, game?.waived?.[id])
+        : e.kind === 'resupply' &&
+            Array.isArray(supplyLines) &&
+            resupplyUnread(e.project, supplyUnread, e, game?.waived?.[id], supplyLines)
           ? 'Could not read project manifest.'
           : ''
     return {
@@ -817,12 +834,19 @@ export function keepItems(
 
 // Leave a finding alone. For item-based errands, remember the exact items
 // currently present so they stay quiet while new ones still appear.
-export function waive(game, id, city = null, signal = null) {
+export function waive(game, id, city = null, signal = null, supply = null) {
   const e = game.errands?.[id]
   if (!e || e.done) return false
   const waived = (game.waived ||= {})
-  if (hasSource(e.kind, city, signal) && ITEM_KINDS.has(e.kind)) {
-    const view = errandView(e.kind, city, keptOf(game, id), signal)
+  const supplyLines = supply?.supplyLines ?? null
+  const supplyUnread = supply?.supplyUnread ?? null
+  const supplyCtx = { project: e.project, supplyUnread, errand: e, keptList: waived[id] }
+  if (hasSource(e.kind, city, signal, supplyLines, supplyCtx) && ITEM_KINDS.has(e.kind)) {
+    const ctx =
+      e.kind === 'resupply'
+        ? { project: e.project, supplyLines, lights: supply?.lights || null }
+        : null
+    const view = errandView(e.kind, city, keptOf(game, id), signal, Date.now(), ctx)
     if (view.complete && view.items.length) {
       waived[id] = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...view.items])]
     } else {

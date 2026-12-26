@@ -593,10 +593,19 @@ _CLAUSE_VER_RE = re.compile(
 
 
 def _unwrap_spec(spec: str) -> str:
-    """Strip PEP 508 environment markers and optional outer parentheses."""
+    """Strip PEP 508 markers, outer parentheses, and supported protocol prefixes."""
     raw = spec.split(";", 1)[0].strip()
     while len(raw) >= 2 and raw.startswith("(") and raw.endswith(")"):
         raw = raw[1:-1].strip()
+    low = raw.lower()
+    if low.startswith("workspace:"):
+        rest = raw[len("workspace:") :].strip()
+        return "*" if rest in ("*", "^", "~", "") else rest
+    if low.startswith(("npm:", "jsr:")):
+        rest = raw.split(":", 1)[1].strip()
+        at = rest.rfind("@")
+        if at > 0:
+            return rest[at + 1 :].strip()
     return raw
 
 
@@ -794,13 +803,39 @@ def detect_manifest_dependencies_checked(
     data, bad = _read_manifest(root / "Cargo.toml", "toml")
     unread = unread or bad
     if isinstance(data, dict):
-        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-            table = data.get(section)
+        cargo_tables: list[Any] = [
+            data.get("dependencies"),
+            data.get("dev-dependencies"),
+            data.get("build-dependencies"),
+        ]
+        workspace = data.get("workspace")
+        if isinstance(workspace, dict):
+            cargo_tables.append(workspace.get("dependencies"))
+        target_map = data.get("target")
+        if isinstance(target_map, dict):
+            for cfg_table in target_map.values():
+                if not isinstance(cfg_table, dict):
+                    continue
+                cargo_tables.extend(
+                    (
+                        cfg_table.get("dependencies"),
+                        cfg_table.get("dev-dependencies"),
+                        cfg_table.get("build-dependencies"),
+                    )
+                )
+        for table in cargo_tables:
             if not isinstance(table, dict):
                 continue
             for pkg, val in table.items():
                 if not isinstance(pkg, str):
                     continue
+                real_pkg = (
+                    val["package"].strip()
+                    if isinstance(val, dict)
+                    and isinstance(val.get("package"), str)
+                    and val["package"].strip()
+                    else pkg
+                )
                 spec = (
                     val
                     if isinstance(val, str)
@@ -808,7 +843,7 @@ def detect_manifest_dependencies_checked(
                     if isinstance(val, dict)
                     else ""
                 )
-                add("crates.io", pkg, spec, "Cargo.toml")
+                add("crates.io", real_pkg, spec, "Cargo.toml")
 
     if len(found) > MAX_DEPS_PER_REPO:
         unread = True

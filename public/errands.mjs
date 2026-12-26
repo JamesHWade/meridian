@@ -446,17 +446,30 @@ function unwrapSpec(raw) {
   while (clean.length >= 2 && clean.startsWith('(') && clean.endsWith(')')) {
     clean = clean.slice(1, -1).trim()
   }
+  const low = clean.toLowerCase()
+  if (low.startsWith('workspace:')) {
+    const rest = clean.slice('workspace:'.length).trim()
+    return rest === '*' || rest === '^' || rest === '~' || !rest ? '*' : rest
+  }
+  if (low.startsWith('npm:') || low.startsWith('jsr:')) {
+    const rest = clean.slice(clean.indexOf(':') + 1).trim()
+    const at = rest.lastIndexOf('@')
+    if (at > 0) return rest.slice(at + 1).trim()
+  }
   return clean
 }
 
-// Whether a declared version constraint explicitly excludes the upstream version.
-export function specExcludes(declaredSpec, upstreamVersion) {
+const ALWAYS_CURRENT_SPEC_RE = /^(?:\*|x|X|latest|(?:file|link|path|git\+|https?|github):.+)$/i
+
+function evaluateSpec(declaredSpec, upstreamVersion) {
   const raw = unwrapSpec(declaredSpec)
-  if (!raw) return false
+  if (!raw) return { recognized: false, excluded: false }
+  if (ALWAYS_CURRENT_SPEC_RE.test(raw)) return { recognized: true, excluded: false }
   const upstream = parseVersion(upstreamVersion)
-  if (!upstream) return false
+  if (!upstream) return { recognized: false, excluded: false }
   const branches = raw.split('||').map((b) => b.trim()).filter(Boolean)
   let recognizedAny = false
+  let unrecognizedAny = false
   for (const branch of branches) {
     const hyphen = branch.match(/^(\S+)\s+-\s+(\S+)$/)
     if (hyphen) {
@@ -464,7 +477,9 @@ export function specExcludes(declaredSpec, upstreamVersion) {
       const hi = parseVersion(hyphen[2])
       if (lo && hi) {
         recognizedAny = true
-        if (compareVersions(upstream, lo) >= 0 && compareVersions(upstream, hi) <= 0) return false
+        if (compareVersions(upstream, lo) >= 0 && compareVersions(upstream, hi) <= 0) {
+          return { recognized: true, excluded: false }
+        }
         continue
       }
     }
@@ -474,7 +489,11 @@ export function specExcludes(declaredSpec, upstreamVersion) {
     let branchOk = true
     for (const clause of clauses) {
       const verdict = clauseSatisfied(clause, upstream)
-      if (verdict === null) continue
+      if (verdict === null) {
+        unrecognizedAny = true
+        branchOk = false
+        continue
+      }
       branchRecognized = true
       recognizedAny = true
       if (!verdict) {
@@ -482,9 +501,44 @@ export function specExcludes(declaredSpec, upstreamVersion) {
         break
       }
     }
-    if (branchRecognized && branchOk) return false
+    if (branchRecognized && branchOk) return { recognized: true, excluded: false }
   }
-  return recognizedAny
+  if (recognizedAny) return { recognized: true, excluded: true }
+  return { recognized: !unrecognizedAny, excluded: false }
+}
+
+// Whether a declared version constraint explicitly excludes the upstream version.
+export function specExcludes(declaredSpec, upstreamVersion) {
+  return evaluateSpec(declaredSpec, upstreamVersion).excluded
+}
+
+export function supplyInconclusiveKeys(projectId, supplyLines = []) {
+  const keys = new Set()
+  if (!projectId || !Array.isArray(supplyLines)) return keys
+  for (const line of supplyLines) {
+    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package || !line.upstreamVersion)
+      continue
+    const specs =
+      Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
+        ? line.declaredSpecs
+        : line.declaredSpec
+          ? [line.declaredSpec]
+          : []
+    if (!specs.length) continue
+    let anyDrifting = false
+    let anyUnrecognized = false
+    for (const spec of specs) {
+      const res = evaluateSpec(spec, line.upstreamVersion)
+      const hint = specLowerHint(spec)
+      if (res.excluded || (hint && semverBehind(hint, line.upstreamVersion))) {
+        anyDrifting = true
+        break
+      }
+      if (!res.recognized) anyUnrecognized = true
+    }
+    if (!anyDrifting && anyUnrecognized) keys.add(`${line.from}:${line.package.toLowerCase()}`)
+  }
+  return keys
 }
 
 function specLowerHint(spec) {
@@ -518,8 +572,13 @@ function driftingSpec(line) {
     const hint = specLowerHint(spec)
     if (hint && semverBehind(hint, line.upstreamVersion)) return hint
   }
-  if (!specs.length && line.declaredVersion && semverBehind(line.declaredVersion, line.upstreamVersion)) {
-    return line.declaredVersion
+  if (line.declaredVersion && semverBehind(line.declaredVersion, line.upstreamVersion)) {
+    const allExplicitlyCurrent =
+      specs.length > 0 && specs.every((spec) => {
+        const res = evaluateSpec(spec, line.upstreamVersion)
+        return res.recognized && !res.excluded
+      })
+    if (!allExplicitlyCurrent) return line.declaredVersion
   }
   return ''
 }

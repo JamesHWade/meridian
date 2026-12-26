@@ -2964,7 +2964,14 @@ function waiveErrand(id) {
   const prior = structuredClone(game)
   const city = t && survey?.cities?.[t.project]
   const signal = t && signals?.cities?.[t.project]
-  if (!waive(game, id, city, signal)) return
+  if (
+    !waive(game, id, city, signal, {
+      supplyLines: inventory?.supplyLines ?? null,
+      supplyUnread: inventory?.supplyUnread ?? null,
+      lights: light,
+    })
+  )
+    return
   const keptList = Array.isArray(game.waived?.[id]) ? game.waived[id] : null
   if (stayDesk) {
     save()

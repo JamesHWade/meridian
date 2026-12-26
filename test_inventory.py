@@ -773,3 +773,29 @@ def test_scan_handles_npm_optional_dependencies_and_parenthesized_pep508(tmp_pat
     assert by_pair["js-lib", "js-app"]["declaredSpecs"] == ["1.0.0"]
     assert by_pair["py-core", "py-app"]["declaredVersion"] == "1.0.0"
     assert by_pair["py-core", "py-app"]["declaredSpec"] == "==1.0.0"
+
+
+def test_scan_detects_cargo_target_dependencies_and_pnpm_workspace_pins(tmp_path: Path) -> None:
+    rs_core = _git_project(tmp_path, "rs-core")
+    (rs_core / "Cargo.toml").write_text(
+        '[package]\nname = "rs-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    rs_app = _git_project(tmp_path, "rs-app")
+    (rs_app / "Cargo.toml").write_text(
+        '[package]\nname = "rs-app"\nversion = "0.1.0"\n\n[target.\'cfg(unix)\'.dependencies]\nrs-core = "=1.0.0"\n',
+        encoding="utf-8",
+    )
+    js_core = _git_project(tmp_path, "js-core")
+    (js_core / "package.json").write_text(
+        json.dumps({"name": "js-core", "version": "2.0.0"}), encoding="utf-8"
+    )
+    js_app = _git_project(tmp_path, "js-app")
+    (js_app / "package.json").write_text(
+        json.dumps({"name": "js-app", "dependencies": {"js-core": "workspace:1.0.0"}}),
+        encoding="utf-8",
+    )
+    result = scan(tmp_path)
+    by_pair = {(e["from"], e["to"]): e for e in result["supplyLines"]}
+    assert by_pair["rs-core", "rs-app"]["declaredSpecs"] == ["=1.0.0"]
+    assert by_pair["js-core", "js-app"]["declaredVersion"] == "1.0.0"
+    assert by_pair["js-core", "js-app"]["declaredSpec"] == "1.0.0"

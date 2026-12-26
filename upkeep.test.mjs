@@ -763,6 +763,28 @@ test('resupply retains prerelease pins and evaluates all declared specs across m
   assert.equal(afterParen.cleared.length, 0)
   assert.equal(game.gold, goldBefore)
 
+  // pnpm workspace:1.0.0 and unsupported protocol specs must NOT falsely clear Resupply.
+  const wsPin = [{ ...baseLine, declaredVersion: '1.0.0', declaredSpec: 'workspace:1.0.0', declaredSpecs: ['workspace:1.0.0'] }]
+  assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2600, null, null, wsPin, []).cleared.length, 0)
+  const catalogPin = [{ ...baseLine, declaredVersion: '', declaredSpec: 'catalog:default', declaredSpecs: ['catalog:default'] }]
+  assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2700, null, null, catalogPin, []).cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+
+  // Waiving a Resupply errand with supply context records the specific dependency key, not `true`.
+  const gameW = G.initial({ projects: [...projects.values(), { id: 'extra', name: 'Extra', repo: 'player/extra' }], tasks: [] })
+  const projectsW = new Map([
+    ...projects,
+    ['extra', { id: 'extra', name: 'Extra', repo: 'player/extra' }],
+  ])
+  const surveyW = { cities: { core: tidy(), app: tidy(), extra: tidy() } }
+  applySurvey(gameW, surveyW, projectsW, 'player', NOW, null, null, [baseLine], [])
+  const lightW = lights(gameW, surveyW, projectsW, 'player', NOW)
+  assert.equal(waive(gameW, 'errand:app/resupply', surveyW.cities.app, null, { supplyLines: [baseLine], supplyUnread: [], lights: lightW }), true)
+  assert.deepEqual(gameW.waived['errand:app/resupply'], ['core:core'])
+  const secondDep = { ...baseLine, from: 'extra', package: 'extra' }
+  const afterSecond = applySurvey(gameW, surveyW, projectsW, 'player', NOW + 1000, null, null, [baseLine, secondDep], [])
+  assert.deepEqual(afterSecond.posted, ['errand:app/resupply'])
+
   // Updating all sections to 2.0.0 clears and rewards cleanly.
   const fullUpdate = [{ ...baseLine, declaredVersion: '2.0.0', declaredSpec: '2.0.0', declaredSpecs: ['2.0.0'] }]
   const afterFull = applySurvey(game, survey, projects, 'player', NOW + 3000, null, null, fullUpdate, [])
