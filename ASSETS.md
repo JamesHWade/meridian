@@ -1,0 +1,28 @@
+# Art and audio
+
+The [MIT license](LICENSE) covers Meridian's code, tests and written documentation. It does not cover the pictures, voices, music, sound effects and films. Those are here so that you can play the game, and these terms apply to them.
+
+**You may** keep them in a copy or fork of Meridian, share them as part of it, and record or stream yourself playing.
+
+**Please ask first** before using them in anything else, or sharing them on their own.
+
+**You may not** use them to train an AI model or to clone a voice. The terms for the voices and music rule it out, and I'm asking the same for the art.
+
+Some of these files came from services with their own terms. Nothing here gives you more rights than those terms allow.
+
+## Where they came from
+
+Most of the art, and all of the voices, were made with AI.
+
+| What | Where | Made with |
+| --- | --- | --- |
+| Paintings and characters | `public/art/`, `prologue/cast/`, `trailer/` | AI image generators, with the prompts in [ART.md](ART.md). The larger copies in `public/art/fine/` were enlarged with Real-ESRGAN |
+| Voices | `public/audio/voices/`, `prologue/voices/`, `trailer/fox/`, `trailer/mostly-grass/voice/` | ElevenLabs, on a paid plan. See [VOICES.md](VOICES.md) |
+| Region, sea and town music | `public/audio/` | Lyria, in the Gemini app. See [MUSIC.md](MUSIC.md) |
+| `overture.mp3`, `anthem.mp3` and the first trailer's score | `public/audio/`, `trailer/stems/` | Written in code and played with the GeneralUser GS sound bank, which is not included |
+| Sound effects | Made as the game runs, and in `trailer/` | Synthesized in code |
+| Films | `trailer/` | All of the above |
+
+## Fonts
+
+Cinzel and Source Sans 3 are under the SIL Open Font License 1.1. Their licenses are in [public/fonts](public/fonts/).
