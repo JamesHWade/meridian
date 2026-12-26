@@ -48,11 +48,37 @@ export function estatesOf(game, correspondents = null) {
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export function estateStanding(estate, game, correspondents = null, now = Date.now()) {
+export function estateStanding(estate, game, correspondents = null, now = Date.now(), catalogTasks = null) {
   const id = typeof estate === 'string' ? estate : estate?.id
   const tasks = (correspondents?.tasks || []).filter((t) => t.estate === id)
   const doneNotes = tasks.filter((t) => t.status === 'done')
   const openNotes = tasks.filter((t) => t.status !== 'done')
+  const personalOpen = []
+  const seenPersonal = new Set()
+  const pushPersonal = (raw) => {
+    if (!raw || raw.project !== id || raw.source === 'errand') return
+    if (raw.id && seenPersonal.has(raw.id)) return
+    if (raw.archived || raw.status === 'done') return
+    if (raw.id) seenPersonal.add(raw.id)
+    personalOpen.push({
+      id: raw.id,
+      estate: id,
+      title: raw.title || raw.id,
+      status: raw.status || 'todo',
+      due: raw.due || '',
+      source: raw.source || 'manual',
+      taskId: raw.id,
+    })
+  }
+  if (catalogTasks instanceof Map) {
+    for (const t of catalogTasks.values()) pushPersonal(t)
+  } else {
+    for (const [tid, copy] of Object.entries(game?.copies || {})) {
+      if (!copy || copy.project !== id) continue
+      pushPersonal({ id: tid, ...copy, ...(game?.changes?.[tid] || {}) })
+    }
+  }
+  const openTasks = [...openNotes, ...personalOpen]
   const gameDone = G.earned(game).filter((e) => e.project === id)
   const doneNoteIds = new Set(doneNotes.map((t) => t.id))
   const uniqueGameDone = gameDone.filter((e) => !(e.origin === 'notes' && doneNoteIds.has(e.task)))
@@ -79,7 +105,7 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   return {
     id,
     completions: totalDone,
-    openTasks: openNotes,
+    openTasks,
     doneTasks: doneNotes,
     studyDays: studyDaySet.size,
     stage: stageInfo,

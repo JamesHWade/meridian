@@ -510,11 +510,23 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         projects = self.app.state.inventory_response()["projects"]
         return self.app.surveyor.survey(projects, ids)
 
+    def _effective_leagues(self, inv: Mapping[str, Any]) -> list[dict[str, Any]]:
+        configured = (inv.get("portfolio") or {}).get("leagues") or ()
+        saved_leagues: Any = ()
+        try:
+            saved = self.app.state.load_save()
+            saved_game = saved.get("game") if isinstance(saved, Mapping) else None
+            if isinstance(saved_game, Mapping):
+                saved_leagues = saved_game.get("leagues") or ()
+        except RuntimeError:
+            saved_leagues = ()
+        return inventory.merge_leagues(configured, saved_leagues)
+
     def _correspondents(self, *, force: bool = False) -> dict[str, Any]:
         inv = self.app.state.inventory_response()
         return self.app.correspondents.read(
             projects=inv.get("projects") or (),
-            leagues=(inv.get("portfolio") or {}).get("leagues") or (),
+            leagues=self._effective_leagues(inv),
             scratch_inquiries=inv.get("inquiries") or (),
             force=force,
         )

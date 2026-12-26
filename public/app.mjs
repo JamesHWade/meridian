@@ -2251,7 +2251,7 @@ function athenaeumPage() {
   const inquiries = correspondents?.inquiries || []
   const estateCards = estates
     .map((est) => {
-      const s = estateStanding(est, game, correspondents)
+      const s = estateStanding(est, game, correspondents, Date.now(), tasks)
       const estUpkeep = upkeepList.filter((u) => u.estate === est.id)
       const tasksHtml = s.openTasks.length
         ? `<ul class="waivedList">${s.openTasks
@@ -2259,7 +2259,11 @@ function athenaeumPage() {
             .map(
               (t) =>
                 `<li><span>${esc(t.title)}${t.due ? ' · due ' + esc(t.due) : ''}</span>${
-                  t.uri ? `<a class="btn text" href="${esc(t.uri)}">Open note</a>` : ''
+                  t.uri
+                    ? `<a class="btn text" href="${esc(t.uri)}">Open note</a>`
+                    : t.taskId
+                      ? button('task', 'Open', 'text', t.taskId)
+                      : ''
                 }</li>`,
             )
             .join('')}</ul>`

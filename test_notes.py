@@ -184,3 +184,83 @@ def test_multiple_vaults_with_same_folder_name_produce_distinct_estates(
         "Work item": "athenaeum:work/inbox",
         "Personal item": "athenaeum:personal/inbox",
     }
+
+
+def test_correspondents_endpoint_merges_saved_game_leagues_over_portfolio(
+    tmp_path: Path,
+) -> None:
+    import http.client
+    import threading
+
+    root = tmp_path / "projects"
+    repo = root / "web-app"
+    (repo / ".git").mkdir(parents=True)
+    vault = tmp_path / "Obsidian"
+    (vault / "Strategy").mkdir(parents=True)
+    (vault / "Strategy" / "plan.md").write_text(
+        "---\ntitle: Saved League Note\nleague: custom-suite\n---\n\n- [ ] Check roadmap\n",
+        encoding="utf-8",
+    )
+
+    data = tmp_path / ".private"
+    data.mkdir(parents=True)
+    (data / "portfolio.json").write_text(
+        json.dumps(
+            {
+                "leagues": [
+                    {"id": "cfg-suite", "name": "Config Suite", "members": ["web-app"]}
+                ],
+                "notes": {
+                    "vaults": [
+                        {
+                            "id": "main",
+                            "path": str(vault),
+                            "estates": [
+                                {"id": "strategy", "name": "Strategy", "folder": "Strategy"}
+                            ],
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (data / "save.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "game": {
+                    "leagues": [
+                        {
+                            "id": "custom-suite",
+                            "name": "Custom Suite",
+                            "members": ["web-app"],
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    srv = meridian_server.MeridianServer(
+        ("127.0.0.1", 0),
+        meridian_server.MeridianRequestHandler,
+        root=root,
+        data=data,
+    )
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+        conn.request("GET", "/api/correspondents")
+        resp = conn.getresponse()
+        payload = json.loads(resp.read().decode("utf-8"))
+        conn.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    assert resp.status == 200
+    assert payload["tasks"][0]["leagues"] == ["custom-suite"]
+    assert payload["inquiries"][0]["leagues"] == ["custom-suite"]

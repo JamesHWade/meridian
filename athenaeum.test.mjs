@@ -57,6 +57,24 @@ test('The Athenaeum unites Obsidian estates and personal projects, tracks study-
   assert.equal(standing.lightStage, 'lit')
   assert.equal(standing.openTasks.length, 1)
 
+  // Personal study estates include effective open tasks from game.copies + game.changes.
+  game.copies['manual:1'] = { id: 'manual:1', project: 'personal:book', title: 'Read chapter 4', status: 'todo', source: 'manual' }
+  game.copies['manual:2'] = { id: 'manual:2', project: 'personal:book', title: 'Outline chapter 1', status: 'todo', source: 'manual' }
+  game.copies['manual:3'] = { id: 'manual:3', project: 'personal:book', title: 'Old draft idea', status: 'todo', source: 'manual' }
+  game.changes['manual:2'] = { status: 'done' }
+  game.changes['manual:3'] = { archived: true }
+  const personalStanding = estateStanding(estates[0], game, feed, NOW)
+  assert.deepEqual(
+    personalStanding.openTasks.map((t) => t.title),
+    ['Read chapter 4'],
+  )
+  const { tasks } = G.catalog({ projects: [{ id: 'web-app', name: 'Web App' }], tasks: [] }, game, NOW)
+  const personalFromCatalog = estateStanding(estates[0], game, feed, NOW, tasks)
+  assert.deepEqual(
+    personalFromCatalog.openTasks.map((t) => t.title),
+    ['Read chapter 4'],
+  )
+
   // Upkeep signals honor per-item Keep waivers and auto-clear when fixed in the vault.
   assert.equal(knowledgeUpkeep(feed, game).length, 2)
   assert.equal(keepKnowledgeItem(game, 'athenaeum:strategy', 'cooling_draft', 'Strategy/a.md'), true)

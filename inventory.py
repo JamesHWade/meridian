@@ -246,6 +246,24 @@ def _parse_leagues(raw: Any) -> tuple[dict[str, Any], ...]:
     return tuple(leagues)
 
 
+def merge_leagues(
+    configured: Iterable[Mapping[str, Any]] | None = None,
+    saved: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge portfolio-configured leagues with saved ``game.leagues`` (save wins by id)."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for source in (configured, saved):
+        if not isinstance(source, (list, tuple)):
+            continue
+        for entry in _parse_leagues(list(source)):
+            by_id[entry["id"]] = {
+                "id": entry["id"],
+                "name": entry["name"],
+                "members": list(entry["members"]),
+            }
+    return sorted(by_id.values(), key=lambda item: item["name"].lower())
+
+
 def _parse_watchports(raw: Any) -> tuple[dict[str, Any], ...]:
     if not isinstance(raw, list):
         return ()
