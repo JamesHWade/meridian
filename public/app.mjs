@@ -1192,7 +1192,7 @@ function focusButton(t, cls = 'secondary') {
 }
 const copyButton = (t) => button('copy', i('copy', 16) + 'Copy brief', 'secondary', t.id)
 const canDispatch = (t) => dispatchable(t, projects)
-const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Scout in T3' : 'Draft in T3')
+const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Send a scout' : 'Draft for agent')
 const dispatchButton = (t) => canDispatch(t)
   ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id)
   : ''
@@ -2041,7 +2041,7 @@ function show() {
     if (key === 'dispatch' && (!task || !canDispatch(task))) return back()
     const envoy = key === 'envoy' && game.envoys?.[id]
     if (key === 'envoy' && !envoy) return back()
-    page('Sessions', '<div id="sessions"></div>', 'sessions', 'T3 Code')
+    page('Sessions', '<div id="sessions"></div>', 'sessions', 'Agents')
     dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', button('morning', i('letter', 16) + '<span>Morning dispatch</span>', 'small morningLink', '', 'Morning dispatch'))
     closeSessions = openSessions($('#sessions'), {
       projects: inventory.projects,
@@ -2434,7 +2434,7 @@ function listPage(key, id) {
     ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
     ${p.path || p.repo ? sourcesView(p) : ''}
-    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup in T3') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
     : ''
   page(
@@ -2585,13 +2585,13 @@ function handoffNote(t) {
   const envoy = envoyOf(t.id)
   if (envoy)
     return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
-      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open and the session stays in T3.')}</div>`
+      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
   if (!canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
     send: t.checklist?.length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
     scout: 'Send a scout to size it up before you pay for a build.',
-    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it in T3.',
+    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it for an agent.',
   }[lane]
   return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
@@ -3311,7 +3311,7 @@ async function handle(a, id) {
       delete game.envoys?.[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
-      return notify(`Session detached. The ${kind} stays open; the session stays in T3.`)
+      return notify(`Session detached. The ${kind} stays open.`)
     }
     case 'check':
       return inspect(t)

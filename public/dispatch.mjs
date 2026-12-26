@@ -1,3 +1,4 @@
+import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
 // The morning dispatch. Once a day, propose what to hand out, then send it all
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
@@ -262,7 +263,8 @@ export const crowded = (rows, tasks) => {
 
 // Everything T3 needs to start one session, the same as the composer sends.
 // `task` and `mode` let the server recognize a repeat.
-export const startRequest = (job, { provider, model, effort }, skills = []) => ({
+export const startRequest = (job, { provider, model, effort, backend }, skills = []) => ({
+  ...(backend ? { backend } : {}),
   project: job.project,
   thread: '',
   message: withSkills(job.briefs[job.mode], skills, job.mode === 'scout'),
@@ -270,7 +272,7 @@ export const startRequest = (job, { provider, model, effort }, skills = []) => (
   provider,
   model,
   effort,
-  worktree: job.worktree,
+  worktree: backend && backend !== 't3' ? false : job.worktree,
   task: job.id,
   mode: job.mode,
 })
@@ -370,10 +372,10 @@ function notes() {
     return new Map()
   }
 }
-function note(id, on, skills = []) {
+function note(id, on, skills = [], backend = 't3') {
   const kept = notes()
   // A retry keeps the first time, so a search still covers the first try.
-  if (on) kept.set(id, kept.get(id) || { at: Date.now(), skills })
+  if (on) kept.set(id, kept.get(id) || { at: Date.now(), skills, backend })
   else kept.delete(id)
   try {
     if (kept.size) localStorage.setItem(NOTES, JSON.stringify(Object.fromEntries(kept)))
@@ -396,6 +398,9 @@ export function createMorning(app) {
   let list = null,
     root = null,
     host = null,
+    backend = '',
+    catalog = [],
+    search = 0,
     trouble = '',
     fixing = '',
     open = '',
@@ -465,6 +470,7 @@ export function createMorning(app) {
       throw Object.assign(new Error(text), { unsure: again, ...kind })
     }
     if (!ready(id)) refuse('This task can’t be sent any more.')
+    if (!host || host.state !== 'ready' || backend === 'manual') refuse('Choose an available agent.')
     const { game, projects, tasks, supplyLines = [] } = app.world()
     const job = app.job(id)
     if (job?.mode === 'build') {
@@ -483,7 +489,7 @@ export function createMorning(app) {
     // A session the save can't record would be lost, so check the save first.
     const stale = await app.current()
     if (stale) refuse(stale, { halt: true })
-    note(id, true, body.skills)
+    note(id, true, body.skills, backend)
     // Before a second try, look for the first. This page may know of a start
     // that the server has forgotten.
     let reply = again ? await lookFor(id).catch((err) => refuse(err.message)) : {}
@@ -497,8 +503,8 @@ export function createMorning(app) {
       throw err
     }
     const thread = reply.id
-    if (!thread) refuse(reply.unsure || 'T3 did not say whether it started.', { unsure: true })
-    keepAgent(JSON.stringify([host.environment, projects.get(job.project).path]), agent)
+    if (!thread) refuse(reply.unsure || 'The agent did not confirm the start.', { unsure: true })
+    if (backend === 't3') keepAgent(JSON.stringify([host.environment, projects.get(job.project).path]), agent)
     app.sent(id, thread, job.mode)
     leaving.push(tasks.get(id).project)
     app.sound('tick', { done: true })
@@ -514,8 +520,8 @@ export function createMorning(app) {
 
   // Search T3 for a start that nobody confirmed. This only reads.
   const lookFor = (id) => {
-    const { at = 0, skills = chosen(id) } = notes().get(id) || {}
-    return app.request('check', { ...startRequest(app.job(id), {}, skills), since: at / 1000 })
+    const { at = 0, skills = chosen(id), backend: original = 't3' } = notes().get(id) || {}
+    return app.request('check', { ...startRequest(app.job(id), { backend: original }, skills), since: at / 1000 })
   }
 
   function adopt(id, thread, mode) {
@@ -530,7 +536,7 @@ export function createMorning(app) {
     if (marks.has(id) || hidden.has(id) || !dispatchable(task(id), app.world().projects) || game.envoys?.[id]) return
     if (!root && game.morning?.day === day) return
     today()
-    marks.set(id, { state: 'unsure', error: 'T3 did not say whether it started.' })
+    marks.set(id, { state: 'unsure', error: 'The agent did not confirm the start.' })
     for (const name of notes().get(id)?.skills || []) picked.set(id, name)
     if (!list.rows.some((r) => r.id === id)) list.rows.push({ id, lane: laneOf(id) })
     if (list.own === id) list.own = ''
@@ -594,10 +600,18 @@ export function createMorning(app) {
   }
 
   async function look(action = 'status') {
+    const ticket = ++search
     try {
-      host = await app.request(action)
+      const result = await app.request('backends')
+      if (ticket !== search) return
+      catalog = result.backends
+      backend = chooseBackend(catalog, backend || preferredBackend())
+      const next = await connect(app.request, backend, [...app.world().projects.values()], action)
+      if (ticket !== search) return
+      host = next
       trouble = ''
     } catch (err) {
+      if (ticket !== search) return
       host = null
       trouble = err.message
     }
@@ -605,13 +619,14 @@ export function createMorning(app) {
   }
 
   function settings() {
+    if (backend !== 't3') return { agent: { backend }, hasDefault: true }
     const rows = list.rows.filter((r) => marks.get(r.id)?.state !== 'sent')
     return agentFor(host, rows.map((r) => task(r.id).project), choice || lastAgent())
   }
   // Skills this row's session would find. Ask once, and draw again when it's here.
   function installed(id) {
     const { project, worktree } = app.job(id)
-    if (host?.state !== 'ready' || !host.linked.includes(project)) return []
+    if (backend !== 't3' || host?.state !== 'ready' || !host.linked.includes(project)) return []
     const { provider } = settings().agent
     const key = JSON.stringify([project, provider])
     if (!shelves.has(key)) {
@@ -756,7 +771,7 @@ export function createMorning(app) {
     // Not `disabled`, which would drop the keyboard's place.
     const off = busy || run.under ? 'aria-disabled="true"' : ''
     return `<div data-key="note" class="rowNote"><p><strong>Not sure it started.</strong> ${esc(error)}${link}</p>
-      <div class="rowAsk">${act('check', busy ? 'Checking…' : 'Check T3', 'small', id, '', off)}${act('retry', 'Try again', 'small', id, '', off)}</div></div>`
+      <div class="rowAsk">${act('check', busy ? 'Checking…' : 'Check sessions', 'small', id, '', off)}${act('retry', 'Try again', 'small', id, '', off)}</div></div>`
   }
 
   function briefView(row) {
@@ -821,7 +836,7 @@ export function createMorning(app) {
       return `All away. ${sent().length === 1 ? 'It comes' : 'They come'} back to this list when there is something for you to look at.`
     const lost = unsure().length
     if (lost)
-      return `${lost === 1 ? 'One' : lost} may or may not have started. Check T3 before you send ${lost === 1 ? 'it' : 'them'} again.`
+      return `${lost === 1 ? 'One' : lost} may or may not have started. Check sessions before you send ${lost === 1 ? 'it' : 'them'} again.`
     const failed = marked('failed').length
     if (failed) {
       const others = unsent().length - failed ? ' The others are still here.' : sent().length ? ' The rest are away.' : ''
@@ -865,10 +880,18 @@ export function createMorning(app) {
     if (!rows.length)
       return line('', later + (list.own && !app.world().game.plan.includes(list.own) ? act('approve', 'Add to my turn', 'gold') : ''))
     if (trouble && !host) return line(esc(trouble), later + act('look', 'Try again', 'gold'))
-    if (!host) return line('Looking for T3 Code…', later + act('approve', approval(rows), 'gold', '', '', 'disabled'))
+    if (!host) return line('Looking for agents…', later + act('approve', approval(rows), 'gold', '', '', 'disabled'))
+    if (backend === 'manual')
+      return line('Read each brief first. Copying starts no sessions.', later + act('copy', 'Copy briefs', 'gold'))
+    if (backend !== 't3') {
+      if (host.state !== 'ready') return line('Check the installation or choose another destination.', later + act('look', 'Refresh', 'gold'))
+      if (new Set(rows.map((r) => task(r.id).project)).size < rows.length)
+        return line('Direct agents share your checkout. Keep one task per project in this dispatch.', later)
+      return line(esc(directNotice(backend)), later + act('approve', approval(rows), 'gold'))
+    }
     if (host.state === 'missing')
       return line(
-        'Sending needs T3 Code. <a href="https://t3.codes/docs/install" target="_blank" rel="noreferrer">How to install it</a>',
+        'Choose another destination or install T3 Code. <a href="https://t3.codes/docs/install" target="_blank" rel="noreferrer">How to install it</a>',
         later + act('look', 'Look again', 'gold'),
       )
     if (host.state !== 'ready')
@@ -920,7 +943,7 @@ export function createMorning(app) {
       root,
       `<div data-key="body" class="morningBody">${body}</div>
       <div data-key="status" class="morningStatus" role="status">${esc(says)}</div>
-      ${finding !== null ? '' : `<div data-key="foot" class="morningFoot">${footer()}</div>`}`,
+      ${finding !== null ? '' : `<div data-key="foot" class="morningFoot">${editable && unsent().length && catalog.length ? backendPicker(catalog, backend, !!fixing || !!unsure().length) : ''}${footer()}</div>`}`,
     )
   }
 
@@ -931,6 +954,20 @@ export function createMorning(app) {
       return draw()
     }
     if (run.under || marks.get(id)?.busy) return
+    if (name === 'copy') {
+      const text = unsent().map(({ id }) => {
+        const job = app.job(id)
+        return job.briefs[job.mode]
+      }).join('\n\n---\n\n')
+      if (!navigator.clipboard) {
+        says = 'Open a brief to copy it by hand.'
+        return draw()
+      }
+      return navigator.clipboard.writeText(text).then(
+        () => { says = 'Briefs copied. No sessions started.'; draw() },
+        () => { says = 'Open a brief to copy it by hand.'; draw() },
+      )
+    }
     if (name === 'approve') return approve(unsent().map((r) => r.id))
     if (name === 'again') return approve([id])
     if (name === 'retry') return approve([id], true)
@@ -984,6 +1021,11 @@ export function createMorning(app) {
 
   function openPage(el) {
     root = el
+    if (!run.under) {
+      backend = preferredBackend()
+      host = null
+      picked.clear()
+    }
     finding = null
     open = ''
     says = ''
@@ -1003,6 +1045,16 @@ export function createMorning(app) {
       draw()
     }
     root.onchange = (e) => {
+      if (e.target.matches('[data-backend]')) {
+        e.stopPropagation()
+        if (run.under) return
+        backend = e.target.value
+        rememberBackend(backend)
+        host = choice = null
+        picked.clear()
+        draw()
+        return look()
+      }
       const { agent: field, skill, id } = e.target.dataset
       if (skill) {
         e.stopPropagation()

@@ -533,7 +533,7 @@ export function openDesk({
     const c = stateCheck()
     if (composing) {
       box.innerHTML = `<label>Message to the same session<textarea rows="9" maxlength="32000"></textarea></label>
-        <div class="sendLine"><span role="status">T3 queues it if the agent is busy.</span><button type="button" class="secondary" data-desk="cancel">Cancel</button><button type="button" class="gold" data-desk="send" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Send</button></div>`
+        <div class="sendLine"><span role="status">Uses the same agent and workspace.</span><button type="button" class="secondary" data-desk="cancel">Cancel</button><button type="button" class="gold" data-desk="send" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Send</button></div>`
       const text = box.querySelector('textarea')
       text.value = kept.draft ?? sendBack({ task: t, notes: notes?.value, facts: facts(), scout, check: c })
       if (!touch) {
@@ -545,10 +545,12 @@ export function openDesk({
     }
     const pull = facts()?.pull || e.pull
     const checks = scout && report() ? finishLine(report().text).length : 0
-    const list = choices(e, facts(), c)
+    const list = choices(e, facts(), c).filter((key) =>
+      key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable,
+    )
     const goldText = (n) => (n ? ` · +${n} gold` : '')
     const made = {
-      aside: button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session stays in T3.'),
+      aside: button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session is left alone.'),
       // The brief names the branch, so wait until something has said which.
       second: `<button type="button" class="secondary" data-desk="second" ${report() || facts() ? '' : 'disabled'}>Second opinion</button>`,
       back: `<button type="button" class="secondary" data-desk="back">${scout ? 'Ask for more' : 'Send back'}</button>`,
@@ -580,7 +582,7 @@ export function openDesk({
     busy = true
     if (errand) paint()
     if (e.phase === 'lost') {
-      const error = 'T3 no longer lists this session.'
+      const error = 'This session is no longer listed.'
       kept.report ||= { error }
       kept.facts ||= { error }
       if (errand && resurvey) await resurvey(manual).catch(() => {})
@@ -604,7 +606,7 @@ export function openDesk({
     await Promise.all([
       fill('report', async () => {
         const { thread, messages, error } = await request('show', { project: e.project, thread: e.thread })
-        return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch }
+        return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch, resumable: thread?.resumable }
       }),
       scout || fill('facts', () => read(e, stop.signal)),
       errand && resurvey ? resurvey(manual).catch(() => {}) : null,
@@ -629,7 +631,7 @@ export function openDesk({
     if (error) return say(error, true)
     posting = true
     root.querySelectorAll('.deskFoot :is(button, textarea)').forEach((el) => (el.disabled = true))
-    say('Sending to T3 Code…')
+    say('Sending to the agent…')
     try {
       const { delivery } = await request('send', { project: e.project, thread: e.thread, message })
       shelf.delete(e.thread)
@@ -638,7 +640,7 @@ export function openDesk({
       posting = false
       if (closed) return
       root.querySelectorAll('.deskFoot :is(button, textarea)').forEach((el) => (el.disabled = false))
-      say(err.message + ' Check T3 before you try again.', true)
+      say(err.message + ' Check the session before you try again.', true)
       box.focus()
     }
   }

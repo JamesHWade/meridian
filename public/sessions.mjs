@@ -1,3 +1,4 @@
+import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
 import { icon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
@@ -101,7 +102,7 @@ export async function request(action, fields = {}) {
   const result = await response.json()
   if (action === 'dispatch' && result.error === 'Unknown session action.')
     throw new Error('Restart Meridian before sending tasks to existing sessions.')
-  if (!response.ok) throw new Error(result.error || 'T3 Code is unavailable.')
+  if (!response.ok) throw new Error(result.error || 'The agent is unavailable.')
   return result
 }
 
@@ -170,7 +171,11 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   let selected = thread || (!draft && !handoff?.job && lastProject === current?.id ? lastThread : '')
   // The task in the new-session slot. Each mode keeps its own edits.
   let job = handoff?.job
-  let host, detail
+  let host, detail, backend
+  let catalog = []
+  const directModels = new Map()
+  const direct = () => backend !== 't3'
+  const manual = () => backend === 'manual'
   let actions = null
   let skillLine = null
   let closed = false,
@@ -189,7 +194,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     drafts.save(project, '', { task: true, message: draft })
   const button = (name, label, cls = 'secondary') =>
     `<button type="button" class="${cls}" data-session="${name}">${label}</button>`
-  const link = (id) =>
+  const link = (id) => direct() || (id && destination(id) !== backend) ? '' :
     `<a href="${esc(threadUrl(host, id))}" target="_blank" rel="noreferrer">Open in T3 ${icon('out', 15)}</a>`
   const report = (message, error = false) => {
     const note = $('.sessionNote')
@@ -203,6 +208,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     `<span class="threadStatus ${thread.waiting ? 'waiting' : esc(thread.status)}">${esc(sessionStatus(thread))}</span>`
 
   root.innerHTML = `<aside class="sessionSide">
+    <div class="backendPicker"></div>
     <div class="projectPicker"></div>
     <div class="sessionActions">${button('new', icon('plus', 16) + 'New session')}
       <button type="button" class="bare" data-session="refresh" aria-label="Refresh sessions" title="Refresh sessions">${icon('repeat', 18)}</button>
@@ -217,10 +223,11 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   </div>`
 
   function picker() {
+    $('.backendPicker').innerHTML = catalog.length ? backendPicker(catalog, backend) : ''
     const groups = [true, false].map((added) => {
       const items = choices.filter((p) => !!host?.linked?.includes(p.id) === added)
       if (!items.length) return ''
-      return `<optgroup label="${added ? 'In T3 Code' : 'Local checkouts'}">${items
+      return `<optgroup label="${added && !direct() ? 'In T3 Code' : 'Local checkouts'}">${items
         .map(
           (p) =>
             `<option value="${esc(p.id)}" ${p.id === current?.id ? 'selected' : ''}>${esc(p.name)}</option>`,
@@ -231,9 +238,14 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       ? crest(current.id, 21) +
         `<label>Project<select aria-label="Session project">${groups.join('')}</select></label>`
       : '<h3>No local checkouts</h3>'
-    $('.sessionHost').innerHTML = connected()
+    $('.sessionHost').innerHTML = direct()
+      ? connected() && current && host?.capabilities?.desktop
+        ? button('desktop', backend === 'claude' ? 'Open project in Claude Desktop' : 'Open project in Codex', 'small')
+        : ''
+      : connected()
       ? `<span>Local T3 Code</span>${link()}`
       : '<span>T3 Code</span>'
+    $('.sessionActions').classList.toggle('manual', manual())
     $('[data-session="new"]').disabled = !current || !linked()
   }
 
@@ -263,12 +275,14 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const scroll = box.scrollTop
     detail = result
     $('.threadHead').innerHTML = `<div><h3>${esc(t.title)}</h3>
-      <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}`
+      <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}
+      ${host.capabilities?.cancel && t.status === 'running' ? button('cancel', 'Stop agent') : ''}
+      ${backend === 'claude' && t.status !== 'running' && t.resumable ? button('resume', 'Continue in Claude Desktop') : ''}`
     box.innerHTML =
       result.messages
         .map(
           (m) =>
-            `<article><strong>${esc({ assistant: providerNames.get(t.provider) || t.provider || 'Agent', user: 'You', system: 'T3 Code' }[m.role])}</strong><p>${esc(m.text)}</p></article>`,
+            `<article><strong>${esc({ assistant: providerNames.get(t.provider) || t.provider || 'Agent', user: 'You', system: host.name }[m.role])}</strong><p>${esc(m.text)}</p></article>`,
         )
         .join('') || '<p>Waiting for the first message…</p>'
     if (result.error) box.innerHTML += `<p class="warning">${esc(result.error)}</p>`
@@ -296,7 +310,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       if (routed() && job.worktree === false && t.worktree)
         box.innerHTML += '<p class="warning">This worktree may not contain the changes in the surveyed checkout. Choose New session to work there.</p>'
       $('[data-session="send"]').textContent =
-        !t.waiting && t.status === 'running' ? 'Queue task' : 'Send task'
+        !direct() && !t.waiting && t.status === 'running' ? 'Queue task' : 'Send task'
     }
     box.scrollTop = bottom ? box.scrollHeight : scroll
     updateSend()
@@ -336,15 +350,20 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const task = handingOff()
     const mode = task && routed() ? job.mode : ''
     const subject = mode ? job.task : null
-    const previous = mode && mode !== 'review' && (deliveries.get(route())?.id || handoff.last(job.id))
+    const previous = !direct() && mode && mode !== 'review' && (deliveries.get(route())?.id || handoff.last(job.id))
     const crowd = fresh && mode === 'build' ? handoff.crowd() : 0
     form.innerHTML = `${task ? `<div class="handoff">
       ${mode && mode !== 'review' ? `<div class="modes" role="group" aria-label="What to ask for">${['build', 'scout'].map((id) => `<button type="button" data-session="mode" data-mode="${id}" aria-pressed="${id === mode}">${modes[id]}</button>`).join('')}</div>` : ''}
       <span>${mode ? `${fresh ? '' : 'Goes to the selected session. '}${modeHints[mode]}${mode !== 'review' ? ` <em>${esc(lanes[job.lane])} · ${esc(job.why)}</em>` : ''}` : fresh ? 'Start fresh or choose a session from the list' : 'Send this to the selected session'}</span>
-      ${previous ? `<span>Previously sent · ${link(previous)}</span>` : ''}
+      ${previous && link(previous) ? `<span>Previously sent · ${link(previous)}</span>` : ''}
       ${crowd ? `<span class="crowd">${crowd} sessions are waiting for you. Reviewing one first will finish more than starting another.</span>` : ''}
     </div>` : ''}${
-      fresh
+      fresh && direct()
+        ? `<div class="directOptions">
+          ${host.capabilities.model ? `<label>Model<input data-field="directModel" autocomplete="off" placeholder="CLI default" value="${esc(directModels.get(agentKey()) || '')}"></label>` : ''}
+          <div><strong>${esc(host.name)}</strong><small>${manual() ? 'No agent required' : 'Current checkout · ' + esc(current.branch || 'HEAD')}</small></div>
+        </div>`
+        : fresh
         ? `<div class="sessionOptions">
       <div>${select('provider', Object.keys(host.models), provider, hasDefault)}</div>
       <div class="modelPicker">${select('model', choices, model, hasDefault && !provider)}</div>
@@ -353,21 +372,22 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       <option value="root" ${saved.worktree === false ? 'selected' : ''}>Current checkout</option></select></label>
       </div>`
         : ''
-    }${fresh ? '<div class="skills"></div>' : ''}
+    }${fresh && !direct() ? '<div class="skills"></div>' : ''}
       <label class="sessionMessage">${task ? 'Task brief' : fresh ? 'Instructions' : 'Reply'}
         <textarea data-field="message" rows="${fresh ? 8 : task ? 6 : 3}" placeholder="${fresh ? 'What should the agent do?' : 'Send a follow-up…'}"></textarea>
       </label>
       <div class="sendLine"><span><kbd>⌘ / Ctrl + Enter</kbd> ${
         fresh
-          ? 'T3 permissions apply and may allow full access. Review the prompt before sending.'
-          : task
+          ? direct() ? esc(directNotice(backend, readOnly())) : 'T3 permissions apply and may allow full access. Review the prompt before sending.'
+          : direct() ? 'Uses the same mode and checkout. Wait for the agent to return before sending more.' : task
             ? 'Uses this agent and workspace. Busy sessions queue tasks. T3 may allow full access.'
             : 'T3 queues replies while busy. A reply can answer a pending question.'
       }</span>
-      ${button('send', fresh ? 'Start session' : task ? 'Send task' : 'Send reply', 'gold')}</div>`
-    if (fresh) $('[data-field="model"]').disabled = !$('[data-field="provider"]').value
+      ${direct() && !manual() && fresh ? button('copy', 'Copy brief') : ''}
+      ${button('send', manual() ? 'Copy brief' : fresh ? 'Start session' : task ? 'Send task' : 'Send reply', 'gold')}</div>`
+    if (fresh && !direct()) $('[data-field="model"]').disabled = !$('[data-field="provider"]').value
     $('textarea').value = saved.message || ''
-    skillLine = fresh
+    skillLine = fresh && !direct()
       ? mountSkills($('.skills'), {
           textarea: $('textarea'),
           ask: (provider) => request('skills', { project: current.id, provider }),
@@ -378,6 +398,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     skillLine?.sync(agentField('provider'), fields().worktree)
     form.oninput = (event) => {
       const field = event.target.dataset.field
+      if (field === 'directModel') directModels.set(agentKey(), event.target.value.trim())
       if (field === 'provider' || field === 'model') {
         const id = event.target.value
         $(`[data-custom="${field}"]`).hidden = id !== '@custom'
@@ -411,7 +432,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
 
   function fields() {
     const message = $('textarea').value
-    return selected
+    return selected || direct()
       ? { message }
       : {
           message,
@@ -427,18 +448,29 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const send = $('[data-session="send"]')
     if (!send) return
     const draft = fields()
-    const useDefault = !selected && host.defaults.includes(current.id) && !$('[data-field="provider"]').value
+    const useDefault = !direct() && !selected && host.defaults.includes(current.id) && !$('[data-field="provider"]').value
     const waiting = selected && handingOff() && detail?.thread.waiting
-    const error = waiting
+    const target = detail?.thread
+    const unavailable = selected && direct() && target && (
+      target.status === 'running' ? 'The agent is at work.'
+      : !target.resumable ? 'This session cannot take replies. Start a new session.'
+      : handingOff() && (routed() ? job.mode : 'build') !== target.mode ? 'Start a new session for a different mode.'
+      : ''
+    )
+    const error = unavailable || (waiting
       ? 'Resolve the pending question in T3 or choose another session.'
-      : draftError(draft, useDefault)
+      : draftError(draft, useDefault))
     const cleanup = $('[data-session="cleanup"]')
     if (cleanup) {
       cleanup.hidden = !!withoutSkills(draft.message).trim()
       $('[data-session="guidance"]').hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
     }
+    if (direct() && selected) {
+      $('.sessionMessage').hidden = !!target && !target.resumable && target.status !== 'running' && !handingOff()
+      $('.sendLine').hidden = $('.sessionMessage').hidden
+    }
     send.disabled = posting || !draft.message.trim() || !!error || (!!selected && !detail)
-    if (error) report(error, true)
+    if (error) report(error, error !== 'The agent is at work.')
     else if (send.title && $('.sessionNote').textContent === send.title) report('')
     send.title = error || '⌘ / Ctrl + Enter'
   }
@@ -453,8 +485,11 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const intro = (title, text, actions = '') => {
       box.innerHTML = `<div class="sessionIntro"><img src="art/compass.svg" alt=""><h2>${title}</h2><p>${text}</p>${actions}</div>`
     }
-    if (!host) return intro('Connecting', 'Looking for T3 Code on this computer…')
+    if (!host) return intro('Connecting', 'Looking for agents on this computer…')
     if (!connected()) {
+      if (direct()) return intro(esc(host.name || 'Unavailable agent'),
+        'Check the installation and restart Meridian, or choose Copy brief to use any app.')
+      if (host.state === 'unavailable') return intro('Agent unavailable', 'Check T3 or choose another destination.')
       if (host.state === 'missing')
         return intro(
           'Install T3 Code',
@@ -470,7 +505,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     if (!current)
       return intro(
         'No local checkouts',
-        'Rescan local projects in Settings or manage your sessions in T3 Code.',
+        'Rescan local projects in Settings.',
         link(),
       )
     if (!linked())
@@ -479,7 +514,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         `Add the local checkout <b>${esc(current.path)}</b> to T3 Code. You can review your instructions before starting an agent.`,
         button('add', icon('plus', 16) + 'Add project to T3', 'gold'),
       )
-    $('.threadList').innerHTML = '<p>Looking for sessions…</p>'
+    $('.threadList').innerHTML = manual() ? '<p>Review your brief, then paste it into the app of your choice.</p>' : '<p>Looking for sessions…</p>'
     if (selected) box.innerHTML = '<p>Loading session…</p>'
     else {
       $('.threadHead').innerHTML =
@@ -490,13 +525,13 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   }
 
   async function refresh() {
-    if (closed || reading || posting || !current || !linked()) return
+    if (manual() || closed || reading || posting || !current || !linked()) return
     const token = revision
     reading = true
     try {
       const result = await request(selected ? 'show' : 'list', {
         project: current.id,
-        thread: selected,
+        thread: selected, backend,
       })
       if (token !== revision) return
       list(result.threads)
@@ -525,6 +560,18 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   async function act(action, thread, mode) {
     if (posting) return
     report('')
+    if (action === 'copy' || (action === 'send' && manual())) {
+      const area = $('textarea')
+      if (!area.value.trim()) return report('Write a brief first.')
+      try {
+        await navigator.clipboard.writeText(area.value)
+        if (!closed) report('Brief copied. No session started.')
+      } catch {
+        area.select()
+        if (!closed) report('Use Copy to put the selected brief on the clipboard.')
+      }
+      return
+    }
     if (action === 'cleanup' || action === 'guidance') {
       if (selected) return
       const message = $('textarea')
@@ -551,7 +598,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     }
     if (action === 'aside' && actions) {
       handoff.aside(actions.envoy.id)
-      report('Session detached. The task stays open; the session stays in T3.')
+      report('Session detached. The task stays open.')
       return change()
     }
     if ((action === 'build' || action === 'second') && actions) {
@@ -573,8 +620,17 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const controls = root.querySelectorAll(':enabled')
     controls.forEach((el) => (el.disabled = true))
     try {
-      if (action === 'send') {
-        report('Sending to T3 Code…')
+      if (['cancel', 'desktop', 'resume'].includes(action)) {
+        if (!current) throw new Error('Choose a checkout first.')
+        const cancel = action === 'cancel'
+        await request(cancel ? 'cancel' : 'open', {
+          backend, project: current.id, thread: action === 'desktop' ? '' : selected,
+        })
+        if (closed) return
+        report(cancel ? 'Stopping agent…' : action === 'resume' ? 'Opened in Claude Desktop. Further work there is separate from this report.' : 'Project opened. No instructions sent.')
+        if (!cancel) return
+      } else if (action === 'send') {
+        report('Sending to ' + host.name + '…')
         const task = handingOff()
         const destination = selected
         const payload = fields()
@@ -588,7 +644,11 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           // The task lets the server recognize a repeat. A second try after a
           // start with no clear answer looks for that session before it begins.
           const start = id && !destination && { task: job.id, mode: job.mode, again: !!previous?.unsure }
-          result = await request(dispatch, { project: current.id, thread: destination, ...payload, ...start })
+          const options = direct() ? {
+            mode: task && routed() ? job.mode : 'build',
+            model: !destination && host.capabilities.model ? directModels.get(agentKey()) || '' : '',
+          } : {}
+          result = await request(dispatch, { backend, project: current.id, thread: destination, ...payload, ...options, ...start })
           if (!result.id) {
             deliveries.set(id, { unsure: true })
             throw Object.assign(new Error(result.unsure || 'T3 did not say whether it started.'), { unsure: true })
@@ -598,7 +658,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           throw error
         }
         if (id) deliveries.set(id, { id: result.id })
-        if (!destination) {
+        if (!destination && !direct()) {
           const { provider, model, effort } = payload
           keepAgent(agentKey(), { provider, model, effort })
           skillLine?.used(payload.skills)
@@ -623,19 +683,29 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           await request('add', { project: current.id })
         }
         if (action === 'launch') report('Starting T3 Code…')
-        host = await request(action === 'launch' ? 'launch' : 'status')
+        let warning = ''
+        if (!catalog.length || action === 'refresh') {
+          const response = await request('backends')
+          catalog = response.backends
+          warning = response.warning
+          backend = chooseBackend(catalog, backend || preferredBackend(), selected)
+        }
+        host = await connect(request, backend, choices, action === 'launch' ? 'launch' : 'status')
         if (closed) return
-        if (!project && !lastProject && host.linked?.length)
+        if (!direct() && !project && !lastProject && host.linked?.length)
           current = pick(...host.linked) || current
-        report('')
+        report(warning, !!warning)
       }
     } catch (err) {
       if (closed) return
-      if (!host) $('.conversation').textContent = 'Use Refresh sessions to try again.'
+      if (!host && catalog.length) {
+        host = { state: 'unavailable' }
+        render()
+      } else if (!host) $('.conversation').textContent = 'Use Refresh sessions to try again.'
       report(
         err.unsure
           ? err.message + ' Look in T3 first. If you start it again, Meridian searches for this session before it sends.'
-          : action === 'send' ? err.message + ' Check T3 before retrying.' : err.message,
+          : action === 'send' ? err.message + ' Check the session before retrying.' : err.message,
         true,
       )
       return
@@ -658,6 +728,17 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   }
   root.onchange = (event) => {
     event.stopPropagation()
+    if (event.target.matches('[data-backend]')) {
+      backend = event.target.value
+      rememberBackend(backend)
+      selected = lastThread = ''
+      if (current && direct()) {
+        const { message } = drafts.get(current.id, '')
+        if (message) drafts.save(current.id, '', { message: withoutSkills(message) })
+      }
+      host = undefined
+      return act('switch')
+    }
     if (event.target.matches('.projectPicker select')) {
       current = pick(event.target.value)
       selected = ''
@@ -667,9 +748,10 @@ export function openSessions(root, { projects, project, thread, suggested, draft
   }
   render()
   act('refresh')
+  let tick = 0
   const timer = setInterval(() => {
-    if (!document.hidden) refresh()
-  }, 15000)
+    if (!document.hidden && ((direct() && detail?.thread.status === 'running') || ++tick % 5 === 0)) refresh()
+  }, 3000)
   return () => {
     closed = true
     revision++
