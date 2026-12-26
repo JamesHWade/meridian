@@ -592,6 +592,14 @@ _CLAUSE_VER_RE = re.compile(
 )
 
 
+def _unwrap_spec(spec: str) -> str:
+    """Strip PEP 508 environment markers and optional outer parentheses."""
+    raw = spec.split(";", 1)[0].strip()
+    while len(raw) >= 2 and raw.startswith("(") and raw.endswith(")"):
+        raw = raw[1:-1].strip()
+    return raw
+
+
 def _extract_version_hint(spec: str) -> str:
     """Extract an order-independent lower/exact version hint from a constraint.
 
@@ -599,11 +607,7 @@ def _extract_version_hint(spec: str) -> str:
     reordering ``>=1.0.0,<2.0.0`` to ``<2.0.0,>=1.0.0`` produces the same hint.
     The raw ``spec`` is always preserved for full constraint evaluation.
     """
-    raw = spec.strip()
-    if not raw:
-        return ""
-    # Strip PEP 508 environment markers (e.g. "; python_version >= '3.11'").
-    raw = raw.split(";", 1)[0].strip()
+    raw = _unwrap_spec(spec)
     if not raw:
         return ""
     normalized = re.sub(r"(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+", r"\1", raw)
@@ -661,7 +665,7 @@ def detect_manifest_dependencies_checked(
         clean_repo = repo.strip().lower().removesuffix(".git")
         if not clean_name and not clean_repo:
             return
-        clean_spec = spec.strip()[:64]
+        clean_spec = _unwrap_spec(spec)[:64]
         ver_hint = _extract_version_hint(spec)
         key = (
             ecosystem,
@@ -731,6 +735,11 @@ def detect_manifest_dependencies_checked(
             for group_specs in opt.values():
                 if isinstance(group_specs, list):
                     specs.extend(s for s in group_specs if isinstance(s, str))
+        dep_groups = data.get("dependency-groups")
+        if isinstance(dep_groups, dict):
+            for group_specs in dep_groups.values():
+                if isinstance(group_specs, list):
+                    specs.extend(s for s in group_specs if isinstance(s, str))
         for item in specs:
             match = _PY_SPEC_RE.match(item)
             if match:
@@ -741,10 +750,15 @@ def detect_manifest_dependencies_checked(
             and isinstance(data["tool"].get("poetry"), dict)
             else {}
         )
-        for table in (
+        poetry_tables: list[Any] = [
             poetry.get("dependencies"),
             poetry.get("dev-dependencies"),
-        ):
+        ]
+        if isinstance(poetry.get("group"), dict):
+            for grp in poetry["group"].values():
+                if isinstance(grp, dict):
+                    poetry_tables.append(grp.get("dependencies"))
+        for table in poetry_tables:
             if not isinstance(table, dict):
                 continue
             for pkg, val in table.items():
@@ -763,7 +777,12 @@ def detect_manifest_dependencies_checked(
     data, bad = _read_manifest(root / "package.json", "json")
     unread = unread or bad
     if isinstance(data, dict):
-        for section in ("dependencies", "devDependencies", "peerDependencies"):
+        for section in (
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ):
             table = data.get(section)
             if not isinstance(table, dict):
                 continue

@@ -440,13 +440,21 @@ function clauseSatisfied(clause, upstream) {
   return null
 }
 
+function unwrapSpec(raw) {
+  if (typeof raw !== 'string') return ''
+  let clean = raw.split(';', 1)[0].trim()
+  while (clean.length >= 2 && clean.startsWith('(') && clean.endsWith(')')) {
+    clean = clean.slice(1, -1).trim()
+  }
+  return clean
+}
+
 // Whether a declared version constraint explicitly excludes the upstream version.
 export function specExcludes(declaredSpec, upstreamVersion) {
-  if (typeof declaredSpec !== 'string' || !declaredSpec.trim()) return false
+  const raw = unwrapSpec(declaredSpec)
+  if (!raw) return false
   const upstream = parseVersion(upstreamVersion)
   if (!upstream) return false
-  const raw = declaredSpec.split(';', 1)[0].trim()
-  if (!raw) return false
   const branches = raw.split('||').map((b) => b.trim()).filter(Boolean)
   let recognizedAny = false
   for (const branch of branches) {
@@ -480,8 +488,7 @@ export function specExcludes(declaredSpec, upstreamVersion) {
 }
 
 function specLowerHint(spec) {
-  if (typeof spec !== 'string' || !spec.trim()) return ''
-  const raw = spec.split(';', 1)[0].trim()
+  const raw = unwrapSpec(spec)
   if (!raw) return ''
   const normalized = raw.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
   let best = null

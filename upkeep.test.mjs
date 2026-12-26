@@ -757,6 +757,12 @@ test('resupply retains prerelease pins and evaluates all declared specs across m
   assert.equal(afterPartial.cleared.length, 0)
   assert.equal(game.gold, goldBefore)
 
+  // Parenthesized PEP 508 specs like "(==1.0.0)" must still count as drifting.
+  const parenSpec = [{ ...baseLine, declaredVersion: '', declaredSpec: '(==1.0.0)', declaredSpecs: ['(==1.0.0)'] }]
+  const afterParen = applySurvey(game, survey, projects, 'player', NOW + 2500, null, null, parenSpec, [])
+  assert.equal(afterParen.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+
   // Updating all sections to 2.0.0 clears and rewards cleanly.
   const fullUpdate = [{ ...baseLine, declaredVersion: '2.0.0', declaredSpec: '2.0.0', declaredSpecs: ['2.0.0'] }]
   const afterFull = applySurvey(game, survey, projects, 'player', NOW + 3000, null, null, fullUpdate, [])

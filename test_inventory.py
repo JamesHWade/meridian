@@ -747,3 +747,29 @@ def test_scan_preserves_multiple_section_constraints_on_same_dependency(tmp_path
     result = scan(tmp_path)
     edge = next(e for e in result["supplyLines"] if (e["from"], e["to"]) == ("js-lib", "js-app"))
     assert edge["declaredSpecs"] == ["2.0.0", "1.0.0"]
+
+
+def test_scan_handles_npm_optional_dependencies_and_parenthesized_pep508(tmp_path: Path) -> None:
+    lib = _git_project(tmp_path, "js-lib")
+    (lib / "package.json").write_text(
+        json.dumps({"name": "js-lib", "version": "2.0.0"}), encoding="utf-8"
+    )
+    app = _git_project(tmp_path, "js-app")
+    (app / "package.json").write_text(
+        json.dumps({"name": "js-app", "optionalDependencies": {"js-lib": "1.0.0"}}),
+        encoding="utf-8",
+    )
+    py_core = _git_project(tmp_path, "py-core")
+    (py_core / "pyproject.toml").write_text(
+        '[project]\nname = "py-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    py_app = _git_project(tmp_path, "py-app")
+    (py_app / "pyproject.toml").write_text(
+        '[project]\nname = "py-app"\ndependencies = ["py-core (==1.0.0)"]\n',
+        encoding="utf-8",
+    )
+    result = scan(tmp_path)
+    by_pair = {(e["from"], e["to"]): e for e in result["supplyLines"]}
+    assert by_pair["js-lib", "js-app"]["declaredSpecs"] == ["1.0.0"]
+    assert by_pair["py-core", "py-app"]["declaredVersion"] == "1.0.0"
+    assert by_pair["py-core", "py-app"]["declaredSpec"] == "==1.0.0"
