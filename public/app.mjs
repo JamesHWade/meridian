@@ -1286,6 +1286,19 @@ function drawCities() {
   })
 }
 
+// A siege lifts once, so an open page holds the last look until the map is back.
+function drawSieges() {
+  const layer = $('#siege')
+  if (!layer || dialog.open) return
+  const html = R.siegeLayer(game, posture, siegeDrawn)
+  if (html === layer.dataset.drawn) return
+  layer.innerHTML = html
+  // Drawing the map again mid-lift must not cut it short.
+  layer.dataset.drawn = html.replace(/<span class="siegeAura lifting".*?<\/span>/g, '')
+  for (const aura of layer.querySelectorAll('.lifting'))
+    aura.firstElementChild.addEventListener('animationend', () => aura.remove(), { once: true })
+}
+
 function renderWorld(remember = true) {
   renderTop()
   if (remember && !dialog.open) visits.remember(game)
@@ -1311,11 +1324,7 @@ function renderWorld(remember = true) {
     // A bank that has rolled in stays put when the map is drawn again.
     $('#mist').dataset.drawn = mist.replaceAll('rolling', '')
   }
-  const siegeHtml = R.siegeLayer(game, posture, siegeDrawn)
-  if ($('#siege') && siegeHtml !== $('#siege').dataset.drawn) {
-    $('#siege').innerHTML = siegeHtml
-    $('#siege').dataset.drawn = siegeHtml.replaceAll('lifting', '')
-  }
+  drawSieges()
   morphChildren($('#landmarks'), W.landmarks(game, region))
   const plan = taskList(),
     next = G.nextMove(game, tasks)
@@ -1797,7 +1806,10 @@ function show() {
     // The notice that opened a page may be gone. Keep the keyboard on the map.
     if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
     syncAudio()
-    if (!state.sea) drawCities()
+    if (!state.sea) {
+      drawCities()
+      drawSieges()
+    }
     visits.remember(game)
     fx.syncCounters($('#hud'))
     fx.flush((item) => {
