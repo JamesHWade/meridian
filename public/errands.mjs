@@ -516,14 +516,20 @@ export function supplyInconclusiveKeys(projectId, supplyLines = []) {
   const keys = new Set()
   if (!projectId || !Array.isArray(supplyLines)) return keys
   for (const line of supplyLines) {
-    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package || !line.upstreamVersion)
-      continue
+    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
     const specs =
       Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
         ? line.declaredSpecs
         : line.declaredSpec
           ? [line.declaredSpec]
           : []
+    const key = `${line.from}:${line.package.toLowerCase()}`
+    if (!line.upstreamVersion || !parseVersion(line.upstreamVersion)) {
+      const alwaysCurrent =
+        specs.length > 0 && specs.every((s) => ALWAYS_CURRENT_SPEC_RE.test(unwrapSpec(s)))
+      if (!alwaysCurrent && (specs.length || line.declaredVersion)) keys.add(key)
+      continue
+    }
     if (!specs.length) continue
     let anyDrifting = false
     let anyUnrecognized = false
@@ -536,7 +542,7 @@ export function supplyInconclusiveKeys(projectId, supplyLines = []) {
       }
       if (!res.recognized) anyUnrecognized = true
     }
-    if (!anyDrifting && anyUnrecognized) keys.add(`${line.from}:${line.package.toLowerCase()}`)
+    if (!anyDrifting && anyUnrecognized) keys.add(key)
   }
   return keys
 }

@@ -763,11 +763,13 @@ test('resupply retains prerelease pins and evaluates all declared specs across m
   assert.equal(afterParen.cleared.length, 0)
   assert.equal(game.gold, goldBefore)
 
-  // pnpm workspace:1.0.0 and unsupported protocol specs must NOT falsely clear Resupply.
+  // pnpm workspace:1.0.0, unsupported protocols, and unknown/dynamic upstream versions must NOT clear Resupply.
   const wsPin = [{ ...baseLine, declaredVersion: '1.0.0', declaredSpec: 'workspace:1.0.0', declaredSpecs: ['workspace:1.0.0'] }]
   assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2600, null, null, wsPin, []).cleared.length, 0)
   const catalogPin = [{ ...baseLine, declaredVersion: '', declaredSpec: 'catalog:default', declaredSpecs: ['catalog:default'] }]
   assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2700, null, null, catalogPin, []).cleared.length, 0)
+  const dynamicUpstream = [{ ...baseLine, upstreamVersion: '' }]
+  assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2800, null, null, dynamicUpstream, []).cleared.length, 0)
   assert.equal(game.gold, goldBefore)
 
   // Waiving a Resupply errand with supply context records the specific dependency key, not `true`.

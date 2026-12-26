@@ -791,7 +791,20 @@ def test_scan_detects_cargo_target_dependencies_and_pnpm_workspace_pins(tmp_path
     )
     js_app = _git_project(tmp_path, "js-app")
     (js_app / "package.json").write_text(
-        json.dumps({"name": "js-app", "dependencies": {"js-core": "workspace:1.0.0"}}),
+        json.dumps(
+            {
+                "name": "js-app",
+                "dependencies": {
+                    "js-core": "workspace:1.0.0",
+                    "core-alias": "npm:js-core@1.0.0",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    js_alias_only = _git_project(tmp_path, "js-alias-only")
+    (js_alias_only / "package.json").write_text(
+        json.dumps({"name": "js-alias-only", "dependencies": {"aliased": "npm:js-core@1.0.0"}}),
         encoding="utf-8",
     )
     result = scan(tmp_path)
@@ -799,3 +812,5 @@ def test_scan_detects_cargo_target_dependencies_and_pnpm_workspace_pins(tmp_path
     assert by_pair["rs-core", "rs-app"]["declaredSpecs"] == ["=1.0.0"]
     assert by_pair["js-core", "js-app"]["declaredVersion"] == "1.0.0"
     assert by_pair["js-core", "js-app"]["declaredSpec"] == "1.0.0"
+    assert by_pair["js-core", "js-alias-only"]["package"] == "js-core"
+    assert by_pair["js-core", "js-alias-only"]["declaredVersion"] == "1.0.0"

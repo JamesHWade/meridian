@@ -797,7 +797,16 @@ def detect_manifest_dependencies_checked(
                 continue
             for pkg, val in table.items():
                 if isinstance(pkg, str) and isinstance(val, str):
-                    add("npm", pkg, val, "package.json")
+                    target_pkg = pkg
+                    stripped = val.strip()
+                    if stripped.lower().startswith(("npm:", "jsr:")):
+                        rest = stripped.split(":", 1)[1].strip()
+                        at = rest.rfind("@")
+                        if at > 0:
+                            target_pkg = rest[:at].strip() or pkg
+                        elif rest:
+                            target_pkg = rest
+                    add("npm", target_pkg, val, "package.json")
 
     # Rust Cargo.toml
     data, bad = _read_manifest(root / "Cargo.toml", "toml")
