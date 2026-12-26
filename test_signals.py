@@ -790,3 +790,72 @@ def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None
         (11, False),
         (12, True),
     ]
+
+
+def test_read_further_paginates_duties_and_preserves_previous_on_pagination_failure() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    stale = signals._now_iso(now - 30 * 86400)
+    first_page = {
+        "openPrs": {
+            "totalCount": 25,
+            "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            "nodes": [
+                {
+                    "number": 1,
+                    "title": "Old stale PR",
+                    "url": "https://github.com/org/shared/pull/1",
+                    "updatedAt": stale,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "",
+                    "author": {"login": "other"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": []},
+                }
+            ],
+        },
+        "openIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": False}, "nodes": []},
+        "releases": {"totalCount": 0, "nodes": []},
+    }
+    second_page = {
+        "data": {
+            "repository": {
+                "page": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                    "nodes": [
+                        {
+                            "number": 25,
+                            "title": "Later-page review request",
+                            "url": "https://github.com/org/shared/pull/25",
+                            "updatedAt": recent,
+                            "mergeable": "MERGEABLE",
+                            "isDraft": False,
+                            "reviewDecision": "REVIEW_REQUIRED",
+                            "author": {"login": "teammate"},
+                            "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                            "comments": {"nodes": []},
+                        }
+                    ],
+                }
+            }
+        }
+    }
+
+    class Resp:
+        stdout = json.dumps(second_page)
+
+    parsed = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    assert parsed["reviewDuties"] == []
+    signals._read_further(parsed, first_page, "org/shared", "me", {}, lambda q, v: Resp(), now)
+    assert [p["number"] for p in parsed["reviewDuties"]] == [25]
+
+    # When pagination fails, prior duties are preserved rather than falsely cleared.
+    def fail_gh(q, v):
+        raise OSError("offline")
+
+    parsed_fail = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    prev = {"reviewDuties": [{"number": 99, "title": "Prior duty"}]}
+    signals._read_further(parsed_fail, first_page, "org/shared", "me", prev, fail_gh, now)
+    assert parsed_fail["reviewDuties"] == prev["reviewDuties"]
+    assert "reviewDuties" in parsed_fail["unread"]

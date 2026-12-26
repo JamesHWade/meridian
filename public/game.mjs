@@ -20,6 +20,23 @@ export const numeral = (n) => numerals[n] || String(n)
 
 export function catalog(inventory, game, now = Date.now()) {
   const projects = new Map([...inventory.projects, ...game.custom].map((p) => [p.id, p]))
+  const clonedRepos = new Set(
+    [...projects.values()].map((p) => p.repo?.toLowerCase()).filter(Boolean),
+  )
+  for (const wp of inventory.portfolio?.watchports || []) {
+    const repo = typeof wp?.repo === 'string' ? wp.repo.toLowerCase() : ''
+    if (!repo || clonedRepos.has(repo)) continue
+    const id = 'watchport:' + repo
+    if (!projects.has(id)) {
+      projects.set(id, {
+        id,
+        name: wp.name || repo.split('/').at(-1),
+        repo,
+        group: 'Foreign',
+        watchport: true,
+      })
+    }
+  }
   const source = new Map(inventory.tasks.map((t) => [t.id, t]))
   const tasks = new Map()
   const closed = new Set(inventory.closed?.map((t) => t.id))

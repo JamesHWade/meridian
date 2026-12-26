@@ -554,6 +554,27 @@ def _next_page(run_gh, repo: str, source: str, cursor: str) -> Mapping[str, Any]
     return page if isinstance(page, Mapping) and isinstance(page.get("nodes"), list) else None
 
 
+_GITHUB_DUTY_FIELDS = {
+    "openPrs": ("stalePrs", "reviewDuties", "ownPrFeedback", "waitingAtCourt"),
+    "openIssues": ("staleIssues", "assignedDuties"),
+}
+_MERGEABLE_SENSITIVE = frozenset({"stalePrs", "ownPrFeedback", "waitingAtCourt"})
+
+
+def _merge_numbered(existing: list[dict[str, Any]], incoming: list[dict[str, Any]], limit: int = 12) -> list[dict[str, Any]]:
+    seen = {item.get("number") for item in existing}
+    merged = list(existing)
+    for item in incoming:
+        num = item.get("number")
+        if num in seen:
+            continue
+        seen.add(num)
+        merged.append(item)
+        if len(merged) >= limit:
+            break
+    return merged
+
+
 def _read_further(
     parsed: dict[str, Any],
     repo_data: Mapping[str, Any],
@@ -563,23 +584,25 @@ def _read_further(
     run_gh,
     now: float,
 ) -> None:
-    """Only report no stale pull requests or issues once the whole list was read."""
+    """Paginate PRs and issues before treating missing stale items or duties as resolved."""
 
-    for source, (_, _, _, finding) in _GITHUB_LISTS.items():
+    for source, (_, _, _, _primary) in _GITHUB_LISTS.items():
         page = repo_data.get(source)
         if not isinstance(page, Mapping):
             continue  # _keep_unread handles a list GitHub did not return.
-        settled = True
+        fields = _GITHUB_DUTY_FIELDS[source]
+        pages_complete = True
+        mergeable_unknown = False
         for turn in range(MAX_GITHUB_PAGES):
-            if parsed[finding]:
-                break
             nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
             # GitHub works out conflicts in the background and says UNKNOWN until then.
-            settled = settled and not any(node.get("mergeable") == "UNKNOWN" for node in nodes)
+            if any(node.get("mergeable") == "UNKNOWN" for node in nodes):
+                mergeable_unknown = True
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 break
-            # Issues come oldest first, so none after a young one can be stale.
+            # Issues come oldest first, so once createdAt is younger than UNANSWERED_ISSUE_DAYS
+            # neither staleIssues nor assignedDuties can match on later pages.
             newest = _parse_iso(nodes[-1].get("createdAt")) if source == "openIssues" and nodes else 0
             if newest and (now - newest) / 86400 < min(UNANSWERED_ISSUE_DAYS, STALE_BUG_DAYS):
                 break
@@ -587,13 +610,25 @@ def _read_further(
             if turn + 1 < MAX_GITHUB_PAGES:
                 more = _next_page(run_gh, repo, source, str(info.get("endCursor") or ""))
             if more is None:
-                settled = False
+                pages_complete = False
                 break
             page = more
-            parsed[finding] = _parse_github_repo({source: page}, repo, viewer, now)[finding]
-        if not parsed[finding] and not settled:
-            parsed.setdefault("unread", []).append(finding)
-            parsed[finding] = previous.get(finding)
+            chunk = _parse_github_repo({source: page}, repo, viewer, now)
+            for field in fields:
+                parsed[field] = _merge_numbered(parsed.get(field) or [], chunk.get(field) or [])
+
+        for field in fields:
+            settled = pages_complete and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
+            if settled:
+                continue
+            empty = (
+                not any(pr.get("needsReply") for pr in (parsed.get(field) or []))
+                if field == "waitingAtCourt"
+                else not parsed.get(field)
+            )
+            if empty:
+                parsed.setdefault("unread", []).append(field)
+                parsed[field] = previous.get(field)
 
 
 def fetch_github_signals(

@@ -124,8 +124,30 @@ function reading(p, city, owner, now, game = null, portfolio = null) {
   return { stance, owned, guest, at, active: stance !== 'foreign' }
 }
 
+function withWatchports(projects, portfolio) {
+  if (!portfolio?.watchports?.length) return projects
+  const expanded = new Map(projects)
+  const cloned = new Set([...expanded.values()].map((p) => p?.repo?.toLowerCase()).filter(Boolean))
+  for (const wp of portfolio.watchports) {
+    const repo = typeof wp?.repo === 'string' ? wp.repo.toLowerCase() : ''
+    if (!repo || cloned.has(repo)) continue
+    const id = 'watchport:' + repo
+    if (!expanded.has(id)) {
+      expanded.set(id, {
+        id,
+        name: wp.name || repo.split('/').at(-1),
+        repo,
+        group: 'Foreign',
+        watchport: true,
+      })
+    }
+  }
+  return expanded
+}
+
 export function lights(game, survey, projects, viewer, now = Date.now(), portfolio = null) {
-  const owner = household(projects, viewer)
+  const catalogProjects = withWatchports(projects, portfolio)
+  const owner = household(catalogProjects, viewer)
   const visits = new Map()
   for (const e of G.earned(game)) {
     // Pulling other people's commits is not a visit.
@@ -133,7 +155,7 @@ export function lights(game, survey, projects, viewer, now = Date.now(), portfol
     visits.set(e.project, Math.max(visits.get(e.project) || 0, e.time || 0))
   }
   const result = new Map()
-  for (const p of projects.values()) {
+  for (const p of catalogProjects.values()) {
     const city = survey?.cities[p.id]
     const { stance, owned, guest, at, active } = reading(p, city, owner, now, game, portfolio)
     const rhythm = game.rhythms?.[p.id] || (active ? 'monthly' : 'resting')
@@ -617,16 +639,17 @@ export function applySurvey(
   supplyLines = null,
   supplyUnread = null,
 ) {
+  const allProjects = withWatchports(projects, portfolio)
   const posted = [],
     cleared = []
   let changed = false
   const errands = (game.errands ||= {})
   const waived = (game.waived ||= {})
   const pinned = new Set(game.pins.flat().filter(Boolean))
-  const owner = household(projects, viewer)
-  const allLights = lights(game, survey, projects, owner, now, portfolio)
+  const owner = household(allProjects, viewer)
+  const allLights = lights(game, survey, allProjects, owner, now, portfolio)
   const foreignIds = new Set(
-    [...projects.keys()].filter((id) => allLights.get(id)?.stance === 'foreign'),
+    [...allProjects.keys()].filter((id) => allLights.get(id)?.stance === 'foreign'),
   )
   const drop = (id) => {
     dropErrand(game, id)
@@ -640,7 +663,7 @@ export function applySurvey(
   const orderedKinds = [...Object.keys(kinds).filter((k) => k !== 'quiet'), 'quiet']
   const targets = new Set([...pinned, ...foreignIds])
   for (const project of targets) {
-    if (!projects.has(project)) continue
+    if (!allProjects.has(project)) continue
     const isPinned = pinned.has(project)
     const city = survey ? survey.cities?.[project] : { error: 'Not surveyed yet' }
     const signal = signals?.cities?.[project]
@@ -652,7 +675,7 @@ export function applySurvey(
       const e = errands[id]
       if (!hasSource(kind, city, signal, supplyLines, { project, supplyUnread, errand: e, keptList: waived[id] }))
         continue
-      const light = lights(game, survey, new Map([[project, projects.get(project)]]), owner, now, portfolio).get(project)
+      const light = lights(game, survey, new Map([[project, allProjects.get(project)]]), owner, now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
       // Allied repos surface personal collaboration duties; foreign ports wake only on envoy_reply.
       const maintainerAlert = light.stance !== 'sovereign' && (REMOTE_KINDS.has(kind) || kind === 'secret' || kind === 'resupply')
@@ -782,9 +805,10 @@ export function errandCheck(
       error: err,
     }
   }
-  const project = projects.get(e.project)
-  const owner = household(projects, viewer)
-  const allLights = lights(game, survey, projects, owner, now, portfolio)
+  const allProjects = withWatchports(projects, portfolio)
+  const project = allProjects.get(e.project)
+  const owner = household(allProjects, viewer)
+  const allLights = lights(game, survey, allProjects, owner, now, portfolio)
   const light = project ? allLights.get(e.project) : null
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const kept = keptOf(game, id)

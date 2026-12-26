@@ -99,4 +99,14 @@ test('foreign repos and watchports stay off home slots and progress through Emba
   assert.equal(extPort.fork.behind, 4)
   assert.equal(wp.watchport, true)
   assert.equal(wp.latestRelease.tag, 'v3.2.0')
+
+  // Clone-less watchports also post and clear envoy_reply errands when maintainers reply.
+  signals.cities['watchport:org/lighthouse'].github.waitingAtCourt = [
+    { number: 7, title: 'Upstream fix', url: 'https://github.com/org/lighthouse/pull/7', days: 1, needsReply: true },
+  ]
+  const wpPosted = applySurvey(game, survey, projects, 'me', NOW + 4000, signals, inventory.portfolio)
+  assert.deepEqual(wpPosted.posted, ['errand:watchport:org/lighthouse/envoy_reply'])
+  signals.cities['watchport:org/lighthouse'].github.waitingAtCourt[0].needsReply = false
+  const wpCleared = applySurvey(game, survey, projects, 'me', NOW + 5000, signals, inventory.portfolio)
+  assert.equal(wpCleared.cleared.length, 1)
 })
