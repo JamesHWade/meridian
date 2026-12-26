@@ -90,7 +90,12 @@ codex mcp add meridian -- "$(command -v node)" "$PWD/integrations/meridian-mcp.m
 ```
 
 For a client that takes JSON, merge the entry into its local MCP settings.
-Use absolute paths for both files. Restart the client and check its tool list.
+To try Claude Code in just one project, use the JSON below in that project's
+`.mcp.json` instead of registering a user-wide server. Keep machine-specific
+paths out of Git. Use absolute paths for both files, approve the local
+server for that project and open a fresh session. Check the tool list
+before sending a prompt. The bridge can still see the whole running game,
+even when only one project has the tool installed.
 
 ```json
 {
@@ -120,7 +125,12 @@ most work? Let me read the brief first.”**
 
 Clients supporting [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
 can display the [interactive board](quests.html) when calling `list_quests`.
-Filter by Build, Scout or Yours and select a quest to read the brief.
+Filter by Build, Scout or Yours. Select a quest to see why it belongs in
+that lane and how many checks are complete. **Preview brief** appears when
+the host offers tool calls. To edit the draft, use **Open draft in Meridian**
+or copy the local link into a browser on the computer running the game.
+The link identifies the project and task. Meridian checks availability
+and builds a fresh draft without assigning work or sending a message.
 Other clients get the same list as structured data and text.
 
 If the game has no GitHub viewer, MCP drafts for projects with a remote
@@ -141,7 +151,8 @@ off if you only need the board. Require approval for these tools in your
 client if you want to review every claim and report.
 
 1. Read the brief and agree on its scope. Call `claim_task` with the task ID
-   and mode (`scout` or `build`). Keep the returned claim and project IDs.
+   and mode (`scout` or `build`). The claim includes the current draft,
+   since assigned quests leave the board. Keep the claim and project IDs.
 2. Do the work in that conversation using the desktop app's own controls.
 3. Call `submit_report` with the project ID, claim ID and final report.
    For a scout, end with **Finish line** followed by Markdown checklist items.

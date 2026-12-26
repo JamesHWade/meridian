@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from desktop_inbox import desktop_claim
 from server import MeridianRequestHandler, MeridianServer
 
 
@@ -307,7 +308,11 @@ def test_desktop_claim_is_scoped_and_only_returns_a_report(running_server):
         p["path"] = p["id"]
     task = {"source": "manual", "project": "alpha", "title": "A question"}
     game = {
-        "copies": {"one": task, "other": task},
+        "copies": {
+            "one": task,
+            "other": task,
+            "merging": {**task, "awaiting": "feature"},
+        },
         "changes": {"other": {"status": "blocked"}},
         "gold": 92,
     }
@@ -330,6 +335,7 @@ def test_desktop_claim_is_scoped_and_only_returns_a_report(running_server):
         {"project": "local"},
         {"task": "absent"},
         {"task": "other"},
+        {"task": "merging"},
     ):
         assert post("claim", **{**claim, **bad})[0] == 400
     code, result = post("claim", **claim)
@@ -349,3 +355,43 @@ def test_desktop_claim_is_scoped_and_only_returns_a_report(running_server):
     items = [{"thread": thread, "project": "alpha"}]
     assert post("states", threads=items)[1]["threads"][thread]["status"] == "completed"
     assert server.state.load_save() == {"game": game, "version": 1}
+
+
+def test_desktop_claim_resolves_prerequisites_and_clearance_like_the_board():
+    body = {"task": "next", "project": "alpha", "version": 1}
+    task = {
+        "id": "next",
+        "source": "local",
+        "project": "alpha",
+        "status": "blocked",
+        "title": "Second",
+        "blockedBy": ["first"],
+    }
+    inventory = {"tasks": [task, {"id": "first", "status": "todo"}]}
+    changes = {"first": {"status": "done"}}
+    save = {"version": 1, "game": {"changes": changes}}
+    assert desktop_claim(body, inventory, save)["title"] == "Second"
+    changes["next"] = {"status": "blocked"}
+    with pytest.raises(ValueError):
+        desktop_claim(body, inventory, save)
+    task["status"] = "todo"
+    changes.clear()
+    with pytest.raises(ValueError):
+        desktop_claim(body, inventory, save)
+    task.update(blockedBy=[], requires="Review", sourceBlocked=True)
+    with pytest.raises(ValueError):
+        desktop_claim(body, inventory, save)
+    changes["next"] = {"clearance": "Review · Source marked blocked"}
+    assert desktop_claim(body, inventory, save)["title"] == "Second"
+    changes["next"]["dependency"] = "first"
+    with pytest.raises(ValueError):
+        desktop_claim(body, inventory, save)
+
+    # Saved tickets closed upstream count unless the player reopened them.
+    inventory["tasks"].pop()
+    inventory["closed"] = [{"id": "first"}]
+    save["game"]["copies"] = {"first": {"source": "github", "status": "todo"}}
+    assert desktop_claim(body, inventory, save)["title"] == "Second"
+    changes["first"] = {"status": "todo"}
+    with pytest.raises(ValueError):
+        desktop_claim(body, inventory, save)

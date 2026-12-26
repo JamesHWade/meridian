@@ -16,6 +16,78 @@ else:
     from t3_projects import checkout
 
 
+def _blocked(row, source, sources, inventory, game):
+    """Mirror catalog() and externalGate() in public/game.mjs at claim time."""
+    dependencies = list(row.get("blockedBy") or [])
+    if row.get("dependency"):
+        dependencies.append(row["dependency"])
+    gates = [row.get("requires")]
+    for key in dependencies:
+        dep = sources.get(key) or game.get("errands", {}).get(key)
+        copy = game.get("copies", {}).get(key)
+        if not dep and not copy:
+            gates.append(key.removeprefix("gh:"))
+            continue
+        status = game.get("changes", {}).get(key, {}).get("status")
+        if (
+            not dep
+            and copy.get("source") != "manual"
+            and status != "todo"
+            and any(item["id"] == key for item in inventory.get("closed", []))
+        ):
+            continue
+        prerequisite = dep or copy
+        if status is None:
+            status = "done" if prerequisite.get("done") else prerequisite.get("status")
+        if status != "done":
+            return True
+    # A raw blocked status can mean just the prerequisites above. Only
+    # an independent source block needs the player's explicit clearance.
+    source_lock = source.get("sourceBlocked")
+    if source_lock is None:
+        source_lock = (
+            source.get("status") == "blocked"
+            and not source.get("blockedBy")
+            and not source.get("requires")
+        )
+    if source_lock and row.get("source") != "manual":
+        gates.append("Source marked blocked")
+    gate = " · ".join(filter(None, gates))
+    return bool(gate and row.get("clearance") != gate)
+
+
+def desktop_claim(body, inventory_data, save):
+    """Reject stale or already assigned work before adding anything to the inbox."""
+    task = body.get("task")
+    if not isinstance(task, str) or not task or body.get("version") != save["version"]:
+        raise ValueError("Read the current quest board before claiming.")
+    game = save["game"] or {}
+    sources = {row["id"]: row for row in inventory_data["tasks"]}
+    source = sources.get(task) or game.get("errands", {}).get(task)
+    if not source:
+        source = game.get("copies", {}).get(task, {})
+        if source.get("source") != "manual":
+            raise ValueError("This quest is no longer in the inventory.")
+    edits = game.get("changes", {}).get(task, {})
+    row = {**source, **edits}
+    if (
+        row.get("project") != body.get("project")
+        or row.get("status") == "done"
+        or edits.get("status") == "blocked"
+        or (row.get("source") == "manual" and row.get("status") == "blocked")
+        or row.get("done")
+        or row.get("archived")
+        or row.get("awaiting")
+        or row.get("missing")
+        or row.get("role") in ("needs-info", "ready-for-human")
+        or row.get("kind") in ("secret", "issues", "prs", "beacon")
+        or task in game.get("envoys", {})
+        or _blocked(row, source, sources, inventory_data, game)
+    ):
+        raise ValueError("This task is unavailable or already has an agent.")
+    return {**body, "title": row.get("title") or "Project errand"}
+
+
 class DesktopInbox:
     def __init__(self, root, starts):
         self.root = root

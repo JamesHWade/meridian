@@ -34,6 +34,7 @@ if __package__:
         survey,
         tailnet,
     )
+    from .desktop_inbox import desktop_claim
 else:
     import activity
     import correspondents
@@ -45,6 +46,7 @@ else:
     import signals
     import survey
     import tailnet
+    from desktop_inbox import desktop_claim
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7842
@@ -62,33 +64,6 @@ def _now() -> str:
         .isoformat()
         .replace("+00:00", "Z")
     )
-
-
-def desktop_claim(body, inventory_data, save):
-    """Reject stale or already assigned work before adding anything to the inbox."""
-    task = body.get("task")
-    if not isinstance(task, str) or not task or body.get("version") != save["version"]:
-        raise ValueError("Read the current quest board before claiming.")
-    game = save["game"] or {}
-    source = next((t for t in inventory_data["tasks"] if t["id"] == task), None)
-    if not source:
-        source = game.get("copies", {}).get(task, {})
-        if source.get("source") != "manual":
-            source = game.get("errands", {}).get(task, {})
-    row = {**source, **game.get("changes", {}).get(task, {})}
-    if (
-        not source
-        or row.get("project") != body.get("project")
-        or row.get("status") in ("done", "blocked")
-        or row.get("done")
-        or row.get("archived")
-        or row.get("missing")
-        or row.get("role") in ("needs-info", "ready-for-human")
-        or row.get("kind") in ("secret", "issues", "prs", "beacon")
-        or task in game.get("envoys", {})
-    ):
-        raise ValueError("This task is unavailable or already has an agent.")
-    return {**body, "title": row.get("title") or "Project errand"}
 
 
 class MeridianState:

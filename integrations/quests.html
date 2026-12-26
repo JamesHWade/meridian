@@ -27,7 +27,15 @@
   .quest b[data-kind=self] { color:#d9caff }
   #rows { max-height:370px; overflow:auto }
   #rows p { margin:14px 18px }
-  pre { margin:0; background:#081a28; font:13px/1.55 system-ui; white-space:pre-wrap; overflow-wrap:anywhere; padding:16px 20px; color:#d4e3e6 }
+  .details { padding:14px 18px; background:#081a28; border-left:3px solid #a0e5cd }
+  #rows .details p { margin:0 0 9px; overflow-wrap:anywhere }
+  .details button { border:1px solid #699594; border-radius:7px; padding:6px 10px; font-size:13px; margin:0 6px 8px 0 }
+  .details button:first-of-type { background:#a0e5cd; color:#102332; font-weight:600 }
+  .details button:disabled { opacity:.65 }
+  .details label { display:block; font-size:12px; color:#c1d6dd }
+  .details input { display:block; width:100%; font:12px/1.6 monospace; color:#ffda90; background:none; border:0; padding:2px 0 }
+  pre:empty { display:none }
+  pre { margin:10px 0 0; font:13px/1.55 system-ui; white-space:pre-wrap; overflow-wrap:anywhere; color:#d4e3e6 }
   footer { padding:10px 18px; border-top:1px solid #ffffff1f; font-size:12px; color:#bfd3dc }
 </style>
 <main>
@@ -41,16 +49,68 @@
   </header>
   <nav aria-label="Filter quests"></nav>
   <div id="rows"><p>Waiting for your realm…</p></div>
-  <footer>Select a quest to read its brief. Opening it starts no work.</footer>
+  <footer>Select a quest to review its next step. Opening a draft starts no work.</footer>
 </main>
 <script>
   const post = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
   const rows = document.querySelector('#rows')
   const labels = { all: 'All', send: 'Build', scout: 'Scout', self: 'Yours' }
-  let page, ticket = 1, pending, filter = 'all'
+  let page, ticket = 1, pending, filter = 'all', capabilities = {}
   const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text })
-  function draw() {
+  function unpack(result) {
+    if (result?.isError) return
+    if (result?.structuredContent) return result.structuredContent
+    try {
+      return JSON.parse(result?.content?.find(c => c.type === 'text')?.text)
+    } catch {
+      return
+    }
+  }
+  function clearPreview() {
+    if (pending) clearTimeout(pending.timer)
     pending = null
+  }
+  function details(quest) {
+    const box = element('section', '')
+    box.className = 'details'
+    const progress = quest.checks ? ` · ${quest.done || 0} of ${quest.checks} checks complete` : ''
+    box.append(element('p', (quest.why || labels[quest.lane]) + progress))
+    // Only this bridge's loopback origin can be opened. Task data can
+    // supply identifiers in the fragment, never a URL or a prompt.
+    const url = 'http://127.0.0.1:7842/#brief/' + encodeURIComponent(quest.project) + '/' + encodeURIComponent(quest.id)
+    const label = element('label', 'Copy this link to edit the draft in Meridian')
+    const link = element('input', '')
+    link.readOnly = true
+    link.value = url
+    link.onfocus = link.onclick = () => link.select()
+    label.append(link)
+    if (capabilities.openLinks) {
+      const open = element('button', 'Open draft in Meridian ↗')
+      open.onclick = () => post({ id: ++ticket, method: 'ui/open-link', params: { url } })
+      box.append(open)
+    }
+    const preview = element('pre', '')
+    preview.setAttribute('role', 'status')
+    if (capabilities.serverTools) {
+      const read = element('button', 'Preview brief')
+      read.onclick = () => {
+        read.disabled = true
+        preview.textContent = 'Reading the brief…'
+        const finish = result => {
+          preview.textContent = unpack(result)?.draft || 'Preview unavailable. Use the local draft link above.'
+          read.disabled = false
+          clearPreview()
+        }
+        pending = { id: ++ticket, finish, timer: setTimeout(finish, 10000) }
+        post({ id: ticket, method: 'tools/call', params: { name: 'get_brief', arguments: { task: quest.id } } })
+      }
+      box.append(read)
+    }
+    box.append(label, preview)
+    return box
+  }
+  function draw() {
+    clearPreview()
     const nav = document.querySelector('nav')
     nav.replaceChildren()
     rows.replaceChildren()
@@ -66,7 +126,7 @@
       const button = element('button', '')
       button.className = 'quest'
       const title = element('span', quest.title)
-      title.append(element('small', [quest.project, quest.planned && 'This turn', quest.checks && quest.checks + ' checks'].filter(Boolean).join(' · ')))
+      title.append(element('small', [quest.project, quest.planned && 'This turn', quest.checks && quest.checks + (quest.checks === 1 ? ' check' : ' checks')].filter(Boolean).join(' · ')))
       const lane = element('b', labels[quest.lane])
       lane.dataset.kind = quest.lane
       button.append(lane, title, element('span', '›'))
@@ -74,15 +134,12 @@
       button.setAttribute('aria-expanded', false)
       button.onclick = () => {
         const expanded = button.getAttribute('aria-expanded') === 'true'
-        rows.querySelectorAll('pre').forEach(el => el.remove())
-        rows.querySelectorAll('button').forEach(el => el.setAttribute('aria-expanded', false))
-        pending = null
+        clearPreview()
+        rows.querySelector('.details')?.remove()
+        rows.querySelectorAll('.quest').forEach(el => el.setAttribute('aria-expanded', false))
         if (expanded) return
         button.setAttribute('aria-expanded', true)
-        const detail = element('pre', 'Reading the brief…')
-        button.after(detail)
-        pending = { id: ++ticket, detail }
-        post({ id: ticket, method: 'tools/call', params: { name: 'get_brief', arguments: { task: quest.id } } })
+        button.after(details(quest))
       }
       rows.append(button)
     }
@@ -90,16 +147,22 @@
   }
   addEventListener('message', ({ source, data }) => {
     if (source !== parent || data?.jsonrpc !== '2.0') return
-    if (data.id === 1 && data.result) post({ method: 'ui/notifications/initialized', params: {} })
-    if (data.method === 'ui/notifications/tool-result' && data.params?.structuredContent?.quests) {
-      page = data.params.structuredContent
-      draw()
+    if (data.id === 1 && data.result) {
+      capabilities = data.result.hostCapabilities || {}
+      post({ method: 'ui/notifications/initialized', params: {} })
     }
-    if (pending && data.id === pending.id) {
-      pending.detail.textContent = data.result?.structuredContent?.draft || 'Ask your agent for the latest brief.'
-      pending = null
+    if (data.method === 'ui/notifications/tool-result') {
+      const result = unpack(data.params)
+      if (Array.isArray(result?.quests)) {
+        page = result
+        draw()
+      } else rows.textContent = 'No board received. Check that Meridian is running and list quests again.'
     }
-    if (data.method === 'ui/resource-teardown') post({ id: data.id, result: {} })
+    if (pending && data.id === pending.id && !data.method) pending.finish(data.result)
+    if (data.method === 'ui/resource-teardown') {
+      clearPreview()
+      post({ id: data.id, result: {} })
+    }
   })
   new ResizeObserver(() => post({ method: 'ui/notifications/size-changed', params: { height: document.body.scrollHeight } })).observe(document.body)
   post({ id: 1, method: 'ui/initialize', params: {

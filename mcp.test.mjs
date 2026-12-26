@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { linkedBrief } from './public/sessions.mjs'
 import { bridge, localApi } from './integrations/meridian-mcp.mjs'
 
 const rpc = (method, params) => ({ jsonrpc: '2.0', method, id: 1, params })
 
-function fixture(claims = false) {
+function fixture(claims = false, port) {
   const task = { id: 'open', project: 'p', title: 'Build a jetty', status: 'todo', source: 'manual',
     memo: 'private', checklist: [{ text: 'Run the tests' }] }
   const inventory = {
@@ -25,7 +26,7 @@ function fixture(claims = false) {
     sent.push(body)
     return { id: 'local/desktop/test' }
   }
-  const handle = bridge(api, { claims })
+  const handle = bridge(api, { claims, port })
   return { handle, sent, call: (name, args) => handle(rpc('tools/call', { name, arguments: args })) }
 }
 
@@ -37,6 +38,9 @@ test('read-only tools use the catalog, preserve privacy and never assign work', 
   assert.equal((await call('get_realm')).result.structuredContent.gold, 47)
   const { quests } = (await call('list_quests')).result.structuredContent
   assert.deepEqual(quests.map((q) => q.id), ['open', 'manual'])
+  assert.equal(quests[0].why, 'Has a finish line')
+  assert.equal(quests[0].done, 0)
+  assert.doesNotMatch(JSON.stringify(quests), /Run the tests|private|secret.txt/)
   const city = (await call('get_city', { project: 'p' })).result.structuredContent
   assert.equal(city.available, 2)
   const { draft } = (await call('get_brief', { task: 'open' })).result.structuredContent
@@ -58,7 +62,9 @@ test('claims and reports only use explicit inbox operations', async () => {
   const { call, sent } = fixture(true)
   assert.equal((await call('claim_task', { task: 'manual', mode: 'build' })).result.isError, true)
   assert.equal((await call('claim_task', { task: 'open', mode: 'execute' })).error.code, -32602)
-  const { claim } = (await call('claim_task', { task: 'open', mode: 'scout' })).result.structuredContent
+  const { claim, draft } = (await call('claim_task', { task: 'open', mode: 'scout' })).result.structuredContent
+  assert.match(draft, /Build a jetty/)
+  assert.doesNotMatch(draft, /private/)
   await call('submit_report', { project: 'p', claim, report: 'A result' })
   assert.deepEqual(sent, [
     { backend: 'desktop', action: 'claim', project: 'p', task: 'open', mode: 'scout', version: 4 },
@@ -67,14 +73,17 @@ test('claims and reports only use explicit inbox operations', async () => {
 })
 
 test('the board is the only resource and the bridge cannot change host', async () => {
-  const { handle } = fixture()
+  const { handle } = fixture(false, '17845')
   const tool = (await handle(rpc('tools/list'))).result.tools.find((t) => t.name === 'list_quests')
   const uri = tool._meta.ui.resourceUri
   const { contents } = (await handle(rpc('resources/read', { uri }))).result
   assert.match(contents[0].text, /ui\/initialize/)
   assert.doesNotMatch(contents[0].text, /innerHTML/)
   assert.equal((await handle(rpc('resources/read', { uri: 'file:///tmp' }))).error.code, -32002)
+  assert.match(contents[0].text, /127\.0\.0\.1:17845\/#brief\//)
+  assert.doesNotMatch(contents[0].text, /:7842/)
   assert.throws(() => localApi('7842@example.org'))
+  for (const port of ['0', '70000', '7842/other']) assert.throws(() => fixture(false, port))
 })
 
 test('stdio negotiates versions, ignores notifications and recovers after malformed JSON', () => {
@@ -88,4 +97,25 @@ test('stdio negotiates versions, ignores notifications and recovers after malfor
   assert.equal(responses[0].error.code, -32700)
   assert.equal(responses[1].result.protocolVersion, '2025-06-18')
   assert.deepEqual(responses[2].result, {})
+})
+
+test('desktop links only draft a current, available task in the exact checkout', () => {
+  const task = { id: 'gh:1/#&%?', project: 'Harbor & sea', status: 'todo' }
+  const world = {
+    tasks: new Map([[task.id, task]]),
+    projects: new Map([[task.project, { path: 'harbor' }]]),
+    game: {},
+  }
+  const hash = '#brief/Harbor%20%26%20sea/gh%3A1%2F%23%26%25%3F'
+  assert.equal(linkedBrief(hash, world), task)
+  for (const bad of ['#brief/abc/%ZZ', '#brief/abc/', hash + '/more', hash.replace('Harbor', 'Other')])
+    assert.equal(linkedBrief(bad, world), undefined)
+  assert.equal(linkedBrief(hash, world, [task.id]), undefined)
+  world.game.envoys = { [task.id]: { thread: 'busy' } }
+  assert.equal(linkedBrief(hash, world), undefined)
+  for (const patch of [{ archived: true }, { awaiting: 'branch' }, { status: 'blocked' },
+    { status: 'done' }, { missing: true }, { role: 'needs-info' }]) {
+    world.tasks.set(task.id, { ...task, ...patch })
+    assert.equal(linkedBrief(hash, { ...world, game: {} }), undefined)
+  }
 })

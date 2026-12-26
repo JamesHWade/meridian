@@ -39,6 +39,22 @@ export function dispatchable(task, projects) {
   )
 }
 
+// The URL identifies a saved task. Never take draft text or an action from it.
+export function linkedBrief(hash, { projects, tasks, game }, pending = []) {
+  const match = /^#brief\/([^/]+)\/([^/]+)$/.exec(hash)
+  if (!match) return
+  let id, project
+  try {
+    project = decodeURIComponent(match[1])
+    id = decodeURIComponent(match[2])
+  } catch {
+    return
+  }
+  const task = tasks.get(id)
+  if (task?.project === project && dispatchable(task, projects) && !task.awaiting &&
+      !game.envoys?.[id] && !pending.includes(id)) return task
+}
+
 // Private notes are useful in a copied brief, but stay out of dispatch drafts.
 export function sessionBrief(task, projects, tasks, survey, options) {
   return brief({ ...task, memo: '' }, projects, tasks, survey, options)

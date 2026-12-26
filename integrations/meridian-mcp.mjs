@@ -23,7 +23,7 @@ const tools = [
     { task: string, mode }, ['task']],
   ['survey_project', 'Read fresh Git counts for one checkout. No fetch, task edits or rewards.',
     { project: string }, ['project']],
-  ['claim_task', 'With player approval, associate this conversation with one unassigned quest. Keep the returned claim ID.',
+  ['claim_task', 'With player approval, claim one unassigned quest and return its brief. Keep the claim ID.',
     { task: string, mode }, ['task', 'mode'], true],
   ['submit_report', 'Return a report for a desktop claim for player review. Leaves the task open.',
     { project: string, claim: string, report: { ...string, maxLength: 32000 } }, ['project', 'claim', 'report'], true],
@@ -45,9 +45,13 @@ function validate(schema, args) {
   })
 }
 
-export function localApi(port) {
+function localOrigin(port) {
   if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) throw new Error('Invalid local port')
-  const origin = 'http://127.0.0.1:' + Number(port)
+  return 'http://127.0.0.1:' + Number(port)
+}
+
+export function localApi(port) {
+  const origin = localOrigin(port)
   return async (route, body) => {
     const response = await fetch(origin + '/api/' + route, {
       method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30000),
@@ -86,13 +90,7 @@ async function perform(api, name, args) {
     if (!available(t)) throw new Error('This quest is unavailable or already assigned.')
     const lane = handoff(t).lane
     const selected = args.mode || (lane === 'scout' ? 'scout' : 'build')
-    if (name === 'claim_task') {
-      if (lane === 'self') throw new Error('This quest needs the player.')
-      const result = await api('sessions', { backend: 'desktop', action: 'claim', version: save.version,
-        task: t.id, project: t.project, mode: selected })
-      if (!result.id) throw new Error('Check the quest in Meridian before retrying.')
-      return { claim: result.id, project: t.project, task: t.id, mode: selected }
-    }
+    if (name === 'claim_task' && lane === 'self') throw new Error('This quest needs the player.')
     const [survey, activity, signals] = await Promise.all([
       api('survey', { ids: [t.project] }), api('activity'), api('signals'),
     ])
@@ -102,14 +100,22 @@ async function perform(api, name, args) {
     const draft = selected === 'scout'
       ? scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options)
       : sessionBrief(t, projects, tasks, survey, options)
-    return { task: t.id, project: t.project, mode: selected, draft }
+    const brief = { task: t.id, project: t.project, mode: selected, draft }
+    if (name === 'get_brief') return brief
+    // Once claimed, a quest disappears from the public board. Prepare its
+    // brief before reserving it, so a survey failure leaves it available.
+    const result = await api('sessions', { backend: 'desktop', action: 'claim', version: save.version,
+      task: t.id, project: t.project, mode: selected })
+    if (!result.id) throw new Error('Check the quest in Meridian before retrying.')
+    return { ...brief, claim: result.id }
   }
 
   const quests = [...tasks.values()].filter(available)
     .filter((t) => !args.project || t.project === args.project)
     .sort((a, b) => urgency(a, game) - urgency(b, game))
-    .map((t) => ({ id: t.id, project: t.project, title: t.title, lane: handoff(t).lane,
-      planned: game.plan.includes(t.id), checks: t.checklist?.length || 0 }))
+    .map((t) => ({ id: t.id, project: t.project, title: t.title, ...handoff(t),
+      planned: game.plan.includes(t.id), checks: t.checklist?.length || 0,
+      done: t.checklist?.filter((c) => c.done).length || 0 }))
   const offset = args.offset || 0
   const page = { total: quests.length, offset, quests: quests.slice(offset, offset + 24) }
   if (name === 'list_quests') return page
@@ -124,7 +130,8 @@ async function perform(api, name, args) {
   return { date: date(game), turn: game.turn, gold: game.gold, cities: [...local].map(city) }
 }
 
-export function bridge(api, { claims = false } = {}) {
+export function bridge(api, { claims = false, port = '7842' } = {}) {
+  const origin = localOrigin(port)
   const visible = tools.filter((t) => t.annotations.readOnlyHint || claims)
   return async (message) => {
     const { id, method, params = {} } = message || {}
@@ -145,7 +152,8 @@ export function bridge(api, { claims = false } = {}) {
     else if (method === 'resources/templates/list') result = { resourceTemplates: [] }
     else if (method === 'resources/read') {
       if (params?.uri !== board.uri) return error(-32002, 'Resource not found')
-      const text = await readFile(new URL('quests.html', import.meta.url), 'utf8')
+      const template = await readFile(new URL('quests.html', import.meta.url), 'utf8')
+      const text = template.replace('http://127.0.0.1:7842', origin)
       result = { contents: [{ uri: board.uri, mimeType: board.mimeType, text }] }
     } else if (method === 'tools/call') {
       const tool = visible.find((t) => t.name === params?.name)
@@ -164,7 +172,7 @@ export function bridge(api, { claims = false } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { values } = parseArgs({ options: { port: { type: 'string', default: '7842' }, 'allow-claims': { type: 'boolean' } } })
-  const handle = bridge(localApi(values.port), { claims: values['allow-claims'] })
+  const handle = bridge(localApi(values.port), { claims: values['allow-claims'], port: values.port })
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     let response
     try {
