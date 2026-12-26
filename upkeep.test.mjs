@@ -9,9 +9,11 @@ import {
   keepItems,
   keptOf,
   lights,
+  postures,
   realmLight,
   stanceOf,
   unwaive,
+  upstreamPerils,
   waive,
   waivedList,
 } from './public/upkeep.mjs'
@@ -590,4 +592,86 @@ test('diplomatic stances infer sovereign, allied, and foreign and honor portfoli
   assert.match(alliedHtml, /value="allied" selected/)
   const foreignHtml = stancePicker('bramble', inferred.get('bramble'), option)
   assert.match(foreignHtml, /value="foreign" selected/)
+})
+
+test('resupply errands track upstream version drift, honor Keep waivers, and clear on update', () => {
+  const projects = new Map([
+    ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
+    ['app', { id: 'app', name: 'App', repo: 'player/app' }],
+  ])
+  const survey = { cities: { core: tidy(), app: tidy() } }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  const supplyLines = [
+    {
+      from: 'core',
+      to: 'app',
+      kind: 'dependency',
+      ecosystem: 'PyPI',
+      package: 'core-lib',
+      declaredVersion: '1.0.0',
+      upstreamVersion: '1.2.0',
+      manifest: 'pyproject.toml',
+      source: 'manifest',
+    },
+  ]
+
+  const first = applySurvey(game, survey, projects, 'player', NOW, null, null, supplyLines)
+  assert.deepEqual(first.posted, ['errand:app/resupply'])
+  const check = errandCheck(game, 'errand:app/resupply', survey, projects, 'player', NOW, null, null, supplyLines)
+  assert.equal(check.remainingCount, 1)
+  assert.equal(check.canKeep, true)
+  assert.match(check.remaining[0], /core-lib pinned at 1\.0\.0 \(upstream core is 1\.2\.0\)/)
+
+  // Updating the manifest clears and pays the resupply errand (boosted by Open the Roads).
+  game.decree = { id: 'roads', turn: game.turn, earned: 0 }
+  const updated = [{ ...supplyLines[0], declaredVersion: '1.2.0' }]
+  const goldBefore = game.gold
+  const second = applySurvey(game, survey, projects, 'player', NOW + 1000, null, null, updated)
+  assert.equal(second.cleared.length, 1)
+  assert.equal(game.gold - goldBefore, 40) // 20 base + 20 Open the Roads
+
+  // Keep waives an intentional pin without paying gold.
+  const game2 = G.initial({ projects: [...projects.values()], tasks: [] })
+  applySurvey(game2, survey, projects, 'player', NOW, null, null, supplyLines)
+  const kept = keepItems(game2, 'errand:app/resupply', ['core:core-lib'], survey, projects, 'player', NOW + 1000, null, null, supplyLines)
+  assert.equal(kept.waived, true)
+  assert.equal(kept.cleared.length, 0)
+  assert.deepEqual(applySurvey(game2, survey, projects, 'player', NOW + 2000, null, null, supplyLines).posted, [])
+})
+
+test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {
+  const projects = new Map([
+    ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
+    ['a', { id: 'a', name: 'A', repo: 'player/a' }],
+    ['b', { id: 'b', name: 'B', repo: 'player/b' }],
+    ['c', { id: 'c', name: 'C', repo: 'player/c' }],
+    ['d', { id: 'd', name: 'D', repo: 'player/d' }],
+    ['e', { id: 'e', name: 'E', repo: 'player/e' }],
+  ])
+  const survey = { cities: Object.fromEntries([...projects.keys()].map((k) => [k, tidy()])) }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  const supplyLines = ['a', 'b', 'c', 'd', 'e'].map((to) => ({
+    from: 'core',
+    to,
+    kind: 'dependency',
+    package: 'core',
+    source: 'manifest',
+  }))
+
+  const failingSignals = { cities: { core: { github: { ci: { state: 'FAILURE', branch: 'main' } } } } }
+  applySurvey(game, survey, projects, 'player', NOW, failingSignals, null, supplyLines)
+  const pos = postures(game, lights(game, survey, projects, 'player', NOW))
+  const perils = upstreamPerils(supplyLines, pos)
+  assert.equal(perils.get('a')?.length, 1)
+  assert.equal(perils.get('a')[0].from, 'core')
+  assert.equal(pos.get('a').tier, 0) // Downstream city posture/tribute stays calm.
+
+  // Fixing CI on core pays base 30 + capped Keystone 40 (5 dependents * 10, capped at 40).
+  const fixedSignals = { cities: { core: { github: { ci: { state: 'SUCCESS', branch: 'main' } } } } }
+  const beforeGold = game.gold
+  const res = applySurvey(game, survey, projects, 'player', NOW + 1000, fixedSignals, null, supplyLines)
+  assert.equal(res.cleared.length, 1)
+  assert.equal(res.cleared[0].keystone, 5)
+  assert.equal(res.cleared[0].keystoneGold, 40)
+  assert.equal(game.gold - beforeGold, 70)
 })

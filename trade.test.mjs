@@ -96,3 +96,23 @@ test('a lone mature city can use one explicit coastal route to a real neighbor',
   ])
   assert.deepEqual(tradeRoutes({ pins: game.pins, history: [] }, new Map(), ps, 'alpha'), [])
 })
+
+test('supply line routes prioritize real upstream package cargo and versions', () => {
+  const ps = projects('core', 'app')
+  const game = { pins: [['core', 'app']], history: history('app', 0, 9) }
+  const supplyLines = [
+    {
+      from: 'core',
+      to: 'app',
+      kind: 'dependency',
+      package: 'coreR',
+      declaredVersion: '1.0.0',
+      upstreamVersion: '1.4.0',
+      source: 'manifest',
+    },
+  ]
+  const routes = tradeRoutes(game, new Map(), ps, 'app', supplyLines)
+  assert.deepEqual(routes, [
+    { partner: 'core', from: 'core', to: 'app', kind: 'supply', package: 'coreR', version: '1.4.0' },
+  ])
+})

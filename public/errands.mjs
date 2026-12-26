@@ -5,7 +5,7 @@ import { gitCleanup } from './cleanup.mjs'
 // work is done.
 export const DAY = 24 * 60 * 60 * 1000
 export const MAX_SHOWN = 12
-export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve'])
+export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve', 'resupply'])
 export const DEFENSE_KINDS = new Set(['cve', 'secret', 'ci', 'cran', 'conflicts'])
 export const THREAT_KINDS = new Set([
   'cve',
@@ -245,6 +245,19 @@ export const kinds = {
     advice:
       'Inspect each stash with git stash show -p. Apply and commit anything worth keeping; drop stashes whose changes are already superseded.',
   },
+  resupply: {
+    icon: 'crate',
+    tier: 1,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Resupply ' + count(e.left, 'upstream dependency', 'upstream dependencies'),
+    story: () => 'An upstream library in your realm moved ahead while this city stayed pinned behind.',
+    reason: (e) => count(e.left, 'drifted pin'),
+    done: (e) => 'Resupplied ' + count(e.cleared ?? e.n, 'dependency', 'dependencies'),
+    clears: () => 'Pinned upstream dependencies match the latest upstream version or are kept.',
+    advice:
+      'Review changes in the upstream repository, bump the version constraint or pin in the manifest, run the test suite, and commit.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind
@@ -304,7 +317,54 @@ export function mergedVulns(signal) {
 export function itemName(kind, key) {
   if (kind === 'detritus') return key.replace(/^(junk|blob|worktree|drift):/, '')
   if (kind === 'cve') return key.replace(':', ' in ')
+  if (kind === 'resupply') return key.replace(':', ' → ')
   return key
+}
+
+function parseVersionParts(raw) {
+  if (typeof raw !== 'string') return null
+  const match = raw.match(/(\d+(?:\.\d+){1,3})/)
+  if (!match) return null
+  return match[1].split('.').map((n) => Number.parseInt(n, 10))
+}
+
+export function semverBehind(declared, upstream) {
+  const a = parseVersionParts(declared)
+  const b = parseVersionParts(upstream)
+  if (!a || !b) return false
+  const len = Math.max(a.length, b.length)
+  for (let idx = 0; idx < len; idx++) {
+    const left = a[idx] || 0
+    const right = b[idx] || 0
+    if (left !== right) return left < right
+  }
+  return false
+}
+
+export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null) {
+  if (!projectId || !Array.isArray(supplyLines)) return []
+  const rows = []
+  const seen = new Set()
+  for (const line of supplyLines) {
+    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
+    if (!line.declaredVersion || !line.upstreamVersion) continue
+    const upstreamStance = lightMap?.get(line.from)?.stance
+    if (upstreamStance === 'foreign') continue
+    if (!semverBehind(line.declaredVersion, line.upstreamVersion)) continue
+    const key = `${line.from}:${line.package.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push({
+      key,
+      from: line.from,
+      package: line.package,
+      declaredVersion: line.declaredVersion,
+      upstreamVersion: line.upstreamVersion,
+      manifest: line.manifest || '',
+      text: `${line.package} pinned at ${line.declaredVersion} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
+    })
+  }
+  return rows
 }
 
 const STASH_IDLE = 14 * DAY
@@ -331,8 +391,18 @@ export function detritusEntries(city) {
 }
 
 // What the survey or signals actually saw, in words an agent or person can check.
-export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null) {
+export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
   const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
+  if (kind === 'resupply') {
+    const raw = supplyDriftEntries(extraContext?.project, extraContext?.supplyLines, extraContext?.lights)
+    const open = skip ? raw.filter((x) => !skip.has(x.key)) : raw
+    if (!open.length && !raw.length)
+      return { items: [{ key: '', text: 'Update pinned upstream dependencies to the latest upstream version' }], extra: 0 }
+    return {
+      items: open.slice(0, MAX_SHOWN).map((x) => ({ key: x.key, text: x.text })),
+      extra: Math.max(0, open.length - MAX_SHOWN),
+    }
+  }
   if (kind === 'cve') {
     const raw = mergedVulns(signal)
     const open = skip ? raw.filter((v) => !skip.has(v.key)) : raw
@@ -479,7 +549,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
   }
 }
 
-export function evidence(kind, city, now = Date.now(), kept = null, signal = null) {
-  const { items, extra } = evidenceItems(kind, city, now, kept, signal)
+export function evidence(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
+  const { items, extra } = evidenceItems(kind, city, now, kept, signal, extraContext)
   return [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
 }

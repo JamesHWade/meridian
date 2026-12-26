@@ -20,8 +20,8 @@ export const decrees = {
     name: 'Open the Roads',
     icon: 'branch',
     advisor: 'courier',
-    rule: 'Finishing a task that unblocks other work earns 20 extra gold.',
-    short: 'unblocking +20',
+    rule: 'Finishing a task that unblocks other work, resupplying an upstream pin, or clearing a Keystone threat earns 20 extra gold.',
+    short: 'roads +20',
   },
   tour: {
     name: 'The Grand Tour',
@@ -70,7 +70,7 @@ export function decreeBonus(game, t, wins) {
   if (id === 'lamps') return t.kind === 'quiet' ? t.bounty : 0
   if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? 15 : 0
   if (id === 'bulwark') return t.source === 'errand' && t.defense ? 25 : 0
-  if (id === 'roads') return t.unlocks?.length ? 20 : 0
+  if (id === 'roads') return t.unlocks?.length || t.kind === 'resupply' || t.keystone ? 20 : 0
   if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : 15
   if (id === 'focus') {
     const repeats = wins.length - new Set(wins.map((e) => e.project)).size
