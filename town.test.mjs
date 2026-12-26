@@ -1,11 +1,10 @@
+import { craneFrame, pulley } from './public/quay.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { townModel, goods, cityClock } from './public/town.mjs'
 import { framing, magnify } from './public/town-camera.mjs'
 import {
   construction,
-  craneFrame,
-  pulley,
   plots,
   pedestrians,
   voyageFrame,

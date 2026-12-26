@@ -1119,3 +1119,37 @@ dialog.town.inSanctuary .heading {
     max-width: 140px;
   }
 }
+@media (max-width: 540px) {
+  .townStageBar,
+  .stagePill {
+    max-width: calc(100vw - 24px);
+  }
+  .stagePill:has(.eraGroup) {
+    border-radius: 18px;
+    padding: 4px;
+  }
+  .stagePill:has(.eraGroup) .pillTag {
+    display: none;
+  }
+  .eraGroup {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .eraGroup button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 379px) {
+  .town .heading {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 8px;
+    padding-block: 4px;
+  }
+  .townName {
+    justify-content: flex-start;
+  }
+  .townNavRight:last-child {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}

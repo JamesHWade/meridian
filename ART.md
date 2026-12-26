@@ -235,3 +235,61 @@ Generated with Nano Banana 3 (`image-generator`) referencing the original atlas 
 
 - **`public/art/wares.webp`** — Six painted trade goods badges for the Cargo Manifest: Star Charts & Brass Instruments, Blown Glass & Porcelain, Sealed Letters & Printing Blocks, Dyed Silk & Sailcloth, Spices/Saffron & Tea Chest, and Saplings & Golden Honey.
 - **`public/art/errands.webp`** — Six painted repository errand emblems: Glowing Brass Lantern in Mist (`quiet`), Dock Crates & Barrel (`loose`), Wax-Sealed Dispatch Letters (`unsent`), Coastal Signal Beacon (`beacon`), Timber Builder's Scaffolding (`idle`), and Courier Cutter & Royal Post-Horn (`behind`).
+
+## From ship to stall
+
+The built-in image generator made three transparent sheets for the quay. Each has four columns of 192 px cells. The browser draws the original paintings at a fraction of that size, with the scene lit by the same weather and time of day as the square. The load uses the six existing paintings in `public/art/wares.webp` that appear in the cargo manifest.
+
+**Keep for the next residents.** Paint the whole stride from the side and from behind. Set the feet on a common baseline, check the hand position against the shafts, and advance the walk by distance traveled. Sample the whole scene from one clock. That keeps the hook, crate, wheel, and sale together through a pause or a slow frame.
+
+**Change before scaling up.** Ask for separate planted poses at the start. The passing step looks unbalanced when the cart stops. Draw the two directions of travel separately for people with asymmetric clothing or tools. The porter can back the empty cart out of the square, but a longer return trip needs a turn and a front view. Check each sheet against a dark background before packing it. The first pass at the extra poses and stall left a pale wash between sprites.
+
+### Walking and working · `public/art/dockhands.webp`
+
+Make a production sprite sheet for Meridian, an original hand-painted miniature fantasy waterfront game. EXACTLY TWELVE separate full-body sprites on REAL transparent alpha, FOUR equal columns by THREE equal horizontal rows, landscape 4:3 sheet, invisible grid. Each sprite isolated with a generous clear gap, fully visible from head to toes, centered in its cell. No text, outlines around cells, contact shadow, scenery, ground or labels. Very clear silhouette and color blocking even at 55 pixels tall. Lustrous richly painted gouache miniatures, sunlight from upper left, warm golden rim highlights, deep blue-violet creases, charming rounded proportions (3.5 heads tall), dimensional folds, believable anatomy, slightly elevated orthographic view. Same fixed camera scale.
+TOP ROW across all FOUR columns: four animation frames of ONE identical stocky adult dockworker walking to the RIGHT in exact SIDE PROFILE. Dark brown skin, bright red knit cap, cream shirt rolled sleeves, blue-teal waistcoat, gold sash, loose dark navy breeches, brown work boots. Lean forward, BOTH arms stretched out to the right at waist height, gripping imaginary handles of a cart. There is NO cart, no object in his hands. Only the legs change in four successive poses: wide stride near leg forward, feet passing near foot lifted, wide stride far leg forward, feet passing far foot lifted.
+MIDDLE ROW across FOUR columns: SAME MAN same red cap and outfit, WALKING AWAY from us seen FROM BEHIND at a slight angle toward upper right. Show the BACK of his head and back of vest. Four different walking leg poses as in first row. No cart.
+BOTTOM ROW, four different individual sprites: first a cheerful woman shopkeeper in amber headwrap, turquoise dress, ivory apron, facing RIGHT with hands held out to sell. Second a bearded portly crane operator in straw hat, white shirt, brick red vest and brown boots facing LEFT reaching for a lever. Third a young woman customer, plum dress, dark braided hair, pale shawl facing LEFT hands out to receive. Fourth a small EMPTY oak two-wheel flatbed handcart in strict side view, one visible wooden spoked wheel, long handles projecting to LEFT, NO load or driver.
+Keep all twelve pieces separate, consistently scaled, arranged precisely in a 4 by 3 grid with empty gutters and transparency around them.
+
+### Market and sale · `public/art/quay-market.webp`
+
+Reference the working crew above.
+
+Create a matching second TRANSPARENT sprite sheet for the painted game characters in the reference image, an original fantasy port market. Use the reference for the exact characters and painterly miniature style. FOUR columns by TWO rows of equal square cells on a wide 2:1 canvas. EIGHT isolated objects total, one COMPLETELY INSIDE each square, centered with comfortable padding around each silhouette. No grid lines, ground plane, cast shadows, labels, words, UI, or background of any kind. Warm sun from top left, indigo shadows and luminous color. Keep the vivid little figures consistent, seen from a slightly elevated 3/4 camera, crisp edges, genuine transparent background.
+TOP row four painted game props, left to right:
+1. One ornate, compact merchant's stall, a lovely scalloped cream and peacock-green striped canopy, brass finials, tiny red pennant, and a bare golden oak display counter facing the viewer. No vendor or wares, counter fully open, gold sun medallion on the front.
+2. One little EMPTY OPEN-TOP wooden slatted shipping crate, brass corners and rope handles, viewed straight on and slightly from above, no lid, wider than tall.
+3. A single perfectly circular wooden cart wheel with six wooden spokes, bronze hub and iron tire, perfectly straight side view, no cart attached.
+4. A glinting single round gold coin with an embossed stylized compass rose face-on, no lettering.
+BOTTOM row, four full-body animation poses of individual characters from the reference. Across the four cells:
+1. The golden head wrap woman merchant now turned 3/4 to her RIGHT, bending over to pick up goods. Empty hands low in front reaching to right.
+2. The same amber head wrap woman merchant standing upright smiling broadly and raising a hand high to wave RIGHT, empty handed.
+3. The plum dress, ivory shawl woman turned 3/4 to her LEFT, reaching out to offer a little gold coin.
+4. The same plum dress woman happily hugging an ochre paper parcel tied with a scarlet ribbon to her chest, facing left.
+No extra objects, no other characters. Each cell a separate sprite.
+
+Transparency pass on that sheet
+
+Remove the pale white background completely to 100% clean transparent alpha, including the gaps between all spokes and through the stall and around every silhouette. Preserve this exact 4 by 2 sprite sheet of eight painted sprites and their composition, colors, lighting, scale and arrangement. Output transparent RGBA PNG with no white backing, mist, halo or drop shadows. Separate full sprites on a fully clear background.
+
+### Waiting and lifting · `public/art/quay-crew.webp`
+
+Reference the same working crew.
+
+Use the attached first image as the character reference for a matching sheet of EIGHT individual painted full-body sprites on transparent alpha. Same four charming stocky miniature adult people in the same clothes, skin tones and proportions, warm daylight from upper left, ink-rich indigo creases, luminous gouache. No outlines, background, cast shadows, ground, letters, props beyond what they hold, rails, frames, lines, text, partial bodies or scenery. Perfectly even FOUR columns and TWO rows in a wide 2:1 rectangle with genuine clear transparent gutters. All bodies head through soles in their own square. All eight at the same size.
+TOP ROW:
+1. The exact red watch-cap dock worker, blue vest yellow sash and brown boots. Right-facing side profile standing STILL, both boots on ground, hands in front at waist height gripping invisible cart handles.
+2. The amber turban turquoise dress ivory apron merchant facing right waiting quietly with hands clasped together below her waist, feet planted.
+3. The same amber turban merchant facing LEFT turned to her stall, arms out at chest level to take a package, hands empty.
+4. The plum dress and cream shawl customer facing left, resting patiently, hands clasped below her waist.
+BOTTOM ROW:
+1. The same portly straw-hatted red vest crane operator faces left, arms folded, waiting.
+2. The same operator side view facing left leaning back pulling a rope down with both hands held near his shoulder, rope invisible.
+3. The same operator leaning forward left gripping invisible rope up high in both hands.
+4. The same red knit cap porter standing in left-facing SIDE profile, leaning left, both feet planted, reaching down with both hands as if lifting a box at knee height, no box.
+Exactly eight isolated silhouettes on fully transparent RGBA clear alpha background, no white matte.
+
+Transparency pass on that sheet
+
+Remove the entire background to make a clean transparent RGBA PNG sprite sheet. Fully transparent empty clear areas around all eight figures, including between feet. Preserve this exact arrangement of 4 columns, 2 rows, scale, full figures, outfits, colors and poses. No shadow. No haze or glow. No backdrop color, no white or gray.
