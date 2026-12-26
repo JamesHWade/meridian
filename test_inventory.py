@@ -726,3 +726,24 @@ def test_extract_version_hint_is_order_independent_for_upper_bounds() -> None:
     assert lockfiles._extract_version_hint("<2.0.0,>=1.0.0") == "1.0.0"
     assert lockfiles._extract_version_hint("<2.0.0") == ""
     assert lockfiles._extract_version_hint(">= 1.2.0, < 2.0.0; python_version >= '3.11'") == "1.2.0"
+
+
+def test_scan_preserves_multiple_section_constraints_on_same_dependency(tmp_path: Path) -> None:
+    lib = _git_project(tmp_path, "js-lib")
+    (lib / "package.json").write_text(
+        json.dumps({"name": "js-lib", "version": "2.0.0"}), encoding="utf-8"
+    )
+    app = _git_project(tmp_path, "js-app")
+    (app / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "js-app",
+                "dependencies": {"js-lib": "2.0.0"},
+                "peerDependencies": {"js-lib": "1.0.0"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = scan(tmp_path)
+    edge = next(e for e in result["supplyLines"] if (e["from"], e["to"]) == ("js-lib", "js-app"))
+    assert edge["declaredSpecs"] == ["2.0.0", "1.0.0"]

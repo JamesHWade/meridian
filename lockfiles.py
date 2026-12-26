@@ -586,7 +586,10 @@ def normalize_package_name(ecosystem: str, name: str) -> str:
     return clean
 
 
-_CLAUSE_VER_RE = re.compile(r"(\d+(?:\.\d+){0,3}(?:[-+][A-Za-z0-9._-]+)?)")
+_CLAUSE_VER_RE = re.compile(
+    r"(\d+(?:\.\d+){0,3}(?:(?:-[A-Za-z0-9.-]+)|(?:\.?(?:a|alpha|b|beta|rc|pre|dev|post)\d*))?(?:\+[A-Za-z0-9.-]+)?)",
+    re.IGNORECASE,
+)
 
 
 def _extract_version_hint(spec: str) -> str:
@@ -604,7 +607,7 @@ def _extract_version_hint(spec: str) -> str:
     if not raw:
         return ""
     normalized = re.sub(r"(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+", r"\1", raw)
-    candidates: list[tuple[tuple[int, ...], str]] = []
+    candidates: list[tuple[tuple[int, ...], int, str]] = []
     saw_bound = False
     for token in re.split(r"[\s,]+", normalized):
         if not token or token == "||" or token == "-":
@@ -616,17 +619,23 @@ def _extract_version_hint(spec: str) -> str:
         if not match:
             continue
         ver = match.group(1)
-        nums = tuple(int(p) for p in re.split(r"[-+]", ver, maxsplit=1)[0].split("."))
-        candidates.append((nums, ver))
+        core = re.match(r"(\d+(?:\.\d+){0,3})", ver)
+        if not core:
+            continue
+        nums = tuple(int(p) for p in core.group(1).split("."))
+        rest = ver[core.end() :].split("+", 1)[0]
+        # Prereleases sort below the corresponding final release.
+        is_final = 0 if (rest and not rest.lower().lstrip(".").startswith("post")) else 1
+        candidates.append((nums, is_final, ver))
     if candidates:
-        candidates.sort(key=lambda pair: pair[0])
-        return candidates[-1][1]
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return candidates[-1][2]
     return "" if saw_bound else raw[:40]
 
 
 def detect_manifest_dependencies_checked(
     root: Path,
-) -> tuple[list[dict[str, str]], bool]:
+) -> tuple[list[dict[str, Any]], bool]:
     """Read local manifest files and return ``(dependencies, unread)`` (stays local).
 
     ``unread`` is True when ``root`` is missing or any present manifest file
@@ -636,8 +645,8 @@ def detect_manifest_dependencies_checked(
     if not root.is_dir():
         return [], True
 
-    found: list[dict[str, str]] = []
-    seen: set[tuple[str, str, str]] = set()
+    found: list[dict[str, Any]] = []
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     unread = False
 
     def add(
@@ -652,23 +661,34 @@ def detect_manifest_dependencies_checked(
         clean_repo = repo.strip().lower().removesuffix(".git")
         if not clean_name and not clean_repo:
             return
+        clean_spec = spec.strip()[:64]
+        ver_hint = _extract_version_hint(spec)
         key = (
             ecosystem,
             normalize_package_name(ecosystem, clean_name) if clean_name else "",
             clean_repo,
         )
-        if key in seen:
+        existing = by_key.get(key)
+        if existing is not None:
+            specs: list[str] = existing.setdefault("specs", [])
+            if clean_spec and clean_spec not in specs:
+                specs.append(clean_spec)
+            if not existing.get("spec") and clean_spec:
+                existing["spec"] = clean_spec
+            if not existing.get("version") and ver_hint:
+                existing["version"] = ver_hint
             return
-        seen.add(key)
-        entry: dict[str, str] = {
+        entry: dict[str, Any] = {
             "ecosystem": ecosystem,
             "name": clean_name,
-            "version": _extract_version_hint(spec),
-            "spec": spec.strip()[:64],
+            "version": ver_hint,
+            "spec": clean_spec,
+            "specs": [clean_spec] if clean_spec else [],
             "manifest": manifest,
         }
         if clean_repo:
             entry["repo"] = clean_repo
+        by_key[key] = entry
         found.append(entry)
 
     # R package DESCRIPTION

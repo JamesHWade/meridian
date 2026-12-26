@@ -721,6 +721,49 @@ test('resupply respects constraint semantics regardless of clause order and drop
   assert.equal(game.errands['errand:app/resupply'], undefined)
 })
 
+test('resupply retains prerelease pins and evaluates all declared specs across manifest sections', () => {
+  const projects = new Map([
+    ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
+    ['app', { id: 'app', name: 'App', repo: 'player/app' }],
+  ])
+  const survey = { cities: { core: tidy(), app: tidy() } }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  const baseLine = {
+    from: 'core',
+    to: 'app',
+    kind: 'dependency',
+    ecosystem: 'npm',
+    package: 'core',
+    declaredVersion: '1.0.0',
+    declaredSpec: '1.0.0',
+    declaredSpecs: ['1.0.0'],
+    upstreamVersion: '2.0.0',
+    manifest: 'package.json',
+    source: 'manifest',
+  }
+
+  applySurvey(game, survey, projects, 'player', NOW, null, null, [baseLine], [])
+  const goldBefore = game.gold
+
+  // Changing 1.0.0 to prerelease 2.0.0-beta.1 must NOT clear when upstream is stable 2.0.0.
+  const prerelease = [{ ...baseLine, declaredVersion: '2.0.0-beta.1', declaredSpec: '2.0.0-beta.1', declaredSpecs: ['2.0.0-beta.1'] }]
+  const afterPre = applySurvey(game, survey, projects, 'player', NOW + 1000, null, null, prerelease, [])
+  assert.equal(afterPre.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+
+  // Updating dependencies to 2.0.0 while peerDependencies still pins 1.0.0 must NOT clear.
+  const partialUpdate = [{ ...baseLine, declaredVersion: '2.0.0', declaredSpec: '2.0.0', declaredSpecs: ['2.0.0', '1.0.0'] }]
+  const afterPartial = applySurvey(game, survey, projects, 'player', NOW + 2000, null, null, partialUpdate, [])
+  assert.equal(afterPartial.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+
+  // Updating all sections to 2.0.0 clears and rewards cleanly.
+  const fullUpdate = [{ ...baseLine, declaredVersion: '2.0.0', declaredSpec: '2.0.0', declaredSpecs: ['2.0.0'] }]
+  const afterFull = applySurvey(game, survey, projects, 'player', NOW + 3000, null, null, fullUpdate, [])
+  assert.equal(afterFull.cleared.length, 1)
+  assert.ok(game.gold > goldBefore)
+})
+
 test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],

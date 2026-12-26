@@ -472,8 +472,20 @@ def _supply_lines(
             watchport_by_name.setdefault(wp["name"].strip().lower(), dict(wp))
 
     edges: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    by_edge_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     pair_seen: set[tuple[str, str, str]] = set()
+
+    def _collect_specs(dep: Mapping[str, Any]) -> list[str]:
+        out: list[str] = []
+        raw_specs = dep.get("specs")
+        if isinstance(raw_specs, list):
+            for s in raw_specs:
+                if isinstance(s, str) and s.strip() and s.strip() not in out:
+                    out.append(s.strip())
+        single = dep.get("spec")
+        if isinstance(single, str) and single.strip() and single.strip() not in out:
+            out.append(single.strip())
+        return out
 
     def add_edge(edge: dict[str, Any]) -> None:
         src, dst = edge["from"], edge["to"]
@@ -482,13 +494,22 @@ def _supply_lines(
         kind = edge.get("kind", "dependency")
         pkg = edge.get("package", "").lower()
         key = (src, dst, kind, pkg)
-        if key in seen:
+        existing = by_edge_key.get(key)
+        if existing is not None:
+            specs = existing.setdefault("declaredSpecs", [])
+            for s in edge.get("declaredSpecs") or ():
+                if isinstance(s, str) and s and s not in specs:
+                    specs.append(s)
+            if not existing.get("declaredSpec") and edge.get("declaredSpec"):
+                existing["declaredSpec"] = edge["declaredSpec"]
+            if not existing.get("declaredVersion") and edge.get("declaredVersion"):
+                existing["declaredVersion"] = edge["declaredVersion"]
             return
         # If an explicit config link duplicates an already-detected manifest edge
         # for the same pair and kind, keep the richer manifest edge.
         if edge.get("source") == "config" and not pkg and (src, dst, kind) in pair_seen:
             return
-        seen.add(key)
+        by_edge_key[key] = edge
         pair_seen.add((src, dst, kind))
         edges.append(edge)
 
@@ -513,6 +534,7 @@ def _supply_lines(
                         "package": upstream_pkg["name"],
                         "declaredVersion": dep.get("version", ""),
                         "declaredSpec": dep.get("spec", ""),
+                        "declaredSpecs": _collect_specs(dep),
                         "upstreamVersion": upstream_pkg.get("version", ""),
                         "manifest": dep.get("manifest", ""),
                         "source": "manifest",
@@ -531,6 +553,7 @@ def _supply_lines(
                         "package": dep["name"] or dep_repo.split("/")[-1],
                         "declaredVersion": dep.get("version", ""),
                         "declaredSpec": dep.get("spec", ""),
+                        "declaredSpecs": _collect_specs(dep),
                         "upstreamVersion": upstream_ver,
                         "manifest": dep.get("manifest", ""),
                         "source": "manifest",
@@ -553,6 +576,7 @@ def _supply_lines(
                         "package": dep["name"] or wp["repo"].split("/")[-1],
                         "declaredVersion": dep.get("version", ""),
                         "declaredSpec": dep.get("spec", ""),
+                        "declaredSpecs": _collect_specs(dep),
                         "upstreamVersion": "",
                         "manifest": dep.get("manifest", ""),
                         "repo": wp["repo"],

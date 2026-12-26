@@ -321,33 +321,78 @@ export function itemName(kind, key) {
   return key
 }
 
-function parseVersionParts(raw) {
+const PRE_ALIAS = { dev: '0dev', a: 'alpha', alpha: 'alpha', b: 'beta', beta: 'beta', pre: 'pre', rc: 'rc' }
+
+function parseVersion(raw) {
   if (typeof raw !== 'string') return null
-  const match = raw.match(/(\d+(?:\.\d+){0,3})/)
+  const clean = raw.trim().split('+', 1)[0].trim()
+  if (!clean) return null
+  // Support SemVer prereleases (2.0.0-beta.1), PEP 440 prereleases/postreleases
+  // (2.0.0rc1, 2.0.0.dev0, 2.0.0.post1), and wildcard suffixes (1.2.* / 1.x).
+  const match = clean.match(
+    /^v?(\d+(?:\.\d+){0,3})(?:\.(?:\*|x|X))?(?:-([A-Za-z0-9.-]+)|\.?(a|alpha|b|beta|rc|pre|dev|post)\.?(\d*))?$/i,
+  )
   if (!match) return null
-  return match[1].split('.').map((n) => Number.parseInt(n, 10))
+  const nums = match[1].split('.').map((n) => Number.parseInt(n, 10))
+  let pre = null
+  let post = null
+  if (match[2]) {
+    pre = match[2].split('.').map((seg) => seg.toLowerCase())
+  } else if (match[3]) {
+    const tag = match[3].toLowerCase()
+    if (tag === 'post') post = Number.parseInt(match[4] || '0', 10)
+    else pre = [PRE_ALIAS[tag] || tag, match[4] || '0']
+  }
+  return { nums, pre, post }
 }
 
-function compareParts(a, b) {
+function comparePre(a, b) {
+  if (a === null && b === null) return 0
+  // Prerelease always sorts below the corresponding final release.
+  if (a !== null && b === null) return -1
+  if (a === null && b !== null) return 1
   const len = Math.max(a.length, b.length)
   for (let idx = 0; idx < len; idx++) {
-    const left = a[idx] || 0
-    const right = b[idx] || 0
-    if (left !== right) return left < right ? -1 : 1
+    if (idx >= a.length) return -1
+    if (idx >= b.length) return 1
+    const left = a[idx]
+    const right = b[idx]
+    if (left === right) continue
+    const leftNum = /^\d+$/.test(left)
+    const rightNum = /^\d+$/.test(right)
+    if (leftNum && rightNum) return Number.parseInt(left, 10) < Number.parseInt(right, 10) ? -1 : 1
+    if (leftNum !== rightNum) return leftNum ? -1 : 1
+    return left < right ? -1 : 1
   }
   return 0
 }
 
+function compareVersions(a, b) {
+  const len = Math.max(a.nums.length, b.nums.length)
+  for (let idx = 0; idx < len; idx++) {
+    const left = a.nums[idx] || 0
+    const right = b.nums[idx] || 0
+    if (left !== right) return left < right ? -1 : 1
+  }
+  const preCmp = comparePre(a.pre, b.pre)
+  if (preCmp !== 0) return preCmp
+  const leftPost = a.post ?? -1
+  const rightPost = b.post ?? -1
+  if (leftPost !== rightPost) return leftPost < rightPost ? -1 : 1
+  return 0
+}
+
 export function semverBehind(declared, upstream) {
-  const a = parseVersionParts(declared)
-  const b = parseVersionParts(upstream)
+  const a = parseVersion(declared)
+  const b = parseVersion(upstream)
   if (!a || !b) return false
-  return compareParts(a, b) < 0
+  return compareVersions(a, b) < 0
 }
 
 function prefixMatches(upstream, prefix) {
+  if (upstream.pre !== null) return false
   for (let idx = 0; idx < prefix.length; idx++) {
-    if ((upstream[idx] || 0) !== prefix[idx]) return false
+    if ((upstream.nums[idx] || 0) !== prefix[idx]) return false
   }
   return true
 }
@@ -355,39 +400,42 @@ function prefixMatches(upstream, prefix) {
 function clauseSatisfied(clause, upstream) {
   const trimmed = clause.trim()
   if (!trimmed || trimmed === '*' || trimmed === 'x' || trimmed === 'X') return true
-  const match = trimmed.match(/^(===|==|!=|>=|<=|~=|~|\^|>|<|=)?\s*v?(.*)$/)
+  const match = trimmed.match(/^(===|==|!=|>=|<=|~=|~|\^|>|<|=)?\s*(.*)$/)
   if (!match) return null
   const op = match[1] || ''
   const rhs = (match[2] || '').trim()
   const wildcard = /(?:\.|^)(?:\*|x|X)$/.test(rhs)
-  const target = parseVersionParts(rhs)
+  const target = parseVersion(rhs)
   if (!target) return null
   if (op === '==' || op === '===' || op === '=' || op === '') {
-    return wildcard ? prefixMatches(upstream, target) : compareParts(upstream, target) === 0
+    return wildcard ? prefixMatches(upstream, target.nums) : compareVersions(upstream, target) === 0
   }
   if (op === '!=') {
-    return wildcard ? !prefixMatches(upstream, target) : compareParts(upstream, target) !== 0
+    return wildcard ? !prefixMatches(upstream, target.nums) : compareVersions(upstream, target) !== 0
   }
-  if (op === '>=') return compareParts(upstream, target) >= 0
-  if (op === '>') return compareParts(upstream, target) > 0
-  if (op === '<=') return compareParts(upstream, target) <= 0
-  if (op === '<') return compareParts(upstream, target) < 0
+  if (op === '>=') return compareVersions(upstream, target) >= 0
+  if (op === '>') return compareVersions(upstream, target) > 0
+  if (op === '<=') return compareVersions(upstream, target) <= 0
+  if (op === '<') return compareVersions(upstream, target) < 0
   if (op === '~=') {
-    if (compareParts(upstream, target) < 0) return false
-    const upper = target.length >= 2 ? [...target.slice(0, -2), target[target.length - 2] + 1] : [target[0] + 1]
-    return compareParts(upstream, upper) < 0
+    if (compareVersions(upstream, target) < 0) return false
+    const upperNums =
+      target.nums.length >= 2
+        ? [...target.nums.slice(0, -2), target.nums[target.nums.length - 2] + 1]
+        : [target.nums[0] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
   }
   if (op === '~') {
-    if (compareParts(upstream, target) < 0) return false
-    const upper = target.length === 1 ? [target[0] + 1] : [target[0], target[1] + 1]
-    return compareParts(upstream, upper) < 0
+    if (compareVersions(upstream, target) < 0) return false
+    const upperNums = target.nums.length === 1 ? [target.nums[0] + 1] : [target.nums[0], target.nums[1] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
   }
   if (op === '^') {
-    if (compareParts(upstream, target) < 0) return false
-    const firstNonZero = target.findIndex((n) => n > 0)
-    const bumpAt = firstNonZero >= 0 ? firstNonZero : target.length - 1
-    const upper = [...target.slice(0, bumpAt), target[bumpAt] + 1]
-    return compareParts(upstream, upper) < 0
+    if (compareVersions(upstream, target) < 0) return false
+    const firstNonZero = target.nums.findIndex((n) => n > 0)
+    const bumpAt = firstNonZero >= 0 ? firstNonZero : target.nums.length - 1
+    const upperNums = [...target.nums.slice(0, bumpAt), target.nums[bumpAt] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
   }
   return null
 }
@@ -395,20 +443,22 @@ function clauseSatisfied(clause, upstream) {
 // Whether a declared version constraint explicitly excludes the upstream version.
 export function specExcludes(declaredSpec, upstreamVersion) {
   if (typeof declaredSpec !== 'string' || !declaredSpec.trim()) return false
-  const upstream = parseVersionParts(upstreamVersion)
+  const upstream = parseVersion(upstreamVersion)
   if (!upstream) return false
   const raw = declaredSpec.split(';', 1)[0].trim()
   if (!raw) return false
   const branches = raw.split('||').map((b) => b.trim()).filter(Boolean)
   let recognizedAny = false
   for (const branch of branches) {
-    const hyphen = branch.match(/^v?(\d+(?:\.\d+){0,3})\s+-\s+v?(\d+(?:\.\d+){0,3})$/)
+    const hyphen = branch.match(/^(\S+)\s+-\s+(\S+)$/)
     if (hyphen) {
-      recognizedAny = true
-      const lo = parseVersionParts(hyphen[1])
-      const hi = parseVersionParts(hyphen[2])
-      if (lo && hi && compareParts(upstream, lo) >= 0 && compareParts(upstream, hi) <= 0) return false
-      continue
+      const lo = parseVersion(hyphen[1])
+      const hi = parseVersion(hyphen[2])
+      if (lo && hi) {
+        recognizedAny = true
+        if (compareVersions(upstream, lo) >= 0 && compareVersions(upstream, hi) <= 0) return false
+        continue
+      }
     }
     const normalized = branch.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
     const clauses = normalized.split(/[\s,]+/).filter(Boolean)
@@ -429,6 +479,44 @@ export function specExcludes(declaredSpec, upstreamVersion) {
   return recognizedAny
 }
 
+function specLowerHint(spec) {
+  if (typeof spec !== 'string' || !spec.trim()) return ''
+  const raw = spec.split(';', 1)[0].trim()
+  if (!raw) return ''
+  const normalized = raw.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
+  let best = null
+  let bestStr = ''
+  for (const token of normalized.split(/[\s,]+/).filter(Boolean)) {
+    if (token === '||' || token === '-' || token.startsWith('<') || token.startsWith('!=')) continue
+    const rhs = token.replace(/^(===|==|>=|~=|~|\^|>|=)/, '')
+    const parsed = parseVersion(rhs)
+    if (!parsed) continue
+    if (!best || compareVersions(best, parsed) < 0) {
+      best = parsed
+      bestStr = rhs
+    }
+  }
+  return bestStr
+}
+
+function driftingSpec(line) {
+  const specs =
+    Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
+      ? line.declaredSpecs
+      : line.declaredSpec
+        ? [line.declaredSpec]
+        : []
+  for (const spec of specs) {
+    if (specExcludes(spec, line.upstreamVersion)) return spec
+    const hint = specLowerHint(spec)
+    if (hint && semverBehind(hint, line.upstreamVersion)) return hint
+  }
+  if (!specs.length && line.declaredVersion && semverBehind(line.declaredVersion, line.upstreamVersion)) {
+    return line.declaredVersion
+  }
+  return ''
+}
+
 export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null, { includeForeign = false } = {}) {
   if (!projectId || !Array.isArray(supplyLines)) return []
   const rows = []
@@ -436,16 +524,15 @@ export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null,
   for (const line of supplyLines) {
     if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
     if (!line.upstreamVersion) continue
-    if (!line.declaredVersion && !line.declaredSpec) continue
+    const hasSpecs = Array.isArray(line.declaredSpecs) && line.declaredSpecs.length > 0
+    if (!line.declaredVersion && !line.declaredSpec && !hasSpecs) continue
     const foreign = lightMap?.get(line.from)?.stance === 'foreign'
     if (foreign && !includeForeign) continue
-    const excluded = specExcludes(line.declaredSpec, line.upstreamVersion)
-    const behind = line.declaredVersion ? semverBehind(line.declaredVersion, line.upstreamVersion) : false
-    if (!excluded && !behind) continue
+    const pinLabel = driftingSpec(line)
+    if (!pinLabel) continue
     const key = `${line.from}:${line.package.toLowerCase()}`
     if (seen.has(key)) continue
     seen.add(key)
-    const pinLabel = line.declaredVersion || line.declaredSpec
     rows.push({
       key,
       from: line.from,
