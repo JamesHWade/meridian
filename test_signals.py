@@ -1,0 +1,686 @@
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import lockfiles
+import signals
+from server import MeridianRequestHandler, MeridianServer
+
+
+def test_lockfiles_detects_manifests_parses_locks_and_detects_drift(tmp_path: Path) -> None:
+    (tmp_path / "DESCRIPTION").write_text(
+        "Package: tidepool\nVersion: 0.4.0\nTitle: Example\n", encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "tidepool-py"\nversion = "1.2.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "package.json").write_text(
+        json.dumps({"name": "private-web", "version": "0.1.0", "private": True}),
+        encoding="utf-8",
+    )
+    (tmp_path / "uv.lock").write_text(
+        '[[package]]\nname = "local-pkg"\nversion = "0.1.0"\nsource = { virtual = "." }\n\n'
+        '[[package]]\nname = "urllib3"\nversion = "2.2.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "renv.lock").write_text(
+        json.dumps(
+            {
+                "Packages": {
+                    "rlang": {
+                        "Package": "rlang",
+                        "Version": "1.1.3",
+                        "Source": "Repository",
+                        "Repository": "CRAN",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    pkgs = lockfiles.detect_packages(tmp_path)
+    assert [(p["ecosystem"], p["name"], p["private"]) for p in pkgs] == [
+        ("CRAN", "tidepool", False),
+        ("PyPI", "tidepool-py", False),
+        ("npm", "private-web", True),
+    ]
+
+    locked = lockfiles.read_lockfiles(tmp_path)
+    assert locked["files"] == ["uv.lock", "renv.lock"]
+    assert locked["fingerprint"]
+    assert [(d["ecosystem"], d["name"], d["version"]) for d in locked["dependencies"]] == [
+        ("PyPI", "urllib3", "2.2.0"),
+        ("CRAN", "rlang", "1.1.3"),
+    ]
+
+    now = time.time()
+    os.utime(tmp_path / "uv.lock", (now - 3 * 86400, now - 3 * 86400))
+    os.utime(tmp_path / "pyproject.toml", (now, now))
+    assert lockfiles.lockfile_drift(tmp_path) == ["pyproject.toml newer than uv.lock"]
+
+
+def test_detect_blog_posts_reads_quarto_and_skips_drafts(tmp_path: Path) -> None:
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: website\n", encoding="utf-8")
+    published = tmp_path / "posts" / "meridian-launch"
+    published.mkdir(parents=True)
+    (published / "index.qmd").write_text(
+        '---\ntitle: "Building Meridian"\ndate: "2026-04-01"\n---\nHello.\n',
+        encoding="utf-8",
+    )
+    draft = tmp_path / "posts" / "wip"
+    draft.mkdir(parents=True)
+    (draft / "index.qmd").write_text(
+        '---\ntitle: "Secret Draft"\ndraft: true\n---\n', encoding="utf-8"
+    )
+    posts = lockfiles.detect_blog_posts(tmp_path)
+    assert len(posts) == 1
+    assert posts[0]["title"] == "Building Meridian"
+    assert posts[0]["date"] == "2026-04-01"
+
+
+def test_fetch_github_signals_parses_security_ci_prs_issues_and_community() -> None:
+    now = 1_790_000_000
+    payload = {
+        "data": {
+            "viewer": {"login": "alice"},
+            "r0": {
+                "isPrivate": False,
+                "isArchived": False,
+                "url": "https://github.com/alice/alpha",
+                "stargazerCount": 142,
+                "forkCount": 19,
+                "watchers": {"totalCount": 8},
+                "defaultBranchRef": {
+                    "name": "main",
+                    "target": {"statusCheckRollup": {"state": "FAILURE"}},
+                },
+                "vulnerabilityAlerts": {
+                    "totalCount": 1,
+                    "nodes": [
+                        {
+                            "id": "VA_1",
+                            "createdAt": "2026-09-01T00:00:00Z",
+                            "vulnerableManifestPath": "uv.lock",
+                            "securityVulnerability": {
+                                "severity": "CRITICAL",
+                                "package": {"ecosystem": "PIP", "name": "urllib3"},
+                                "firstPatchedVersion": {"identifier": "2.2.3"},
+                            },
+                            "securityAdvisory": {
+                                "ghsaId": "GHSA-1111",
+                                "summary": "Proxy leak",
+                                "permalink": "https://github.com/advisories/GHSA-1111",
+                                "identifiers": [{"type": "CVE", "value": "CVE-2026-9999"}],
+                            },
+                        }
+                    ],
+                },
+                "openPrs": {
+                    "totalCount": 1,
+                    "nodes": [
+                        {
+                            "number": 12,
+                            "title": "Fix parser",
+                            "url": "https://github.com/alice/alpha/pull/12",
+                            "updatedAt": "2026-01-01T00:00:00Z",
+                            "mergeable": "CONFLICTING",
+                            "isDraft": False,
+                            "author": {"login": "bob"},
+                        }
+                    ],
+                },
+                "mergedPrs": {
+                    "nodes": [
+                        {"author": {"login": "alice"}},
+                        {"author": {"login": "carol"}},
+                        {"author": {"login": "dependabot[bot]"}},
+                    ]
+                },
+                "openIssues": {
+                    "totalCount": 1,
+                    "nodes": [
+                        {
+                            "number": 7,
+                            "title": "Crash on empty file",
+                            "url": "https://github.com/alice/alpha/issues/7",
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "author": {"login": "dave"},
+                            "comments": {"totalCount": 0},
+                            "labels": {"nodes": [{"name": "bug"}]},
+                        }
+                    ],
+                },
+                "releases": {
+                    "totalCount": 2,
+                    "nodes": [
+                        {
+                            "tagName": "v1.4.0",
+                            "name": "v1.4.0",
+                            "createdAt": "2026-08-10T00:00:00Z",
+                            "url": "https://github.com/alice/alpha/releases/tag/v1.4.0",
+                            "releaseAssets": {"nodes": [{"downloadCount": 320}]},
+                        }
+                    ],
+                },
+            },
+        }
+    }
+
+    def fake_gh(query, variables):
+        return subprocess.CompletedProcess(["gh"], 0, json.dumps(payload), "")
+
+    def fake_rest(endpoint):
+        if endpoint.endswith("/community/profile"):
+            return 200, {
+                "health_percentage": 100,
+                "files": {
+                    "readme": {},
+                    "license": {},
+                    "contributing": {},
+                    "code_of_conduct": {},
+                },
+            }
+        if "secret-scanning" in endpoint:
+            return 200, [{"number": 3, "secret_type_display_name": "GitHub Token", "html_url": "https://github.com/alice/alpha/security/secret-scanning/3", "created_at": "2026-09-01T00:00:00Z"}]
+        return 404, None
+
+    res, errors = signals.fetch_github_signals(
+        [{"id": "alpha", "repo": "alice/alpha"}],
+        run_gh=fake_gh,
+        run_rest=fake_rest,
+        now=now,
+    )
+    assert errors == []
+    alpha = res["alpha"]
+    assert alpha["stars"] == 142
+    assert alpha["ci"]["state"] == "FAILURE"
+    assert alpha["alerts"][0]["id"] == "CVE-2026-9999"
+    assert alpha["alerts"][0]["severity"] == "CRITICAL"
+    assert alpha["alerts"][0]["fixed"] == "2.2.3"
+    assert alpha["secretAlerts"][0]["number"] == 3
+    assert alpha["stalePrs"][0]["conflicting"] is True
+    assert alpha["staleIssues"][0]["unanswered"] is True
+    assert alpha["contributors"] == ["carol"]
+    assert alpha["releases"]["downloads"] == 320
+    assert alpha["community"]["health"] == 100
+
+
+def test_osv_batch_and_fingerprint_caching(tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").write_text("requests==2.31.0\n", encoding="utf-8")
+    calls: list[str] = []
+
+    def fake_http(url, *, method="GET", payload=None, headers=None, timeout=12):
+        calls.append(url)
+        if url.endswith("/querybatch"):
+            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-9999"}]}]}).encode()
+        if "/vulns/GHSA-9999" in url:
+            return (
+                200,
+                json.dumps(
+                    {
+                        "id": "GHSA-9999",
+                        "aliases": ["CVE-2026-1234"],
+                        "summary": "Header leak",
+                        "database_specific": {"severity": "HIGH"},
+                        "affected": [
+                            {
+                                "package": {"name": "requests"},
+                                "ranges": [{"events": [{"fixed": "2.32.4"}]}],
+                            }
+                        ],
+                    }
+                ).encode(),
+            )
+        return 404, b""
+
+    first = signals.fetch_osv_for_checkout(tmp_path, http=fake_http, now=1_000_000)
+    assert len(first["vulns"]) == 1
+    assert first["vulns"][0]["id"] == "CVE-2026-1234"
+    assert first["vulns"][0]["fixed"] == "2.32.4"
+    assert len(calls) == 2
+
+    # Within TTL and same fingerprint, no network call happens.
+    second = signals.fetch_osv_for_checkout(
+        tmp_path, previous=first, http=fake_http, now=1_000_100
+    )
+    assert second == first
+    assert len(calls) == 2
+
+
+def test_cvss3_vector_scoring_and_github_batch_chunking() -> None:
+    # CVSS 3.1 vector with network/no-privs/high CIA -> 9.8 -> CRITICAL
+    assert signals._osv_severity(
+        {"severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}
+    ) == "CRITICAL"
+    # Medium vector -> MODERATE
+    assert signals._osv_severity(
+        {"severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:U/C:H/I:N/A:N"}]}
+    ) == "MODERATE"
+
+    # 10 repos should split into 2 GraphQL calls (batch size 8).
+    gh_calls = []
+
+    def fake_gh(query, variables):
+        gh_calls.append(len(variables) // 2)
+        data = {"viewer": {"login": "alice"}}
+        for idx in range(len(variables) // 2):
+            data[f"r{idx}"] = {"isPrivate": True, "stargazerCount": idx}
+        return subprocess.CompletedProcess(["gh"], 0, json.dumps({"data": data}), "")
+
+    projects = [{"id": f"p{i}", "repo": f"alice/p{i}"} for i in range(10)]
+    res, errors = signals.fetch_github_signals(
+        projects, run_gh=fake_gh, run_rest=lambda _: (404, None), now=1_000_000
+    )
+    assert errors == []
+    assert gh_calls == [8, 2]
+    assert len(res) == 10
+
+
+def test_package_metrics_and_feed_parsing() -> None:
+    def fake_http(url, **kwargs):
+        if "cran.r-universe.dev" in url:
+            return 200, json.dumps({"Version": "0.5.0", "_check": "WARN", "_revdeps": 4}).encode()
+        if "cranlogs.r-pkg.org" in url:
+            return 200, json.dumps([{"downloads": 2450}]).encode()
+        if "pypi.org/pypi" in url:
+            return 200, json.dumps({"info": {"version": "1.0.2"}}).encode()
+        if "pypistats.org" in url:
+            return 200, json.dumps({"data": {"last_month": 8100, "last_week": 2000}}).encode()
+        return 404, b""
+
+    cran = signals.fetch_package_metrics({"ecosystem": "CRAN", "name": "tidepool"}, http=fake_http)
+    assert cran["downloadsMonth"] == 2450
+    assert cran["revdeps"] == 4
+    assert cran["checkStatus"] == "WARN"
+
+    pypi = signals.fetch_package_metrics({"ecosystem": "PyPI", "name": "tidepool"}, http=fake_http)
+    assert pypi["version"] == "1.0.2"
+    assert pypi["downloadsMonth"] == 8100
+
+    rss = b"""<rss><channel><item><title>Shipping Tidepool 0.5</title><link>https://example.com/tidepool</link><pubDate>2026-04-01</pubDate></item></channel></rss>"""
+    posts = signals.parse_feed(rss, [{"id": "tidepool", "name": "Tidepool", "repo": "me/tidepool"}])
+    assert len(posts) == 1
+    assert posts[0]["project"] == "tidepool"
+
+
+def test_signal_monitor_never_queries_public_registries_for_private_repos(tmp_path: Path) -> None:
+    root = tmp_path / "Projects"
+    (root / "secret-proj").mkdir(parents=True)
+    (root / "secret-proj" / "pyproject.toml").write_text(
+        '[project]\nname = "internal-secret-pkg"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    (root / "public-proj").mkdir(parents=True)
+    (root / "public-proj" / "pyproject.toml").write_text(
+        '[project]\nname = "open-pkg"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+
+    queried_packages: list[str] = []
+
+    def fake_gh(projects, now=None):
+        return (
+            {
+                "secret-proj": {"isPrivate": True, "stars": 0, "checkedAt": int(now or 0)},
+                "public-proj": {"isPrivate": False, "stars": 12, "checkedAt": int(now or 0)},
+            },
+            [],
+        )
+
+    def fake_pkg(pkg):
+        queried_packages.append(pkg["name"])
+        return {"ecosystem": pkg["ecosystem"], "name": pkg["name"], "downloadsMonth": 500}
+
+    static = tmp_path / "public"
+    static.mkdir()
+    (static / "index.html").write_text("ok", encoding="utf-8")
+    server = MeridianServer(
+        ("127.0.0.1", 0),
+        MeridianRequestHandler,
+        root=root,
+        data=tmp_path / ".private",
+        static_root=static,
+        scanner=lambda _: {
+            "projects": [
+                {"id": "secret-proj", "name": "Secret", "path": "secret-proj", "repo": "me/secret-proj"},
+                {"id": "public-proj", "name": "Public", "path": "public-proj", "repo": "me/public-proj"},
+            ],
+            "tasks": [],
+        },
+    )
+    server.signals = signals.SignalMonitor(
+        server.state,
+        github_fetcher=fake_gh,
+        osv_fetcher=lambda *a, **k: {"fingerprint": "", "files": [], "vulns": [], "checkedAt": 0},
+        package_fetcher=fake_pkg,
+        outreach_fetcher=lambda *a, **k: {"posts": [], "social": [], "citations": {"total": 0, "works": 0, "byProject": {}}, "checkedAt": 1},
+    )
+    res = server.signals.check(force=True)
+    assert queried_packages == ["open-pkg"]
+    assert res["cities"]["public-proj"]["packages"][0]["downloadsMonth"] == 500
+    assert "packages" not in res["cities"]["secret-proj"]
+
+    # Verify HTTP GET / POST /api/signals works and enforces same-origin.
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        conn = http.client.HTTPConnection(host, port, timeout=2)
+        conn.request("GET", "/api/signals")
+        resp = conn.getresponse()
+        body = json.loads(resp.read().decode("utf-8"))
+        assert resp.status == 200
+        assert body["cities"]["public-proj"]["github"]["stars"] == 12
+
+        conn.request(
+            "POST",
+            "/api/signals",
+            body=json.dumps({"action": "check"}),
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+        )
+        assert conn.getresponse().status == 403
+        conn.close()
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
+        server.server_close()
+
+
+def test_checking_while_a_check_runs_does_not_hang(tmp_path: Path) -> None:
+    class State:
+        data = tmp_path
+
+    monitor = signals.SignalMonitor(State())
+    monitor.running = True
+    answers: list[dict] = []
+
+    def ask() -> None:
+        answers.append(monitor.check())
+        answers.append(monitor.configure("check"))
+        answers.append(monitor.status())
+
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert [a["running"] for a in answers] == [True, True, True]
+
+
+def test_unread_github_alerts_keep_the_last_answer() -> None:
+    data = {"viewer": {"login": "alice"}, "r0": {"isPrivate": True, "vulnerabilityAlerts": None}}
+
+    def fetch(previous):
+        res, _ = signals.fetch_github_signals(
+            [{"id": "alpha", "repo": "alice/alpha"}],
+            run_gh=lambda *_: subprocess.CompletedProcess(["gh"], 1, json.dumps({"data": data}), ""),
+            run_rest=lambda _: (403, None),
+            previous=previous,
+            now=1_000_000,
+        )
+        return res["alpha"]
+
+    known = {"alerts": [{"id": "CVE-1"}], "secretAlerts": [{"number": 3}], "stalePrs": [{"number": 1}]}
+    kept = fetch({"alpha": {"github": known}})
+    assert {key: kept[key] for key in known} == known
+    unknown = fetch(None)
+    assert unknown["alerts"] is unknown["secretAlerts"] is unknown["stalePrs"] is None
+
+
+def test_an_osv_outage_after_a_lockfile_change_clears_nothing(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements.txt"
+    lock.write_text("requests==2.32.0\n", encoding="utf-8")
+    previous = {"fingerprint": "old", "files": ["requirements.txt"], "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+
+    def down(url, **_):
+        return 0, b""
+
+    def up(url, **_):
+        return 200, json.dumps({"results": [{}]}).encode()
+
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=previous, http=down, now=100) == previous
+    first = signals.fetch_osv_for_checkout(tmp_path, http=down, now=100)
+    assert first["vulns"] is None
+    # An outage is not cached as an answer.
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=first, http=up, now=101)["vulns"] == []
+
+
+def test_lockfiles_list_only_public_packages(tmp_path: Path) -> None:
+    def names(filename: str, text: str) -> list[str]:
+        folder = tmp_path / filename
+        folder.mkdir(exist_ok=True)
+        (folder / filename).write_text(text, encoding="utf-8")
+        return [d["name"] for d in lockfiles.read_lockfiles(folder)["dependencies"]]
+
+    def toml(name: str, source: str = "") -> str:
+        return f'[[package]]\nname = "{name}"\nversion = "1.0.0"\n{source}\n\n'
+
+    assert names(
+        "Cargo.lock",
+        toml("my-crate")
+        + toml("git-crate", 'source = "git+https://github.com/me/private#abc"')
+        + toml("serde", 'source = "registry+https://github.com/rust-lang/crates.io-index"'),
+    ) == ["serde"]
+    assert names(
+        "uv.lock",
+        toml("mine", 'source = { editable = "." }')
+        + toml("internal", 'source = { registry = "https://pypi.corp.example/simple" }')
+        + toml("urllib3", 'source = { registry = "https://pypi.org/simple" }'),
+    ) == ["urllib3"]
+    assert names(
+        "poetry.lock",
+        toml("requests") + toml("internal", '[package.source]\ntype = "directory"\nurl = "../internal"'),
+    ) == ["requests"]
+    assert names(
+        "package-lock.json",
+        json.dumps(
+            {
+                "packages": {
+                    "": {"name": "root", "version": "1.0.0"},
+                    "packages/secret": {"name": "@me/secret", "version": "1.0.0"},
+                    "node_modules/@me/secret": {"resolved": "packages/secret", "link": True},
+                    "node_modules/@corp/kit": {
+                        "version": "1.0.0",
+                        "resolved": "https://npm.corp.example/kit.tgz",
+                    },
+                    "node_modules/left-pad": {
+                        "version": "1.3.0",
+                        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+                    },
+                }
+            }
+        ),
+    ) == ["left-pad"]
+    assert names("requirements.txt", "--index-url https://pypi.corp.example/simple\ninternal==1.0\n") == []
+    assert names(
+        "renv.lock",
+        json.dumps(
+            {
+                "R": {
+                    "Repositories": [
+                        {"Name": "CRAN", "URL": "https://packagemanager.posit.co/cran/latest"},
+                        {"Name": "Internal", "URL": "https://r.corp.example"},
+                    ]
+                },
+                "Packages": {
+                    "rlang": {"Package": "rlang", "Version": "1.1.3", "Source": "Repository", "Repository": "CRAN"},
+                    "inhouse": {"Package": "inhouse", "Version": "1.0", "Source": "Repository", "Repository": "Internal"},
+                },
+            }
+        ),
+    ) == ["rlang"]
+
+
+def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(tmp_path: Path) -> None:
+    old = {"fingerprint": "old", "files": ["uv.lock"], "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+    projects = tmp_path / "Projects"
+    city = projects / "alpha"
+    city.mkdir(parents=True)
+
+    class State:
+        data = tmp_path
+        root = projects
+
+        def inventory_response(self):
+            return {"projects": [{"id": "alpha", "path": "alpha"}]}
+
+        def _write_json_atomic(self, path, data):
+            pass
+
+    def vulns() -> list:
+        monitor = signals.SignalMonitor(State())
+        monitor.data["cities"] = {"alpha": {"osv": old}}
+        return monitor.check()["cities"]["alpha"]["osv"]["vulns"]
+
+    (city / "uv.lock").write_text("<<<<<<< not toml", encoding="utf-8")
+    assert vulns() == old["vulns"]
+    (city / "uv.lock").unlink()
+    assert vulns() == []
+
+
+def test_a_lockfile_past_the_limit_is_marked_unread(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "requirements.txt").write_text("a==1\nb==1\nc==1\n", encoding="utf-8")
+    assert lockfiles.read_lockfiles(tmp_path)["unread"] is False
+    monkeypatch.setattr(lockfiles, "MAX_DEPS_PER_REPO", 2)
+    assert lockfiles.read_lockfiles(tmp_path)["unread"] is True
+
+
+def test_nested_packages_in_an_old_npm_lockfile_are_listed() -> None:
+    public = "https://registry.npmjs.org/x.tgz"
+    lock = {
+        "lockfileVersion": 1,
+        "dependencies": {
+            "outer": {
+                "version": "2.0.0",
+                "resolved": public,
+                "dependencies": {
+                    "lodash": {"version": "4.17.0", "resolved": public},
+                    "alias": {"version": "npm:@scope/real@1.2.3", "resolved": public},
+                },
+            },
+            "@corp/kit": {
+                "version": "1.0.0",
+                "resolved": "https://npm.corp.example/kit.tgz",
+                "dependencies": {"ms": {"version": "0.7.0", "resolved": public}},
+            },
+        },
+    }
+    found = lockfiles._parse_package_lock(json.dumps(lock), "package-lock.json")
+    assert {(dep["name"], dep["version"]) for dep in found} == {
+        ("outer", "2.0.0"),
+        ("lodash", "4.17.0"),
+        ("@scope/real", "1.2.3"),
+        ("ms", "0.7.0"),
+    }
+
+
+def _long_lists(pages: dict[str, list[dict]], previous=None, broken: bool = False):
+    """Fetch one repository whose lists come a page at a time."""
+
+    asked: list[str] = []
+
+    def page(source: str, at: int) -> dict:
+        more = at + 1 < len(pages[source])
+        return {
+            "totalCount": 99,
+            "pageInfo": {"hasNextPage": more, "endCursor": str(at + 1)},
+            "nodes": [pages[source][at]],
+        }
+
+    def run_gh(query, variables):
+        if "after" not in variables:
+            data = {"viewer": {"login": "alice"}, "r0": {"isPrivate": True, **{s: page(s, 0) for s in pages}}}
+        elif broken:
+            return subprocess.CompletedProcess(["gh"], 1, "", "")
+        else:
+            source = "openPrs" if "pullRequests" in query else "openIssues"
+            asked.append(source)
+            data = {"repository": {"page": page(source, int(variables["after"]))}}
+        return subprocess.CompletedProcess(["gh"], 0, json.dumps({"data": data}), "")
+
+    res, _ = signals.fetch_github_signals(
+        [{"id": "alpha", "repo": "alice/alpha"}],
+        run_gh=run_gh,
+        run_rest=lambda _: (404, None),
+        previous={"alpha": {"github": previous or {}}},
+        now=1_790_000_000,
+    )
+    return res["alpha"], asked
+
+
+def test_stale_issues_past_the_first_page_are_found() -> None:
+    def issue(number: int, comments: int, at: str = "2026-01-01T00:00:00Z") -> dict:
+        return {"number": number, "createdAt": at, "author": {"login": "dave"}, "comments": {"totalCount": comments}}
+
+    pages = {"openIssues": [issue(1, 3), issue(2, 1), issue(3, 0)]}
+    found, asked = _long_lists(pages)
+    assert [i["number"] for i in found["staleIssues"]] == [3]
+    assert len(asked) == 2
+    # Without the rest of the list, an empty first page is not an all clear.
+    assert _long_lists(pages, broken=True)[0]["staleIssues"] is None
+    assert _long_lists(pages, {"staleIssues": [{"number": 3}]}, broken=True)[0]["staleIssues"] == [{"number": 3}]
+    # Everything after a new issue is newer still, so there is nothing to read.
+    young = "2026-09-20T00:00:00Z"
+    found, asked = _long_lists({"openIssues": [issue(4, 0, young), issue(5, 0, young)]})
+    assert (found["staleIssues"], asked) == ([], [])
+
+
+def test_conflicting_pull_requests_are_not_missed() -> None:
+    def pull(number: int, mergeable: str) -> dict:
+        return {"number": number, "updatedAt": "2026-09-20T00:00:00Z", "mergeable": mergeable}
+
+    found, _ = _long_lists({"openPrs": [pull(1, "MERGEABLE"), pull(2, "CONFLICTING")]})
+    assert [p["number"] for p in found["stalePrs"]] == [2]
+    assert _long_lists({"openPrs": [pull(1, "MERGEABLE")]})[0]["stalePrs"] == []
+    # GitHub has not worked this one out yet.
+    waiting = {"openPrs": [pull(2, "UNKNOWN")]}
+    assert _long_lists(waiting)[0]["stalePrs"] is None
+    assert _long_lists(waiting, {"stalePrs": [{"number": 2}]})[0]["stalePrs"] == [{"number": 2}]
+
+
+def test_requirements_are_listed_only_when_every_index_is_public(tmp_path: Path) -> None:
+    def names(text: str) -> list[str]:
+        (tmp_path / "requirements.txt").write_text(text, encoding="utf-8")
+        return [dep["name"] for dep in lockfiles.read_lockfiles(tmp_path)["dependencies"]]
+
+    private = "https://pypi.corp.example/simple"
+    for option in (
+        f"-i{private}",
+        f"-i {private}",
+        f"--index-url={private}",
+        f"--extra-index-url \\\n  {private}",
+        f"--index-url https://pypi.org/simple --extra-index-url {private}",
+        f"--extra-index {private}",  # Pip accepts shortened names.
+        "-f./wheels",
+        "--no-index",
+        "-r missing.txt",
+        "-r ../outside.txt",
+    ):
+        assert names(f"{option}\nkit==1.0.0\n") == [], option
+
+    (tmp_path / "base.txt").write_text("-r requirements.txt\nms==1.0\n", encoding="utf-8")
+    text = """# -i https://example.com
+--index-url https://pypi.org/simple/  # public
+--no-binary :all: --pre
+-r base.txt
+-e .
+requests==2.31.0 \\
+    --hash=sha256:abc
+"""
+    assert names(text) == ["requests", "ms"]
+    before = lockfiles.read_lockfiles(tmp_path)
+    assert before["dependencies"][1]["manifest"] == "base.txt"
+    (tmp_path / "base.txt").write_text("ms==2.0\n", encoding="utf-8")
+    assert lockfiles.read_lockfiles(tmp_path)["fingerprint"] != before["fingerprint"]
+    (tmp_path / "base.txt").write_text(f"-i{private}\n", encoding="utf-8")
+    assert names(text) == []
+    pins = "requests[socks,use_chardet_on_py3] == 2.0.0\nrich [jupyter]===13.0\nms (==1.0)\nflask>=2\n"
+    assert names(pins) == ["requests", "rich", "ms"]
+    (tmp_path / "requirements.txt").write_text(text, encoding="utf-8")
+    # Not looking is no proof that a known vulnerability is gone.
+    known = {"fingerprint": "old", "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
+    assert signals.fetch_osv_for_checkout(tmp_path, previous=known, http=None, now=100) == known

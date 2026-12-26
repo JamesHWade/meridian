@@ -205,6 +205,8 @@ export function visitTown({
   back,
   atSea,
   stage = () => '',
+  posture = () => null,
+  standing = () => null,
   gossip = () => [],
   errands = () => [],
   envoys = () => [],
@@ -243,6 +245,7 @@ export function visitTown({
     <div class="square">
       <canvas aria-label="The city of ${name}"></canvas>
       <div class="townMist" aria-hidden="true" hidden></div>
+      <div class="townSiege" aria-hidden="true" hidden></div>
       <div class="townLoading" role="status">Approaching ${name}…</div>
       <div class="townControls" aria-label="Era preview and camera viewpoints">
         <div class="townStageBar"></div>
@@ -416,7 +419,15 @@ export function visitTown({
     const haze = $('.townMist')
     haze.hidden = !['misted', 'fading'].includes(stage())
     haze.classList.toggle('fading', stage() === 'fading')
+    const siegeEl = $('.townSiege')
+    const pos = posture()
+    if (siegeEl) {
+      siegeEl.hidden = !(pos && pos.tier >= 2)
+      siegeEl.className = 'townSiege' + (pos?.state ? ' ' + pos.state : '')
+    }
     const currentStage = stageName(model.n)
+    const rank = standing()?.rank
+    const statusTag = pos?.label ? ` · ${pos.label}` : rank ? ` · ${rank}` : ''
     const mottoText = profile.motto ? ` · “${profile.motto}”` : ''
     $('.townName small').textContent =
       currentStage +
@@ -426,6 +437,7 @@ export function visitTown({
       model.n +
       ' completion' +
       (model.n === 1 ? '' : 's') +
+      statusTag +
       mottoText
     $('.townName .crest').outerHTML = crest(id, 25)
     $('.townTasks span').textContent = 'Tasks · ' + model.open
@@ -1351,11 +1363,23 @@ export function visitTown({
       draw()
       $('.townLoading').remove()
       schedule()
-      if (game.chatter === false || stage() !== 'misted') return
+      if (game.chatter === false) return
+      const pos = posture()
       const greeting = $('.townGreeting')
-      greeting.innerHTML = aside('maud', townMist)
-      greeting.hidden = false
-      greetingTimer = setTimeout(() => (greeting.hidden = true), 8000)
+      if (pos && pos.tier >= 3) {
+        greeting.innerHTML = aside(
+          'ashlar',
+          pos.tier >= 4
+            ? 'The outer wall is under siege. Patch the breach and the bells will ring again.'
+            : 'Raiders are testing the stones. Let’s shore up the wall.',
+        )
+        greeting.hidden = false
+        greetingTimer = setTimeout(() => (greeting.hidden = true), 8000)
+      } else if (stage() === 'misted') {
+        greeting.innerHTML = aside('maud', townMist)
+        greeting.hidden = false
+        greetingTimer = setTimeout(() => (greeting.hidden = true), 8000)
+      }
     })
     .catch((err) => {
       if (signal.aborted) return

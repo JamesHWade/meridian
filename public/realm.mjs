@@ -24,12 +24,29 @@ export function mistLayer(game, lights, drawn) {
     .join('')
 }
 
+// Storm clouds, overgrown ivy and siege embers sit over strained or attacked
+// cities without erasing the painted buildings underneath.
+export function siegeLayer(game, postureMap) {
+  if (!postureMap) return ''
+  return game.pins[game.region]
+    .map((id) => {
+      if (!id) return ''
+      const p = postureMap.get(id)
+      if (!p || !p.tier) return ''
+      const [x, y, w] = site(game, id).keep
+      return `<span class="siegeAura ${p.state}" style="left:${x}%;top:${y - w * 0.45}%;width:${w * 2.2}%"><i></i><b></b></span>`
+    })
+    .join('')
+}
+
 export function pips(errands, button) {
   if (!errands.length) return ''
-  const shown = errands.length > 4 ? errands.slice(0, 3) : errands
+  // Surface highest-severity defenses first on the map nameplate.
+  const ordered = [...errands].sort((a, b) => (b.tier || 0) - (a.tier || 0))
+  const shown = ordered.length > 4 ? ordered.slice(0, 3) : ordered
   return `<div class="pips">${shown
-    .map((t) => button('task', i(kinds[t.kind].icon, 15), 'pip ' + t.kind, t.id, t.title + ' · ' + t.hint))
-    .join('')}${errands.length > shown.length ? button('city', '+' + (errands.length - shown.length), 'pip', errands[0].project, 'More errands') : ''}</div>`
+    .map((t) => button('task', i(kinds[t.kind].icon, 15), 'pip ' + t.kind + (t.tier >= 3 ? ' alert' : ''), t.id, t.title + ' · ' + t.hint))
+    .join('')}${ordered.length > shown.length ? button('city', '+' + (ordered.length - shown.length), 'pip', ordered[0].project, 'More errands') : ''}</div>`
 }
 
 export function spark(weeks) {
@@ -56,9 +73,13 @@ const errandCells = { quiet: 0, loose: 1, unsent: 2, beacon: 3, idle: 4, behind:
 
 export function errandBadge(kind, done = false) {
   if (done) return `<span class="seal ${kind}">${i('check', 20)}</span>`
-  const cell = errandCells[kind] ?? 0
-  const pos = `${(cell % 3) * 50}% ${cell >= 3 ? 100 : 0}%`
-  return `<span class="seal artSeal ${kind}" aria-hidden="true"><b style="background-position:${pos}"></b></span>`
+  if (kind in errandCells) {
+    const cell = errandCells[kind]
+    const pos = `${(cell % 3) * 50}% ${cell >= 3 ? 100 : 0}%`
+    return `<span class="seal artSeal ${kind}" aria-hidden="true"><b style="background-position:${pos}"></b></span>`
+  }
+  const tier = kinds[kind]?.tier || 1
+  return `<span class="seal threatSeal tier${tier} ${kind}" aria-hidden="true">${i(kinds[kind]?.icon || 'shield', 20)}</span>`
 }
 
 export function errandCard(t, planned, gold, button, esc) {
@@ -144,10 +165,96 @@ export function ageRoad({ age, next, wonders, days, deeds, ready }, button) {
 export function caravans({ cities, radiant, gold }, crest, projectName, esc) {
   const awake = cities.filter((c) => c.stage !== 'resting').sort((a, b) => b.gold - a.gold)
   return `<div class="caravans">${awake
-    .map(
-      (c, n) => `<span class="caravan ${c.stage}" style="--n:${n}">${crest(c.id, 13)}<span>${esc(projectName(c.id))}</span>
-      <b>${c.gold ? '+' + c.gold : i('mist', 15)}</b></span>`,
-    )
+    .map((c, n) => {
+      const held = c.posture === 'besieged' || c.posture === 'raided'
+      const badge = c.gold ? '+' + c.gold : i(held ? 'flame' : 'mist', 15)
+      return `<span class="caravan ${c.stage} ${c.posture || ''}" style="--n:${n}">${crest(c.id, 13)}<span>${esc(projectName(c.id))}</span>
+      <b>${badge}</b></span>`
+    })
     .join('')}</div>
-    <p class="purse"><strong>+${gold}</strong> ${coin} tribute${radiant ? ' · Every city is lit, so the realm sends half as much again' : ''}</p>`
+    <p class="purse"><strong>+${gold}</strong> ${coin} tribute${radiant ? ' · Every city is lit and secure, so the realm sends half as much again' : ''}</p>`
+}
+
+const fmtNum = (n) =>
+  n >= 1000000
+    ? (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M'
+    : n >= 1000
+      ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k'
+      : String(n)
+
+export function harborStanding(standing, project, button, esc) {
+  if (!standing) return ''
+  const chips = []
+  if (standing.stars) chips.push(`<span>${i('star', 14)} ${fmtNum(standing.stars)} stars</span>`)
+  if (standing.forks) chips.push(`<span>${i('branch', 14)} ${fmtNum(standing.forks)} forks</span>`)
+  if (standing.contributors)
+    chips.push(`<span>${i('heart', 14)} ${count(standing.contributors, 'contributor')}</span>`)
+  if (standing.releases?.count)
+    chips.push(
+      `<span>${i('flag', 14)} ${esc(standing.releases.latest?.tag || count(standing.releases.count, 'release'))}${standing.releases.downloads ? ' · ' + fmtNum(standing.releases.downloads) + ' dl' : ''}</span>`,
+    )
+  for (const pkg of standing.packages || []) {
+    const dl = pkg.downloadsMonth ? ` · ${fmtNum(pkg.downloadsMonth)}/mo` : ''
+    const rd = pkg.revdeps ? ` · ${pkg.revdeps} revdeps` : ''
+    const chk = pkg.checkStatus && pkg.checkStatus !== 'OK' ? ` · ${pkg.checkStatus}` : ''
+    const text = `${pkg.ecosystem} ${pkg.name}${dl}${rd}${chk}`
+    chips.push(
+      pkg.url
+        ? `<a href="${esc(pkg.url)}" target="_blank" rel="noreferrer">${i('globe', 14)} ${esc(text)}</a>`
+        : `<span>${i('globe', 14)} ${esc(text)}</span>`,
+    )
+  }
+  if (standing.community)
+    chips.push(`<span>${i('shield', 14)} Open harbor ${standing.community.health}%</span>`)
+  if (standing.citations?.count)
+    chips.push(
+      `<a href="${esc(standing.citations.url)}" target="_blank" rel="noreferrer">${i('book', 14)} ${count(standing.citations.count, 'citation')}</a>`,
+    )
+
+  const feed = [
+    ...(standing.posts || []).slice(0, 3).map((x) => ({ label: 'Post', title: x.title, url: x.url })),
+    ...(standing.mentions || []).slice(0, 3).map((x) => ({ label: x.source.toUpperCase(), title: x.text, url: x.url })),
+    ...(standing.dispatches || []).slice(0, 3).map((x) => ({ label: 'Dispatch', title: x.title, url: x.url })),
+  ].slice(0, 4)
+
+  return `<section class="harborStanding">
+    <div class="harborHead">
+      <strong>${i('globe', 16)} Harbor &amp; world standing</strong>
+      ${standing.rank ? `<small>${esc(standing.rank)}</small>` : ''}
+    </div>
+    ${chips.length ? `<div class="metricPills">${chips.join('')}</div>` : '<p class="subtle">Optional. Stars, contributors, package downloads, and posts appear here as you share your work.</p>'}
+    ${
+      feed.length
+        ? `<ul class="dispatchFeed">${feed
+            .map((item) =>
+              `<li><small>${esc(item.label)}</small>${/^https?:\/\//i.test(item.url || '') ? `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(item.title)}</a>` : `<span>${esc(item.title)}</span>`}</li>`,
+            )
+            .join('')}</ul>`
+        : ''
+    }
+    <div>${button('dispatch-form', i('megaphone', 14) + 'Log a dispatch', 'text', project.id)}</div>
+  </section>`
+}
+
+export function worldStageBox(realm, signals, button, esc) {
+  const status = signals?.running
+    ? 'Checking security, packages & outreach…'
+    : signals?.checked
+      ? 'Checked ' + new Date(signals.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : 'Not checked yet'
+  const pills = [
+    realm.stars && `${fmtNum(realm.stars)} stars`,
+    realm.downloadsMonth && `${fmtNum(realm.downloadsMonth)} monthly downloads`,
+    realm.packages && count(realm.packages, 'published package'),
+    realm.contributors && count(realm.contributors, 'external contributor'),
+    realm.posts && count(realm.posts, 'post'),
+    realm.citations && count(realm.citations, 'citation'),
+  ].filter(Boolean)
+  return `<div class="watchBox worldStage"><h3>${i('globe', 17)} World stage &amp; defenses</h3>
+    <div class="subtle">${esc(status)}${pills.length ? ' · ' + esc(pills.join(' · ')) : ''}</div>
+    ${signals?.errors?.length ? `<p class="due">${esc(signals.errors[0].slice(0, 200))}</p>` : ''}
+    <div class="row">
+      ${button('signals', i('repeat', 15) + (signals?.running ? 'Checking…' : 'Check signals'), 'small', '', '', signals?.running ? 'disabled' : '')}
+      ${button('dispatch-form', i('megaphone', 15) + 'Log a dispatch', 'small')}
+    </div></div>`
 }

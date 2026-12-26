@@ -28,6 +28,7 @@ if __package__:
         inventory,
         reviews,
         sessions,
+        signals,
         survey,
         tailnet,
     )
@@ -37,6 +38,7 @@ else:
     import inventory
     import reviews
     import sessions
+    import signals
     import survey
     import tailnet
 
@@ -239,6 +241,7 @@ class MeridianServer(ThreadingHTTPServer):
             root=root, data=data, scanner=scanner, fetcher=fetcher
         )
         self.watch = activity.Watch(self.state)
+        self.signals = signals.SignalMonitor(self.state)
         self.surveyor = survey.Surveyor(self.state.root)
         self.sessions = sessions.Sessions(self.state.root)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
@@ -464,6 +467,10 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.status(), head_only=head_only)
+            elif path == "/api/signals":
+                self._json(
+                    HTTPStatus.OK, self.app.signals.status(), head_only=head_only
+                )
             elif path == "/api/inventory":
                 self._json(
                     HTTPStatus.OK,
@@ -497,6 +504,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/refresh",
             "/api/save",
             "/api/activity",
+            "/api/signals",
             "/api/survey",
             "/api/sessions",
             "/api/review",
@@ -529,6 +537,20 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 )
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
+            elif path == "/api/signals":
+                raw_ids = body.get("ids")
+                if raw_ids is not None and not (
+                    isinstance(raw_ids, list)
+                    and all(isinstance(item, str) for item in raw_ids)
+                ):
+                    self._error(
+                        HTTPStatus.BAD_REQUEST, "ids must be an array of strings"
+                    )
+                    return
+                self._json(
+                    HTTPStatus.OK,
+                    self.app.signals.configure(body.get("action"), raw_ids),
+                )
             elif path == "/api/refresh":
                 if (ids := self._ids(body)) is not None:
                     self._json(HTTPStatus.OK, self.app.state.refresh(ids))
@@ -670,6 +692,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.watch:
         server.watch.start()
+        server.signals.start()
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"Meridian is running at {url}", flush=True)
     if args.open:

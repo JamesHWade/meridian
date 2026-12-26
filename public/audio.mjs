@@ -6,7 +6,7 @@
 import { createMusic } from './music.mjs'
 
 const PENTATONIC = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66] // D major pentatonic
-const FANFARES = new Set(['levelUp', 'milestone', 'wonder', 'mistLift', 'landfall', 'turnEnd', 'focusDone'])
+const FANFARES = new Set(['levelUp', 'milestone', 'wonder', 'mistLift', 'siegeLift', 'landfall', 'turnEnd', 'focusDone'])
 
 function createNoiseBuffer(ctx, seconds = 2.5) {
   const rate = ctx.sampleRate || 44100
@@ -679,6 +679,21 @@ export function createAudio({
         woodTap({ gain: 0.08, brightness: 0.96, pan: -0.15 })
         woodTap({ delay: 0.09, gain: 0.085, brightness: 1.18, pan: 0.15 })
         coins({ delay: 0.14, count: 4, gain: 0.058 })
+        return true
+      }
+      case 'siegeAlarm': {
+        // Warm low watch-horn fifth: unmistakable warning without harshness.
+        thud({ delay: 0, gain: 0.11, pitch: 82, duration: 0.34 })
+        bell(220, { delay: 0.04, duration: 0.85, gain: 0.065, pan: -0.18, ratios: [[1, 1], [1.5, 0.35]] })
+        bell(164.81, { delay: 0.24, duration: 1.05, gain: 0.075, pan: 0.18, ratios: [[1, 1], [1.5, 0.3]] })
+        return true
+      }
+      case 'siegeLift': {
+        thud({ delay: 0, gain: 0.11, pitch: 96, duration: 0.24 })
+        ;[293.66, 440, 587.33, 739.99, 880].forEach((hz, k) =>
+          bell(hz, { delay: 0.06 + k * 0.075, duration: 0.95, gain: 0.072, pan: -0.3 + k * 0.15 }),
+        )
+        coins({ delay: 0.28, count: 6, gain: 0.062 })
         return true
       }
       // A few notes each, so you know who is talking.

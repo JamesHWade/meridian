@@ -1,17 +1,33 @@
 import { gitCleanup } from './cleanup.mjs'
 
-// Errands are work the game can see in a repository. Nobody ticks them off.
-// They clear when the next survey finds the work done.
+// Errands are work the game can see in a repository or its live signals.
+// Nobody ticks them off. They clear when the next survey or check proves the
+// work is done.
 export const DAY = 24 * 60 * 60 * 1000
 export const MAX_SHOWN = 12
-export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent'])
+export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve'])
+export const DEFENSE_KINDS = new Set(['cve', 'secret', 'ci', 'cran', 'conflicts'])
+export const THREAT_KINDS = new Set([
+  'cve',
+  'secret',
+  'ci',
+  'cran',
+  'conflicts',
+  'prs',
+  'issues',
+  'detritus',
+  'stashes',
+])
 export const count = (n, word, many = word + 's') => n.toLocaleString('en') + ' ' + (n === 1 ? word : many)
 export const days = (from, now) => Math.max(0, Math.floor((now - from) / DAY))
 const ago = (from, now) => (days(from, now) ? count(days(from, now), 'day') + ' ago' : 'today')
 
+const fmtBytes = (n) => (n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB')
+
 export const kinds = {
   quiet: {
     icon: 'lantern',
+    tier: 0,
     base: 25,
     cap: 50,
     title: () => 'Make one small improvement',
@@ -24,6 +40,7 @@ export const kinds = {
   },
   loose: {
     icon: 'crate',
+    tier: 1,
     base: 15,
     cap: 25,
     title: (e) => 'Commit or clear ' + count(e.left, 'change'),
@@ -36,6 +53,7 @@ export const kinds = {
   },
   unsent: {
     icon: 'letter',
+    tier: 1,
     base: 10,
     cap: 25,
     title: (e) => 'Push ' + count(e.left, 'commit'),
@@ -48,6 +66,7 @@ export const kinds = {
   },
   beacon: {
     icon: 'beacon',
+    tier: 1,
     base: 30,
     cap: 0,
     title: () => 'Add a remote backup',
@@ -60,6 +79,7 @@ export const kinds = {
   },
   idle: {
     icon: 'scaffold',
+    tier: 1,
     base: 20,
     cap: 10,
     title: (e) => 'Finish or delete ' + count(e.n - e.goal, 'old branch', 'old branches'),
@@ -83,6 +103,7 @@ export const kinds = {
   },
   behind: {
     icon: 'download',
+    tier: 0,
     base: 5,
     cap: 0,
     title: (e) => 'Pull ' + count(e.left, 'commit'),
@@ -92,6 +113,138 @@ export const kinds = {
     clears: () => 'The current branch is level with its remote.',
     advice: 'Bring the current branch up to date without losing local work. Stop if there are conflicts.',
   },
+  // --- Threats, decay & security defenses ---
+  cve: {
+    icon: 'flame',
+    tier: 4,
+    base: 50,
+    cap: 40,
+    title: (e) =>
+      e.critical
+        ? 'Lift CVE siege · ' + count(e.left, 'advisory', 'advisories')
+        : 'Patch ' + count(e.left, 'security advisory', 'security advisories'),
+    story: (e) =>
+      e.critical
+        ? 'A critical vulnerability has laid siege to the walls. Tribute halts until it is patched.'
+        : 'Raiders are testing weak stones in your dependencies. Patch them to steady the walls.',
+    reason: (e) =>
+      (e.critical ? 'Critical CVE · ' : e.high ? 'High CVE · ' : 'CVE · ') +
+      count(e.left, 'alert'),
+    done: (e) =>
+      e.critical
+        ? 'Lifted CVE siege · patched ' + count(e.cleared ?? e.n, 'advisory', 'advisories')
+        : 'Patched ' + count(e.cleared ?? e.n, 'security advisory', 'security advisories'),
+    clears: () => 'No unwaived vulnerability alerts remain in Dependabot or lockfiles.',
+    advice:
+      'Upgrade the affected dependencies to at least their first patched versions, refresh the lockfile, run the test suite, and open a draft pull request.',
+  },
+  secret: {
+    icon: 'key',
+    tier: 4,
+    base: 75,
+    cap: 0,
+    title: () => 'Seal exposed secret',
+    story: () => 'A treasury gate was left unbolted. Rotate credentials and untrack sensitive files.',
+    reason: () => 'Exposed secret',
+    done: () => 'Sealed exposed secret',
+    clears: () => 'No open secret-scanning alerts or tracked private key / .env files remain.',
+    advice:
+      'Rotate any exposed credential immediately, remove tracked secret files from Git (adding them to .gitignore), and resolve open secret-scanning alerts. Never paste secret values into issues or commits.',
+  },
+  ci: {
+    icon: 'bolt',
+    tier: 2,
+    base: 30,
+    cap: 20,
+    title: () => 'Repair broken CI',
+    story: () => 'The bridge on the default branch is out. Checks are failing and caravans slow down.',
+    reason: () => 'CI failing',
+    done: () => 'Repaired default-branch CI',
+    clears: () => 'Default-branch status checks pass on GitHub.',
+    advice:
+      'Inspect the failing GitHub Actions run on the default branch, reproduce locally, fix the root cause, and verify checks pass on a pull request.',
+  },
+  cran: {
+    icon: 'anchor',
+    tier: 2,
+    base: 35,
+    cap: 20,
+    title: () => 'Clear CRAN check alert',
+    story: () => 'Harbor inspectors flagged package check warnings or errors on CRAN / R-universe.',
+    reason: (e) => 'CRAN ' + (e.status || 'check failing'),
+    done: () => 'Cleared CRAN check alert',
+    clears: () => 'CRAN and R-universe package checks return OK.',
+    advice:
+      'Run R CMD check locally across current and devel checks, resolve every ERROR and WARNING, and verify the fix cleanly.',
+  },
+  conflicts: {
+    icon: 'branch',
+    tier: 2,
+    base: 25,
+    cap: 10,
+    title: (e) =>
+      e.state
+        ? 'Finish or abort ' + e.state
+        : 'Resolve ' + count(e.left, 'merge conflict'),
+    story: () => 'Two roads collided mid-construction. Nothing moves smoothly until the tangle clears.',
+    reason: (e) => (e.state ? 'Mid-' + e.state : count(e.left, 'conflict')),
+    done: () => 'Resolved merge conflict',
+    clears: () => 'No unfinished merge/rebase or conflict markers remain.',
+    advice:
+      'Inspect the conflicted files carefully, preserve both sides’ intent, verify tests pass, and complete or cleanly abort the operation.',
+  },
+  prs: {
+    icon: 'branch',
+    tier: 2,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Unstick ' + count(e.left, 'stale pull request'),
+    story: () => 'Caravans have waited at the gate with conflicts or weeks of silence.',
+    reason: (e) => count(e.left, 'stale PR'),
+    done: (e) => 'Unstuck ' + count(e.cleared ?? e.n, 'pull request'),
+    clears: () => 'No open pull requests have merge conflicts or 3+ weeks without activity.',
+    advice:
+      'Review each stale or conflicting pull request: rebase and merge what is ready, reply to external contributors, or close superseded drafts with a clear note.',
+  },
+  issues: {
+    icon: 'bug',
+    tier: 2,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Answer ' + count(e.left, 'aging issue'),
+    story: () => 'Petitioners wait in the rain—unanswered external issues or long-standing bugs need word.',
+    reason: (e) => count(e.left, 'aging issue'),
+    done: (e) => 'Addressed ' + count(e.cleared ?? e.n, 'aging issue'),
+    clears: () => 'External issues have a reply and old bugs have been triaged or closed.',
+    advice:
+      'Reply warmly to external issue reporters, confirm reproduction steps on old bugs, or close issues that are already fixed or out of scope.',
+  },
+  detritus: {
+    icon: 'broom',
+    tier: 1,
+    base: 15,
+    cap: 15,
+    title: (e) => 'Sweep ' + count(e.left, 'piece', 'pieces') + ' of repo detritus',
+    story: () => 'Weeds, tracked junk files, prunable worktrees, or oversized blobs are cluttering the quay.',
+    reason: (e) => count(e.left, 'detritus item'),
+    done: (e) => 'Swept ' + count(e.cleared ?? e.n, 'piece', 'pieces') + ' of detritus',
+    clears: () => 'Tracked junk, prunable worktrees, oversized blobs and lockfile drift are cleaned up or kept.',
+    advice:
+      'Remove tracked OS/editor junk (.DS_Store, __pycache__, .Rhistory) with git rm --cached and update .gitignore, prune stale worktree records, refresh drifted lockfiles, and review any huge tracked blobs.',
+  },
+  stashes: {
+    icon: 'crate',
+    tier: 1,
+    base: 15,
+    cap: 10,
+    title: (e) => 'Clear ' + count(e.left, 'forgotten stash', 'forgotten stashes'),
+    story: (e, now) => `Stashed crates have sat unopened in the cellar for ${count(days(e.since, now), 'day')}.`,
+    reason: (e) => count(e.left, 'old stash', 'old stashes'),
+    done: (e) => 'Cleared ' + count(e.cleared ?? e.n, 'stash', 'stashes'),
+    clears: () => 'No Git stashes remain older than two weeks.',
+    advice:
+      'Inspect each stash with git stash show -p. Apply and commit anything worth keeping; drop stashes whose changes are already superseded.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind
@@ -99,7 +252,8 @@ export const errandId = (project, kind) => 'errand:' + project + '/' + kind
 // The longer trouble waits, the more the city will pay to be rid of it.
 export function bounty(e, now) {
   const { base, cap } = kinds[e.kind]
-  return base + Math.min(cap, Math.floor(days(e.since || e.at, now) / 3))
+  const siegeBonus = e.kind === 'cve' && e.critical ? 25 : 0
+  return base + siegeBonus + Math.min(cap, Math.floor(days(e.since || e.at, now) / 3))
 }
 
 // Errands share the plan, focus timer and briefs with every other task.
@@ -110,6 +264,8 @@ export function errandTask(id, e, now) {
     project: e.project,
     source: 'errand',
     kind: e.kind,
+    tier: e.kind === 'cve' ? (e.critical ? 4 : 3) : kind.tier || 0,
+    defense: DEFENSE_KINDS.has(e.kind),
     title: e.done ? kind.done(e, e.done) : kind.title(e),
     notes: kind.story(e, e.done || now),
     hint: kind.reason(e, e.done || now),
@@ -126,10 +282,160 @@ export function errandTask(id, e, now) {
   }
 }
 
-// What the survey actually saw, in the words an agent or a person can check.
-export function evidenceItems(kind, city, now = Date.now(), kept = null) {
-  if (!city || city.error) return { items: [], extra: 0 }
+// Merge Dependabot + OSV vulnerabilities for a project without double-counting.
+export function mergedVulns(signal) {
+  if (!signal) return []
+  const list = []
+  const seen = new Set()
+  const add = (v) => {
+    if (!v || !v.id) return
+    const key = `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
+    if (seen.has(key)) return
+    seen.add(key)
+    list.push({ ...v, key })
+  }
+  for (const v of signal.github?.alerts || []) add(v)
+  for (const v of signal.osv?.vulns || []) add(v)
+  const rank = { CRITICAL: 4, HIGH: 3, MODERATE: 2, LOW: 1 }
+  return list.sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0))
+}
+
+// A saved key names one item for the game. This is the same item for a person.
+export function itemName(kind, key) {
+  if (kind === 'detritus') return key.replace(/^(junk|blob|worktree|drift):/, '')
+  if (kind === 'cve') return key.replace(':', ' in ')
+  return key
+}
+
+const STASH_IDLE = 14 * DAY
+
+// Recent stashes are work in progress. The survey lists the oldest first.
+export function oldStashes(city, now = Date.now()) {
+  const { count: total = 0, since = 0, items = [] } = city?.stashes || {}
+  const old = (at) => !!at && now - at * 1000 >= STASH_IDLE
+  if (!total || !old(since)) return { count: 0, since: 0, items: [] }
+  const recent = items.filter((s) => !old(s.at)).length
+  return { count: Math.max(1, total - recent), since, items: items.filter((s) => old(s.at)) }
+}
+
+export function detritusEntries(city) {
+  const d = city?.detritus
+  if (!d) return []
+  const rows = []
+  for (const f of d.files || []) rows.push({ key: 'junk:' + f, text: `Tracked junk · ${f}` })
+  for (const blob of d.large || [])
+    rows.push({ key: 'blob:' + blob.path, text: `Large blob (${fmtBytes(blob.bytes)}) · ${blob.path}` })
+  for (const wt of d.worktrees || []) rows.push({ key: 'worktree:' + wt, text: `Prunable worktree · ${wt}` })
+  for (const dr of d.drift || []) rows.push({ key: 'drift:' + dr, text: `Lockfile drift · ${dr}` })
+  return rows
+}
+
+// What the survey or signals actually saw, in words an agent or person can check.
+export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null) {
   const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
+  if (kind === 'cve') {
+    const raw = mergedVulns(signal)
+    const open = skip ? raw.filter((v) => !skip.has(v.key)) : raw
+    const shown = open.slice(0, MAX_SHOWN)
+    if (!shown.length && !signal)
+      return { items: [{ key: '', text: 'Check signals to load vulnerability details' }], extra: 0 }
+    return {
+      items: shown.map((v) => ({
+        key: v.key,
+        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : ''}${v.manifest ? ' · ' + v.manifest : ''}${v.summary ? ' — ' + v.summary : ''}`,
+      })),
+      extra: Math.max(0, open.length - shown.length),
+    }
+  }
+  if (kind === 'secret') {
+    const items = []
+    for (const a of signal?.github?.secretAlerts || [])
+      items.push({ key: '', text: `GitHub secret alert #${a.number} · ${a.type}` })
+    for (const f of city?.secrets?.files || [])
+      items.push({ key: '', text: `Tracked sensitive file · ${f}` })
+    if (!items.length && !city?.error)
+      return { items: [{ key: '', text: 'Rotate exposed credentials and untrack sensitive files' }], extra: 0 }
+    return { items: items.slice(0, MAX_SHOWN), extra: Math.max(0, items.length - MAX_SHOWN) }
+  }
+  if (kind === 'ci') {
+    const ci = signal?.github?.ci
+    if (!ci?.state)
+      return { items: [{ key: '', text: 'Default-branch CI status checks are failing' }], extra: 0 }
+    return {
+      items: [{ key: '', text: `Default branch (${ci.branch || 'main'}) checks are ${ci.state}` }],
+      extra: 0,
+    }
+  }
+  if (kind === 'cran') {
+    const bad = (signal?.packages || []).filter(
+      (p) => p.ecosystem === 'CRAN' && ['ERROR', 'WARN'].includes(p.checkStatus),
+    )
+    if (!bad.length)
+      return { items: [{ key: '', text: 'CRAN / R-universe package check warning or error' }], extra: 0 }
+    return {
+      items: bad.map((p) => ({
+        key: '',
+        text: `CRAN / R-universe check ${p.checkStatus} for ${p.name} ${p.version || ''}`.trim(),
+      })),
+      extra: 0,
+    }
+  }
+  if (kind === 'prs') {
+    const raw = signal?.github?.stalePrs || []
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Open pull requests waiting with conflicts or stale activity' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((pr) => ({
+        key: '',
+        text: `PR #${pr.number} · ${pr.title}${pr.conflicting ? ' · merge conflicts' : ''} · ${pr.days}d stale${pr.external ? ' · by @' + pr.author : ''}`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'issues') {
+    const raw = signal?.github?.staleIssues || []
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Unanswered external issues or long-standing bugs' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((iss) => ({
+        key: '',
+        text: `Issue #${iss.number} · ${iss.title} · ${iss.unanswered ? 'unanswered ' : ''}${iss.days}d${iss.external ? ' · by @' + iss.author : ''}`,
+      })),
+      extra: Math.max(0, raw.length - MAX_SHOWN),
+    }
+  }
+  if (!city || city.error) return { items: [], extra: 0 }
+  if (kind === 'detritus') {
+    const raw = detritusEntries(city)
+    const open = skip ? raw.filter((x) => !skip.has(x.key)) : raw
+    if (!open.length && !raw.length)
+      return { items: [{ key: '', text: 'Tracked junk files, large blobs, prunable worktrees or lockfile drift' }], extra: 0 }
+    return {
+      items: open.slice(0, MAX_SHOWN),
+      extra: Math.max(0, open.length - MAX_SHOWN),
+    }
+  }
+  if (kind === 'stashes') {
+    const { count: total, items: raw } = oldStashes(city, now)
+    if (!raw.length)
+      return { items: [{ key: '', text: 'Old Git stashes waiting in git stash list' }], extra: 0 }
+    return {
+      items: raw.slice(0, MAX_SHOWN).map((s) => ({
+        key: '',
+        text: `${s.ref} · ${ago(s.at * 1000, now)} · ${s.subject}`,
+      })),
+      extra: Math.max(0, total - Math.min(raw.length, MAX_SHOWN)),
+    }
+  }
+  if (kind === 'conflicts') {
+    const c = city.conflicts || {}
+    const items = []
+    if (c.state) items.push({ key: '', text: `Unfinished ${c.state} in progress` })
+    for (const f of c.files || []) items.push({ key: '', text: `Conflict markers in ${f}` })
+    if (!items.length)
+      return { items: [{ key: '', text: 'Unfinished merge/rebase or conflict markers in working tree' }], extra: 0 }
+    return { items: items.slice(0, MAX_SHOWN), extra: Math.max(0, items.length - MAX_SHOWN) }
+  }
   if (kind === 'loose') {
     const raw = city.loose.files || []
     const keptCount = skip ? raw.filter((f) => skip.has(f)).length : 0
@@ -173,7 +479,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null) {
   }
 }
 
-export function evidence(kind, city, now = Date.now(), kept = null) {
-  const { items, extra } = evidenceItems(kind, city, now, kept)
+export function evidence(kind, city, now = Date.now(), kept = null, signal = null) {
+  const { items, extra } = evidenceItems(kind, city, now, kept, signal)
   return [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
 }

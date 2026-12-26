@@ -221,3 +221,147 @@ def test_a_broken_checkout_does_not_borrow_the_repository_around_it(
     (inner / ".git").mkdir(parents=True)
     with pytest.raises(survey.SurveyError):
         survey.inspect(inner, NOW)
+
+
+def test_detritus_stashes_secrets_conflicts_and_hygiene_are_read_only(city: Path) -> None:
+    (city / "README.md").write_text("# City\n", encoding="utf-8")
+    (city / ".DS_Store").write_text("junk", encoding="utf-8")
+    (city / ".env").write_text("API_KEY=do_not_read_me", encoding="utf-8")
+    (city / ".env.example").write_text("API_KEY=example", encoding="utf-8")
+    commit(city, "a.py", 40)
+    commit(city, "b.py", 10, author="colleague@example.com")
+
+    # Create an old stash.
+    (city / "a.py").write_text("stashed change", encoding="utf-8")
+    git(city, "stash", "push", "-m", "old experiment", days=20)
+
+    # Create a loose file with conflict markers.
+    (city / "conflict.txt").write_text(
+        "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n", encoding="utf-8"
+    )
+
+    result = survey.inspect(city, NOW)
+    assert result["detritus"]["files"] == [".DS_Store"]
+    assert result["detritus"]["count"] >= 1
+    assert result["secrets"]["files"] == [".env"]
+    assert ".env.example" not in result["secrets"]["files"]
+    assert result["stashes"]["count"] == 1
+    assert result["stashes"]["since"] == NOW - 20 * DAY
+    assert result["conflicts"]["files"] == ["conflict.txt"]
+    assert result["conflicts"]["count"] == 1
+    assert result["hygiene"]["readme"] is True
+    assert result["hygiene"]["coauthors"] == 1
+
+
+
+@pytest.mark.parametrize("command", ["ls-files", "stash", "worktree"])
+def test_a_failed_read_is_an_error_not_a_clean_checkout(city: Path, monkeypatch, command: str) -> None:
+    real = survey._git
+
+    def flaky(path, *args):
+        if args[0] == command:
+            raise survey.SurveyError("timed out")
+        return real(path, *args)
+
+    monkeypatch.setattr(survey, "_git", flaky)
+    with pytest.raises(survey.SurveyError):
+        survey.inspect(city, NOW)
+
+
+def test_unlisted_file_sizes_leave_detritus_unknown(city: Path, monkeypatch) -> None:
+    commit(city, "a", 2)
+    real = survey._git
+
+    def flaky(path, *args):
+        if args[0] == "ls-tree":
+            raise survey.SurveyError("missing blob")
+        return real(path, *args)
+
+    monkeypatch.setattr(survey, "_git", flaky)
+    assert survey.inspect(city, NOW)["detritus"] is None
+
+
+def test_a_checkout_without_commits_can_be_surveyed(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    assert survey.inspect(tmp_path, NOW)["detritus"]["count"] == 0
+
+
+def test_a_conflict_scan_that_stops_early_is_not_an_all_clear(city: Path, monkeypatch) -> None:
+    (city / "z.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert survey._conflicts(city, ["z.txt"])["count"] == 1
+    monkeypatch.setattr(survey, "MAX_CONFLICT_SCAN", 1)
+    assert survey._conflicts(city, ["a.txt", "z.txt"]) is None
+
+
+def test_a_large_file_still_shows_its_conflict_markers(city: Path, monkeypatch) -> None:
+    text = "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n" + "x\n" * 200_000
+    (city / "big.txt").write_text(text, encoding="utf-8")
+    assert survey._conflicts(city, ["big.txt"])["count"] == 1
+    monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
+    (city / "big.txt").write_text("x\n" * 5000, encoding="utf-8")
+    assert survey._conflicts(city, ["big.txt"]) is None
+
+
+def test_only_whole_words_mark_a_secret_as_a_sample() -> None:
+    for name in ("latest/credentials.json", "latest/.env", "contest.pem", "app/.env.production"):
+        assert survey._is_secret_filename(name), name
+    for name in ("tests/key.pem", "src/__tests__/.env", ".env.example", "test_server.key", "examples/.env"):
+        assert not survey._is_secret_filename(name), name
+
+
+def test_a_conflict_that_can_no_longer_be_read_is_not_forgotten(city: Path, monkeypatch) -> None:
+    monkeypatch.setattr(survey, "MAX_CONFLICT_BYTES", 8)
+    surveyor = survey.Surveyor(city.parent)
+    markers = "<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n"
+
+    def conflicts():
+        found = surveyor.survey([{"id": "city", "path": "city"}], ["city"])["cities"]["city"]["conflicts"]
+        return found and found["files"]
+
+    for name in ("a.txt", "b.txt"):
+        (city / name).write_text(markers, encoding="utf-8")
+    assert conflicts() == ["a.txt", "b.txt"]
+    # The markers in one file move past the part that is read.
+    (city / "a.txt").write_text("x\n" * 5000 + markers, encoding="utf-8")
+    git(city, "add", "-A")
+    git(city, "commit", "-m", "Oops")
+    assert conflicts() == ["b.txt"]
+    (city / "b.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() is None
+    (city / "a.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() == []
+
+
+def test_moving_a_conflicted_file_into_a_new_folder_does_not_resolve_it(city: Path) -> None:
+    surveyor = survey.Surveyor(city.parent)
+    projects = [{"id": "city", "path": "city"}]
+    (city / "b.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]["files"] == ["b.txt"]
+    (city / "new" / "deep").mkdir(parents=True)
+    (city / "b.txt").rename(city / "new" / "deep" / "b.txt")
+    found = surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]
+    assert (found["count"], found["files"]) == (1, ["new/deep/b.txt"])
+
+
+def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
+    surveyor = survey.Surveyor(city.parent)
+    projects = [{"id": "city", "path": "city"}]
+
+    def conflicts() -> int:
+        return surveyor.survey(projects, ["city"])["cities"]["city"]["conflicts"]["count"]
+
+    commit(city, "a", 2)
+    (city / "b.txt").write_text("<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n", encoding="utf-8")
+    assert conflicts() == 1
+    git(city, "add", "b.txt")
+    git(city, "commit", "-m", "Oops")
+    assert conflicts() == 1
+    # A second conflict that comes and goes does not hide the first.
+    (city / "c.txt").write_text((city / "b.txt").read_text(), encoding="utf-8")
+    assert conflicts() == 2
+    (city / "c.txt").unlink()
+    assert conflicts() == 1
+    (city / "b.txt").write_bytes((city / "b.txt").read_bytes().replace(b"\n", b"\r\n"))
+    assert conflicts() == 1
+    (city / "b.txt").write_text("2\n", encoding="utf-8")
+    assert conflicts() == 0

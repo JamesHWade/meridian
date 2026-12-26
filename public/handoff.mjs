@@ -13,10 +13,12 @@ export const lanes = {
 const lane = (id, why) => ({ lane: id, why })
 
 export function handoff(t) {
-  if (t.source === 'errand')
-    return t.kind === 'beacon'
-      ? lane('self', 'You choose where it lives')
-      : lane('send', 'The survey checks the result')
+  if (t.source === 'errand') {
+    if (t.kind === 'beacon') return lane('self', 'You choose where it lives')
+    if (t.kind === 'secret') return lane('self', 'Rotate credentials yourself first')
+    if (t.kind === 'prs' || t.kind === 'issues') return lane('self', 'Replies and merges stay with you')
+    return lane('send', t.defense ? 'Signals verify the fix' : 'The survey checks the result')
+  }
   if (t.awaiting) return lane('self', `Closed on ${t.awaiting}, not merged yet`)
   if (t.role === 'needs-info') return lane('self', 'Waiting for information')
   if (t.role === 'ready-for-human') return lane('self', 'Marked for a person')

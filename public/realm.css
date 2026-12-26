@@ -534,6 +534,273 @@
 .caravan.misted b {
   color: #b9c7d3;
 }
+.caravan.besieged,
+.caravan.raided {
+  border-color: #d95d4a88;
+  background: linear-gradient(120deg, #5e1d1c88, #28151d66);
+}
+.caravan.besieged b,
+.caravan.raided b {
+  color: #ff9c87;
+}
+.caravan.strained {
+  border-color: #d89b4d66;
+}
+
+/* Threats, storms and sieges sit over strained cities without erasing them. */
+#siege {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.siegeAura {
+  position: absolute;
+  aspect-ratio: 1.45;
+  transform: translate(-50%, -50%);
+}
+.siegeAura i,
+.siegeAura b {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.siegeAura.besieged i {
+  background: radial-gradient(ellipse closest-side, #a5141400 34%, #b8160f8c 70%, #7d0d0d66 84%, transparent);
+  animation: siegePulse 2.8s ease-in-out infinite alternate;
+}
+.siegeAura.besieged b {
+  inset: 13%;
+  border: 3px dashed #ffb199d9;
+  filter: drop-shadow(0 0 5px #d9230f);
+}
+.siegeAura.raided i {
+  background: radial-gradient(ellipse closest-side, #c4611800 38%, #d9701a80 72%, #8a3e1659 85%, transparent);
+  animation: siegePulse 3.6s ease-in-out infinite alternate;
+}
+.siegeAura.strained i {
+  background: radial-gradient(ellipse closest-side, #2433446b 0%, #24334480 62%, transparent);
+  animation: gust 14s ease-in-out infinite alternate;
+}
+.siegeAura.cluttered i {
+  background: radial-gradient(ellipse closest-side, #4b5f3a14 20%, #3a4f2c73 74%, transparent);
+}
+@keyframes siegePulse {
+  from {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+.site.besieged .plate {
+  border-color: #ff7e66;
+  box-shadow: 0 0 14px #d9382988, 0 5px 14px #04111caa;
+  background: linear-gradient(180deg, #592222, #321519 58%, #281218);
+}
+.site.raided .plate {
+  border-color: #f0a453;
+  box-shadow: 0 0 11px #c46b2266, 0 5px 14px #04111caa;
+}
+.site.strained .plate {
+  border-color: #9cb2c8;
+}
+
+.pip.cve,
+.pip.secret,
+.seal.threatSeal.tier4 {
+  color: #ffe5db;
+  border-color: #ff8c72;
+  background: radial-gradient(circle at 35% 25%, #b83329, #531314 75%);
+}
+.pip.cve.alert {
+  animation: siegePulse 1.8s ease-in-out infinite alternate;
+}
+.seal.threatSeal.tier3 {
+  color: #fff0d1;
+  border-color: #f2aa55;
+  background: radial-gradient(circle at 35% 25%, #a85a24, #4d2211 75%);
+}
+.pip.ci,
+.pip.cran,
+.pip.conflicts,
+.pip.prs,
+.pip.issues,
+.seal.threatSeal.tier2 {
+  color: #e6f2ff;
+  border-color: #96b8d8;
+  background: radial-gradient(circle at 35% 25%, #466482, #1d3247 75%);
+}
+.pip.detritus,
+.pip.stashes,
+.seal.threatSeal.tier1 {
+  color: #eef5d8;
+  border-color: #b7c47a;
+  background: radial-gradient(circle at 35% 25%, #5b6d3c, #27341a 75%);
+}
+
+.standing.besieged strong {
+  color: #ff9c87;
+}
+.standing.raided strong {
+  color: #ffc882;
+}
+.siegeAlert {
+  color: #ffe3da;
+  border-color: #ff7e6688;
+  background: linear-gradient(180deg, #752220cc, #471519cc);
+}
+.siegeAlert.raided {
+  border-color: #f0a45388;
+  background: linear-gradient(180deg, #6e3b1acc, #422111cc);
+}
+.siegeAlert svg {
+  color: #ff9c78;
+}
+/* A phone's top bar has room for one alert. Both lead to the same list. */
+@media (max-width: 680px) {
+  .economy:has(.siegeAlert) .realmLight,
+  .siegeAlert span {
+    display: none;
+  }
+}
+.defenseBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #d95d4a66;
+  background: linear-gradient(115deg, #5e1d1c66, #28151d44);
+}
+.defenseBanner.strained {
+  border-color: #96b8d855;
+  background: linear-gradient(115deg, #324a6255, #1b2c3d44);
+}
+.defenseBanner strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #ffded4;
+}
+.defenseBanner span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.postureTag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+  color: #ffe5db;
+  background: #8f231e;
+  border: 1px solid #ff8c7288;
+}
+.postureTag.raided {
+  background: #8c481c;
+  border-color: #f2aa5588;
+}
+.postureTag.strained {
+  background: #36526d;
+  border-color: #96b8d888;
+}
+
+.harborStanding {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #d6ae6840;
+  background: linear-gradient(125deg, #27445744, #172a3844);
+  display: grid;
+  gap: 8px;
+}
+.harborHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.harborHead strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #ffebbf;
+  font-size: 15px;
+}
+.harborHead small {
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffe3a3;
+  background: #6f511f66;
+  border: 1px solid #d9b16955;
+}
+.metricPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.metricPills > :is(span, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: #e9f2f7;
+  background: #172b3a99;
+  border: 1px solid #8eb1c933;
+  text-decoration: none;
+}
+.metricPills > a:hover {
+  border-color: #d9b169aa;
+  color: #fff3cf;
+}
+.dispatchFeed {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.dispatchFeed li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dispatchFeed small {
+  flex: none;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #d9b169;
+}
+.dispatchFeed a {
+  color: #e4eef5;
+  text-decoration: none;
+}
+.dispatchFeed a:hover {
+  text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+  .siegeAura i,
+  .siegeAura b,
+  .pip.cve.alert {
+    animation: none;
+  }
+}
 .dawn .caravan {
   animation: arrive 0.5s ease-out both;
   animation-delay: calc(0.15s + var(--n) * 0.07s);

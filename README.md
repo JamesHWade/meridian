@@ -140,8 +140,53 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | Finish or delete old branches | 20 to 30 | Five fewer remain |
 | Add a remote backup | 30 | The repository has a remote |
 | Pull commits | 5 | The branch is fewer than five behind |
+| Sweep repo detritus | 15 to 30 | Tracked junk, oversized blobs, prunable worktrees and lockfile drift are cleaned or kept |
+| Clear forgotten stashes | 15 to 25 | No Git stashes remain older than 14 days |
+| Resolve merge conflicts | 25 to 35 | No unfinished merge/rebase or conflict markers remain |
+| Repair broken CI | 30 to 50 | Default-branch status checks pass on GitHub |
+| Clear CRAN check alert | 35 to 55 | CRAN and R-universe package checks return OK |
+| Unstick stale pull requests | 20 to 35 | No open PRs have merge conflicts or 21+ days of silence |
+| Answer aging issues | 20 to 35 | External issues have a reply and aging bugs are triaged |
+| Patch security advisories (CVEs) | 50 to 115 | No unwaived Dependabot or OSV.dev lockfile alerts remain |
+| Seal exposed secret | 75 | No open secret-scanning alerts or tracked `.env`/key files remain |
 
-Bounties grow by 1 gold every three days, up to the maximum shown. Decrees, the turn plan and wonders add to them.
+Bounties grow by 1 gold every three days, up to the maximum shown. Decrees (including **Hold the Walls** for defenses and **Open the Gates** for diplomacy), the turn plan and wonders add to them.
+
+### Defend your cities
+
+Unaddressed issues, repo detritus, broken CI, CRAN check warnings/errors, exposed secrets and dependency CVEs escalate visually across four tiers without ever erasing earned levels or wonders:
+
+- **Cluttered** (detritus, forgotten stashes): visual ivy/clutter and cleanup bounties; full tribute continues.
+- **Walls strained** (failing CI, failing CRAN checks, merge conflicts, stale PRs, unanswered external issues): storm overlay; halves daily tribute in Standard mode.
+- **Under raid** (high/moderate CVEs from Dependabot or local lockfile scanning via OSV.dev): watchfire aura; pauses city tribute until patched or dismissed.
+- **Under siege** (critical CVEs or exposed secrets): crimson siege aura; pauses tribute and blocks the realm-wide radiant bonus until lifted, posting a high-value defense bounty with a T3 brief.
+
+Switch **Peril: Standard / Cozy** in **Settings** if you want visuals and bounties without reducing tribute. Resting cities remain peaceful, and individual files, branches or CVEs can be kept/dismissed cleanly.
+
+### Play well with others
+
+Sharing your work is encouraged and never required—core Ages, Wonders and City stages remain 100% achievable solo.
+
+- **Harbor & world standing** inside each city panel surfaces GitHub stars, forks, external contributors, releases (with asset downloads), community profile health, and—for **public repositories** or explicitly mapped packages—CRAN/R-universe, PyPI, npm and crates.io download stats and reverse dependencies.
+- **One-time world milestones** (published packages, star & download tiers, first external contributor, 100% community profile, blog posts and Hacker News mentions) are recorded in the Chronicle with bonus gold.
+- **Log a dispatch** in any city panel or Chronicle lets you record blog posts, talks, podcasts or social posts manually.
+- Optional outreach sources live in `.private/portfolio.json`:
+
+```json
+{
+  "groups": ["work"],
+  "names": { "my-api": "My API" },
+  "outreach": {
+    "feeds": ["https://example.com/blog/index.xml"],
+    "bluesky": "handle.bsky.social",
+    "mastodon": "https://mastodon.social/@handle",
+    "orcid": "0000-0000-0000-0000",
+    "dois": { "my-pkg": "10.5281/zenodo.12345" }
+  }
+}
+```
+
+Private repository names are never sent to public package registries or Hacker News. OSV.dev is asked only about lockfile packages that came from a public registry, so your own workspace packages and private registries stay on your machine. When GitHub or OSV.dev does not answer, errands wait for the next check. Suspected local secret files are flagged by filename only—their contents are never read, saved or sent in briefs.
 
 ## Know where a project is going
 
