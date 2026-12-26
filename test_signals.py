@@ -1158,6 +1158,57 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
     parsed4 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline_answered]}}, "org/ext", "me", now)
     assert parsed4["waitingAtCourt"][0]["needsReply"] is False
 
+    # Replying to reviewer B's inline thread must NOT clear reviewer A's nonempty
+    # review-body feedback.
+    pr_mixed_reviewers = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 3,
+            "nodes": [
+                {
+                    "author": {"__typename": "User", "login": "reviewer-a"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "Please clarify the API contract.",
+                    "comments": {"totalCount": 0},
+                },
+                {
+                    "author": {"__typename": "User", "login": "reviewer-b"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                },
+                {
+                    "author": {"__typename": "User", "login": "me"},
+                    "state": "COMMENTED",
+                    "submittedAt": t2,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                },
+            ],
+        },
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": True,
+                    "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "reviewer-b"}, "createdAt": t1},
+                            {"author": {"__typename": "User", "login": "me"}, "createdAt": t2},
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed_mixed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_mixed_reviewers]}}, "org/ext", "me", now)
+    assert parsed_mixed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed_mixed["waitingAtCourtNeedsReply"] == 1
+
     # Truncated reviews containing a human APPROVED + bots (with no viewer reply)
     # stay uncertain so prior review-feedback duties are preserved.
     pr_trunc_reviews = {

@@ -209,19 +209,17 @@ def _is_bot_author(author: Any) -> bool:
 def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
     """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
 
-    Inspects inline review threads (counting viewer thread replies and
-    resolution state), PR reviews (including COMMENTED reviews without
-    CHANGES_REQUESTED), and conversation comments while skipping bots. If a
-    truncated connection could hide feedback newer than the latest verified
-    viewer reply, ``uncertain`` is True.
+    Inline review threads are evaluated per thread so replying to reviewer B's
+    thread never marks reviewer A's review-body feedback as answered. PR-level
+    conversation comments and review bodies are compared against PR-level viewer
+    replies only. If a truncated connection could hide feedback newer than the
+    latest verified PR-level viewer reply, ``uncertain`` is True.
     """
     uncertain = False
     latest_viewer_ts = 0.0
     latest_maintainer_ts = 0.0
-    viewer_replied_in_thread = False
 
-    # 1. Inline review threads: record viewer replies (resolved or open) and flag
-    #    unresolved threads where another human spoke last.
+    # 1. Inline review threads: evaluate each unresolved thread independently.
     threads_conn = pr.get("reviewThreads") or {}
     thread_nodes = [
         n for n in (threads_conn.get("nodes") or []) if isinstance(n, Mapping)
@@ -229,13 +227,14 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     threads_truncated = bool((threads_conn.get("pageInfo") or {}).get("hasNextPage")) or (
         int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes)
     )
-    all_threads_resolved = bool(thread_nodes) and not threads_truncated
     for thread in thread_nodes:
+        if thread.get("isResolved"):
+            continue
         t_conn = thread.get("comments") or {}
         t_nodes = [n for n in (t_conn.get("nodes") or []) if isinstance(n, Mapping)]
         t_total = int(t_conn.get("totalCount") or len(t_nodes))
         t_human = ""
-        for comment in t_nodes:
+        for comment in reversed(t_nodes):
             author = comment.get("author")
             if _is_bot_author(author):
                 continue
@@ -244,15 +243,9 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
                 if isinstance(author, Mapping)
                 else ""
             )
-            if not login:
-                continue
-            t_human = login
-            if login == viewer_low:
-                viewer_replied_in_thread = True
-                latest_viewer_ts = max(latest_viewer_ts, _parse_iso(comment.get("createdAt")))
-        if thread.get("isResolved"):
-            continue
-        all_threads_resolved = False
+            if login:
+                t_human = login
+                break
         if t_human and t_human != viewer_low:
             return (True, False)
         if not t_human and t_total > len(t_nodes):
@@ -260,7 +253,7 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     if threads_truncated:
         uncertain = True
 
-    # 2. Conversation comments.
+    # 2. Top-level PR conversation comments.
     comments_conn = pr.get("comments") or {}
     c_nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
     c_total = int(comments_conn.get("totalCount") or len(c_nodes))
@@ -288,7 +281,9 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         else:
             latest_maintainer_ts = max(latest_maintainer_ts, ts)
 
-    # 3. Submitted PR reviews (reconciled with inline replies & thread resolution).
+    # 3. Submitted PR reviews: empty-body inline-only wrappers are governed by
+    #    Step 1's per-thread check (when threads are complete); review-body
+    #    feedback requires a PR-level reply.
     reviews_conn = pr.get("reviews") or {}
     r_nodes = [n for n in (reviews_conn.get("nodes") or []) if isinstance(n, Mapping)]
     r_total = int(reviews_conn.get("totalCount") or len(r_nodes))
@@ -312,13 +307,15 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         )
         if not login:
             continue
+        inline_count = int((review.get("comments") or {}).get("totalCount") or 0)
+        has_body = "body" not in review or bool(str(review.get("body") or "").strip())
+        inline_only = state == "COMMENTED" and inline_count > 0 and not has_body
         if login == viewer_low:
-            viewer_in_reviews = True
-            latest_viewer_ts = max(latest_viewer_ts, ts)
+            if not inline_only:
+                viewer_in_reviews = True
+                latest_viewer_ts = max(latest_viewer_ts, ts)
         elif state in ("COMMENTED", "CHANGES_REQUESTED"):
-            inline_count = int((review.get("comments") or {}).get("totalCount") or 0)
-            has_body = "body" not in review or bool(str(review.get("body") or "").strip())
-            if state == "COMMENTED" and inline_count > 0 and not has_body and all_threads_resolved:
+            if inline_only and not threads_truncated:
                 continue
             saw_maintainer_review = True
             latest_maintainer_ts = max(latest_maintainer_ts, ts)
@@ -328,11 +325,11 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     if latest_maintainer_ts == latest_viewer_ts:
         if last_comment_human and last_comment_human != viewer_low:
             return (True, False)
-        if saw_maintainer_review and last_comment_human != viewer_low and not viewer_replied_in_thread:
+        if saw_maintainer_review and last_comment_human != viewer_low:
             return (True, False)
 
-    # 4. Truncated comment/review windows stay uncertain unless a verified viewer
-    #    reply falls at or after the window start (covering all omitted entries).
+    # 4. Truncated comment/review windows stay uncertain unless a verified
+    #    PR-level viewer reply falls at or after the window start.
     if c_total > len(c_nodes) and not (
         viewer_in_comments
         or (latest_viewer_ts > 0 and earliest_c_ts > 0 and latest_viewer_ts >= earliest_c_ts)
