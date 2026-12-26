@@ -41,8 +41,15 @@ test('The Athenaeum unites Obsidian estates and personal projects, tracks study-
   const estates = estatesOf(game, feed)
   assert.deepEqual(estates.map((e) => e.id), ['personal:book', 'athenaeum:strategy'])
 
+  // Importing historical checked notes must NOT advance active wonder construction.
+  game.gold = 200
+  assert.equal(G.build(game, 0), true)
+  assert.equal(G.works(game)[0].done, 0)
+
   const credited = applyAthenaeum(game, feed, NOW)
   assert.equal(credited.length, 3)
+  assert.equal(G.works(game)[0].done, 0)
+  assert.deepEqual(G.settle(game), [])
   // Private Obsidian checkbox text must never leak into saved history.
   const savedJson = JSON.stringify(game)
   assert.ok(!savedJson.includes('Draft outline'))

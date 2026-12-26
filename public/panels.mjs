@@ -147,7 +147,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         .map(
           (
             e,
-          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
       <div><small>Turn ${e.turn} · ${new Date(e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>

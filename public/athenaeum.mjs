@@ -79,7 +79,9 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
     }
   }
   const openTasks = [...openNotes, ...personalOpen]
-  const gameDone = G.earned(game).filter((e) => e.project === id)
+  const gameDone = (game?.history || []).filter(
+    (e) => (e.kind === 'complete' || e.kind === 'study') && e.project === id,
+  )
   const doneNoteIds = new Set(doneNotes.map((t) => t.id))
   const uniqueGameDone = gameDone.filter((e) => !(e.origin === 'notes' && doneNoteIds.has(e.task)))
   const totalDone = doneNotes.length + uniqueGameDone.length
@@ -126,7 +128,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
     if (milestones[key]) continue
     milestones[key] = now
     const at = task.updatedAt ? task.updatedAt * 1000 : now
-    G.record(game, 'complete', 'Completed note item', {
+    G.record(game, 'study', 'Completed note item', {
       time: at,
       project: task.estate,
       task: task.id,
