@@ -47,7 +47,8 @@ test('The Athenaeum unites Obsidian estates and personal projects, tracks study-
   assert.equal(G.works(game)[0].done, 0)
 
   const credited = applyAthenaeum(game, feed, NOW)
-  assert.equal(credited.length, 3)
+  assert.equal(credited.length, 1)
+  assert.equal(credited[0].count, 3)
   assert.equal(G.works(game)[0].done, 0)
   assert.deepEqual(G.settle(game), [])
   // Private Obsidian checkbox text must never leak into saved history.
@@ -94,4 +95,38 @@ test('The Athenaeum unites Obsidian estates and personal projects, tracks study-
   assert.match(brief, /Charter from The Athenaeum · Q3 Architecture/)
   assert.match(brief, /Source note: Strategy\/a\.md/)
   assert.match(brief, /Do not modify the Obsidian vault/)
+})
+
+test('applyAthenaeum keeps save payload compact even for a 20,000-checkbox vault across years', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const tasks = []
+  for (let note = 0; note < 2000; note++) {
+    const updatedAt = Math.floor((NOW - (note % 500) * DAY) / 1000)
+    for (let item = 0; item < 10; item++) {
+      tasks.push({
+        id: `note:main/Archive/n${note}.md#${item}`,
+        estate: 'athenaeum:main/archive',
+        title: `Completed item ${note}-${item}`,
+        status: 'done',
+        updatedAt,
+      })
+    }
+  }
+  const feed = {
+    estates: [{ id: 'athenaeum:main/archive', name: 'Archive', source: 'obsidian', folder: 'Archive', noteCount: 2000 }],
+    tasks,
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  const credited = applyAthenaeum(game, feed, NOW)
+  assert.equal(credited.length, 1)
+  assert.equal(credited[0].count, 20000)
+  // Re-running is idempotent and save size stays tiny (well under 4 MiB server limit).
+  assert.equal(applyAthenaeum(game, feed, NOW).length, 0)
+  const migrated = G.migrate(JSON.parse(JSON.stringify(game)))
+  assert.ok(JSON.stringify(migrated).length < 64 * 1024)
+  const standing = estateStanding(feed.estates[0], migrated, null, NOW)
+  assert.equal(standing.completions, 20000)
+  assert.equal(standing.studyDays, 500)
 })

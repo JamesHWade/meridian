@@ -227,6 +227,30 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   } else if ('milestones' in game) {
     delete game.milestones
   }
+  if (game.study && typeof game.study === 'object' && !Array.isArray(game.study)) {
+    const clean = {}
+    for (const [eid, rawBucket] of Object.entries(game.study)) {
+      if (!eid || !rawBucket || typeof rawBucket !== 'object' || Array.isArray(rawBucket)) continue
+      const daysMap = {}
+      if (rawBucket.days && typeof rawBucket.days === 'object' && !Array.isArray(rawBucket.days)) {
+        for (const [day, count] of Object.entries(rawBucket.days)) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isInteger(count) && count > 0) daysMap[day] = count
+        }
+      }
+      clean[eid] = {
+        days: daysMap,
+        olderCount: Number.isInteger(rawBucket.olderCount) && rawBucket.olderCount > 0 ? rawBucket.olderCount : 0,
+        olderDays: Number.isInteger(rawBucket.olderDays) && rawBucket.olderDays > 0 ? rawBucket.olderDays : 0,
+        last: Number.isFinite(rawBucket.last) && rawBucket.last > 0 ? rawBucket.last : 0,
+        ...(typeof rawBucket.cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawBucket.cutoff)
+          ? { cutoff: rawBucket.cutoff }
+          : {}),
+      }
+    }
+    game.study = clean
+  } else if ('study' in game) {
+    delete game.study
+  }
   if (Array.isArray(game.dispatches)) {
     game.dispatches = game.dispatches
       .filter((d) => d && typeof d.title === 'string' && d.title.trim())
