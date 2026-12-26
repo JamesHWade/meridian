@@ -177,13 +177,40 @@ def test_multiple_vaults_with_same_folder_name_produce_distinct_estates(
     }
     frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
     merged = correspondents.merge_feeds([frag], now=NOW)
-    estate_ids = {e["id"] for e in merged["estates"]}
-    assert estate_ids == {"athenaeum:work/inbox", "athenaeum:personal/inbox"}
+    estates_by_id = {e["id"]: e for e in merged["estates"]}
+    assert len(estates_by_id) == 2
     task_estates = {t["title"]: t["estate"] for t in merged["tasks"]}
-    assert task_estates == {
-        "Work item": "athenaeum:work/inbox",
-        "Personal item": "athenaeum:personal/inbox",
+    assert task_estates["Work item"].startswith("athenaeum:work/~inbox-")
+    assert task_estates["Personal item"].startswith("athenaeum:personal/~inbox-")
+    assert task_estates["Work item"] != task_estates["Personal item"]
+
+
+def test_automatic_estates_preserve_folder_identity_on_slug_collisions(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "Vault"
+    for folder, item in (
+        ("Client A", "Space task"),
+        ("Client-A", "Dash task"),
+        ("研究", "Kanji research"),
+        ("計画", "Kanji plan"),
+    ):
+        (vault / folder).mkdir(parents=True)
+        (vault / folder / "note.md").write_text(f"- [ ] {item}\n", encoding="utf-8")
+
+    cfg = {
+        "vaults": (
+            {
+                "id": "main",
+                "path": str(vault),
+                "estates": ({"id": "client-a", "name": "Configured Client", "folder": "Configured"},),
+            },
+        )
     }
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    task_estates = {t["title"]: t["estate"] for t in frag["tasks"]}
+    assert len(set(task_estates.values())) == 4
+    assert "athenaeum:main/client-a" not in set(task_estates.values())
 
 
 def test_correspondents_endpoint_merges_saved_game_leagues_over_portfolio(

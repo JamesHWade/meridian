@@ -238,10 +238,13 @@ class ObsidianVaultProvider:
                         return ensure_estate(
                             f"athenaeum:{vault_id}/{cfg['id']}", str(cfg["name"]), folder
                         )
-                top = rel.split("/", 1)[0] if "/" in rel else vault_name
-                slug = re.sub(r"[^a-z0-9._-]+", "-", top.lower()).strip("-") or vault_id
+                folder_key = rel.split("/", 1)[0] if "/" in rel else ""
+                top = folder_key or vault_name
+                slug = re.sub(r"[^a-z0-9._-]+", "-", top.lower()).strip("-")
+                digest = hashlib.sha256(folder_key.encode("utf-8")).hexdigest()[:8]
+                auto_id = f"~{slug}-{digest}" if slug else f"~{digest}"
                 return ensure_estate(
-                    f"athenaeum:{vault_id}/{slug}", top, top if "/" in rel else ""
+                    f"athenaeum:{vault_id}/{auto_id}", top, folder_key
                 )
 
             note_count = 0
