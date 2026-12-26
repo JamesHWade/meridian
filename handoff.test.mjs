@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { brief, reviewBrief, scoutBrief } from './public/brief.mjs'
 import { buildFrom, draftError } from './public/sessions.mjs'
-import { envoys, finishLine, handoff, phase, send, yours } from './public/handoff.mjs'
+import { envoys, finishLine, handoff, phase, returnedErrands, send, yours } from './public/handoff.mjs'
 
 const checks = [{ text: 'The export opens in Excel', done: false }]
 const lane = (fields) => handoff({ source: 'github', title: 'Add an export', ...fields }).lane
@@ -128,4 +128,17 @@ test('scouts and reviewers only read, and a builder starts from what the scout s
   const draft = buildFrom(brief(task('1'), projects, tasks), 'Report. '.repeat(9000))
   assert.match(draft, /Scout report/)
   assert.equal(draftError({ message: draft }, true), '', 'a long report still fits in one message')
+})
+
+test('returned errands batch projects and skip scouts and ordinary tasks', () => {
+  const rows = [
+    ['port', 'loose'], ['port', 'idle'], ['cove', 'ci'], ['cove', 'issues'],
+    ['bay', 'issues', 'scout'], ['hill', null],
+  ].map(([project, kind, mode = 'build'], id) => ({
+    id, project, mode, thread: String(id), phase: 'back', task: { source: kind ? 'errand' : 'github', kind },
+  }))
+  const reports = new Map(rows.map((e) => [e.thread, { status: 'completed' }]))
+  const seen = new Map()
+  assert.deepEqual(returnedErrands(rows, reports, seen), { local: ['port', 'cove'], remote: ['cove'] })
+  assert.deepEqual(returnedErrands(rows, reports, seen), { local: [], remote: [] })
 })

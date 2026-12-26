@@ -1115,6 +1115,7 @@ class SignalMonitor:
         self.wake = threading.Event()
         self.enabled = False
         self.running = False
+        self.pending: set[str] = set()
         self.errors: list[str] = []
         self.data = self._load()
 
@@ -1157,7 +1158,10 @@ class SignalMonitor:
         if action != "check":
             raise ValueError("signals action unavailable")
         with self.lock:
-            if not self.running:
+            if self.running:
+                # A patrol may already have read this city before the agent finished.
+                self.pending.update(ids or [])
+            else:
                 threading.Thread(
                     target=self.check,
                     kwargs={"ids": ids, "force": True},
@@ -1296,4 +1300,8 @@ class SignalMonitor:
         finally:
             with self.lock:
                 self.running = False
+                if self.pending:
+                    ids = sorted(self.pending)
+                    self.pending.clear()
+                    self.configure("check", ids)
         return self.status()

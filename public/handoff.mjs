@@ -80,3 +80,25 @@ export function envoys(game, tasks, reports) {
 // Review is the scarce step. Past this many, sending more only grows the pile.
 export const REVIEW_LIMIT = 3
 export const yours = (list) => list.filter((e) => phases[e.phase].yours).length
+
+export const SIGNAL_KINDS = ['cve', 'secret', 'ci', 'cran', 'prs', 'issues']
+
+// Reports are transient. A completed session may first be seen after a reload.
+// Ask for evidence once per return, even when several errands share a city.
+export function returnedErrands(team, reports, seen) {
+  const local = new Set()
+  const remote = new Set()
+  for (const e of team) {
+    if (e.task.source !== 'errand' || e.mode === 'scout') continue
+    const report = reports.get(e.thread)
+    if (e.phase !== 'back' || !['idle', 'completed'].includes(report?.status)) {
+      seen.delete(e.id)
+      continue
+    }
+    if (seen.get(e.id) === e.thread) continue
+    seen.set(e.id, e.thread)
+    local.add(e.project)
+    if (SIGNAL_KINDS.includes(e.task.kind)) remote.add(e.project)
+  }
+  return { local: [...local], remote: [...remote] }
+}

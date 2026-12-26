@@ -9,7 +9,7 @@ import { brief } from './public/brief.mjs'
 import { counsel, proclaim } from './public/decrees.mjs'
 import { deeds } from './public/ages.mjs'
 import { applyRenown, cityStanding, logDispatch, realmStanding } from './public/renown.mjs'
-import { handoff } from './public/handoff.mjs'
+import { envoys, handoff, returnedErrands, send } from './public/handoff.mjs'
 import { rank } from './public/dispatch.mjs'
 import { button, esc } from './public/dom.mjs'
 
@@ -355,4 +355,30 @@ test('a recent stash can stay once the forgotten one is gone', () => {
   assert.equal(r.game.errands[id].left, 1)
   r.survey.cities.alpha.stashes = { count: 1, since: sec(1), items: [stash(1)] }
   assert.equal(r.look().cleared.length, 1)
+})
+
+test('a returned errand needs fresh evidence and pays only once, even on first sight after reload', () => {
+  const signals = { cities: { alpha: { github: { staleIssues: [{ number: 78 }] } } } }
+  const r = makeRealm({ alpha: baseCity() }, signals)
+  r.look()
+  const id = errandId('alpha', 'issues')
+  const task = { id, project: 'alpha', source: 'errand', kind: 'issues' }
+  send(r.game, task, { thread: 'agent', mode: 'build' })
+  const reports = new Map()
+  const seen = new Map()
+  const check = (status, waiting = false) => {
+    reports.set('agent', { status, waiting })
+    return returnedErrands(envoys(r.game, new Map([[id, task]]), reports), reports, seen)
+  }
+  assert.deepEqual(check('completed'), { local: ['alpha'], remote: ['alpha'] })
+  assert.deepEqual(r.look().cleared, [])
+  assert.deepEqual(check('completed'), { local: [], remote: [] })
+  for (const status of ['running', 'failed', 'interrupted', 'stopped'])
+    assert.deepEqual(check(status).local, [])
+  assert.deepEqual(check('idle', true).local, [])
+  assert.deepEqual(check('idle').remote, ['alpha'])
+  signals.cities.alpha.github.staleIssues = []
+  assert.equal(r.look().cleared.length, 1)
+  assert.equal(r.game.envoys[id], undefined)
+  assert.deepEqual(r.look().cleared, [])
 })

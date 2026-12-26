@@ -7,7 +7,7 @@ import { createFx } from './fx.mjs'
 import * as P from './panels.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, summary } from './backlog.mjs'
-import { envoys, handoff, lanes, phases, REVIEW_LIMIT, send, yours } from './handoff.mjs'
+import { envoys, handoff, lanes, phases, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -416,9 +416,9 @@ function collect() {
 }
 
 // Keep active editors, undo snapshots and review forms intact.
-function settled() {
+function settled(allowReview = false) {
   const editing = dialog.open && !['settings', 'chronicle', 'town'].includes(state.page)
-  return !document.hidden && !editing && !undoGame && !busy && !saveBlock
+  return !document.hidden && (!editing || allowReview) && !undoGame && !busy && !saveBlock
 }
 
 const minutesOld = (id) => (Date.now() / 1000 - (survey?.cities[id]?.at || 0)) / 60
@@ -539,11 +539,9 @@ function reckon(force = false, { announce = true } = {}) {
 
 // "Check now" waits for a fresh answer. The caller reckons with it, so nothing
 // clears behind its back in the meantime.
-const SIGNAL_KINDS = ['cve', 'secret', 'ci', 'cran', 'prs', 'issues']
-let signalWait = false
+let signalWait = 0
 async function freshSignals(ids) {
-  if (signalWait) return
-  signalWait = true
+  signalWait++
   clearTimeout(signalTimer)
   const until = Date.now() + 60_000
   try {
@@ -554,11 +552,13 @@ async function freshSignals(ids) {
     }
     signals = data
   } catch {
-    // Offline or older server: leave cached signals alone.
+    // Retry on the next session poll if the server was unavailable.
+    return false
   } finally {
-    signalWait = false
+    signalWait--
   }
   if (signals.running) signalTimer = setTimeout(() => pollSignals(), 3000)
+  return true
 }
 
 async function pollSignals(action = '', ids = null) {
@@ -567,6 +567,7 @@ async function pollSignals(action = '', ids = null) {
   try {
     const body = action ? { action, ...(ids ? { ids } : {}) } : undefined
     const data = await api('signals', body)
+    if (signalWait) return
     const wasChecked = signals.checked
     signals = data
     if (signals.checked && signals.checked !== wasChecked) reckon()
@@ -591,6 +592,39 @@ async function catchUp() {
 
 // What T3 last said about each thread. The save only knows where tasks went.
 const reports = new Map()
+const checkedReturns = new Map()
+const verifying = new Map()
+
+async function refreshErrands(local, remote) {
+  await scout(local)
+  return remote.length ? freshSignals(remote) : !surveyNote
+}
+
+async function checkReturns(out) {
+  const { local, remote } = returnedErrands(out, reports, checkedReturns)
+  if (!local.length) return
+  const pending = refreshErrands(local, remote)
+  for (const project of local) verifying.set(project, pending)
+  const refreshed = await pending
+  if (!refreshed) {
+    for (const e of out) if (checkedReturns.get(e.id) === e.thread) checkedReturns.delete(e.id)
+  }
+  for (const project of local) if (verifying.get(project) === pending) verifying.delete(project)
+
+  // A returned errand can be open for review. Never interrupt a draft or an undo.
+  const task = tasks.get(state.id)
+  const reviewing = dialog.open && ['task', 'desk'].includes(state.page) &&
+    isErrand(task) && local.includes(task.project)
+  const writing = dialog.querySelector('.deskFoot textarea, .deskNotes textarea:focus') ||
+    dialog.querySelector('.deskNotes textarea')?.value
+  if (!settled(reviewing && !writing)) return
+  const cleared = reckon(true)
+  if (reviewing && cleared.some((item) => item.task === task.receipt)) {
+    if (state.page === 'desk') showDesk('')
+    else show()
+  }
+}
+
 // When a session was last sent back. T3 can call it idle until it starts again.
 const resent = new Map()
 let nextHail,
@@ -614,6 +648,8 @@ async function hail() {
         threads: out.map(({ project, thread }) => ({ project, thread })),
       })
       for (const [id, state] of Object.entries(threads || {})) reports.set(id, state)
+      const polled = team().filter((e) => threads?.[e.thread])
+      checkReturns(polled)
       hailNote = ''
     } catch (err) {
       // T3 may be closed. Keep its last word until it answers again.
@@ -631,7 +667,9 @@ async function hail() {
       sound.play('landfall')
       notify(
         back.length === 1
-          ? short(back[0].task) + ' · ' + phases[back[0].phase].name
+          ? short(back[0].task) + ' · ' + (isErrand(back[0].task) && verifying.has(back[0].project)
+              ? 'Verifying…'
+              : phases[back[0].phase].name)
           : count(back.length, 'session') + ' came back',
         button('desk', 'Review', 'small', back[0].id),
         null,
@@ -673,6 +711,7 @@ function handoffFor(task) {
       const t = tasks.get(id)
       if (!t) return
       G.remember(game, t)
+      checkedReturns.delete(id)
       send(game, t, { thread, mode })
       reports.set(thread, { status: 'running' })
       save()
@@ -727,7 +766,10 @@ function deskPage() {
     stacked: state.stack.length > 0,
     reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
     check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer, Date.now(), signals) : null),
-    resurvey: isErrand(e.task) ? () => scout([e.project]) : null,
+    resurvey: isErrand(e.task)
+      ? (manual) => verifying.get(e.project) ||
+          refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
+      : null,
     complete: () => toggle(tasks.get(e.id), { stayDesk: true }),
     verify: () => verifyErrand(e.id),
     keepComplete: () => keepErrand(e.id, null),
@@ -735,6 +777,7 @@ function deskPage() {
     waiveErrand: () => waiveErrand(e.id),
     sent(delivery) {
       const next = nextOnDesk(e.id)
+      checkedReturns.delete(e.id)
       resent.set(e.thread, Date.now())
       reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false })
       clearTimeout(nextHail)
@@ -2569,9 +2612,8 @@ function newLandmark(project) {
 }
 async function inspect(t) {
   notify('Looking at ' + projectName(t.project) + '…')
-  await scout([t.project])
   const remote = SIGNAL_KINDS.includes(t.kind)
-  if (remote) await freshSignals([t.project])
+  await refreshErrands([t.project], remote ? [t.project] : [])
   if (!tasks.has(t.id)) return
   const { cleared, landed } = reckon(true, { announce: false })
   if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
@@ -2591,9 +2633,8 @@ async function verifyErrand(id) {
   if (!t || !isErrand(t)) return
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
-  await scout([t.project])
   const remote = SIGNAL_KINDS.includes(t.kind)
-  if (remote) await freshSignals([t.project])
+  await refreshErrands([t.project], remote ? [t.project] : [])
   const { cleared, landed } = reckon(true, { announce: false })
   if (cleared.length) {
     if (stayDesk) showDesk(next)

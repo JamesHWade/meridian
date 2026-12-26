@@ -684,3 +684,32 @@ requests==2.31.0 \\
     # Not looking is no proof that a known vulnerability is gone.
     known = {"fingerprint": "old", "vulns": [{"id": "CVE-1"}], "checkedAt": 1}
     assert signals.fetch_osv_for_checkout(tmp_path, previous=known, http=None, now=100) == known
+
+
+def test_targeted_check_during_patrol_runs_after_it(tmp_path: Path) -> None:
+    class State:
+        data = tmp_path
+
+        def inventory_response(self):
+            return {"projects": [{"id": p, "repo": "me/" + p} for p in ("alpha", "beta")]}
+
+        def _write_json_atomic(self, path, data):
+            pass
+
+    calls = []
+    refreshed = threading.Event()
+
+    def github(projects, **kwargs):
+        calls.append([p["id"] for p in projects])
+        if len(calls) == 1:
+            # The agent returns after this patrol has already read GitHub.
+            monitor.configure("check", ["alpha"])
+            monitor.configure("check", ["alpha"])
+        else:
+            refreshed.set()
+        return {}, []
+
+    monitor = signals.SignalMonitor(State(), github_fetcher=github)
+    monitor.check()
+    assert refreshed.wait(2)
+    assert calls == [["alpha", "beta"], ["alpha"]]
