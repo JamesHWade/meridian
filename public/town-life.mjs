@@ -189,10 +189,10 @@ export function createTownLife() {
     goals.push(
       { x: 378, y: 562, kind: 'stall', action: 'idle', emote: 'sparkle' },
       { x: 590, y: 486, kind: 'stroll', action: 'idle', emote: '' },
-      { x: 836, y: 518, kind: 'plaza', action: 'idle', emote: '' },
+      { x: 836, y: hasTrade ? 408 : 518, kind: 'plaza', action: 'idle', emote: '' },
       { x: 1054, y: 526, kind: 'stroll', action: 'idle', emote: '' },
-      { x: 720, y: 604, kind: 'quay', action: 'idle', emote: '' },
-      { x: 954, y: 604, kind: 'quay', action: 'idle', emote: '' },
+      { x: hasTrade ? 568 : 720, y: 604, kind: 'quay', action: 'idle', emote: '' },
+      { x: hasTrade ? 1100 : 954, y: 604, kind: 'quay', action: 'idle', emote: '' },
     )
     if (n >= 12) {
       goals.push(
@@ -229,8 +229,8 @@ export function createTownLife() {
     }
     if (hasTrade && trip && trip.t > 5 && trip.t < 15.5) {
       goals.push(
-        { x: Math.max(480, Math.min(1190, trip.x - 60)), y: 610, kind: 'ship', action: 'wave', emote: 'sparkle' },
-        { x: Math.max(480, Math.min(1190, trip.x + 60)), y: 610, kind: 'ship', action: 'wave', emote: 'heart' },
+        { x: Math.max(480, Math.min(625, trip.x - 60)), y: 610, kind: 'ship', action: 'wave', emote: 'sparkle' },
+        { x: Math.max(1080, Math.min(1190, trip.x + 60)), y: 610, kind: 'ship', action: 'wave', emote: 'heart' },
       )
     }
     if (buildingPlot) {
@@ -275,16 +275,36 @@ export function createTownLife() {
     if (agents.length > desired) agents.length = desired
   }
 
+  // While the market is open, cross the square behind its awning and
+  // leave the space between the counter and the crane to the barrow.
+  function aroundMarket(a) {
+    const side = (x) => x < 668 ? 640 : x > 984 ? 1010 : 0
+    const from = side(a.x)
+    const to = side(a.tx)
+    if (from === to) return []
+    const path = []
+    if (from && a.y > 430) path.push({ x: from, y: 422 })
+    if (to && a.ty > 430) path.push({ x: to, y: 422 })
+    return path
+  }
+
   function stepAgents(dt, time, env, trip, hasTrade, buildingPlot) {
     if (!env) return
     ensureAgents(env.n ?? 12, time, env, trip, hasTrade, buildingPlot)
     const pool = goalPool(env, trip, hasTrade, buildingPlot)
     for (const a of agents) {
       if (a.state === 'walk') {
-        const dx = a.tx - a.x
-        const dy = a.ty - a.y
+        const via = a.path?.[0]
+        const dx = (via?.x ?? a.tx) - a.x
+        const dy = (via?.y ?? a.ty) - a.y
         const dist = Math.hypot(dx, dy)
         if (dist <= a.speed * dt + 2) {
+          if (via) {
+            a.x = via.x
+            a.y = via.y
+            a.path.shift()
+            continue
+          }
           a.x = a.tx
           a.y = a.ty
           a.state = 'pause'
@@ -307,6 +327,7 @@ export function createTownLife() {
           a.goal = next
           a.tx = Math.max(240, Math.min(1430, next.x + (rand() - 0.5) * spread))
           a.ty = Math.max(365, Math.min(maxY, next.y + (rand() - 0.5) * (spread * 0.5)))
+          a.path = hasTrade ? aroundMarket(a) : null
           a.state = 'walk'
           a.emote = ''
           a.emoteUntil = 0
@@ -406,21 +427,6 @@ export function createTownLife() {
     if (n >= 12) {
       push({ x: 1268, y: 545, facing: 1, action: 'sell', variant: 1, time: time + 0.73, umbrella: false })
       push({ x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
-    }
-    if (hasTrade && n >= 9) {
-      for (const j of [-1, 1]) {
-        const p = (time * 0.051 + (j === 1 ? 0.45 : 0)) % 1
-        const r = Math.max(0, Math.min(1, (p < 0.5 ? p : 1 - p) * 2.3))
-        push({
-          x: 843 + j * (36 + 363 * r),
-          y: 610 - 138 * Math.min(1, r * 2.7) + 59 * r,
-          facing: p < 0.5 ? j : -j,
-          action: p < 0.5 ? 'carry' : 'walk',
-          variant: (j + 4) % 6,
-          time: time + 0.74 * j,
-          umbrella: rain && p >= 0.5,
-        })
-      }
     }
     for (const a of agents) {
       let action = a.state === 'walk' ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk') : a.goal?.action || 'idle'

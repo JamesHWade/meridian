@@ -91,6 +91,17 @@ const wareCells = new Map(
   }),
 )
 export const wareCell = (good) => wareCells.get(good) ?? 4
+
+// Resolve the voyage once. The painted load, HUD and manifest must agree
+// even when a survey reshuffles the list of trading partners.
+export function freightFor(model, game, trip, offset = 0) {
+  const { n, id, routes } = model
+  if (n < 9 || !routes.length) return
+  const route = routes[(trip.trip + offset) % routes.length]
+  const ware = goods(route.from, game)
+  return { route, ware, cell: wareCell(ware), incoming: route.to === id }
+}
+
 export function speakerCell(person, place) {
   if (person.action === 'sell') return 0
   if (person.action === 'hammer') return 1
@@ -148,6 +159,10 @@ async function loadNamedArt(names) {
   return images
 }
 
+function marketArt(n) {
+  return n >= 9 ? ['dockhands', 'quay-market', 'quay-crew', 'wares'] : []
+}
+
 async function loadArt(place, n) {
   const advisors = Object.values(cast).map((c) => c.art)
   const backdrops = [backdropFor(place, n), scenery(place)]
@@ -157,6 +172,7 @@ async function loadArt(place, n) {
     'spires',
     'wards',
     'cargo',
+    ...marketArt(n),
     'cottages',
     'terraces',
     'towers',
@@ -322,7 +338,9 @@ export function visitTown({
     toyTaps = 0,
     time = 0,
     sailing = paused ? 10 : 4.85,
+    routeOffset = 0,
     route = null,
+    shownCargo,
     shownState,
     queue = [],
     start = 0,
@@ -718,7 +736,7 @@ export function visitTown({
         : kind === 'activity' && event
           ? `<small>Latest work in ${esc(projectName(from))}</small>${/^https:\/\/github\.com\//i.test(event.url) ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${esc(event.title)} ${icon('out', 14)}</a>` : tasks.has(event.task) ? link(tasks.get(event.task)) : esc(event.title)}`
           : ''
-    const cargo = goods(from, game)
+    const cargo = shownCargo
     const cell = wareCell(cargo)
     const pos = `${(cell % 3) * 50}% ${cell >= 3 ? 100 : 0}%`
     manifest.innerHTML = `
@@ -744,19 +762,19 @@ export function visitTown({
     control('cargo')?.focus({ preventScroll: true })
   }
   function trade(trip) {
+    const { route: next, ware } = trip.freight || {}
     const el = $('.townTrade'),
       tag = $('.quayTag')
     const n = activeN()
-    const next = n >= 9 && model.routes.length ? model.routes[trip.trip % model.routes.length] : undefined
-    if (
-      route !== next &&
-      (!route ||
-        !next ||
-        route.partner !== next.partner ||
-        route.kind !== next.kind ||
-        route.from !== next.from ||
-        !!control('next') !== model.routes.length > 1)
-    ) {
+    const changed = route !== next && (
+      !route || !next ||
+      route.partner !== next.partner ||
+      route.kind !== next.kind ||
+      route.from !== next.from ||
+      !!control('next') !== (model.routes.length > 1)
+    )
+    if (changed || shownCargo !== ware) {
+      shownCargo = ware
       const focused = document.activeElement
       const restore = el.contains(focused) ? focused.dataset.town : null
       const onShip = tag.contains(focused)
@@ -771,7 +789,7 @@ export function visitTown({
         return
       }
       const partner = projectName(route.partner)
-      const cargo = goods(route.from, game) + (route.to === id ? ' from ' : ' to ') + partner
+      const cargo = ware + (route.to === id ? ' from ' : ' to ') + partner
       const indicator = route.kind === 'dependency' ? 'Project route' : 'Merchant ship'
       el.innerHTML =
         local(
@@ -818,6 +836,7 @@ export function visitTown({
       eraPreview === null
         ? visible
         : { ...model, n, land: plots(model.place, n) }
+    trip.freight = freightFor(shownModel, game, trip, routeOffset)
     const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, buildEnv(), life, hoveredHit)
     crowd = painted.crowd || []
     hits = painted.hits || []
@@ -922,9 +941,10 @@ export function visitTown({
       }
       return
     }
-    if (hit?.kind === 'ship') {
+    if (hit?.kind === 'ship' || hit?.kind === 'freight') {
       sound?.play('townShip')
-      ping(hit.trip.x, hit.trip.y - 54, 42)
+      if (hit.kind === 'ship') ping(hit.trip.x, hit.trip.y - 54, 42)
+      else ping(hit.x, hit.y)
       return revealManifest()
     }
     if (hit?.kind === 'scrapbook') {
@@ -1423,9 +1443,9 @@ export function visitTown({
     .then(async (loaded) => {
       if (signal.aborted) return
       images = loaded
-      const wantBg = backdropFor(model.place, activeN())
-      if (!images[wantBg]) {
-        const extra = await loadNamedArt([wantBg]).catch(() => ({}))
+      const wanted = [backdropFor(model.place, activeN()), ...marketArt(model.n)]
+      if (wanted.some((name) => !images[name])) {
+        const extra = await loadNamedArt(wanted).catch(() => ({}))
         if (signal.aborted) return
         Object.assign(images, extra)
       }
@@ -1471,8 +1491,13 @@ export function visitTown({
           r.task === route.task &&
           r.target === route.target,
       )
-      if (keep >= 0) sailing = keep * voyageLength + (sailing % voyageLength)
-      else if (!manifest.hidden) hideManifest()
+      // Preserve hull, heading and stride when a survey reorders partners.
+      const count = model.routes.length
+      if (keep >= 0) routeOffset = (keep + count - Math.floor(sailing / voyageLength) % count) % count
+      else {
+        routeOffset = 0
+        if (!manifest.hidden) hideManifest()
+      }
       labels()
       if (openDrawer) renderDrawer()
       if (model.n !== before.n) {
@@ -1480,8 +1505,9 @@ export function visitTown({
         currentWork = null
         life.celebrate(time)
         const needBg = backdropFor(model.place, model.n)
-        if (images && !images[needBg]) {
-          loadNamedArt([needBg]).then((loaded) => {
+        const missing = [needBg, ...marketArt(model.n)].filter((name) => !images?.[name])
+        if (images && missing.length) {
+          loadNamedArt(missing).then((loaded) => {
             if (!signal.aborted) {
               Object.assign(images, loaded)
               draw()

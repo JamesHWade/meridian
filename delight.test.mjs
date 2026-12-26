@@ -28,7 +28,8 @@ import {
   VIEWPOINTS,
 } from './public/town-life.mjs'
 import { paint, plots, voyageFrame } from './public/square.mjs'
-import { goods } from './public/town.mjs'
+import { freightFor, goods } from './public/town.mjs'
+import { marketFrame } from './public/quay.mjs'
 import { person, cat, swan, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
 import { inWaterZone, siegeLiftFX, unlockSparks } from './public/world-toys.mjs'
 import { chartPanel, islandPanel, ocean } from './public/sea.mjs'
@@ -291,6 +292,29 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
       assert.ok(res.hits.some((h) => h.kind === 'sundial'))
       assert.ok(res.hits.some((h) => h.kind === 'gazebo'))
     }
+  }
+})
+
+test('the painter draws one manifest load and keeps the crate selectable through the sale', () => {
+  const game = { pins, cities: { moth: { ware: 'Silk' } } }
+  const place = site(game, 'tidepool')
+  const model = {
+    id: 'tidepool', place, n: 9, land: plots(place, 9), routes: [{ from: 'moth', to: 'tidepool' }],
+  }
+  const images = { cargo: {}, dockhands: {}, 'quay-crew': {}, 'quay-market': {}, wares: {} }
+  for (const t of [8, 10, 14, 17.3, 18.5, 19.5, 21]) {
+    const trip = voyageFrame(t)
+    trip.freight = freightFor(model, game, trip)
+    const ctx = mockCanvas()
+    const loads = []
+    ctx.drawImage = (sheet, x, y) => {
+      if (sheet === images.wares) loads.push([x, y])
+    }
+    const { hits } = paint(ctx, images, model, t, trip, null, 1, [], null, createTownLife())
+    assert.deepEqual(loads, t < 20.1 ? [[0, 512]] : [], 'silk stays visible until wrapped')
+    const { crate } = marketFrame(trip, true)
+    const top = hits.findLast((h) => Math.hypot(h.x - crate.x, h.y - crate.y + 19) < h.r)
+    assert.equal(top?.kind, 'freight')
   }
 })
 

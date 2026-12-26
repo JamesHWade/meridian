@@ -1,3 +1,4 @@
+import { collectMarket, marketFrame, pulley, voyageLength } from './quay.mjs'
 import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { sceneryFor } from './world.mjs'
@@ -69,7 +70,7 @@ export function construction(place, n) {
 
 // Each ship spends a few seconds alongside the crane. On the way out it
 // continues in the same direction, so the cargo can be traced to a single trip.
-export const voyageLength = 23
+export { voyageLength }
 export function voyageFrame(seconds) {
   const trip = Math.floor(seconds / voyageLength)
   const t = seconds % voyageLength
@@ -419,24 +420,7 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
   return out.sort((a, b) => a.y - b.y)
 }
 
-// The lower sheave is at (39, 130) in the 512 px painting. Both the
-// empty tackle and a loaded sling hang from that same point.
-export const pulley = { x: 990 + 171 * (39 / 512 - 0.5), y: 613 + 171 * (130 / 512 - 0.94) }
-
-export function craneFrame(trip, incoming) {
-  const lift = incoming ? trip.t - 8 : 15 - trip.t
-  const reach = (1 - fade((lift - 1) / 2)) * fade(lift)
-  const working = fade(lift + 1) * (1 - fade(lift - 5.8))
-  const phase = (trip.trip * voyageLength + trip.t) * 1.8
-  const angle = (0.13 - 0.11 * working) * sin(phase)
-  const length = 28 + 52 * working + 126 * reach
-  return { lift, x: pulley.x + sin(angle) * length, y: pulley.y + cos(angle) * length }
-}
-
-function drawDockCrane(ctx, images, trip, incoming) {
-  shadow(ctx, 990, 613, 171)
-  sprite(ctx, images, 'cargo', 5, 990, 613, 171)
-  const { lift, x: dx, y: lineY } = craneFrame(trip, incoming)
+function drawTackle(ctx, { x: dx, y: lineY }) {
   line(ctx, pulley.x, pulley.y, dx, lineY, '#39231b', 2.7)
   line(ctx, pulley.x - 0.5, pulley.y, dx - 0.5, lineY, '#e6c084', 0.95)
   oval(ctx, dx, lineY, 3.6, 4.5, '#492d20')
@@ -446,12 +430,6 @@ function drawDockCrane(ctx, images, trip, incoming) {
   ctx.strokeStyle = '#39231b'
   ctx.lineWidth = 2
   ctx.stroke()
-  if (lift > 1 && lift < 5.8) {
-    const rx = dx + 47 * fade((lift - 3.5) / 2)
-    line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
-    line(ctx, dx, lineY, rx + 12, lineY + 15, '#693a1a', 2)
-    sprite(ctx, images, 'cargo', 2, rx, lineY + 40, 44)
-  }
 }
 
 function drawShip(ctx, images, trip) {
@@ -695,11 +673,18 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     })
   }
 
-  if (hasTrade && n >= 12) {
-    const incoming = routes[trip.trip % routes.length].to === model.id
-    push(613, 'crane', () => drawDockCrane(ctx, images, trip, incoming))
-  }
   if (hasTrade) {
+    const { incoming, cell } = trip.freight || { incoming: routes[trip.trip % routes.length].to === model.id }
+    const market = marketFrame(trip, incoming)
+    push(613, 'crane', () => {
+      shadow(ctx, 990, 613, 171)
+      sprite(ctx, images, 'cargo', 5, 990, 613, 171)
+    })
+    // A lowered rope crosses in front of the hull as it reaches the load.
+    push(market.hook.y > 615 ? trip.y + 0.5 : 614, 'tackle', () => drawTackle(ctx, market.hook))
+    if (cell != null && images.dockhands && images['quay-market'] && images['quay-crew'] && images.wares) {
+      collectMarket(push, ctx, images, trip, market, cell, hits)
+    }
     push(trip.y, 'ship', () => {
       drawShip(ctx, images, trip)
       hits.push({ kind: 'ship', trip, x: trip.x, y: trip.y - 68, r: 113 })
