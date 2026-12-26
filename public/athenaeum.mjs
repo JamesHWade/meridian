@@ -100,7 +100,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
     if (milestones[key]) continue
     milestones[key] = now
     const at = task.updatedAt ? task.updatedAt * 1000 : now
-    G.record(game, 'complete', task.title, {
+    G.record(game, 'complete', 'Completed note item', {
       time: at,
       project: task.estate,
       task: task.id,

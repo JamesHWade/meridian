@@ -228,17 +228,21 @@ class ObsidianVaultProvider:
                 return estate_map[eid]
 
             for cfg in configured_estates:
-                eid = f"athenaeum:{cfg['id']}"
+                eid = f"athenaeum:{vault_id}/{cfg['id']}"
                 ensure_estate(eid, str(cfg["name"]), str(cfg["folder"]).strip("/"))
 
             def estate_for_rel(rel: str) -> dict[str, Any]:
                 for cfg in configured_estates:
                     folder = str(cfg["folder"]).strip("/")
                     if rel == folder or rel.startswith(folder + "/"):
-                        return ensure_estate(f"athenaeum:{cfg['id']}", str(cfg["name"]), folder)
+                        return ensure_estate(
+                            f"athenaeum:{vault_id}/{cfg['id']}", str(cfg["name"]), folder
+                        )
                 top = rel.split("/", 1)[0] if "/" in rel else vault_name
                 slug = re.sub(r"[^a-z0-9._-]+", "-", top.lower()).strip("-") or vault_id
-                return ensure_estate(f"athenaeum:{slug}", top, top if "/" in rel else "")
+                return ensure_estate(
+                    f"athenaeum:{vault_id}/{slug}", top, top if "/" in rel else ""
+                )
 
             note_count = 0
             for dirpath, dirnames, filenames in os.walk(root, followlinks=False):

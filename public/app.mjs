@@ -2294,7 +2294,7 @@ function athenaeumPage() {
           (inq) =>
             `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${inq.project ? ' → ' + esc(projectName(inq.project)) : ''}</span>${
               inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
-            }${inq.project ? button('charter', 'Charter into city', 'small', `${inq.id}|${inq.project}`) : ''}</li>`,
+            }${inq.project ? button('charter-note', 'Charter into city', 'small', `${inq.id}|${inq.project}`) : ''}</li>`,
         )
         .join('')}</ul></details>`
     : ''
@@ -2454,7 +2454,7 @@ function notesDrawer(id) {
       (inq) =>
         `<li><span>${esc(inq.title)} · ${esc(inq.kind)}</span>${
           inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
-        }${button('charter', 'Charter', 'small', `${inq.id}|${id}`)}</li>`,
+        }${button('charter-note', 'Charter', 'small', `${inq.id}|${id}`)}</li>`,
     )
     .join('')}</ul></details>`
 }
@@ -3367,7 +3367,7 @@ async function handle(a, id) {
       show()
       return notify('Kept in The Athenaeum.')
     }
-    case 'charter': {
+    case 'charter-note': {
       const cut = id.lastIndexOf('|')
       if (cut < 0) return
       const inqId = id.slice(0, cut)
@@ -3518,7 +3518,7 @@ async function handle(a, id) {
     case 'dispatch-form':
       return go('dispatch-form', id)
     case 'steer':
-    case 'charter': {
+    case 'charter-note': {
       const before = voyage(game).log.length
       if (a === 'steer') {
         if (!steer(game, +id)) return

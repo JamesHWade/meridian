@@ -86,8 +86,8 @@ Thinking through [[core-lib|Core Library]] upgrades and [[Verse Suite]].
 
     assert frag["errors"] == []
     estates = {e["id"]: e for e in frag["estates"]}
-    assert "athenaeum:strategy" in estates
-    assert estates["athenaeum:strategy"]["noteCount"] == 1
+    assert "athenaeum:main/strategy" in estates
+    assert estates["athenaeum:main/strategy"]["noteCount"] == 1
 
     tasks = {t["title"]: t for t in frag["tasks"]}
     assert "Not a real task inside a code fence" not in tasks
@@ -157,3 +157,30 @@ def test_correspondent_hub_supports_pluggable_providers_and_scratch_inquiries(
     assert len(feed["signals"]) == 1
     assert len(feed["inquiries"]) == 1
     assert (data_dir / correspondents.CORRESPONDENTS_CACHE).is_file()
+
+
+def test_multiple_vaults_with_same_folder_name_produce_distinct_estates(
+    tmp_path: Path,
+) -> None:
+    v1 = tmp_path / "WorkVault"
+    v2 = tmp_path / "PersonalVault"
+    (v1 / "Inbox").mkdir(parents=True)
+    (v2 / "Inbox").mkdir(parents=True)
+    (v1 / "Inbox" / "a.md").write_text("- [ ] Work item\n", encoding="utf-8")
+    (v2 / "Inbox" / "b.md").write_text("- [ ] Personal item\n", encoding="utf-8")
+
+    cfg = {
+        "vaults": (
+            {"id": "work", "path": str(v1), "inbox": "Inbox"},
+            {"id": "personal", "path": str(v2), "inbox": "Inbox"},
+        )
+    }
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    merged = correspondents.merge_feeds([frag], now=NOW)
+    estate_ids = {e["id"] for e in merged["estates"]}
+    assert estate_ids == {"athenaeum:work/inbox", "athenaeum:personal/inbox"}
+    task_estates = {t["title"]: t["estate"] for t in merged["tasks"]}
+    assert task_estates == {
+        "Work item": "athenaeum:work/inbox",
+        "Personal item": "athenaeum:personal/inbox",
+    }

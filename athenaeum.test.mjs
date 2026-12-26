@@ -43,6 +43,11 @@ test('The Athenaeum unites Obsidian estates and personal projects, tracks study-
 
   const credited = applyAthenaeum(game, feed, NOW)
   assert.equal(credited.length, 3)
+  // Private Obsidian checkbox text must never leak into saved history.
+  const savedJson = JSON.stringify(game)
+  assert.ok(!savedJson.includes('Draft outline'))
+  assert.ok(!savedJson.includes('Review draft'))
+  assert.ok(!savedJson.includes('Share with team'))
   // Re-applying is idempotent.
   assert.equal(applyAthenaeum(game, feed, NOW).length, 0)
 
