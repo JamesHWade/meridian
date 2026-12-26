@@ -1030,6 +1030,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mistBank,
+  .mistBank.rolling,
+  .mistBank.parting,
   .mistBank::before,
   .mistBank::after,
   .townMist,

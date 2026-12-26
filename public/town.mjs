@@ -38,6 +38,25 @@ import {
 } from './delight.mjs'
 import { FOCUS_PRESETS, focusMinutes, season as seasonOf, date as dateOf } from './game.mjs'
 
+// Keep the cadence separate from elapsed time. A strict 16.67 ms cutoff
+// drops every other frame on displays that alternate 16.6 and 16.7 ms.
+export function cityClock() {
+  const interval = 1000 / 60
+  let last, due
+  return (now) => {
+    if (last === undefined) {
+      last = now
+      due = now + interval
+      return 0
+    }
+    if (now + 0.5 < due) return null
+    const elapsed = Math.min(0.12, (now - last) / 1000)
+    last = now
+    due = (now - due >= interval ? now : due) + interval
+    return elapsed
+  }
+}
+
 // What a city sells: your choice, or what its land is known for, or a guess from its name.
 export function goods(id, game = null) {
   return (game && cityProfile(game, id).ware) || localGoods(id, game)
@@ -292,7 +311,7 @@ export function visitTown({
   const life = createTownLife()
   let paused = motion.matches,
     frame,
-    last,
+    elapsed = cityClock(),
     images,
     view,
     crowd = [],
@@ -806,9 +825,8 @@ export function visitTown({
   }
   function tick(now) {
     frame = null
-    if (last !== undefined && now - last < 1000 / 32) return schedule()
-    const dt = last === undefined ? 0 : Math.min(0.12, (now - last) / 1000)
-    last = now
+    const dt = elapsed(now)
+    if (dt === null) return schedule()
     time += dt
     const trip = voyageFrame(sailing)
     life.step(dt, time, buildEnv(), trip, activeN() >= 9 && model.routes.length > 0, currentWork)
@@ -822,7 +840,7 @@ export function visitTown({
   }
   function play(on) {
     paused = !on
-    last = undefined
+    elapsed = cityClock()
     cancelAnimationFrame(frame)
     frame = null
     const b = control('motion')
@@ -1384,9 +1402,8 @@ export function visitTown({
       if (document.hidden) {
         cancelAnimationFrame(frame)
         frame = null
-        last = undefined
       } else if (!paused) {
-        last = undefined
+        elapsed = cityClock()
         schedule()
       }
     },

@@ -419,15 +419,33 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
   return out.sort((a, b) => a.y - b.y)
 }
 
+// The lower sheave is at (39, 130) in the 512 px painting. Both the
+// empty tackle and a loaded sling hang from that same point.
+export const pulley = { x: 990 + 171 * (39 / 512 - 0.5), y: 613 + 171 * (130 / 512 - 0.94) }
+
+export function craneFrame(trip, incoming) {
+  const lift = incoming ? trip.t - 8 : 15 - trip.t
+  const reach = (1 - fade((lift - 1) / 2)) * fade(lift)
+  const working = fade(lift + 1) * (1 - fade(lift - 5.8))
+  const phase = (trip.trip * voyageLength + trip.t) * 1.8
+  const angle = (0.13 - 0.11 * working) * sin(phase)
+  const length = 28 + 52 * working + 126 * reach
+  return { lift, x: pulley.x + sin(angle) * length, y: pulley.y + cos(angle) * length }
+}
+
 function drawDockCrane(ctx, images, trip, incoming) {
-  const { t } = trip
   shadow(ctx, 990, 613, 171)
   sprite(ctx, images, 'cargo', 5, 990, 613, 171)
-  const lift = incoming ? t - 8 : 15 - t
-  const lineY = 488 + 88 + 126 * (1 - fade((lift - 1) / 2)) * fade(lift)
-  const dx = 911 + 5 * sin(t * 2)
-  line(ctx, 911, 489, dx, lineY, '#39231b', 2.7)
-  line(ctx, 912, 489, dx + 1, lineY, '#e6c084', 0.95)
+  const { lift, x: dx, y: lineY } = craneFrame(trip, incoming)
+  line(ctx, pulley.x, pulley.y, dx, lineY, '#39231b', 2.7)
+  line(ctx, pulley.x - 0.5, pulley.y, dx - 0.5, lineY, '#e6c084', 0.95)
+  oval(ctx, dx, lineY, 3.6, 4.5, '#492d20')
+  oval(ctx, dx - 0.6, lineY - 1, 2.3, 2.5, '#e6ad52')
+  ctx.beginPath()
+  ctx.arc(dx + 2.5, lineY + 5.5, 3, -PI * 0.2, PI, false)
+  ctx.strokeStyle = '#39231b'
+  ctx.lineWidth = 2
+  ctx.stroke()
   if (lift > 1 && lift < 5.8) {
     const rx = dx + 47 * fade((lift - 3.5) / 2)
     line(ctx, dx, lineY, rx - 13, lineY + 15, '#693a1a', 2)
