@@ -189,7 +189,7 @@ _PR_FIELDS = (
     "number title url updatedAt mergeable isDraft reviewDecision author { login } "
     "reviewRequests(first: 50) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } "
     "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } "
-    "reviews(last: 10) { totalCount nodes { author { __typename login } state submittedAt } } "
+    "reviews(last: 10) { totalCount nodes { author { __typename login } state submittedAt body comments { totalCount } } } "
     "reviewThreads(first: 20) { totalCount pageInfo { hasNextPage } nodes { isResolved comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } } }"
 )
 _KNOWN_BOTS = frozenset(
@@ -209,14 +209,19 @@ def _is_bot_author(author: Any) -> bool:
 def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
     """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
 
-    Inspects unresolved inline review threads, PR reviews (including COMMENTED
-    reviews without CHANGES_REQUESTED), and conversation comments while skipping
-    bots. If a truncated connection hides whether human feedback remains
-    unanswered, ``uncertain`` is True.
+    Inspects inline review threads (counting viewer thread replies and
+    resolution state), PR reviews (including COMMENTED reviews without
+    CHANGES_REQUESTED), and conversation comments while skipping bots. If a
+    truncated connection could hide feedback newer than the latest verified
+    viewer reply, ``uncertain`` is True.
     """
     uncertain = False
+    latest_viewer_ts = 0.0
+    latest_maintainer_ts = 0.0
+    viewer_replied_in_thread = False
 
-    # 1. Unresolved inline review threads where another human spoke last.
+    # 1. Inline review threads: record viewer replies (resolved or open) and flag
+    #    unresolved threads where another human spoke last.
     threads_conn = pr.get("reviewThreads") or {}
     thread_nodes = [
         n for n in (threads_conn.get("nodes") or []) if isinstance(n, Mapping)
@@ -224,14 +229,13 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     threads_truncated = bool((threads_conn.get("pageInfo") or {}).get("hasNextPage")) or (
         int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes)
     )
+    all_threads_resolved = bool(thread_nodes) and not threads_truncated
     for thread in thread_nodes:
-        if thread.get("isResolved"):
-            continue
         t_conn = thread.get("comments") or {}
         t_nodes = [n for n in (t_conn.get("nodes") or []) if isinstance(n, Mapping)]
         t_total = int(t_conn.get("totalCount") or len(t_nodes))
         t_human = ""
-        for comment in reversed(t_nodes):
+        for comment in t_nodes:
             author = comment.get("author")
             if _is_bot_author(author):
                 continue
@@ -240,9 +244,15 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
                 if isinstance(author, Mapping)
                 else ""
             )
-            if login:
-                t_human = login
-                break
+            if not login:
+                continue
+            t_human = login
+            if login == viewer_low:
+                viewer_replied_in_thread = True
+                latest_viewer_ts = max(latest_viewer_ts, _parse_iso(comment.get("createdAt")))
+        if thread.get("isResolved"):
+            continue
+        all_threads_resolved = False
         if t_human and t_human != viewer_low:
             return (True, False)
         if not t_human and t_total > len(t_nodes):
@@ -250,14 +260,17 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     if threads_truncated:
         uncertain = True
 
-    # 2. Conversation comments and submitted PR reviews.
+    # 2. Conversation comments.
     comments_conn = pr.get("comments") or {}
     c_nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
     c_total = int(comments_conn.get("totalCount") or len(c_nodes))
     last_comment_human = ""
-    latest_maintainer_ts = 0.0
-    latest_viewer_ts = 0.0
+    viewer_in_comments = False
+    earliest_c_ts = 0.0
     for comment in c_nodes:
+        ts = _parse_iso(comment.get("createdAt"))
+        if ts and (earliest_c_ts == 0.0 or ts < earliest_c_ts):
+            earliest_c_ts = ts
         author = comment.get("author")
         if _is_bot_author(author):
             continue
@@ -269,20 +282,23 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         if not login:
             continue
         last_comment_human = login
-        ts = _parse_iso(comment.get("createdAt"))
         if login == viewer_low:
+            viewer_in_comments = True
             latest_viewer_ts = max(latest_viewer_ts, ts)
         else:
             latest_maintainer_ts = max(latest_maintainer_ts, ts)
-    if not last_comment_human and c_total > len(c_nodes):
-        uncertain = True
 
+    # 3. Submitted PR reviews (reconciled with inline replies & thread resolution).
     reviews_conn = pr.get("reviews") or {}
     r_nodes = [n for n in (reviews_conn.get("nodes") or []) if isinstance(n, Mapping)]
     r_total = int(reviews_conn.get("totalCount") or len(r_nodes))
-    saw_human_review = False
+    viewer_in_reviews = False
     saw_maintainer_review = False
+    earliest_r_ts = 0.0
     for review in r_nodes:
+        ts = _parse_iso(review.get("submittedAt"))
+        if ts and (earliest_r_ts == 0.0 or ts < earliest_r_ts):
+            earliest_r_ts = ts
         state = str(review.get("state") or "").upper()
         if state == "PENDING":
             continue
@@ -296,23 +312,38 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         )
         if not login:
             continue
-        saw_human_review = True
-        ts = _parse_iso(review.get("submittedAt"))
         if login == viewer_low:
+            viewer_in_reviews = True
             latest_viewer_ts = max(latest_viewer_ts, ts)
         elif state in ("COMMENTED", "CHANGES_REQUESTED"):
+            inline_count = int((review.get("comments") or {}).get("totalCount") or 0)
+            has_body = "body" not in review or bool(str(review.get("body") or "").strip())
+            if state == "COMMENTED" and inline_count > 0 and not has_body and all_threads_resolved:
+                continue
             saw_maintainer_review = True
             latest_maintainer_ts = max(latest_maintainer_ts, ts)
-    if not saw_human_review and r_total > len(r_nodes):
-        uncertain = True
 
     if latest_maintainer_ts > latest_viewer_ts:
         return (True, False)
     if latest_maintainer_ts == latest_viewer_ts:
         if last_comment_human and last_comment_human != viewer_low:
             return (True, False)
-        if saw_maintainer_review and last_comment_human != viewer_low:
+        if saw_maintainer_review and last_comment_human != viewer_low and not viewer_replied_in_thread:
             return (True, False)
+
+    # 4. Truncated comment/review windows stay uncertain unless a verified viewer
+    #    reply falls at or after the window start (covering all omitted entries).
+    if c_total > len(c_nodes) and not (
+        viewer_in_comments
+        or (latest_viewer_ts > 0 and earliest_c_ts > 0 and latest_viewer_ts >= earliest_c_ts)
+    ):
+        uncertain = True
+    if r_total > len(r_nodes) and not (
+        viewer_in_reviews
+        or (latest_viewer_ts > 0 and earliest_r_ts > 0 and latest_viewer_ts >= earliest_r_ts)
+    ):
+        uncertain = True
+
     return (False, uncertain)
 _ISSUE_FIELDS = (
     "number title url createdAt author { login } "

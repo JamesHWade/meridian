@@ -1121,3 +1121,67 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
     parsed3 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_answered]}}, "org/ext", "me", now)
     assert parsed3["waitingAtCourt"][0]["needsReply"] is False
     assert parsed3["waitingAtCourtNeedsReply"] == 0
+
+    # Answering a maintainer's inline review comment inside the review thread
+    # clears the accompanying COMMENTED review without needing a conversation comment.
+    pr_inline_answered = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 1,
+            "nodes": [
+                {
+                    "author": {"__typename": "User", "login": "maintainer"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                }
+            ],
+        },
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": True,
+                    "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": t1},
+                            {"author": {"__typename": "User", "login": "me"}, "createdAt": t2},
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed4 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline_answered]}}, "org/ext", "me", now)
+    assert parsed4["waitingAtCourt"][0]["needsReply"] is False
+
+    # Truncated reviews containing a human APPROVED + bots (with no viewer reply)
+    # stay uncertain so prior review-feedback duties are preserved.
+    pr_trunc_reviews = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 15,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "approver"}, "state": "APPROVED", "submittedAt": t2},
+                *[
+                    {"author": {"__typename": "Bot", "login": "bot"}, "state": "COMMENTED", "submittedAt": t2}
+                    for _ in range(9)
+                ],
+            ],
+        },
+    }
+    repo_trunc = {"openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_trunc_reviews]}}
+    parsed_trunc = signals._parse_github_repo(repo_trunc, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 55, "needsReply": True}],
+        "waitingAtCourt": [{"number": 55, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(parsed_trunc, repo_trunc, "org/ext", "me", prev, lambda q, v: None, now)
+    assert parsed_trunc["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert parsed_trunc["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert "ownPrFeedback" in parsed_trunc["unread"]
+    assert "waitingAtCourt" in parsed_trunc["unread"]
