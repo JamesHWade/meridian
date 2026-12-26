@@ -13,6 +13,54 @@ def completed(payload, *, returncode=0, stderr=""):
 
 
 class GitHubIssuesTests(unittest.TestCase):
+    def test_only_open_closing_links_hold_builds_including_other_repositories(self):
+        def links(*states):
+            return {
+                "nodes": [
+                    {
+                        "number": n,
+                        "state": state,
+                        "repository": {"nameWithOwner": "team/web"},
+                    }
+                    for n, state in enumerate(states, 10)
+                ]
+            }
+
+        nodes = [
+            {"number": 1, "subIssuesSummary": {"total": 51, "completed": 50}},
+            {
+                "number": 2,
+                "closedByPullRequestsReferences": links("CLOSED", "OPEN", "OPEN"),
+            },
+            {"number": 3, "closedByPullRequestsReferences": links("MERGED", "CLOSED")},
+            {
+                "number": 4,
+                "body": "See PR #10",
+                "subIssuesSummary": {"total": 1, "completed": 1},
+            },
+        ]
+        fixture = {"data": {"repo0": {"issues": {"nodes": nodes}}}}
+        with patch(
+            "github_issues.subprocess.run", return_value=completed(fixture)
+        ) as run:
+            result = fetch([{"id": "app", "repo": "team/app"}])
+        query = json.loads(run.call_args.kwargs["input"])["query"]
+        self.assertIn("closedByPullRequestsReferences", query)
+        self.assertIn("subIssuesSummary", query)
+        parent, covered, closed, mention = result["tasks"]
+        self.assertTrue(parent["hasOpenChildren"])
+        self.assertFalse(mention.get("hasOpenChildren"))
+        self.assertEqual(
+            covered["openPulls"],
+            [
+                {"repo": "team/web", "number": 11},
+                {"repo": "team/web", "number": 12},
+            ],
+        )
+        self.assertEqual(covered["status"], "todo")
+        self.assertFalse(closed.get("openPulls"))
+        self.assertFalse(mention.get("openPulls"))
+
     def test_finish_lines_survive_import_as_boxes_bullets_or_a_sentence(self):
         read = lambda body: [  # noqa: E731
             (check["text"], check["done"]) for check in _finish_line(body)

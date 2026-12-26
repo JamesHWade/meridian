@@ -1,6 +1,6 @@
 import { errandTask } from './errands.mjs'
 import { decree, decreeBonus } from './decrees.mjs'
-import { handoff } from './handoff.mjs'
+import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
@@ -45,12 +45,16 @@ export function catalog(inventory, game, now = Date.now()) {
     if (task.missing && closed.has(id) && game.changes[id]?.status !== 'todo') task.status = 'done'
     if (!projects.has(t.project))
       projects.set(t.project, { id: t.project, name: t.project, group: 'Offline' })
+    if (task.openPulls?.length && inventory.errors?.[t.project]) task.pullsStale = true
     tasks.set(id, task)
   }
   for (const t of tasks.values()) {
     const deps = [...(t.blockedBy || []), ...(t.dependency ? [t.dependency] : [])]
     t.waiting = deps.filter((id) => tasks.get(id)?.status !== 'done')
     if (t.status === 'done') continue
+    // Also cover "Part of" links and older imports without a child count.
+    const parent = t.parent && !t.missing && tasks.get(t.parent)
+    if (parent && parent !== t) parent.hasOpenChildren = true
     const manualBlock =
       game.changes[t.id]?.status === 'blocked' || (t.source === 'manual' && t.status === 'blocked')
     const external = externalGate(t, tasks)
@@ -194,6 +198,9 @@ export function remember(game, t) {
     delete copy.waiting
     delete copy.unlocks
     delete copy.lead
+    delete copy.hasOpenChildren
+    delete copy.openPulls
+    delete copy.pullsStale
     game.copies[t.id] = copy
   }
 }
@@ -500,6 +507,7 @@ function actionable(t) {
     t &&
     !t.missing &&
     !t.awaiting &&
+    !buildHold(t) &&
     !t.stale &&
     !t.archived &&
     (t.status === 'todo' || t.status === 'doing') &&

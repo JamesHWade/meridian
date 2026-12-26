@@ -71,6 +71,8 @@ Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. It
 - Sessions already out make the list shorter. With three waiting for you, it sends you to review instead.
 - Sessions start one at a time. If one fails, the others still go. If T3 never confirms a start, the list stops there. **Check T3** looks for the session, and Meridian looks again before it sends anything twice.
 - The dispatch skips roadmaps, parent issues, parked work, tasks that wait for something and tickets already closed on an unmerged branch. Releases, decisions and work in progress stay with you.
+- **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
+- Dispatch and turn suggestions skip covered issues and parents with open children. A failed issue refresh keeps the old links marked stale. If the last PR closes without merging, refresh issues to make the task eligible again. A PR link alone earns nothing and leaves dependent tasks waiting.
 
 ### Review desk
 

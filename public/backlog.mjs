@@ -1,5 +1,22 @@
 // Say where each project's open work was read from, and what was left out.
 import { esc } from './dom.mjs'
+import { face } from './cast.mjs'
+import { icon } from './icons.mjs'
+import { buildHold } from './handoff.mjs'
+
+// A row has room for one shortcut. The issue page shows all imported PRs,
+// including work in another repository.
+export function pullLinks(t, compact = false) {
+  if (t.status === 'done' || !t.openPulls?.length) return ''
+  const links = t.openPulls.slice(0, compact ? 1 : undefined).map(({ repo, number }) => {
+    const name = esc(repo) + '#' + esc(number)
+    return `<a href="https://github.com/${esc(repo)}/pull/${esc(number)}" target="_blank" rel="noreferrer"
+      aria-label="Open ${name}${t.pullsStale ? ' · stale' : ''}" class="link">${compact ? 'PR #' + esc(number) : name} ${icon('out', 13)}</a>`
+  }).join(' · ')
+  if (compact) return `<span class="pullShortcut">${links}</span>`
+  return `<div class="castAside pullNotice">${face('wren')}<div><strong>${buildHold(t)}</strong>
+    ${t.pullsStale ? ' · Last issue refresh failed' : ''}<br>${links}</div></div>`
+}
 
 const plural = (n, word) => (n || 'no') + ' ' + word + (n === 1 ? '' : 's')
 const open = (t) => !t.archived && !t.missing && t.status !== 'done'

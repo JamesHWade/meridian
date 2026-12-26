@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { send, envoys } from './public/handoff.mjs'
+import { dispatchable } from './public/sessions.mjs'
 import { agentFor, approval, choose, createRun, crowded, levelsFor, rank, room, startRequest, swap } from './public/dispatch.mjs'
 
 const checks = [
@@ -40,6 +41,44 @@ function setup(...list) {
 }
 const team = (...kinds) => kinds.map((phase) => ({ phase }))
 const lane = (rows, name) => rows.filter((r) => r.lane === name).map((r) => r.id)
+
+test('a parent and covered work stay visible without consuming a build or unlocking a dependent', () => {
+  const parent = issue('port', 1)
+  const child = issue('port', 2, { parent: parent.id, openPulls: [{ repo: 'owner/code', number: 35 }] })
+  const waiting = issue('port', 3, { blockedBy: [child.id] })
+  const free = issue('port', 4)
+  const { game, world, inventory, ranked, list } = setup(parent, child, waiting, free)
+  const suggestions = () => G.suggest(game, world().tasks).map((t) => t.id)
+  assert.deepEqual(ranked().send, [free.id])
+  assert.deepEqual(suggestions(), [free.id])
+  assert.deepEqual(list().rows, [{ lane: 'send', id: free.id }])
+  assert.equal(list().own, '')
+  assert.equal(world().tasks.size, 4)
+  assert.equal(world().tasks.get(waiting.id).status, 'blocked')
+  assert.equal(game.gold, 25)
+  assert.deepEqual(game.history, [])
+  for (const t of [child, parent]) assert.equal(dispatchable(world().tasks.get(t.id), world().projects), false)
+  G.plan(game, world().tasks.get(child.id))
+  assert.equal(G.nextMove(game, world().tasks), undefined)
+  assert.equal(list().own, '')
+  assert.equal(game.copies[child.id].openPulls, undefined)
+  inventory.errors = { port: 'offline' }
+  assert.deepEqual(ranked().send, [free.id])
+  assert.equal(world().tasks.get(child.id).pullsStale, true)
+  inventory.errors = {}
+  child.openPulls = []
+  assert.equal(ranked().send[0], child.id)
+  assert.equal(G.nextMove(game, world().tasks).id, child.id)
+  assert.equal(world().tasks.get(waiting.id).status, 'blocked')
+  child.status = 'done'
+  assert.ok(suggestions().includes(waiting.id))
+})
+
+test('a parent whose open children are outside the imported page is still held', () => {
+  const { game, world, ranked } = setup(issue('port', 1, { hasOpenChildren: true }))
+  assert.deepEqual(ranked().send, [])
+  assert.deepEqual(G.suggest(game, world().tasks), [])
+})
 
 test('only open, unsent work with a checkout goes to an agent', () => {
   const { game, inventory, ranked, world } = setup(

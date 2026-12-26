@@ -12,7 +12,16 @@ export const lanes = {
 
 const lane = (id, why) => ({ lane: id, why })
 
+// These issues are still open. Their next step is elsewhere.
+export function buildHold(t) {
+  if (t?.openPulls?.length) return t.pullsStale ? 'PR open · stale' : 'PR open'
+  if (t?.hasOpenChildren) return 'Open sub-issues'
+  return ''
+}
+
 export function handoff(t) {
+  const hold = buildHold(t)
+  if (hold) return lane('self', hold)
   if (t.source === 'errand') {
     if (t.kind === 'beacon') return lane('self', 'You choose where it lives')
     if (t.kind === 'secret') return lane('self', 'Rotate credentials yourself first')

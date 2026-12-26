@@ -229,6 +229,7 @@ function standing(s, by, tasks, game) {
   if (!t || t.missing) return { state: 'lost' }
   if (game.envoys?.[s.id]) return { state: 'away' }
   if (t.awaiting) return { state: 'needs', needs: t.awaiting + ' to merge' }
+  if (t.openPulls?.length) return { state: 'needs', needs: t.pullsStale ? 'a fresh PR check' : 'a PR to merge' }
   const inside = s.after.filter((id) => !by.get(id).done)
   const outside = (t.waiting || []).filter((id) => tasks.has(id) && !by.has(id))
   if (inside.length || outside.length) return { state: 'waits', inside, outside }

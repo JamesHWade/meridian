@@ -1,7 +1,7 @@
 import { icon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
-import { finishLine, lanes, phases } from './handoff.mjs'
+import { buildHold, finishLine, lanes, phases } from './handoff.mjs'
 import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
 import { button as gameButton } from './dom.mjs'
 
@@ -31,6 +31,7 @@ export function dispatchable(task, projects) {
     !!task &&
     !task.archived &&
     !task.missing &&
+    !buildHold(task) &&
     !['done', 'blocked'].includes(task.status) &&
     task.role !== 'needs-info' &&
     !!projects.get(task.project)?.path

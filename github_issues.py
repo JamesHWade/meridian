@@ -206,6 +206,10 @@ def _graphql_request(
         createdAt
         labels(first: 50) {{ nodes {{ name }} }}
         parent {{ number repository {{ nameWithOwner }} }}
+        subIssuesSummary {{ total completed }}
+        closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {{
+          nodes {{ number state repository {{ nameWithOwner }} }}
+        }}
         blockedBy(first: 20) {{
           nodes {{ number state repository {{ nameWithOwner }} }}
         }}
@@ -313,6 +317,24 @@ def _repository_tasks(
         if not isinstance(issue_url, str) or not issue_url:
             issue_url = f"https://github.com/{repo}/issues/{number}"
         body = issue.get("body")
+        pulls = []
+        for pr in _nodes(issue.get("closedByPullRequestsReferences")):
+            target = pr.get("repository")
+            name = target.get("nameWithOwner") if isinstance(target, Mapping) else None
+            if (
+                pr.get("state") == "OPEN"
+                and isinstance(name, str)
+                and _REPO_PATTERN.fullmatch(name)
+            ):
+                pulls.append({"repo": name, "number": pr["number"]})
+        # The child list below can be truncated or belong to another project.
+        summary = issue.get("subIssuesSummary")
+        has_children = (
+            isinstance(summary, Mapping)
+            and isinstance(summary.get("total"), int)
+            and isinstance(summary.get("completed"), int)
+            and summary["total"] > summary["completed"]
+        )
         blockers = [
             _issue_id(blocker, repo)
             for blocker in _nodes(issue.get("blockedBy"))
@@ -342,6 +364,8 @@ def _repository_tasks(
                 "url": issue_url,
                 "role": _triage_role(labels),
                 "parent": _parent_id(issue, repo),
+                **({"openPulls": pulls} if pulls else {}),
+                **({"hasOpenChildren": True} if has_children else {}),
                 "blockedBy": blockers,
                 "requires": "",
                 "status": "blocked" if blockers or _is_blocked(labels) else "todo",

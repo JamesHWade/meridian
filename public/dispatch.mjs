@@ -2,7 +2,7 @@
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
-import { handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
+import { buildHold, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
 import { advisorBar } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -82,7 +82,7 @@ export function rank({ game, tasks, projects, now = Date.now() }) {
   for (const t of tasks.values()) {
     if (!open(t) || game.envoys?.[t.id] || !['todo', 'doing'].includes(t.status)) continue
     // Another branch has closed it. A second agent would only repeat the work.
-    if (t.awaiting) continue
+    if (t.awaiting || buildHold(t)) continue
     if (waits.has(t.id) || roadmap(t, parents) || parked(t)) continue
     const planned = game.plan.includes(t.id)
     const waiting = leads.get(t.id) || 0
@@ -177,7 +177,10 @@ export function choose({ game, tasks, projects, team, now }) {
 // Planned work the agents aren't taking comes first. Otherwise, something
 // only the player can settle.
 function ownPool(game, tasks, pools) {
-  const planned = game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status) && !game.envoys?.[id])
+  const planned = game.plan.filter((id) => {
+    const t = tasks.get(id)
+    return ['todo', 'doing'].includes(t?.status) && !t.awaiting && !buildHold(t) && !game.envoys?.[id]
+  })
   if (planned.length || game.plan.length >= 3) return planned
   const spare = suggest(game, tasks, 6).filter((t) => t.source !== 'errand').map((t) => t.id)
   return [...new Set([...pools.self, ...spare])]
@@ -405,7 +408,7 @@ export function createMorning(app) {
     // A task keeps its reason after it leaves the pool.
     Object.assign(list, { back, note, pools, why: new Map([...list.why, ...pools.why]) })
     list.rows = list.rows.filter((r) => marks.has(r.id) || (ready(r.id) && !held.includes(r.id)))
-    if (list.own && !['todo', 'doing'].includes(task(list.own)?.status)) list.own = ''
+    if (list.own && (!['todo', 'doing'].includes(task(list.own)?.status) || buildHold(task(list.own)))) list.own = ''
     return list
   }
 
