@@ -84,17 +84,29 @@ export function decreeBonus(game, t, wins) {
 // drops down the list, so two turns rarely feel the same.
 export function counsel(
   game,
-  { misted = 0, errands = 0, roads = 0, busiest = '', threats = 0, publicCities = 0 } = {},
+  {
+    misted = 0,
+    errands = 0,
+    roads = 0,
+    busiest = '',
+    threats = 0,
+    publicCities = 0,
+    supplyDrift = 0,
+    alliedDuties = 0,
+    foreignPorts = 0,
+  } = {},
 ) {
+  const roadCount = roads + supplyDrift
+  const gateCount = publicCities + alliedDuties + foreignPorts
   const views = [
     ['bulwark', threats ? 8 + threats * 3 : 0, threats],
     ['lamps', misted * 4, misted],
     ['harbor', errands * 2, errands],
-    ['roads', Math.min(6, roads) * 2, roads],
+    ['roads', Math.min(6, roadCount) * 2, roadCount],
     ['tour', 7, busiest],
     ['focus', 6],
     ['wager', 5],
-    ['gates', publicCities ? 4 : 0, publicCities],
+    ['gates', gateCount ? Math.min(10, 4 + alliedDuties * 2 + (foreignPorts ? 1 : 0)) : 0, gateCount],
   ]
   const last = game.decree?.turn === game.turn - 1 ? game.decree.id : ''
   return views

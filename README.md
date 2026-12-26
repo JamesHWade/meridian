@@ -354,11 +354,45 @@ Every checkout directly under `~/Projects` is a project, and a new game settles 
 ```json
 {
   "groups": ["work"],
-  "names": { "my-api": "My API" }
+  "names": { "my-api": "My API" },
+  "stances": {
+    "org/shared-app": "allied",
+    "upstream/library": "foreign"
+  },
+  "links": [
+    { "from": "core-lib", "to": "web-app", "kind": "dependency" }
+  ],
+  "leagues": [
+    { "id": "suite", "name": "Suite", "members": ["core-lib", "web-app"] }
+  ],
+  "watchports": [
+    { "repo": "owner/upstream-pkg", "usedBy": ["web-app"] }
+  ],
+  "notes": {
+    "vaults": [
+      {
+        "id": "obsidian",
+        "path": "~/Documents/Notes",
+        "estates": [
+          { "id": "strategy", "name": "Strategy", "folder": "Strategy" }
+        ],
+        "inbox": "Inbox",
+        "ignore": [".obsidian", ".trash", "Templates"]
+      }
+    ]
+  }
 }
 ```
 
-`groups` lists folders inside `~/Projects` that hold more checkouts. Each one gets its own filter on the Projects page. `names` gives a project a proper name, by its folder. Restart Meridian or refresh a project's issues to see a change.
+`groups` lists folders inside `~/Projects` that hold more checkouts. Each one gets its own filter on the Projects page. `names` gives a project a proper name, by its folder. All other keys are optional:
+
+- **`stances`** classifies repositories as `sovereign` (yours), `allied` (co-maintained team repos with shared-hearth lighting, personal review/issue duty errands, and draft-PR briefs), or `foreign` (external OSS repos in **Foreign Shores**, with Embassy tiers, calm **Waiting at Court** PR tracking, read-only fork divergence, and Treaty Ratified **Port Seals**).
+- **`links`** & automatic local manifest scanning (**Supply Lines** across `DESCRIPTION`, `pyproject.toml`, `package.json`, and `Cargo.toml`) connect upstream and downstream cities on the map, carry real package cargo on town-square ships, surface **Resupply** drift errands, and pay a capped **Keystone** bonus when defending a shared upstream library. Local manifest names never leave the machine.
+- **`leagues`** (or in-game **Projects → Leagues**) unites related repos into a shared **Joint Backlog**, cross-repo Campaigns with a shared League Pennant, League Harmony map glow, and dependency-aware Morning Dispatch.
+- **`watchports`** tracks upstream public repositories on **Foreign Shores** without requiring a local clone.
+- **`notes`** powers **The Athenaeum** (Knowledge Land) through a read-only Correspondent Feed (`notes.py` / `correspondents.py`, cached locally in `.private/correspondents.json`). Meridian never mutates your vault and never writes raw note prose into `save.json` or `activity.json`.
+
+Restart Meridian or refresh a project's issues to see a change.
 
 ## Sources and privacy
 

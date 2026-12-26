@@ -26,6 +26,7 @@ import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveL
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { applyTreaties, foreignPorts } from './foreign.mjs'
+import { applyAthenaeum, charterBrief, estatesOf, estateStanding, keepKnowledgeItem, knowledgeUpkeep, linkedNotesFor } from './athenaeum.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
@@ -109,6 +110,7 @@ let inventory,
 // The survey is what the checkouts look like now. `light` is what it means.
 let watch = { events: [], errors: [] }
 let signals = { cities: {}, outreach: {}, errors: [] }
+let correspondents = null
 let survey,
   light = new Map(),
   posture = new Map(),
@@ -1382,12 +1384,16 @@ function offers() {
   for (const e of recent) tally.set(e.project, (tally.get(e.project) || 0) + 1)
   const [busiest] = [...tally].sort((a, b) => b[1] - a[1])
   const open = sorted.filter(active)
+  const fPorts = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
   return counsel(game, {
     misted: open.filter((t) => t.kind === 'quiet').length,
     errands: open.filter((t) => isErrand(t) && t.kind !== 'quiet').length,
     threats: open.filter((t) => isErrand(t) && t.defense).length,
     publicCities: [...projects.values()].filter((p) => signals?.cities?.[p.id]?.github?.isPrivate === false).length,
     roads: open.filter((t) => t.status !== 'blocked' && t.unlocks.length).length,
+    supplyDrift: open.filter((t) => t.kind === 'resupply').length,
+    alliedDuties: open.filter((t) => ['review_duty', 'assigned_duty', 'own_pr_stale'].includes(t.kind)).length,
+    foreignPorts: fPorts.length,
     busiest: busiest && busiest[1] * 2 > recent.length ? projectName(busiest[0]) : '',
   })
 }
@@ -2056,6 +2062,7 @@ function show() {
   if (key === 'projects' || key === 'choose') return projectPage(key)
   if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
   if (key === 'foreign') return foreignPage()
+  if (key === 'athenaeum') return athenaeumPage()
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
@@ -2103,6 +2110,7 @@ function projectPage(key) {
       pick('scope', scopes, state.scope),
       key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
       key === 'projects' ? button('foreign', i('anchor', 16) + 'Foreign shores', 'secondary') : '',
+      key === 'projects' ? button('athenaeum', i('book', 16) + 'The Athenaeum', 'secondary') : '',
       button('new-project', i('plus', 16) + 'New project', 'gold'),
     ) +
       (key === 'projects' ? frontierNote() : '') +
@@ -2184,7 +2192,8 @@ function leaguePage(key, id) {
     .join('')
   return page(
     'Leagues',
-    row(button('new-league', i('plus', 16) + 'Form a league', 'gold')) +
+    advisorBar('wren', D.pages.leagues(leagues.length)) +
+      row(button('new-league', i('plus', 16) + 'Form a league', 'gold')) +
       (cards ? `<div class="cards">${cards}</div>` : empty('No leagues yet. Group related repositories into a league to share a joint backlog.')),
     'wide',
     count(leagues.length, 'league'),
@@ -2227,12 +2236,79 @@ function foreignPage() {
     .join('')
   return page(
     'Foreign Shores',
-    cards ||
-      empty(
-        'No Foreign Ports or Watchports yet. External repositories and configured watchports appear here instead of taking up your 18 home city slots.',
-      ),
+    advisorBar('wren', D.pages.foreign(ports.length)) +
+      (cards ||
+        empty(
+          'No Foreign Ports or Watchports yet. External repositories and configured watchports appear here instead of taking up your 18 home city slots.',
+        )),
     'wide',
     `${count(ports.length, 'port')} · ${count(courtTotal, 'PR')} at court${repliesTotal ? ' · ' + repliesTotal + ' needing reply' : ''}`,
+  )
+}
+function athenaeumPage() {
+  const estates = estatesOf(game, correspondents)
+  const upkeepList = knowledgeUpkeep(correspondents, game)
+  const inquiries = correspondents?.inquiries || []
+  const estateCards = estates
+    .map((est) => {
+      const s = estateStanding(est, game, correspondents)
+      const estUpkeep = upkeepList.filter((u) => u.estate === est.id)
+      const tasksHtml = s.openTasks.length
+        ? `<ul class="waivedList">${s.openTasks
+            .slice(0, 8)
+            .map(
+              (t) =>
+                `<li><span>${esc(t.title)}${t.due ? ' · due ' + esc(t.due) : ''}</span>${
+                  t.uri ? `<a class="btn text" href="${esc(t.uri)}">Open note</a>` : ''
+                }</li>`,
+            )
+            .join('')}</ul>`
+        : ''
+      const upkeepHtml = estUpkeep.length
+        ? `<ul class="waivedList">${estUpkeep
+            .slice(0, 6)
+            .map(
+              (u) =>
+                `<li><span>${esc(u.kind.replace('_', ' '))} · ${esc(u.title)} (${u.days}d)</span>${button(
+                  'keep-note',
+                  'Keep',
+                  'text',
+                  `${est.id}|${u.kind}|${u.itemKey}`,
+                )}</li>`,
+            )
+            .join('')}</ul>`
+        : ''
+      return `<article class="card ${s.lightStage}">
+        <div>
+          <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
+          <span>${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}</span>
+          ${tasksHtml}${upkeepHtml}
+        </div>
+      </article>`
+    })
+    .join('')
+  const inquiryHtml = inquiries.length
+    ? `<details class="extras" open><summary>Inquiries &amp; linked notes (${inquiries.length})</summary><ul class="waivedList">${inquiries
+        .slice(0, 15)
+        .map(
+          (inq) =>
+            `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${inq.project ? ' → ' + esc(projectName(inq.project)) : ''}</span>${
+              inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
+            }${inq.project ? button('charter', 'Charter into city', 'small', `${inq.id}|${inq.project}`) : ''}</li>`,
+        )
+        .join('')}</ul></details>`
+    : ''
+  return page(
+    'The Athenaeum',
+    advisorBar('hartley', D.pages.athenaeum(estates.length)) +
+      row(
+        button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
+        button('new-project', i('plus', 16) + 'New personal study', 'gold'),
+      ) +
+      (estateCards ? `<div class="cards">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
+      inquiryHtml,
+    'wide',
+    `${count(estates.length, 'estate')} · ${count(upkeepList.length, 'upkeep note')}`,
   )
 }
 function frontierNote() {
@@ -2351,6 +2427,7 @@ function listPage(key, id) {
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
     ${upkeep(p)}
     ${R.harborStanding(cityStanding(id, survey, signals, game), p, button, esc)}
+    ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
     ${p.path || p.repo ? sourcesView(p) : ''}
     ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup in T3') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
@@ -2367,6 +2444,20 @@ function listPage(key, id) {
   results()
 }
 // What this city needs from you today, before the backlog.
+function notesDrawer(id) {
+  const memberLeagues = leaguesOf(id, allLeagues(game, inventory?.portfolio)).map((l) => l.id)
+  const linked = linkedNotesFor(id, correspondents, memberLeagues)
+  if (!linked.length) return ''
+  return `<details class="extras"><summary>Notes &amp; Inquiries (${linked.length})</summary><ul class="waivedList">${linked
+    .slice(0, 8)
+    .map(
+      (inq) =>
+        `<li><span>${esc(inq.title)} · ${esc(inq.kind)}</span>${
+          inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
+        }${button('charter', 'Charter', 'small', `${inq.id}|${id}`)}</li>`,
+    )
+    .join('')}</ul></details>`
+}
 function upkeep(p) {
   const l = light.get(p.id)
   const city = survey?.cities[p.id]
@@ -3257,6 +3348,43 @@ async function handle(a, id) {
       renderWorld()
       return go('leagues', '', true)
     }
+    case 'rescan-notes': {
+      api('correspondents', {})
+        .then((feed) => {
+          correspondents = feed
+          if (applyAthenaeum(game, correspondents).length) save()
+          show()
+          notify('Notes rescanned')
+        })
+        .catch(() => notify('Could not rescan notes.'))
+      return
+    }
+    case 'keep-note': {
+      const [estId, kind, ...rest] = id.split('|')
+      const itemKey = rest.join('|')
+      if (!keepKnowledgeItem(game, estId, kind, itemKey)) return
+      save()
+      show()
+      return notify('Kept in The Athenaeum.')
+    }
+    case 'charter': {
+      const cut = id.lastIndexOf('|')
+      if (cut < 0) return
+      const inqId = id.slice(0, cut)
+      const targetId = id.slice(cut + 1)
+      const inq = (correspondents?.inquiries || []).find((x) => x.id === inqId)
+      const target = projects.get(targetId)
+      if (!inq || !target) return
+      const draft = charterBrief(inq, target)
+      try {
+        await navigator.clipboard.writeText(draft)
+        notify(`Charter brief copied for ${target.name}`, '', null, remark('charter', true))
+      } catch {
+        state.copyFallback = { name: `Charter · ${target.name}`, content: draft }
+        go('copy')
+      }
+      return
+    }
     case 'campaign':
       held = null
       return go(a, id)
@@ -3930,17 +4058,22 @@ function linkedCity() {
 }
 async function start() {
   try {
-    const [data, saved, activity, sigs] = await Promise.all([
+    const [data, saved, activity, sigs, corr] = await Promise.all([
       api('inventory'),
       api('save'),
       api('activity').catch(() => null),
       api('signals').catch(() => null),
+      api('correspondents').catch(() => null),
     ])
     inventory = data
     game = saved.game ? G.migrate(saved.game, data) : G.initial(data)
     version = saved.version
     if (activity) watch = activity
     if (sigs) signals = sigs
+    if (corr) {
+      correspondents = corr
+      applyAthenaeum(game, correspondents)
+    }
     syncAudio()
     visits = homecoming(game, watch.viewer)
     collect()

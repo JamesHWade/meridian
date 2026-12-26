@@ -339,6 +339,14 @@ const remarks = {
   'errand:issues': ['wren', ['Word sent back. People remember a prompt reply.']],
   'errand:detritus': ['dabney', ['Quay’s swept! Found a pencil I lost in spring.', 'Not a loose crate in sight.']],
   'errand:stashes': ['dabney', ['Cellar’s cleared. Mostly old rope, as I suspected.']],
+  'errand:resupply': ['dabney', ['Fresh cargo aboard. Both ports are reading the same chart again.']],
+  'errand:review_duty': ['wren', ['Review delivered. Allies remember a quick wing.']],
+  'errand:assigned_duty': ['wren', ['That ticket’s answered. The allied hall sends thanks.']],
+  'errand:own_pr_stale': ['wren', ['Reply sent back down the wire.']],
+  'errand:envoy_reply': ['wren', ['Answer laid before the foreign court. Polite and prompt.']],
+  charter: ['hartley', ['From quiet study to chartered stone. I’ve started a fresh page.']],
+  treaty: ['wren', ['Treaty ratified! I brought back a seal for the sea chart.']],
+  keystone: ['ashlar', ['Fix the keystone and every arch downstream holds steady.']],
   renown: ['hartley', ['Word of your harbor has traveled. I’ve inked a fresh margin.', 'Visitors at the gate! I’ll fetch the good ledger.']],
   dispatch: ['wren', ['Dispatched to the wider world. Let’s see who writes back.', 'Posted and flying.']],
   siege: ['ashlar', ['A city’s under siege. Give me mortar and a patch.']],
@@ -535,6 +543,18 @@ export const pages = {
   desk: () => 'That’s everything I carried in, and you’ve judged all of it.',
   dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
   frontier: 'I’ve already sharpened the pencil.',
+  athenaeum: (n) =>
+    n
+      ? 'Quiet rooms for thinking, writing, and drafts. Check items off in your notes and the lamps brighten on my next round.'
+      : 'Point a vault at The Athenaeum in your portfolio file, or keep personal studies here beside your cities.',
+  foreign: (n) =>
+    n
+      ? 'Ports beyond your own walls. Your embassies grow when upstream patches land, and court only calls when someone replies.'
+      : 'No foreign ports yet. External clones and watchports gather here off your home maps.',
+  leagues: (n) =>
+    n
+      ? 'Linked cities travel better together. Open any league to see its shared queue and cross-repo blockers.'
+      : 'Group related repositories and studies into a league to keep one joint backlog.',
 }
 
 // ---------------------------------------------------------------------------
