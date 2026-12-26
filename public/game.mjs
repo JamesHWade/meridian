@@ -86,6 +86,8 @@ export function edits(task, fields) {
 }
 
 export const SCHEMA_VERSION = 1
+export const FOCUS_PRESETS = [15, 25, 45]
+export const focusMinutes = (game) => (FOCUS_PRESETS.includes(game?.focusMin) ? game.focusMin : 25)
 
 export function initial(inventory) {
   const ids = inventory.projects.map((p) => p.id)
@@ -142,6 +144,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.music = game.music !== false
   game.chatter = game.chatter !== false
   game.peril = game.peril === 'cozy' ? 'cozy' : 'standard'
+  if (FOCUS_PRESETS.includes(game.focusMin)) game.focusMin = game.focusMin
+  else delete game.focusMin
   if (game.milestones && typeof game.milestones === 'object' && !Array.isArray(game.milestones)) {
     const clean = {}
     for (const [k, v] of Object.entries(game.milestones)) {

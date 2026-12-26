@@ -149,6 +149,81 @@ export function goldArc(stage, [xPct, yPct], targetEl, count = 4) {
   }
 }
 
+// Arc gleaming emerald-gold sparks along dependency routes when finishing a task
+// unlocks downstream work in other cities (or blooms locally in the same city).
+export function unlockSparks(stage, fromSite, targetSites = [], sound = null) {
+  if (!stage || !fromSite || reducedMotion()) return
+  const layer = fxLayer(stage)
+  if (!layer) return
+  const [ax, ay] = fromSite
+  const targets = targetSites.filter(Boolean)
+  if (!targets.length) {
+    const halo = document.createElement('span')
+    halo.className = 'unlockHalo'
+    halo.style.left = ax + '%'
+    halo.style.top = ay + '%'
+    layer.append(halo)
+    setTimeout(() => halo.remove(), 1100)
+    return
+  }
+  targets.forEach(([bx, by], idx) => {
+    const same = Math.hypot(bx - ax, by - ay) < 1
+    if (same) {
+      const halo = document.createElement('span')
+      halo.className = 'unlockHalo'
+      halo.style.left = bx + '%'
+      halo.style.top = by + '%'
+      layer.append(halo)
+      setTimeout(() => halo.remove(), 1100)
+      return
+    }
+    const spark = document.createElement('i')
+    spark.className = 'unlockSpark'
+    layer.append(spark)
+    const lift = idx % 2 ? -9 : 9
+    const steps = Array.from({ length: 13 }, (_, k) => {
+      const t = k / 12
+      const bend = 4 * t * (1 - t) * lift
+      return {
+        left: ax + (bx - ax) * t + '%',
+        top: ay + (by - ay) * t + bend + '%',
+        opacity: k === 0 ? 0 : k === 12 ? 0 : 1,
+        transform: `translate(-50%, -50%) scale(${k === 12 ? 1.5 : 0.7 + 0.45 * Math.sin(t * Math.PI)})`,
+      }
+    })
+    const delay = idx * 120
+    const anim = spark.animate?.(steps, { duration: 920, delay, easing: 'cubic-bezier(0.22, 0.85, 0.36, 1)' })
+    const land = () => {
+      spark.remove()
+      const halo = document.createElement('span')
+      halo.className = 'unlockHalo'
+      halo.style.left = bx + '%'
+      halo.style.top = by + '%'
+      layer.append(halo)
+      sound?.play('tick', { done: true })
+      setTimeout(() => halo.remove(), 1100)
+    }
+    if (anim) {
+      anim.onfinish = land
+      anim.oncancel = () => spark.remove()
+    } else {
+      setTimeout(land, 950 + delay)
+    }
+  })
+}
+
+// Celebratory sunbreak sparks and doves when a city's siege or raid is lifted.
+export function siegeLiftFX(stage, at) {
+  if (!stage || !at || reducedMotion()) return
+  const layer = fxLayer(stage)
+  if (!layer) return
+  const unit = Math.max(54, stage.offsetWidth * 0.056)
+  const show = theatre(layer, at, unit)
+  show.sparks(22, { low: -0.3, reach: 0.44, rise: 0.85, wait: 0.2 })
+  show.doves(4)
+  setTimeout(() => show.close(), 3800)
+}
+
 // Send golden tribute caravans rolling from lit cities toward the capital.
 export function sendCaravans(stage, region, litIds, pins) {
   if (!stage || reducedMotion()) return

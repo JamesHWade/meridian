@@ -35,7 +35,7 @@ import { advisorBar, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
-import { admireWonderFX, bindWorldToys, goldArc, sendCaravans } from './world-toys.mjs'
+import { admireWonderFX, bindWorldToys, goldArc, sendCaravans, siegeLiftFX, unlockSparks } from './world-toys.mjs'
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
@@ -115,6 +115,7 @@ let survey,
   surveyNote = '',
   dawn = null
 const mistDrawn = new Map()
+const siegeDrawn = new Map()
 const isErrand = (t) => t?.source === 'errand'
 const deeds = (id) => G.earned(game).filter((e) => e.project === id).length
 const errandsOf = (id) =>
@@ -462,6 +463,10 @@ function announceCleared(cleared, landed, prior = null) {
       label: defendedCity ? 'Walls secured' : liftedCity ? 'Mist lifted' : '',
       grand: defendedCity || liftedCity,
     })
+    if (defendedCity && !dialog.open && !state.sea) {
+      const slot = game.pins[game.region].indexOf(id)
+      if (slot >= 0) siegeLiftFX(stage, G.maps[game.region].sites[slot])
+    }
   }
   const text = defended.length
     ? 'Defenses restored at ' +
@@ -499,9 +504,11 @@ function reckon(force = false, { announce = true } = {}) {
   const renownEarned = applyRenown(game, projects, survey, signals)
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
-  // Let the mist part when the player next sees the city, wherever they are now.
-  for (const e of cleared)
+  // Let the mist part or siege break when the player next sees the city.
+  for (const e of cleared) {
     if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
+    if ((e.errand === 'cve' || e.errand === 'secret') && !siegeDrawn.has(e.project)) siegeDrawn.set(e.project, 'besieged')
+  }
   if (changed || renownEarned.length) save()
   else recalculate()
   renderWorld()
@@ -1057,7 +1064,7 @@ function routePage() {
 function focusButton(t, cls = 'secondary') {
   return game.timer?.id === t.id
     ? button('stop', i('clock', 16) + 'Stop focus', cls)
-    : button('focus', i('clock', 16) + 'Focus 25 min', cls, t.id)
+    : button('focus', i('clock', 16) + 'Focus ' + G.focusMinutes(game) + ' min', cls, t.id)
 }
 const copyButton = (t) => button('copy', i('copy', 16) + 'Copy brief', 'secondary', t.id)
 const canDispatch = (t) => dispatchable(t, projects)
@@ -1304,10 +1311,10 @@ function renderWorld(remember = true) {
     // A bank that has rolled in stays put when the map is drawn again.
     $('#mist').dataset.drawn = mist.replaceAll('rolling', '')
   }
-  const siegeHtml = R.siegeLayer(game, posture)
+  const siegeHtml = R.siegeLayer(game, posture, siegeDrawn)
   if ($('#siege') && siegeHtml !== $('#siege').dataset.drawn) {
     $('#siege').innerHTML = siegeHtml
-    $('#siege').dataset.drawn = siegeHtml
+    $('#siege').dataset.drawn = siegeHtml.replaceAll('lifting', '')
   }
   morphChildren($('#landmarks'), W.landmarks(game, region))
   const plan = taskList(),
@@ -1345,7 +1352,8 @@ function renderWorld(remember = true) {
               ? button('envoy', i('sessions', 14), 'pip envoyOut', cityEnvoys[0].id, count(cityEnvoys.length, 'agent session') + ' working in ' + p.name)
               : ''
           const cityTint = (p && cityProfile(game, id).color) || colors[s]
-          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${(survey && light.get(id)?.stage) || ''} ${cityPosture?.state && cityPosture.state !== 'calm' ? cityPosture.state : ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))};--tint:${cityTint}">
+          const focusing = !!p && !!game.timer && tasks.get(game.timer.id)?.project === id
+          return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${(survey && light.get(id)?.stage) || ''} ${cityPosture?.state && cityPosture.state !== 'calm' ? cityPosture.state : ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))};--tint:${cityTint}">
       ${!p ? '' : button('town', '<span>' + i('search', 15) + ' ' + visitLabel(n) + '</span>', 'hit', id, visitLabel(n) + ' · ' + p.name)}
       ${button(
         p ? 'city' : 'choose',
@@ -1400,12 +1408,21 @@ function renderWorld(remember = true) {
   syncAudio()
   renderTimer()
 }
+const FOCUS_RING_C = +(2 * Math.PI * 9).toFixed(2)
+function focusRingSvg(frac = 1) {
+  const off = (FOCUS_RING_C * (1 - Math.max(0, Math.min(1, frac)))).toFixed(2)
+  return `<svg class="focusRing" viewBox="0 0 22 22" aria-hidden="true"><circle class="track" cx="11" cy="11" r="9"/><circle class="progress" cx="11" cy="11" r="9" stroke-dasharray="${FOCUS_RING_C}" stroke-dashoffset="${off}"/></svg>`
+}
 function renderTimer() {
   const t = game.timer
   const task = t && tasks.get(t.id)
   if (!t) state.mixOpen = false
   const mix = sound.mix?.() || {}
   const anyMix = Object.values(mix).some(Boolean)
+  const activeMins = t?.duration || G.focusMinutes(game)
+  const presets = `<span class="focusPresets" role="group" aria-label="Focus length">${G.FOCUS_PRESETS.map((m) =>
+    button('focus-len', m + 'm', 'focusLen' + (activeMins === m ? ' active' : ''), String(m), `Set focus session to ${m} minutes`, `aria-pressed="${activeMins === m}"`),
+  ).join('')}</span>`
   const sanctuaryBtn =
     task && projects.has(task.project)
       ? button('sanctuary', i('moon', 15) + '<span>Sanctuary</span>', 'sanctuaryBtn', task.project, 'Work inside ' + projectName(task.project))
@@ -1431,14 +1448,18 @@ function renderTimer() {
         .join('')}</div>`
     : ''
   $('#focusbar').innerHTML = t
-    ? `<div class="frame">${button('task', i('clock', 17) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${sanctuaryBtn}${mixBtn}${ib('stop', 'cross', 'Stop focus session')}</div>${mixBar}`
+    ? `<div class="frame">${button('task', focusRingSvg(1) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${presets}${sanctuaryBtn}${mixBtn}${ib('stop', 'cross', 'Stop focus session')}</div>${mixBar}`
     : ''
   showTime()
 }
 function showTime() {
   if (!game?.timer || !$('#time')) return
+  const mins = game.timer.duration || G.focusMinutes(game)
+  const total = mins * 60
   const s = Math.max(0, Math.ceil((game.timer.until - Date.now()) / 1000))
   $('#time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  const ring = $('#focusbar .focusRing circle.progress')
+  if (ring) ring.style.strokeDashoffset = (FOCUS_RING_C * (1 - Math.min(1, s / total))).toFixed(2)
   document.title = $('#time').textContent + ' · ' + (tasks.get(game.timer.id)?.title || 'Meridian')
   if (!s) {
     const t = tasks.get(game.timer.id)
@@ -1446,9 +1467,10 @@ function showTime() {
     game.timer = null
     save()
     renderWorld()
+    if (t?.project) celebrate(t.project, 0, { label: 'Focus complete', grand: false })
     town?.celebrate?.()
     sound.play('focusDone')
-    notify('25 minutes of focus complete. Take a break.', '', null, remark('rest'))
+    notify(`${mins} minutes of focus complete. Take a break.`, '', null, remark('rest'))
   }
 }
 setInterval(showTime, 1000)
@@ -1726,14 +1748,16 @@ function show() {
       onFocus: (tid) => {
         const task = tasks.get(tid)
         if (!task || !active(task) || task.status === 'blocked') return
+        const mins = G.focusMinutes(game)
         G.remember(game, task)
-        game.timer = { id: tid, until: Date.now() + 25 * 60 * 1000 }
+        game.timer = { id: tid, until: Date.now() + mins * 60 * 1000, duration: mins }
         G.change(game, task, { status: 'doing' })
         sound.play('focusStart')
         save()
         renderWorld()
         town?.refresh(tasks, projects)
       },
+      onFocusDuration: (mins) => handle('focus-len', String(mins)),
       onCommission: (key) => {
         if (!buyCommission(game, id, key, projectName(id))) return false
         save()
@@ -2623,8 +2647,10 @@ function keepErrand(id, keys = null) {
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
-  for (const e of cleared)
+  for (const e of cleared) {
     if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
+    if ((e.errand === 'cve' || e.errand === 'secret') && !siegeDrawn.has(e.project)) siegeDrawn.set(e.project, 'besieged')
+  }
   save()
   renderWorld()
   town?.refresh(tasks, projects)
@@ -2709,6 +2735,19 @@ function toggle(t, { stayDesk = false } = {}) {
       label: landmark ? landmark.split(' · ')[1] : grew ? 'Level ' + (before + 1) : '',
       grand: grew || !!landmark,
     })
+  }
+  if (!was && t.unlocks.length && !dialog.open && !state.sea) {
+    const pins = game.pins[game.region]
+    const sites = G.maps[game.region].sites
+    const fromSlot = pins.indexOf(t.project)
+    if (fromSlot >= 0) {
+      const targets = [...new Set(t.unlocks.map((uid) => tasks.get(uid)?.project).filter(Boolean))]
+        .filter((pid) => pid !== t.project)
+        .map((pid) => pins.indexOf(pid))
+        .filter((idx) => idx >= 0)
+        .map((idx) => sites[idx])
+      if (targets.length) unlockSparks(stage, sites[fromSlot], targets, sound)
+    }
   }
   const result =
     landmark ||
@@ -3158,15 +3197,30 @@ async function handle(a, id) {
       }
       return
     }
-    case 'focus':
+    case 'focus': {
       if (!t || !active(t) || t.status === 'blocked') return
       if (game.timer && game.timer.id !== id)
         return notify('Finish or stop your current focus session first.')
+      const mins = G.focusMinutes(game)
       G.remember(game, t)
-      game.timer = { id, until: Date.now() + 25 * 60 * 1000 }
+      game.timer = { id, until: Date.now() + mins * 60 * 1000, duration: mins }
       G.change(game, t, { status: 'doing' })
       sound.play('focusStart')
       return update(state.page === 'world' ? 'map' : 'show')
+    }
+    case 'focus-len': {
+      const mins = +id
+      if (!G.FOCUS_PRESETS.includes(mins)) return
+      game.focusMin = mins
+      if (game.timer) {
+        game.timer = { ...game.timer, until: Date.now() + mins * 60 * 1000, duration: mins }
+      }
+      sound.play('tick', { done: true })
+      save()
+      renderWorld()
+      town?.refresh(tasks, projects)
+      return
+    }
     case 'stop':
       game.timer = null
       return update()

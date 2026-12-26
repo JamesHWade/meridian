@@ -2660,9 +2660,29 @@ body:has(#time) .routeList {
   pointer-events: none;
 }
 .pip.envoyOut {
+  position: relative;
   color: #b8f6ff;
   border-color: #7ee3f5;
   background: radial-gradient(circle at 35% 25%, #2b7a94, #103246 75%);
+}
+.pip.envoyOut::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid #7ee3f588;
+  animation: envoyPulse 2.4s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes envoyPulse {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
 }
 .pip.envoyBack {
   color: #fff6cf;
@@ -2731,15 +2751,122 @@ body:has(#time) .routeList {
     transform: rotate(360deg) scale(1);
   }
 }
+.site.focusing .plate {
+  border-color: #ffe28f;
+  box-shadow: 0 0 18px #ffd16688, 0 5px 14px #04111caa;
+}
+.site.focusing::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 78px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid #ffe49499;
+  box-shadow: 0 0 18px #ffcb5c66;
+  pointer-events: none;
+  animation: focusBeacon 2.8s ease-out infinite;
+}
+@keyframes focusBeacon {
+  0% {
+    opacity: 0.8;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.65);
+  }
+}
+.focusRing {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  transform: rotate(-90deg);
+}
+.focusRing circle.track {
+  fill: none;
+  stroke: #ffffff24;
+  stroke-width: 2.5;
+}
+.focusRing circle.progress {
+  fill: none;
+  stroke: #ffd97a;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s linear;
+}
+.focusPresets {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 99px;
+  background: #0b1e2caa;
+  border: 1px solid #d6ae6844;
+}
+.focusLen {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #bdd1db;
+}
+.focusLen:hover {
+  color: #fff2cf;
+}
+.focusLen.active {
+  background: var(--gild);
+  color: #2b1d0b;
+}
+.unlockSpark {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(#fffbe2, #8ff7d4 52%, #2bbf8e);
+  box-shadow: 0 0 10px #8ff7d4, 0 0 18px #ffd97888;
+  pointer-events: none;
+}
+.unlockHalo {
+  position: absolute;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: 2.5px solid #90f7d5;
+  box-shadow: 0 0 18px #7ef3cb88;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: unlockHalo 0.9s ease-out forwards;
+}
+@keyframes unlockHalo {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.75);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .mapRipple,
   .seaWhale,
   .mapSunFlare,
   .pip.envoyBack,
+  .pip.envoyOut::after,
+  .site.focusing::before,
+  .unlockHalo,
   .brand img.compassSpin {
     animation: none;
   }
-  .routeSpark {
+  .routeSpark,
+  .site.focusing::before,
+  .pip.envoyOut::after,
+  .unlockSpark,
+  .unlockHalo {
     display: none;
   }
 }

@@ -992,6 +992,11 @@ dialog.town.inSanctuary .heading {
   color: #ffe399;
   font-variant-numeric: tabular-nums;
 }
+.sanctuaryBar .focusPresets {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
 .sanctuaryTask {
   color: #eff5f3;
   font-weight: 600;
