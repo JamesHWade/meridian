@@ -8,20 +8,40 @@ import { byline, whoIs } from './cast.mjs'
 
 const thick = { misted: 1, fading: 0.5 }
 
-// Mist shares the painting's coordinates with the buildings beneath it. The
-// drawn map remembers the last look, so a bank can part instead of vanishing.
-export function mistLayer(game, lights, drawn) {
-  return game.pins[game.region]
-    .map((id) => {
-      const stage = lights.get(id)?.stage
-      const was = drawn.get(id)
-      if (id) drawn.set(id, stage)
-      const lifting = !thick[stage] && thick[was]
-      if (!thick[stage] && !lifting) return ''
-      const [x, y, w] = site(game, id).keep
-      return `<span class="mistBank ${lifting ? 'parting' : was === stage ? '' : 'rolling'}" style="left:${x}%;top:${y - w * 0.42}%;width:${w * 2.5}%;--thick:${lifting ? thick[was] : thick[stage]}"></span>`
-    })
-    .join('')
+// Each bank owns its animation. A survey of the next city must leave a
+// parting bank in place, even though its own city is already lit.
+export function drawMist(layer, game, lights, drawn, { hold, reduced }) {
+  if (!layer || !lights || hold) return
+  const old = new Map([...layer.children].map((bank) => [bank.dataset.city, bank]))
+  for (const [slot, id] of game.pins[game.region].entries()) {
+    if (!id) continue
+    const stage = lights.get(id)?.stage
+    const was = drawn.get(id)
+    drawn.set(id, stage)
+    const lifting = !reduced && !thick[stage] && thick[was]
+    const bank = old.get(id)
+    if (bank && bank.dataset.slot === String(slot) && thick[was] === thick[stage] && (!reduced || thick[stage])) {
+      old.delete(id)
+      continue
+    }
+    if (!thick[stage] && !lifting) continue
+    const next = layer.ownerDocument.createElement('span')
+    next.dataset.city = id
+    next.dataset.slot = String(slot)
+    const [x, y, w] = site(game, id).keep
+    next.style.cssText = `left:${x}%;top:${y - w * 0.42}%;width:${w * 2.5}%;--thick:${lifting || thick[stage]}`
+    next.className = 'mistBank'
+    if (lifting) {
+      next.classList.add('parting')
+      const finish = (event) => {
+        if (event.animationName === 'unveil') next.remove()
+      }
+      next.addEventListener('animationend', finish)
+      next.addEventListener('animationcancel', finish)
+    } else if (!reduced && was !== stage) next.classList.add('rolling')
+    layer.append(next)
+  }
+  for (const bank of old.values()) bank.remove()
 }
 
 const threatened = new Set(['besieged', 'raided', 'strained'])

@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { townModel, goods } from './public/town.mjs'
+import { townModel, goods, cityClock } from './public/town.mjs'
 import { framing, magnify } from './public/town-camera.mjs'
 import {
   construction,
+  craneFrame,
+  pulley,
   plots,
   pedestrians,
   voyageFrame,
@@ -17,6 +19,38 @@ import { pins } from './fixtures.mjs'
 const game = { history: [], pins }
 const place = site(game, 'tidepool')
 const projects = new Map(game.pins.flat().map((id) => [id, { id }]))
+
+test('a city paints up to 60 frames per second without changing the time spent at sea', () => {
+  for (const hz of [30, 60, 90, 120, 144]) {
+    const tick = cityClock()
+    let sailing = 0, frames = 0
+    for (let i = 0; i <= hz * 10; i++) {
+      const dt = tick(Math.round(i * 10000 / hz) / 10)
+      if (dt === null) continue
+      sailing += dt
+      frames++
+    }
+    assert.equal(frames, 1 + 10 * Math.min(hz, 60), hz + ' Hz')
+    assert.ok(Math.abs(sailing - 10) < 1e-8)
+    assert.equal(voyageFrame(sailing).state, 'At the quay')
+    assert.equal(tick(60000), 0.12, 'a stalled tab cannot jump a whole voyage')
+    assert.equal(cityClock()(60000), 0, 'resuming starts with a fresh clock')
+  }
+})
+
+test('the crane reels in the empty hook and swings from the painted sheave between ships', () => {
+  assert.ok(Math.abs(pulley.x - 918) < 1 && Math.abs(pulley.y - 496) < 1)
+  const length = ({ x, y }) => Math.hypot(x - pulley.x, y - pulley.y)
+  for (const incoming of [true, false]) {
+    const idle = craneFrame(voyageFrame(2), incoming)
+    assert.ok(length(idle) < 35)
+    assert.ok(length(craneFrame(voyageFrame(incoming ? 9 : 14), incoming)) > 200)
+    assert.notEqual(idle.x, craneFrame(voyageFrame(3), incoming).x)
+    const a = craneFrame(voyageFrame(voyageLength - 0.001), incoming)
+    const b = craneFrame(voyageFrame(voyageLength), !incoming)
+    assert.ok(Math.hypot(b.x - a.x, b.y - a.y) < 0.02)
+  }
+})
 
 test('building sites follow unique receipts, not linked tickets, duplicates or other cities', () => {
   const receipts = Array.from({ length: 12 }, (_, i) => ({

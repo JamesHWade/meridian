@@ -1331,6 +1331,13 @@ function drawCities() {
   })
 }
 
+function drawMist() {
+  R.drawMist($('#mist'), game, survey && light, mistDrawn, {
+    hold: dialog.open || !!opening || document.hidden,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  })
+}
+
 // A siege lifts once, so an open page holds the last look until the map is back.
 function drawSieges() {
   const layer = $('#siege')
@@ -1363,12 +1370,7 @@ function renderWorld(remember = true) {
   }
   const gains = visits.recent(game)
   drawCities()
-  const mist = survey ? R.mistLayer(game, light, mistDrawn) : ''
-  if (mist !== $('#mist').dataset.drawn) {
-    $('#mist').innerHTML = mist
-    // A bank that has rolled in stays put when the map is drawn again.
-    $('#mist').dataset.drawn = mist.replaceAll('rolling', '')
-  }
+  drawMist()
   drawSieges()
   morphChildren($('#landmarks'), W.landmarks(game, region))
   const plan = taskList(),
@@ -1853,6 +1855,7 @@ function show() {
     syncAudio()
     if (!state.sea) {
       drawCities()
+      drawMist()
       drawSieges()
     }
     visits.remember(game)
