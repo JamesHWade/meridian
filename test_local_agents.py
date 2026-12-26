@@ -196,3 +196,14 @@ def test_commands_and_config(tmp_path):
         )
         commands, warning = discover(config)
         assert warning and set(commands) == {"claude", "codex"}
+
+
+def test_malformed_t3_runtime_does_not_disable_other_agents(hub, monkeypatch):
+    def invalid(home):
+        raise sessions.T3Error("broken")
+
+    monkeypatch.setattr(sessions, "executable", lambda: Path("/t3"))
+    monkeypatch.setattr(sessions, "_runtime", invalid)
+    choices = {b["id"]: b["state"] for b in ask(hub, "backends")["backends"]}
+    assert choices["t3"] == "unavailable"
+    assert choices["claude"] == "ready"

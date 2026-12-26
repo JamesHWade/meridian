@@ -26,7 +26,12 @@ class Command:
     @property
     def desktop(self) -> bool:
         return self.protocol == "claude" or (
-            self.protocol == "codex" and sys.platform == "darwin"
+            self.protocol == "codex"
+            and sys.platform == "darwin"
+            and any(
+                (root / "Codex.app").is_dir()
+                for root in (Path("/Applications"), Path.home() / "Applications")
+            )
         )
 
     def describe(self, key: str) -> dict:

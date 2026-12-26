@@ -555,13 +555,12 @@ class AgentHub:
     def request(self, body: dict, projects: list[dict]) -> dict:
         action, thread = body.get("action"), body.get("thread")
         if action == "backends":
-            state = (
-                "missing"
-                if not executable()
-                else "ready"
-                if _runtime(self.t3.home)
-                else "stopped"
-            )
+            state = "missing"
+            if executable():
+                try:
+                    state = "ready" if _runtime(self.t3.home) else "stopped"
+                except T3Error:
+                    state = "unavailable"
             return {
                 "backends": [
                     {
