@@ -97,8 +97,13 @@ test('Morning Dispatch holds downstream builds while an upstream supply-line age
   assert.ok(!pools.send.includes('w1'))
   assert.ok(pools.send.includes('o1'))
 
-  // When no agent is out, upstream core ranks ahead of unrelated/downstream work.
+  // When no agent is out, upstream core ranks ahead of unrelated/downstream work,
+  // and choose() must not batch downstream web alongside upstream core.
   game.envoys = {}
   const picked = choose({ game, tasks, projects, team: [], supplyLines, now: Date.now() })
   assert.equal(picked.rows[0].id, 'c1')
+  assert.deepEqual(
+    picked.rows.filter((r) => r.lane === 'send').map((r) => r.id),
+    ['c1', 'o1'],
+  )
 })

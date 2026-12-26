@@ -606,6 +606,19 @@ const verifying = new Map()
 
 async function refreshErrands(local, remote) {
   await scout(local)
+  const needsSupplyRescan =
+    local.length > 0 &&
+    Object.values(game?.errands || {}).some(
+      (e) => e && !e.done && e.kind === 'resupply' && local.includes(e.project),
+    )
+  if (needsSupplyRescan) {
+    try {
+      inventory = await api('refresh', { ids: [] })
+      recalculate()
+    } catch {
+      // Keep the previous inventory if rescan fails.
+    }
+  }
   return remote.length ? freshSignals(remote) : !surveyNote
 }
 
@@ -2471,7 +2484,14 @@ function errandPage(t) {
   const planned = game.plan.includes(t.id)
   const kept = keptOf(game, t.id)
   const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio, inventory?.supplyLines || []) : null
-  const { items, extra } = evidenceItems(t.kind, survey?.cities[t.project], Date.now(), kept, signals?.cities?.[t.project])
+  const { items, extra } = evidenceItems(
+    t.kind,
+    survey?.cities[t.project],
+    Date.now(),
+    kept,
+    signals?.cities?.[t.project],
+    { project: t.project, supplyLines: inventory?.supplyLines || [], lights: light },
+  )
   const parts = G.payout(game, t)
   const ideas = sorted
     .filter((x) => x.project === t.project && active(x) && !isErrand(x) && x.status !== 'blocked')
