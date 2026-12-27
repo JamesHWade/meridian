@@ -206,29 +206,46 @@ def _is_bot_author(author: Any) -> bool:
     return login.endswith("[bot]") or login in _KNOWN_BOTS
 
 
+def _invalid_conn(parent: Mapping[str, Any], key: str) -> bool:
+    """True when a present GraphQL connection is null, malformed, or contains null nodes."""
+    if key not in parent:
+        return False
+    conn = parent.get(key)
+    if not isinstance(conn, Mapping):
+        return True
+    nodes = conn.get("nodes")
+    return not isinstance(nodes, list) or any(not isinstance(n, Mapping) for n in nodes)
+
+
 def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
     """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
 
     Inline review threads are evaluated per thread so replying to reviewer B's
     thread never marks reviewer A's review-body feedback as answered. PR-level
     conversation comments and review bodies are compared against PR-level viewer
-    replies only. If a truncated connection could hide feedback newer than the
-    latest verified PR-level viewer reply, ``uncertain`` is True.
+    replies only. If a truncated or unreadable connection could hide feedback
+    newer than the latest verified PR-level viewer reply, ``uncertain`` is True.
     """
     uncertain = False
     latest_viewer_ts = 0.0
     latest_maintainer_ts = 0.0
 
     # 1. Inline review threads: evaluate each unresolved thread independently.
-    threads_conn = pr.get("reviewThreads") or {}
+    threads_invalid = _invalid_conn(pr, "reviewThreads")
+    threads_conn = pr.get("reviewThreads") if isinstance(pr.get("reviewThreads"), Mapping) else {}
     thread_nodes = [
         n for n in (threads_conn.get("nodes") or []) if isinstance(n, Mapping)
     ]
-    threads_truncated = bool((threads_conn.get("pageInfo") or {}).get("hasNextPage")) or (
-        int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes)
+    threads_truncated = (
+        threads_invalid
+        or bool((threads_conn.get("pageInfo") or {}).get("hasNextPage"))
+        or (int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes))
     )
     for thread in thread_nodes:
         if thread.get("isResolved"):
+            continue
+        if _invalid_conn(thread, "comments"):
+            uncertain = True
             continue
         t_conn = thread.get("comments") or {}
         t_nodes = [n for n in (t_conn.get("nodes") or []) if isinstance(n, Mapping)]
@@ -254,7 +271,9 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         uncertain = True
 
     # 2. Top-level PR conversation comments.
-    comments_conn = pr.get("comments") or {}
+    if _invalid_conn(pr, "comments"):
+        uncertain = True
+    comments_conn = pr.get("comments") if isinstance(pr.get("comments"), Mapping) else {}
     c_nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
     c_total = int(comments_conn.get("totalCount") or len(c_nodes))
     last_comment_human = ""
@@ -284,7 +303,9 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
     # 3. Submitted PR reviews: empty-body inline-only wrappers are governed by
     #    Step 1's per-thread check (when threads are complete); review-body
     #    feedback requires a PR-level reply.
-    reviews_conn = pr.get("reviews") or {}
+    if _invalid_conn(pr, "reviews"):
+        uncertain = True
+    reviews_conn = pr.get("reviews") if isinstance(pr.get("reviews"), Mapping) else {}
     r_nodes = [n for n in (reviews_conn.get("nodes") or []) if isinstance(n, Mapping)]
     r_total = int(reviews_conn.get("totalCount") or len(r_nodes))
     viewer_in_reviews = False
@@ -307,9 +328,11 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
         )
         if not login:
             continue
-        inline_count = int((review.get("comments") or {}).get("totalCount") or 0)
+        review_comments = review.get("comments")
+        inline_known = "comments" not in review or isinstance(review_comments, Mapping)
+        inline_count = int((review_comments or {}).get("totalCount") or 0) if inline_known else 0
         has_body = "body" not in review or bool(str(review.get("body") or "").strip())
-        inline_only = state == "COMMENTED" and inline_count > 0 and not has_body
+        inline_only = inline_known and state == "COMMENTED" and inline_count > 0 and not has_body
         if login == viewer_low:
             if not inline_only:
                 viewer_in_reviews = True
@@ -766,7 +789,13 @@ def _read_further(
         review_requests_truncated = False
         assignees_truncated = False
         for turn in range(MAX_GITHUB_PAGES):
-            nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
+            raw_nodes = page.get("nodes")
+            if not isinstance(raw_nodes, list) or any(
+                not isinstance(node, Mapping) for node in raw_nodes
+            ):
+                pages_complete = False
+                break
+            nodes = raw_nodes
             # GitHub works out conflicts in the background and says UNKNOWN until then.
             if any(node.get("mergeable") == "UNKNOWN" for node in nodes):
                 mergeable_unknown = True
@@ -774,6 +803,9 @@ def _read_further(
                 for node in nodes:
                     author_low = str((node.get("author") or {}).get("login") or "").lower()
                     if author_low != viewer_low:
+                        if _invalid_conn(node, "reviewRequests"):
+                            review_requests_truncated = True
+                            continue
                         req_conn = node.get("reviewRequests") or {}
                         req_nodes = [
                             n for n in (req_conn.get("nodes") or []) if isinstance(n, Mapping)
@@ -799,6 +831,9 @@ def _read_further(
                     updated = _parse_iso(node.get("updatedAt")) or created
                     quiet_days = (now - updated) / 86400 if updated else 0
                     if quiet_days < UNANSWERED_ISSUE_DAYS:
+                        continue
+                    if _invalid_conn(node, "assignees"):
+                        assignees_truncated = True
                         continue
                     ass_conn = node.get("assignees") or {}
                     ass_nodes = [

@@ -1264,3 +1264,58 @@ def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
         now,
     )
     assert tended["assignedDuties"] == []
+
+
+def test_unreadable_nested_review_connections_preserve_prior_feedback() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    pr_null_reviews = {
+        "number": 71,
+        "title": "PR with partial GraphQL null reviews",
+        "url": "https://github.com/org/ext/pull/71",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"totalCount": 0, "nodes": []},
+        "comments": {"totalCount": 0, "nodes": []},
+        "reviews": None,
+        "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": False}, "nodes": []},
+    }
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [pr_null_reviews],
+        }
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 71, "needsReply": True}],
+        "waitingAtCourt": [{"number": 71, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(parsed, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    assert parsed["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert parsed["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert "ownPrFeedback" in parsed["unread"]
+    assert "waitingAtCourt" in parsed["unread"]
+
+    # Null reviewRequests on a teammate PR also preserves prior reviewDuties.
+    pr_null_reqs = {
+        **pr_null_reviews,
+        "number": 72,
+        "author": {"login": "teammate"},
+        "reviewRequests": None,
+        "reviews": {"totalCount": 0, "nodes": []},
+    }
+    repo_reqs = {
+        "openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_null_reqs]}
+    }
+    parsed_reqs = signals._parse_github_repo(repo_reqs, "org/ext", "me", now)
+    prev_reqs = {"reviewDuties": [{"number": 72}]}
+    signals._read_further(parsed_reqs, repo_reqs, "org/ext", "me", prev_reqs, lambda q, v: None, now)
+    assert parsed_reqs["reviewDuties"] == prev_reqs["reviewDuties"]
+    assert "reviewDuties" in parsed_reqs["unread"]
