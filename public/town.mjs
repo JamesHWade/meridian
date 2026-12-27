@@ -377,6 +377,7 @@ export function visitTown({
     return {
       n,
       place: model.place,
+      land: eraPreview === null ? visible.land : plots(model.place, n),
       name: projectName(id),
       season: seasonOf(game),
       upkeepStage: stage(),

@@ -7,6 +7,7 @@ import { maps, sceneryFor } from './world.mjs'
 import { cat, swan, pigeon, campfire, person } from './townsfolk.mjs'
 import { cast } from './cast.mjs'
 import { PLAZA_SPOTS, propSpot } from './delight.mjs'
+import { errandSlots, streets, streetsKey, benches } from './streets.mjs'
 
 const { sin, cos, PI } = Math
 const TAU = PI * 2
@@ -214,16 +215,8 @@ export function createTownLife() {
         { x: 868, y: 376, kind: 'fountain', action: 'idle', emote: 'heart' },
       )
     }
-    if (props.includes('benches')) {
-      const spot = propSpot(env.profile, 'benches')
-      goals.push({ x: spot.x, y: spot.y, kind: 'bench', action: 'sit', emote: '' })
-      if (spot.id === 'west-promenade') goals.push({ x: 1152, y: 600, kind: 'bench', action: 'sit', emote: '' })
-    }
-    if (props.includes('gazebo')) {
-      const spot = propSpot(env.profile, 'gazebo')
-      goals.push({ x: spot.x - 16, y: spot.y + 3, kind: 'gazebo', action: 'sit', emote: 'chat' })
-      goals.push({ x: spot.x + 18, y: spot.y + 4, kind: 'gazebo', action: 'idle', emote: 'heart' })
-    }
+    for (const seat of plan.seats)
+      goals.push({ x: seat.x, y: seat.y, seat, kind: 'bench', action: 'sit', emote: '' })
     if (props.includes('musician')) {
       const spot = propSpot(env.profile, 'musician')
       goals.push({ x: spot.x + 42, y: spot.y + 14, kind: 'bard', action: 'idle', emote: 'note' })
@@ -258,94 +251,126 @@ export function createTownLife() {
     return goals
   }
 
+  let plan, layout
+
+  function occupy(a, point) {
+    const cell = plan.nearest(point)
+    cell.owner = a
+    Object.assign(a, { cell, x: cell.x, y: cell.y, state: 'pause', target: null, next: null, path: [] })
+  }
+
   function ensureAgents(n, time, env, trip, hasTrade, buildingPlot) {
+    const key = streetsKey(env, hasTrade)
+    if (key !== layout) {
+      plan = streets(env, hasTrade)
+      layout = key
+      for (const a of agents) {
+        occupy(a, a)
+        a.goal = null
+        a.stateUntil = time + rand() * 1.5
+      }
+    }
+
     const ordinary = n === 0 ? 1 : n < 3 ? 3 : n < 12 ? 7 : Math.min(14, 8 + Math.floor((n - 12) / 4))
     const desired = env?.scenes?.some((s) => s.kind === 'watch') ? Math.ceil(ordinary / 2) : ordinary
-    const pool = goalPool(env || { n, profile: { props: [] } }, trip, hasTrade, buildingPlot)
+    if (agents.length === desired) return
+    const pool = goalPool(env, trip, hasTrade, buildingPlot)
     while (agents.length < desired) {
       const idx = agents.length
       const g = pool[idx % pool.length] || { x: 836, y: 510, kind: 'plaza', action: 'idle', emote: '' }
       const jitterX = (rand() - 0.5) * 70
       const jitterY = (rand() - 0.5) * 28
-      const startX = Math.max(240, Math.min(1430, g.x + jitterX))
-      const startY = Math.max(365, Math.min(614, g.y + jitterY))
-      agents.push({
+      const a = {
         id: idx,
-        x: startX,
-        y: startY,
-        tx: g.x,
-        ty: g.y,
         speed: 38 + (idx % 4) * 7,
         facing: idx % 2 ? 1 : -1,
         variant: idx % 6,
-        state: 'pause',
         stateUntil: time + 0.8 + rand() * 3.5,
-        goal: g,
+        goal: g.seat ? null : g,
         carry: idx % 5 === 2,
         emote: g.emote || '',
         emoteUntil: g.emote ? time + 2.4 : 0,
-      })
+      }
+      occupy(a, { x: g.x + jitterX, y: g.y + jitterY })
+      agents.push(a)
     }
-    if (agents.length > desired) agents.length = desired
+    while (agents.length > desired) {
+      const a = agents.pop()
+      if (a.target) a.target.guest = null
+      if (a.next) {
+        plan.release(a.cell, a.next)
+        a.next.owner = null
+      } else a.cell.owner = null
+    }
   }
 
-  // While the market is open, cross the square behind its awning and
-  // leave the space between the counter and the crane to the barrow.
-  function aroundMarket(a) {
-    const side = (x) => x < 668 ? 640 : x > 984 ? 1010 : 0
-    const from = side(a.x)
-    const to = side(a.tx)
-    if (from === to) return []
-    const path = []
-    if (from && a.y > 430) path.push({ x: from, y: 422 })
-    if (to && a.ty > 430) path.push({ x: to, y: 422 })
-    return path
+  function rest(a, time, goal) {
+    if (a.target) a.target.guest = null
+    a.target = null
+    a.goal = goal
+    a.state = 'pause'
+    a.stateUntil = time + (goal?.action === 'sit' ? 6.5 : 2.8) + rand() * 3.8
+    if (goal?.emote && rand() < 0.72) {
+      a.emote = goal.emote
+      a.emoteUntil = time + 2.6
+    }
+  }
+
+  function leave(a, next, time) {
+    const target = next.seat || plan.nearest(next)
+    if (!target || target.owner || target.guest) return
+    const path = plan.path(a.cell, target)
+    if (!path.length) return
+    target.guest = a
+    Object.assign(a, { target, goal: next, path, state: 'walk', emote: '', emoteUntil: 0, waiting: time })
+  }
+
+  function walk(a, dt, time) {
+    let remaining = a.speed * dt
+    while (remaining > 0) {
+      if (!a.next) {
+        const next = a.path[0]
+        if (!next || !plan.reserve(a.cell, next, a)) {
+          // Yield first. If the way is still blocked, go round the queue.
+          const wait = time - a.waiting
+          if (wait > 2.2) rest(a, time, null)
+          else if (wait > 0.35 && time >= (a.retry || 0)) {
+            a.path = plan.path(a.cell, a.target)
+            a.retry = time + 0.3
+          }
+          return
+        }
+        a.next = a.path.shift()
+        if (a.x !== next.x) a.facing = next.x > a.x ? 1 : -1
+      }
+      const dx = a.next.x - a.x, dy = a.next.y - a.y
+      const distance = Math.hypot(dx, dy)
+      if (remaining < distance) {
+        a.x += dx * remaining / distance
+        a.y += dy * remaining / distance
+        return
+      }
+      remaining -= distance
+      plan.release(a.cell, a.next)
+      a.cell = a.next
+      a.next = null
+      a.x = a.cell.x
+      a.y = a.cell.y
+      a.waiting = time
+      if (a.cell === a.target) return rest(a, time, a.goal)
+    }
   }
 
   function stepAgents(dt, time, env, trip, hasTrade, buildingPlot) {
     if (!env) return
     ensureAgents(env.n ?? 12, time, env, trip, hasTrade, buildingPlot)
-    const pool = goalPool(env, trip, hasTrade, buildingPlot)
+    let pool
     for (const a of agents) {
-      if (a.state === 'walk') {
-        const via = a.path?.[0]
-        const dx = (via?.x ?? a.tx) - a.x
-        const dy = (via?.y ?? a.ty) - a.y
-        const dist = Math.hypot(dx, dy)
-        if (dist <= a.speed * dt + 2) {
-          if (via) {
-            a.x = via.x
-            a.y = via.y
-            a.path.shift()
-            continue
-          }
-          a.x = a.tx
-          a.y = a.ty
-          a.state = 'pause'
-          a.stateUntil = time + (a.goal?.action === 'sit' ? 6.5 : 2.8) + rand() * 3.8
-          if (a.goal?.emote && rand() < 0.72) {
-            a.emote = a.goal.emote
-            a.emoteUntil = time + 2.6
-          }
-        } else {
-          a.x += (dx / dist) * a.speed * dt
-          a.y += (dy / dist) * a.speed * dt
-          if (Math.abs(dx) > 1.5) a.facing = dx >= 0 ? 1 : -1
-        }
-      } else if (time >= a.stateUntil) {
-        const next = pool[Math.floor(rand() * pool.length)]
-        if (next) {
-          const exact = next.action === 'sit' || next.kind === 'gazebo'
-          const spread = exact ? 0 : 24
-          const maxY = exact ? 642 : 622
-          a.goal = next
-          a.tx = Math.max(240, Math.min(1430, next.x + (rand() - 0.5) * spread))
-          a.ty = Math.max(365, Math.min(maxY, next.y + (rand() - 0.5) * (spread * 0.5)))
-          a.path = hasTrade ? aroundMarket(a) : null
-          a.state = 'walk'
-          a.emote = ''
-          a.emoteUntil = 0
-        }
+      if (a.state === 'walk') walk(a, dt, time)
+      else if (time >= a.stateUntil) {
+        pool ||= goalPool(env, trip, hasTrade, buildingPlot)
+        a.stateUntil = time + 0.5
+        leave(a, pool[Math.floor(rand() * pool.length)], time)
       }
     }
     // Pairwise gentle chat between two nearby pausing strollers.
@@ -445,7 +470,8 @@ export function createTownLife() {
       push({ waveId: 'dock', x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
     }
     for (const a of agents) {
-      let action = a.state === 'walk' ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk') : a.goal?.action || 'idle'
+      let action = a.next ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk')
+        : a.state === 'pause' ? a.goal?.action || 'idle' : 'idle'
       let facing = a.facing
       let emote = a.emoteUntil > time ? a.emote : ''
       let emoteAlpha = a.emoteUntil > time ? Math.min(1, (a.emoteUntil - time) * 0.9) : 0
@@ -833,15 +859,7 @@ export function collectStageDrawables(env, life, time, mood) {
 
   // Commissioned Promenade Benches (sorted at by - 0.5 so sitters at by sit on the seat).
   if (profile.props.includes('benches')) {
-    const primary = propSpot(profile, 'benches')
-    const spots =
-      primary.id === 'west-promenade'
-        ? [
-            [primary.x, primary.y],
-            [1152, 600],
-          ]
-        : [[primary.x, primary.y]]
-    for (const [bx, by] of spots) {
+    for (const { x: bx, y: by } of benches(profile)) {
       addGround(by - 0.5, 'bench', (ctx) => {
         oval(ctx, bx, by + 3, 30, 5.5, '#16253844')
         ctx.fillStyle = '#8b532c'
@@ -1061,13 +1079,6 @@ export function collectStageDrawables(env, life, time, mood) {
   }
 
   // Physical Git Errand props on the quay (spaced clear of arch, crane, bell, and benches).
-  const errandSlots = {
-    loose: [576, 601],
-    unsent: [624, 608],
-    idle: [1174, 578],
-    beacon: [452, 604],
-    behind: [1268, 602],
-  }
   for (const err of errands) {
     const pos = errandSlots[err.kind]
     if (!pos) continue
