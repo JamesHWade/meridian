@@ -73,7 +73,7 @@ test('the panel shows evidence, asks for a verdict and escapes what files say', 
   assert.match(html, /data-id="yes\|port"/)
   assert.ok(html.includes(parts.next.gap))
   const none = roadPanel(port, look({ roadmap: null }), true, button, esc)
-  assert.match(none, /Shape in T3/)
+  assert.match(none, /Draft roadmap/)
   assert.doesNotMatch(none, /verdict/)
   assert.equal(roadPanel(port, null, true, button, esc), '')
 })

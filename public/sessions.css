@@ -262,3 +262,31 @@ dialog.sessions { width: min(1060px, 96vw); }
   }
   .sendLine kbd { display: none; }
 }
+
+.agentDestination { display: flex; gap: 6px; flex-direction: column; min-width: 0; }
+.agentDestination select { width: 100%; min-width: 0; margin: 0; }
+.sessionActions.manual, #sessions .sessionMessage[hidden], #sessions .sendLine[hidden] { display: none; }
+.directOptions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 15px;
+  background: #213b475c;
+  border-left: 3px solid #88cabb;
+}
+.directOptions label { order: 1; flex: 1; max-width: 48%; margin-left: auto; }
+.directOptions input { width: 100%; margin-bottom: 0; }
+.directOptions div { min-width: 0; overflow-wrap: anywhere; }
+.directOptions strong { font: 700 19px Georgia, serif; color: #a6e3d4; }
+.directOptions small { display: block; color: var(--muted); margin-top: 4px; }
+.morningFoot .agentDestination { flex-direction: row; align-items: center; gap: 12px; }
+.morningFoot .agentDestination select { width: auto; max-width: 68%; }
+@media (max-width: 800px) {
+  .agentDestination { flex-direction: row; align-items: center; gap: 10px; }
+  .agentDestination select { flex: 1; }
+  .sendLine { flex-wrap: wrap; }
+  .sendLine span { flex-basis: 100%; }
+  .directOptions { gap: 8px; }
+}
+
+.sessionHost:empty { display: none; }

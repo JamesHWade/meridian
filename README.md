@@ -47,11 +47,27 @@ The launcher starts a read-only GitHub watch through your existing `gh` login. I
 
 ## Manage coding sessions
 
-Open **[Sessions](http://127.0.0.1:7842/#sessions)** on the map or in a city. **Draft in T3** on an open task or errand takes you there with an editable brief. You can also start from a blank message. Blocked, archived, completed and missing tasks have no dispatch button. Personal projects without checkouts still support **Copy brief**.
+Open **[Sessions](http://127.0.0.1:7842/#sessions)** on the map or in a city. **Draft for agent** on an open task or errand takes you there with an editable brief. You can also start from a blank message. Blocked, archived, completed and missing tasks have no dispatch button. Personal projects without checkouts still support **Copy brief**.
+
+Choose **Destination** in Sessions or Morning dispatch. Meridian remembers your choice in this browser. Opening a session always follows its original agent. Old saves still open T3 threads.
+
+| Destination | What happens |
+| --- | --- |
+| Claude Code | Runs the signed-in `claude` CLI here. Builds use default permissions. Scouts and second opinions request plan mode with read tools. |
+| Codex | Runs `codex exec` with workspace-write for builds and read-only for scouts and second opinions. |
+| T3 Code | Select a provider, model, effort, skills and workspace through the local T3 host. |
+| [Your own command](integrations/README.md) | Send a brief on stdin or implement the conversation protocol. Try the included offline practice agent. |
+| Copy brief | Edit and copy the instructions for any application. Starts no session and leaves the task open. |
+
+Direct agents run on the computer hosting Meridian, in the **current checkout**, including uncommitted changes. Sign in to the CLI first. Only use projects you trust. Local settings, hooks and tools may run, the agent can change files and provider usage may incur charges. Enter a model ID or leave it blank for the CLI default. Use one task per checkout per dispatch. **Stop agent** terminates the current run and leaves edits for review. Replies resume the original mode after a turn finishes. Start a new session to change mode. Direct reports stay in memory while Meridian runs. The private [agent index](integrations/README.md) lets you resume after a restart.
+
+With Claude Code or Codex selected, **Open project** opens the checkout on the computer running Meridian. Write a draft and the same button becomes **Copy brief & open**. Paste it into the app and review it before sending. Neither action starts a turn or assigns the task.
+
+On supported [Claude Desktop installations](https://code.claude.com/docs/en/desktop), **Continue in Claude Desktop** opens an eligible finished local session using its native ID. Session transfer requires a compatible subscription and CLI. For Codex on macOS, Meridian recognizes Codex.app and ChatGPT.app builds with the Codex bundle ID. Further turns in desktop apps aren't automatically streamed back.
 
 Every open task shows who should take it next, with the reason on its page. Use the filters in **Tasks** to list each group.
 
-| Label | What it means | What **T3** drafts |
+| Label | What it means | What Meridian drafts |
 | --- | --- | --- |
 | Agent-ready | It has a finish line, a `ready-for-agent` label or a clear request | A build brief |
 | Scout first | It asks a question or hasn't been triaged | A read-only scout brief |
@@ -59,8 +75,8 @@ Every open task shows who should take it next, with the reason on its page. Use 
 
 - **Build** hands over the task, its acceptance checks and a pointer to the full issue or ticket. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a local branch and no PR.
 - **Scout** asks a session to size up the work without changing anything and to end with a finish line. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
-- **Skills** can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
-- **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session in T3.
+- **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
+- **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session intact.
 - When three sessions are waiting for you, a new build reminds you to review one first. You can still send it.
 
 ### Morning dispatch
@@ -69,7 +85,7 @@ Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. It
 
 - Builds go to different projects, because two agents in one repository can get in each other's way.
 - Sessions already out make the list shorter. With three waiting for you, it sends you to review instead.
-- Sessions start one at a time. If one fails, the others still go. If T3 never confirms a start, the list stops there. **Check T3** looks for the session, and Meridian looks again before it sends anything twice.
+- Sessions start one at a time. If one fails, the others still go. If an agent never confirms a start, the list stops there. **Check sessions** looks for the session, and Meridian looks again before it sends anything twice.
 - The dispatch skips roadmaps, parent issues, parked work, tasks that wait for something and tickets already closed on an unmerged branch. Releases, decisions and work in progress stay with you.
 - **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
 - Dispatch and turn suggestions skip covered issues and parents with open children. A failed issue refresh keeps the old links marked stale. If the last PR closes without merging, refresh issues to make the task eligible again. A PR link alone earns nothing and leaves dependent tasks waiting.
@@ -84,11 +100,13 @@ Tick what you have seen work. For work with a pull request, open it on GitHub, a
 
 For a quick handoff, press **⌘/Ctrl+K**, type a search and press **⌘/Ctrl+Enter** to draft the first task when eligible. The session icon on a task row opens the same draft. Review the text and destination, then press **⌘/Ctrl+Enter** in the message box to send. Enter alone adds a line.
 
+With T3 selected, the following options apply.
+
 - **New session** uses the provider, model, effort and workspace shown. Meridian remembers the last successfully started agent for this checkout in the current tab. **Effort** lists the levels the chosen model supports. **Default** leaves the choice to T3. The workspace still defaults by task type.
 - **Existing session** uses that thread’s agent, context and workspace. Select it in the list to bring your edited task along. **Send task** queues work if the agent is busy. Meridian checks for pending questions before dispatch because T3 treats a message as an answer when waiting. Resolve those questions in T3 or pick another session.
 - Reopening a sent task shows a link to its last destination. A failed send keeps the draft open. If T3 never confirms a new session for a task, Meridian looks for it before it starts another. For a reply or a session without a task, check T3 before retrying.
 
-### Set up and review sessions
+### Set up and review T3 sessions
 
 1. Choose **Start T3 Code** if the local server is stopped. T3 opens its own browser tab. Configure a signed-in coding agent there, then return to Meridian. If T3 is already running, Meridian uses that host. Pair an unrecognized browser in T3.
 2. Select a project. **Add project to T3** registers that exact checkout. Adding a project and preparing a draft send no instructions to a model.
@@ -112,9 +130,9 @@ Parent issues and sub-issues come from GitHub, so they appear after the next **R
 
 ## Repo cleanup
 
-Choose **Repo cleanup** in a city or a blank session to review an editable draft. Use **New task → Repo cleanup** to put the checklist on your turn. When you copy a brief or draft that task in T3, Meridian uses the project's latest inventory to add checks. Coding task briefs include stack guidance automatically. For a freeform new session, **Add repo checks** appends the guidance without assigning cleanup work.
+Choose **Repo cleanup** in a city or a blank session to review an editable draft. Use **New task → Repo cleanup** to put the checklist on your turn. When you copy a brief or draft that task for an agent, Meridian uses the project's latest inventory to add checks. Coding task briefs include stack guidance automatically. For a freeform new session, **Add repo checks** appends the guidance without assigning cleanup work.
 
-The agent should establish a baseline, follow callers and build inputs, then work through related improvements. It can remove verified dead files and dependencies. It should preserve other people's changes, explain uncertain removals and report commands, failures and gaps in verification. Review the diff before committing. These instructions guide the agent. T3 controls its actual permissions.
+The agent should establish a baseline, follow callers and build inputs, then work through related improvements. It can remove verified dead files and dependencies. It should preserve other people's changes, explain uncertain removals and report commands, failures and gaps in verification. Review the diff before committing. These instructions guide the agent. The selected agent controls its actual permissions.
 
 **Repo cleanup** and **Finish or delete old branches** both ask the agent to remove verified, inactive local branches and linked worktrees. The agent checks integration against the default branch, protects active work and local data, and reports what it removed or kept. It previews stale worktree records before pruning. Forced removal and remote branch deletion stay out of scope. Meridian’s survey remains read-only.
 
@@ -161,7 +179,7 @@ Unaddressed issues, repo detritus, broken CI, CRAN check warnings/errors, expose
 - **Cluttered** (detritus, forgotten stashes): visual ivy/clutter and cleanup bounties; full tribute continues.
 - **Walls strained** (failing CI, failing CRAN checks, merge conflicts, stale PRs, unanswered external issues): storm overlay; halves daily tribute in Standard mode.
 - **Under raid** (high/moderate CVEs from Dependabot or local lockfile scanning via OSV.dev): watchfire aura; pauses city tribute until patched or dismissed.
-- **Under siege** (critical CVEs or exposed secrets): crimson siege aura; pauses tribute and blocks the realm-wide radiant bonus until lifted, posting a high-value defense bounty with a T3 brief.
+- **Under siege** (critical CVEs or exposed secrets): crimson siege aura; pauses tribute and blocks the realm-wide radiant bonus until lifted, posting a high-value defense bounty with an agent brief.
 
 Switch **Peril: Standard / Cozy** in **Settings** if you want visuals and bounties without reducing tribute. Resting cities remain peaceful, and individual files, branches or CVEs can be kept/dismissed cleanly.
 
@@ -213,7 +231,7 @@ Meridian looks for a Markdown or Quarto file with *roadmap* in its name, up to t
 | Compelling roadmap, or not compelling yet | You read it and said so |
 
 - **You give the verdict.** The scan matches words, so it can miss an answer phrased another way and can’t judge a plan. **It’s compelling** and **Not yet** outrank the checks. A verdict lasts 90 days or until the roadmap’s headings change, so ticking off an item keeps it.
-- **Shape in T3** drafts a session that reads the project, weighs at least two directions and proposes one page in a draft PR. The other directions come back in its report. **Copy brief** gives you the same text. The label updates once the roadmap reaches your checkout.
+- **Draft roadmap** drafts a session that reads the project, weighs at least two directions and proposes one page in a draft PR. The other directions come back in its report. **Copy brief** gives you the same text. The label updates once the roadmap reaches your checkout.
 - Repositories owned by someone else show no label. A resting project stays off the **Needs a roadmap** list. Roadmaps pay no gold.
 
 ### Design choices
@@ -397,9 +415,9 @@ Restart Meridian or refresh a project's issues to see a change.
 ## Sources and privacy
 
 - Meridian reads local Git metadata in immediate checkouts under `~/Projects`, and in any folders of projects you name in [your portfolio file](#your-portfolio). When several checkouts share an origin, it prefers one in a named folder. Open work comes from `.scratch` tickets and GitHub issues, as described in [Where the backlog comes from](#where-the-backlog-comes-from).
-- The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to T3 can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
+- The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to agents can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
 - **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. The import keeps a short excerpt, any acceptance checks it finds in the issue text, and its parent, sub-issues and blockers. A failed refresh retains the previous cache. While the GitHub watch is on, mapped projects you own refresh by themselves once their issues are an hour old. So do other mapped projects you have refreshed before. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
-- Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected T3 threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
+- Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected agent threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
 - Project routes come from known ticket dependencies, explicit local ticket links in requirements and tasks linked inside Meridian. Unknown prerequisites and access requirements need manual review. A completed task inside the game is your own planning record. It does not certify acceptance criteria, run an agent, edit a ticket, close an issue or change a checkout.
 - The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account. It keeps no copy of your account name. Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.

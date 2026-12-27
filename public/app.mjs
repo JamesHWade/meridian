@@ -9,6 +9,7 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { destination, statusReady } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -673,14 +674,13 @@ let nextHail,
 const team = () => envoys(game, tasks, reports)
 const envoyOf = (id) => game.envoys?.[id] && team().find((e) => e.id === id)
 
-// Ask T3 how sent work is going, and say so when something comes back.
+// Ask each agent how sent work is going, and say so when something comes back.
 async function hail() {
   if (hailing) return
   clearTimeout(nextHail)
   const now = Date.now()
   const before = team()
-  // A new thread can look idle for a moment before its first run starts.
-  const out = before.filter((e) => now - (resent.get(e.thread) || e.at) > 20000).slice(0, 40)
+  const out = before.filter((e) => statusReady(e.thread, resent.get(e.thread) || e.at, now)).slice(0, 40)
   if (out.length && !document.hidden) {
     hailing = true
     try {
@@ -721,7 +721,7 @@ async function hail() {
     nextHail = setTimeout(hail, team().some((e) => !phases[e.phase].yours) ? 45000 : 180000)
 }
 
-// The tie between a T3 session and the task it was given.
+// The tie between an agent session and the task it was given.
 function handoffFor(task) {
   const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
   const jobOf = (t, mode, briefs) => {
@@ -745,7 +745,8 @@ function handoffFor(task) {
     },
     seen: ({ id, status, waiting, branch }) => {
       const e = team().find((e) => e.thread === id)
-      if (e && Date.now() - e.at > 20000) reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
+      if (e && statusReady(id, resent.get(id) || e.at))
+        reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
     },
     sent(id, thread, mode) {
       const t = tasks.get(id)
@@ -757,7 +758,7 @@ function handoffFor(task) {
       save()
       renderWorld()
       clearTimeout(nextHail)
-      nextHail = setTimeout(hail, 45000)
+      nextHail = setTimeout(hail, destination(thread) === 't3' ? 45000 : 3000)
     },
     // Once the save has the session, the server can forget the start.
     async file(id, thread) {
@@ -835,7 +836,7 @@ function deskPage() {
       resent.set(e.thread, Date.now())
       reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false })
       clearTimeout(nextHail)
-      nextHail = setTimeout(hail, 45000)
+      nextHail = setTimeout(hail, destination(e.thread) === 't3' ? 45000 : 3000)
       renderWorld()
       showDesk(next)
       notify(delivery === 'queued' ? 'Queued for the agent' : 'Sent back to the agent')
@@ -1192,7 +1193,7 @@ function focusButton(t, cls = 'secondary') {
 }
 const copyButton = (t) => button('copy', i('copy', 16) + 'Copy brief', 'secondary', t.id)
 const canDispatch = (t) => dispatchable(t, projects)
-const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Scout in T3' : 'Draft in T3')
+const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Send a scout' : 'Draft for agent')
 const dispatchButton = (t) => canDispatch(t)
   ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id)
   : ''
@@ -2041,7 +2042,7 @@ function show() {
     if (key === 'dispatch' && (!task || !canDispatch(task))) return back()
     const envoy = key === 'envoy' && game.envoys?.[id]
     if (key === 'envoy' && !envoy) return back()
-    page('Sessions', '<div id="sessions"></div>', 'sessions', 'T3 Code')
+    page('Sessions', '<div id="sessions"></div>', 'sessions', 'Agents')
     dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', button('morning', i('letter', 16) + '<span>Morning dispatch</span>', 'small morningLink', '', 'Morning dispatch'))
     closeSessions = openSessions($('#sessions'), {
       projects: inventory.projects,
@@ -2434,7 +2435,7 @@ function listPage(key, id) {
     ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
     ${p.path || p.repo ? sourcesView(p) : ''}
-    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup in T3') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
     : ''
   page(
@@ -2585,13 +2586,13 @@ function handoffNote(t) {
   const envoy = envoyOf(t.id)
   if (envoy)
     return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
-      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open and the session stays in T3.')}</div>`
+      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
   if (!canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
     send: t.checklist?.length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
     scout: 'Send a scout to size it up before you pay for a build.',
-    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it in T3.',
+    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it for an agent.',
   }[lane]
   return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
@@ -3311,7 +3312,7 @@ async function handle(a, id) {
       delete game.envoys?.[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
-      return notify(`Session detached. The ${kind} stays open; the session stays in T3.`)
+      return notify(`Session detached. The ${kind} stays open.`)
     }
     case 'check':
       return inspect(t)
