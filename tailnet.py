@@ -1,7 +1,7 @@
 """Open Meridian from your own devices through Tailscale Serve.
 
 Serve carries HTTPS from your private network to the loopback server and names
-the account behind each request. Only the account signed in on this Mac gets in.
+the account behind each request. Only the host computer's account gets in.
 Nothing here is saved, so a new or renamed computer needs no configuration.
 """
 
@@ -122,7 +122,7 @@ def share(port: int) -> int:
             env=_environment(),
         )
     except (OSError, subprocess.SubprocessError):
-        print("Tailscale could not share Meridian. The game still works on this Mac.")
+        print("Tailscale could not share Meridian. The game still works locally.")
         return 1
     print(f"\nOn your phone: https://{owner.host}:{port}/")
     print(f"Only {owner.login} can open it.")

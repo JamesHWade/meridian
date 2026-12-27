@@ -2,40 +2,54 @@
 
 A single-player strategy game for managing a real portfolio of projects. Your projects are cities. Your working session is a turn.
 
-## Play on this Mac
+## Play on Windows, Linux or macOS
 
-Double-click **Play Meridian.command** to open [the world map](http://127.0.0.1:7842/). The launcher reuses a running game or starts one for this login. You can close Terminal. After logging out, reopen the launcher to resume. To stop the background game manually, run `launchctl remove com.jameshwade.meridian.local`.
+You need Python 3.12+ and a modern browser. Download or clone the whole repository into a folder you can write to. Meridian serves the game and its artwork, fonts and audio from that folder. There is no package installation or build step.
+
+| System | Open [the world map](http://127.0.0.1:7842/) | Stop the game |
+| --- | --- | --- |
+| Windows | Double-click **Play Meridian.cmd**. It looks for `py -3`, then `python`. | Keep the window open while playing. Press **Ctrl+C** to stop. |
+| Linux | In the Meridian folder, run `sh "Play Meridian.sh"`. | Keep the terminal open while playing. Press **Ctrl+C** to stop. |
+| macOS | Double-click **Play Meridian.command**. It reuses a running game or starts one for this login. You can close Terminal. | Log out or run `launchctl remove com.jameshwade.meridian.local`. |
+
+If you close the browser tab, reopen the world map while the server is running. Install Git to survey your checkouts. All three launchers enable the GitHub watch if you have the GitHub CLI (`gh`) signed in. Only the Mac launcher automatically tries to [share with your phone](#play-on-your-phone).
 
 ## Run from a terminal
 
-Open the Meridian repository in a terminal and run `python3 server.py --open`. Add `--watch` to enable the same GitHub activity checks as the Mac launcher. Stop a terminal session with **Ctrl+C**.
+From the Meridian folder, run `py -3 server.py --open` on Windows or `python3 server.py --open` on Linux and macOS. These commands leave automatic GitHub checks off. Add `--watch` to enable them. Press **Ctrl+C** to stop.
 
-Meridian needs Python 3.12+ and a modern browser. The local server serves the game, artwork, fonts and audio directly from this checkout. There is no package installation or build step. You can play even if none of the example projects are on your machine.
+Meridian looks for checkouts in the **Projects** folder under your home directory (`%USERPROFILE%\Projects` on Windows, `~/Projects` elsewhere). To choose another folder, add `--root "D:\My Projects"` or `--root "$HOME/src"`. You can play without the example projects. The Windows and Linux launchers also accept these options, plus `--no-watch` and `--no-open` to skip automatic checks and browser launch.
 
 ## Play on your phone
 
-[Tailscale](https://tailscale.com/download) connects your phone to this Mac without opening the game to the internet.
+[Tailscale](https://tailscale.com/download) connects your phone to the computer running Meridian without opening the game to the internet.
 
 1. Install Tailscale on both and sign in with the same account.
-2. Open **Play Meridian.command**. The first time, Terminal may show a link for turning on HTTPS. Approve it and wait for the address.
-3. Open the address on your phone and add it to your Home Screen.
+2. On macOS, open **Play Meridian.command**. On Windows or Linux, stop any existing game and use the commands below in two terminals from the Meridian folder. Start the game first. Make sure the `tailscale` command is on your PATH.
+3. The first time, Tailscale may show a link for turning on HTTPS. Approve it and wait for the address. Open that address on your phone and add it to your Home Screen.
 
-- Meridian lets in only the Tailscale account signed in on this Mac. It refuses other accounts, shared visitors and tagged devices.
+| System | Start the game | Share it from the second terminal |
+| --- | --- | --- |
+| Windows | `py -3 server.py --open --watch --tailscale` | `py -3 tailnet.py` |
+| Linux or macOS | `python3 server.py --open --watch --tailscale` | `python3 tailnet.py` |
+
+If Windows has only `python`, use it in place of `py -3` throughout.
+
+- Meridian lets in only the Tailscale account signed in on the host computer. It refuses other accounts, shared visitors and tagged devices.
 - Anyone holding your unlocked phone can use the game, including to start agent sessions. If you lose it, remove it from your Tailscale machines page.
-- The Mac must be awake with Meridian running. **Open in T3** links work only on the Mac.
-- To stop sharing, run `tailscale serve --https=7842 off`. The launcher shares the game again the next time you open it with Tailscale connected.
-- From a terminal, start the game with `python3 server.py --tailscale` and share it with `python3 tailnet.py`.
+- The host must be awake with Meridian running. **Open in T3** links work only on that computer.
+- To stop sharing, run `tailscale serve --https=7842 off`. The Mac launcher shares the game again the next time you open it with Tailscale connected.
 
-## Move to a new Mac
+## Move to a new computer
 
 Your progress is in `.private/`, which is not in Git, so a fresh clone starts a new game.
 
-1. On the old Mac, close Meridian's tabs and run `launchctl remove com.jameshwade.meridian.local`.
-2. Copy this whole folder, including `.private/`, to the same place on the new Mac. Migration Assistant does this for you.
-3. On the new Mac, install Python 3.12+ and `gh`, then run `gh auth login`.
-4. Open **Play Meridian.command**. If you play on your phone, use the new address it prints.
+1. Close Meridian's tabs and stop the server on your old computer.
+2. Copy the whole Meridian folder, including the hidden `.private/` directory, or copy `.private/` into a fresh checkout before starting the game. Keep both `save.json` and the separate `activity.json` journal.
+3. Install Python 3.12+ and Git. For GitHub checks, install `gh` and run `gh auth login`. Update any absolute vault paths in `.private/portfolio.json`.
+4. Use the launcher for your new system. If you play on your phone, use the new address.
 
-Play on one Mac at a time. Saves from two copies cannot be merged.
+Play on one computer at a time. Saves from two copies cannot be merged.
 
 ## Play while working
 
@@ -63,7 +77,9 @@ You can also [bring the quest board into your desktop app](integrations/README.m
 
 Direct agents run on the computer hosting Meridian, in the **current checkout**, including uncommitted changes. Sign in to the CLI first. Only use projects you trust. Local settings, hooks and tools may run, the agent can change files and provider usage may incur charges. Enter a model ID or leave it blank for the CLI default. Use one task per checkout per dispatch. **Stop agent** terminates the current run and leaves edits for review. Replies resume the original mode after a turn finishes. Start a new session to change mode. Direct reports stay in memory while Meridian runs. The private [agent index](integrations/README.md) lets you resume after a restart.
 
-With Claude Code or Codex selected, **Open project** opens the checkout on the computer running Meridian. Write a draft and the same button becomes **Copy brief & open**. Paste it into the app and review it before sending. Neither action starts a turn or assigns the task.
+Windows uses native executables (`claude.exe`, `codex.exe`, `t3.exe`) for CLI sessions. The optional **Open project** handoff appears for detected Claude Desktop installs on macOS and Linux and Codex on macOS. On Windows, use **Copy brief** or the [desktop bridge](integrations/README.md#use-meridian-from-a-desktop-app) to work in another app.
+
+**Open project** opens the checkout on the computer running Meridian. Write a draft and the same button becomes **Copy brief & open**. Paste it into the app and review it before sending. Neither action starts a turn or assigns the task.
 
 On supported [Claude Desktop installations](https://code.claude.com/docs/en/desktop), **Continue in Claude Desktop** opens an eligible finished local session using its native ID. Session transfer requires a compatible subscription and CLI. For Codex on macOS, Meridian recognizes Codex.app and ChatGPT.app builds with the Codex bundle ID. Further turns in desktop apps aren't automatically streamed back.
 
@@ -433,7 +449,7 @@ node --test ./*.test.mjs
 pytest -q
 ```
 
-GitHub runs both on Linux for every pull request and every push to `main`, with the oldest and newest Python the game supports.
+GitHub runs both suites on Linux for every pull request and push to `main`, covering the oldest and newest supported Python versions. Windows and macOS run both suites on standalone changes, pushes to `main` and the lowest open and top PRs in a stack. The startup test runs the native foreground launcher on Windows and the shell launcher on Linux and macOS. Tests that need FFmpeg skip when it is absent.
 
 For a second instance alongside a running game, start a separate server with `python3 server.py --port 7843 --root /path/to/test-projects --data "$(mktemp -d)" --open`. This keeps test progress separate from your save and leaves the GitHub watch off. To test Sessions, also set `T3CODE_HOME` to a fresh temporary directory and use a disconnected test provider. A separate Meridian save does not isolate T3.
 

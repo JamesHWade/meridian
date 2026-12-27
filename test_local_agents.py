@@ -179,14 +179,14 @@ def test_guards_and_cancel(hub, tmp_path):
         assert result["thread"]["status"] == "failed"
         assert "SECRET" not in str(result)
     (tmp_path / "a").rename(tmp_path / "real")
-    (tmp_path / "a").symlink_to(tmp_path / "real")
+    (tmp_path / "a").symlink_to(tmp_path / "real", target_is_directory=True)
     with pytest.raises(ValueError):
         ask(hub, "start", backend="claude", message="no")
 
 
 def test_commands_and_config(tmp_path, monkeypatch):
     monkeypatch.setattr(Command, "desktop", "Claude Desktop")
-    claude = Command("Claude", Path("/claude"), "claude")
+    claude = Command("Claude", tmp_path / "claude", "claude")
     args, payload = claude.turn("hi", "review", "opus", "")
     assert (
         "plan" in args
@@ -194,7 +194,12 @@ def test_commands_and_config(tmp_path, monkeypatch):
         and "opus" in args
         and payload == b"hi"
     )
-    assert claude.open_app(NATIVE) == ["/claude", "--desktop", "--resume", NATIVE]
+    assert claude.open_app(NATIVE) == [
+        str(claude.executable),
+        "--desktop",
+        "--resume",
+        NATIVE,
+    ]
     config = tmp_path / "agents.json"
     for bad in ("t3", "test"):
         config.write_text(
@@ -221,6 +226,7 @@ def test_native_clients_are_identified_by_bundle_and_rechecked(tmp_path, monkeyp
     import agent_commands
 
     monkeypatch.setattr(agent_commands.sys, "platform", "darwin")
+    monkeypatch.setattr(agent_commands.os, "openpty", lambda: None, raising=False)
     monkeypatch.setattr(agent_commands, "_MAC_FOLDERS", (tmp_path,))
     codex = Command("Codex", Path(sys.executable), "codex")
     claude = Command("Claude Code", Path(sys.executable), "claude")
@@ -246,21 +252,27 @@ def test_native_clients_are_identified_by_bundle_and_rechecked(tmp_path, monkeyp
     assert claude.describe("claude")["capabilities"]["resumeDesktop"]
 
 
-def test_native_credential_free_terminal(tmp_path):
+def test_native_credential_free_terminal(tmp_path, capfd):
     from agent_commands import launch_desktop
 
     path = tmp_path / "checkout with spaces"
     path.mkdir()
     check = """import os,sys
 assert os.path.basename(os.getcwd())=='checkout with spaces'
-assert os.isatty(0) == os.isatty(1) == (sys.argv[1]=='tty')
+if sys.argv[1] == 'tty':
+    assert os.isatty(0) and os.isatty(1)
+else:
+    # Windows NUL is a character device, so isatty can be true.
+    assert os.read(0, 1) == b''
+    os.write(1, b'private launcher output')
 """
-    for terminal in (True, False):
+    for terminal in (True, False) if hasattr(os, "openpty") else (False,):
         launch_desktop(
-            [sys.executable, "-c", check, "tty" if terminal else "pipes"],
+            [sys.executable, "-c", check, "tty" if terminal else "devnull"],
             path,
             terminal=terminal,
         )
+        assert capfd.readouterr() == ("", "")
 
 
 @pytest.mark.parametrize(
@@ -271,9 +283,12 @@ assert os.isatty(0) == os.isatty(1) == (sys.argv[1]=='tty')
         ("--desktop requires signing in with a Claude account. SECRET", "auth login"),
     ],
 )
-def test_desktop_errors_are_actionable_and_private(tmp_path, stderr, hint):
+def test_desktop_errors_are_actionable_and_private(tmp_path, stderr, hint, monkeypatch):
     from agent_commands import launch_desktop
 
+    # These CLI failures precede terminal I/O. Stand in for a PTY on Windows.
+    if not hasattr(os, "openpty"):
+        monkeypatch.setattr(os, "openpty", os.pipe, raising=False)
     with pytest.raises(ValueError, match=hint) as caught:
         launch_desktop(
             [

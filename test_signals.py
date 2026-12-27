@@ -83,6 +83,7 @@ def test_detect_blog_posts_reads_quarto_and_skips_drafts(tmp_path: Path) -> None
     assert len(posts) == 1
     assert posts[0]["title"] == "Building Meridian"
     assert posts[0]["date"] == "2026-04-01"
+    assert posts[0]["path"] == "posts/meridian-launch/index.qmd"
 
 
 def test_fetch_github_signals_parses_security_ci_prs_issues_and_community() -> None:

@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -39,3 +39,32 @@ jobs:
         with:
           node-version: 24
       - run: node --test ./*.test.mjs
+
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    # Keep the Linux suites on every layer. Add native runners for standalone
+    # changes, both ends of an open stack, and any incomplete stack payload.
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.stack.number ||
+      !github.event.pull_request.stack.base.ref ||
+      !github.event.pull_request.stack.base.sha ||
+      !github.event.pull_request.base.ref ||
+      github.event.pull_request.stack.position <= 1 ||
+      github.event.pull_request.stack.position >= github.event.pull_request.stack.size ||
+      github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: uvx --python 3.15 pytest@9.2.0 -q
+      - run: node --test ./*.test.mjs
+        shell: bash

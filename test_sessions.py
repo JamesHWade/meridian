@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -382,14 +384,17 @@ def write_runtime(
     (data / "environment-id").write_text(environment, encoding="utf-8")
 
 
-def test_runtime_returns_none_for_stale_process(monkeypatch, tmp_path: Path):
+def test_runtime_checks_a_live_process_without_stopping_it(tmp_path: Path):
     home = tmp_path / "home"
-    write_runtime(home)
-
-    def stale(pid: int, signal: int) -> None:
-        raise ProcessLookupError(pid)
-
-    monkeypatch.setattr(sessions.os, "kill", stale)
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
+    ) as child:
+        write_runtime(home, {"pid": child.pid})
+        try:
+            assert sessions._runtime(home) == READY
+            assert child.poll() is None
+        finally:
+            child.communicate(timeout=10)
     assert sessions._runtime(home) is None
 
 
@@ -406,7 +411,7 @@ def test_runtime_rejects_malformed_or_nonloopback_metadata(
 ):
     home = tmp_path / "home"
     write_runtime(home, info=info, environment=environment)
-    monkeypatch.setattr(sessions.os, "kill", lambda pid, signal: None)
+    monkeypatch.setattr(sessions, "_running", lambda pid: True)
     with pytest.raises(sessions.T3Error, match=match):
         sessions._runtime(home)
 

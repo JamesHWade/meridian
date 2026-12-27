@@ -530,18 +530,45 @@ def _untracked(where: Path) -> list[dict[str, Any]]:
     return files
 
 
+def _open_untracked(path: Path) -> int:
+    if os.name != "nt":
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+    # Windows has no O_NOFOLLOW. Open the reparse point itself, never its
+    # target, even if a link replaces the file between listing and opening.
+    import _winapi
+    import msvcrt
+
+    handle = _winapi.CreateFile(
+        str(path),
+        _winapi.GENERIC_READ,
+        7,  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+        0,
+        _winapi.OPEN_EXISTING,
+        0x00200000,  # FILE_FLAG_OPEN_REPARSE_POINT
+        0,
+    )
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        _winapi.CloseHandle(handle)
+        raise
+
+
 def _peek(path: Path) -> tuple[str, bool]:
     """The start of an ordinary file. Links and devices are never followed."""
 
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return "", True
+        with os.fdopen(_open_untracked(path), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return "", True
+            data = stream.read(MAX_PATCH + 1)
     except OSError:
         return "", True
-    with os.fdopen(handle, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(handle).st_mode):
-            return "", True
-        data = stream.read(MAX_PATCH + 1)
-    return data[:MAX_PATCH].decode("utf-8", "replace"), len(data) <= MAX_PATCH
+    text = data[:MAX_PATCH].decode("utf-8", "replace").replace("\r\n", "\n")
+    return text, len(data) <= MAX_PATCH
 
 
 def _load_patches(where: Path, span: list[str], files: list[dict[str, Any]]) -> None:
@@ -590,7 +617,7 @@ def _peek_git(path: Path, *args: str) -> tuple[str, bool]:
         timer.cancel()
     if whole and code:
         raise survey.SurveyError("Git could not read this change")
-    return data[:MAX_PATCH].decode("utf-8", "replace"), whole
+    return data[:MAX_PATCH].decode("utf-8", "replace").replace("\r\n", "\n"), whole
 
 
 # ------------------------------------------------------------ what to read first

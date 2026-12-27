@@ -84,7 +84,8 @@ def move_on(city: Path) -> None:
     put(other, 7)
     save(other)
     git(other, "push")
-    git(city, "fetch")
+    # Detached maintenance can remove its lock during the read-only snapshot.
+    git(city, "fetch", "--no-auto-maintenance")
 
 
 def test_an_old_checkout_takes_tickets_from_the_shared_branch(city: Path) -> None:

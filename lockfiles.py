@@ -510,14 +510,14 @@ def detect_blog_posts(root: Path, limit: int = 8) -> list[dict[str, Any]]:
     )
     posts: list[dict[str, Any]] = []
     for folder in post_dirs:
-        if not folder.is_dir() or folder.is_symlink():
+        if not folder.is_dir() or folder.is_symlink() or folder.is_junction():
             continue
         try:
             entries = list(folder.iterdir())
         except OSError:
             continue
         for entry in entries:
-            if entry.is_symlink() or entry.name.startswith((".", "_")):
+            if entry.is_symlink() or entry.is_junction() or entry.name.startswith((".", "_")):
                 continue
             target = entry
             if entry.is_dir():
@@ -558,7 +558,7 @@ def detect_blog_posts(root: Path, limit: int = 8) -> list[dict[str, Any]]:
                 {
                     "title": title[:140],
                     "date": date[:32],
-                    "path": str(target.relative_to(root)),
+                    "path": target.relative_to(root).as_posix(),
                     "at": mtime,
                 }
             )

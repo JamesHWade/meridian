@@ -161,7 +161,8 @@ def _run_gh_rest(endpoint: str) -> tuple[int, Any]:
     try:
         completed = subprocess.run(
             ["gh", "api", endpoint],
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             check=False,
             timeout=15,

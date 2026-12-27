@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import socket
 import subprocess
 import threading
@@ -229,13 +230,23 @@ def tool(tmp_path, monkeypatch):
     """A stand-in for the tailscale command that records what it was asked."""
     path, log = tmp_path / "tailscale", tmp_path / "asked"
     (tmp_path / "status").write_text(json.dumps(status()), encoding="utf-8")
-    path.write_text(
-        "#!/bin/sh\n"
-        f'echo "$TAILSCALE_BE_CLI $*" >> "{log}"\n'
-        f'if [ "$1" = status ]; then cat "{tmp_path}/status"; exit; fi\n'
-        f'[ ! -e "{tmp_path}/fail" ]\n',
-        encoding="utf-8",
-    )
+    if os.name == "nt":
+        path = path.with_suffix(".cmd")
+        script = (
+            "@echo off\n"
+            f'>>"{log}" echo %TAILSCALE_BE_CLI% %*\n'
+            f'if "%1"=="status" type "{tmp_path / "status"}"\n'
+            f'if "%1"=="serve" if exist "{tmp_path / "fail"}" exit /b 1\n'
+            "exit /b 0\n"
+        )
+    else:
+        script = (
+            "#!/bin/sh\n"
+            f'echo "$TAILSCALE_BE_CLI $*" >> "{log}"\n'
+            f'if [ "$1" = status ]; then cat "{tmp_path}/status"; exit; fi\n'
+            f'[ ! -e "{tmp_path}/fail" ]\n'
+        )
+    path.write_text(script, encoding="utf-8")
     path.chmod(0o755)
     monkeypatch.setattr(tailnet, "command", lambda: str(path))
     return tmp_path
@@ -262,6 +273,7 @@ def test_sharing_explains_what_went_wrong_and_is_silent_without_tailscale(
     (tool / "status").write_text(json.dumps(status()))
     (tool / "fail").touch()
     assert tailnet.share(7842) == 1
+    assert (tool / "asked").read_text().splitlines()[-1].startswith("1 serve ")
     assert "could not share" in capfd.readouterr().out
 
     monkeypatch.setattr(tailnet, "command", lambda: None)

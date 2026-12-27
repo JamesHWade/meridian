@@ -327,7 +327,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Follow a campaign</h3><p>Open Tasks, then Campaigns, to see efforts with an order and an end. Follow one and its next step stays on the map. New tickets join only if you add them. When it ends, a pennant flies by its city.</p>
     <h3>Know where a project is going</h3><p>Each city shows whether its roadmap answers five questions: where it is going, what comes next, how you will know it worked, what can wait and which open work leads there. Meridian quotes the answers it finds. Only you can say whether the plan is compelling. Your verdict lasts ${FRESH_DAYS} days or until the headings change. Draft roadmap asks an agent to propose a direction. In Projects, Needs a roadmap lists the mapped projects still without one.</p>
     <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to an agent or update any source tracker.</p>
-    <p class="subtle">N to add a task · / or ⌘ K to search · Enter to open a result · M for the morning dispatch · B to build · Enter on the map to press the turn button · Esc to return</p>
+    <p class="subtle">N to add a task · / or ⌘/Ctrl+K to search · Enter to open a result · M for the morning dispatch · B to build · Enter on the map to press the turn button · Esc to return</p>
     ${button('close', 'Explore the map', 'gold')}`,
       'detail',
       'Field guide',
