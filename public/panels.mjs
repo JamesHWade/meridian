@@ -2,6 +2,7 @@
 // read, test, and evolve without bloating the application controller.
 
 import * as G from './game.mjs'
+import { destinations } from './destinations.mjs'
 import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
@@ -113,7 +114,7 @@ export function planPanel({ key, id, game, tasks, taskList, crest, projectName, 
   ]
 }
 
-export function regionPanel({ key, id, game, projectName }) {
+export function regionPanel({ key, id, game, projectName, previews = {} }) {
   const pin = key === 'pin'
   const regions = G.maps.length
   const totalCities = regions * 6
@@ -122,7 +123,7 @@ export function regionPanel({ key, id, game, projectName }) {
     pin ? 'Place ' + projectName(id) : 'World atlas',
     (pin
       ? '<p>Choose a city to replace. Mapped projects trade places. All work stays in the project list.</p>'
-      : '') +
+      : destinations(previews)) +
       G.maps
         .map(
           (m, n) => `<div class="regionrow">

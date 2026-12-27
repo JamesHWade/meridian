@@ -1,4 +1,5 @@
 import { icon as i, coin } from './icons.mjs'
+import { destinations } from './destinations.mjs'
 import { esc } from './dom.mjs'
 import { count } from './errands.mjs'
 import { voyage, islands } from './voyage.mjs'
@@ -112,6 +113,7 @@ export function seaControls(game, button, ib, says = '') {
   ${button('chart', i('compass', 19) + '<strong>The Veiled Sea</strong> <small>' + log.length + ' / ' + total + '</small>', 'frame chartTitle')}
   ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
  </div>
+ ${destinations({}, true)}
  <div data-key="sea-journey" class="frame journey">
   ${says}${button('ask', '<img alt="" src="art/guide.webp" draggable="false">', 'fox', '', 'Ask Tolliver how far it is')}
   <div class="course">

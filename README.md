@@ -385,6 +385,8 @@ If the same work is written down in both places, it appears twice. Close one of 
 
 ## Your portfolio
 
+**Explore** and the **World atlas** both open **Foreign Shores** (`#foreign`) and **The Athenaeum** (`#athenaeum`). These destinations leave the 18 city sites and your voyage alone.
+
 In **Settings → Projects and realms**, check which sources are connected, review suggested leagues and open the two realms even with a fresh save. A personal study needs no vault. Use **Rescan local** after changing watchports and **Rescan notes** after changing vaults. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
 
 Every checkout directly under `~/Projects` is a project, and a new game settles the first 18 on the maps. An optional `.private/portfolio.json` changes how they appear. Git ignores it, so nothing about your own projects belongs in the game's code.
