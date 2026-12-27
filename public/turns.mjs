@@ -1,5 +1,5 @@
 import { dayEnd, dayOf, HOUR, isDay, midnightDay } from './calendar.mjs'
-import { count, date, level } from './game.mjs'
+import { countOn, date, level } from './game.mjs'
 import { rules } from './rules.mjs'
 
 // A turn is one real day, and it settles itself.
@@ -64,7 +64,7 @@ export function decreeOn(game, { turn, rec, missed }, time = Date.now()) {
 }
 
 function newRecord(game, { turn, day }, details = {}) {
-  const rec = { kind: 'turn', title: date({ turn }), time: dayEnd(day), turn, day, gold: 0, tribute: 0, bonus: 0, full: false, radiant: false, plan: [], treasury: count(game, 2), owed: true, ...details }
+  const rec = { kind: 'turn', title: date({ turn }), time: dayEnd(day), turn, day, gold: 0, tribute: 0, bonus: 0, full: false, radiant: false, plan: [], owed: true, ...details }
   game.history.unshift(rec)
   return rec
 }
@@ -174,7 +174,7 @@ export function due(game, slot = slotFor(game), { lights = null, postures = null
   return {
     done,
     full,
-    gold: full ? rules.fullPlan + (slot.rec?.treasury ?? count(game, 2)) * rules.treasury + wager : 0,
+    gold: full ? rules.fullPlan + countOn(game, 2, slot.day) * rules.treasury + wager : 0,
     tribute: tribute(game, lights, postures, slot),
   }
 }

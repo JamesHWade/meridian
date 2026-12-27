@@ -420,6 +420,19 @@ export function works(game) {
   }
   return [...sites.values()]
 }
+// How many of a type stood when a day ended. The dates of the ground and of the
+// tasks decide, so it doesn't matter when either was imported.
+export function countOn(game, type, day) {
+  let total = count(game, type)
+  let wins = 0
+  for (const e of game.history) {
+    if (e.kind !== 'complete' && !(siteRecord(e) && e.wonder % 3 === type)) continue
+    const then = dayFor(game, e) <= day
+    if (e.kind === 'complete') wins += then
+    else total += (then && wins >= COURSES) - (e.rank <= rank(game, e.wonder))
+  }
+  return total
+}
 export const siteIn = (game, region) =>
   works(game).find((s) => Math.floor(s.wonder / wonders.length) === region)
 

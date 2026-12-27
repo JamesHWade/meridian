@@ -402,17 +402,72 @@ test('a checkout that can’t be read never lights a past day by itself', () => 
   }
 })
 
+const full = rules.fullPlan
+const TREASURY = 2
+// Plan three tasks and break ground, before any of them are finished.
+const planned = (r) => {
+  for (const n of [1, 2, 3]) assert.ok(G.plan(r.game, r.task('tidepool', n)))
+}
+const ground = (r) => {
+  r.game.gold += 1000
+  assert.ok(G.build(r.game, TREASURY))
+}
+
 test('a Treasury built later adds nothing to an old full plan', () => {
   go(9)
   const r = realm()
-  for (const n of [1, 2, 3]) assert.ok(G.plan(r.game, r.task('tidepool', n)))
+  planned(r)
   for (const n of [1, 2, 3]) assert.ok(G.complete(r.game, r.task('tidepool', n)))
   go(10, 9)
-  const [monday] = r.open()
-  assert.equal(monday.bonus, rules.fullPlan)
-  r.game.built.push(2)
-  assert.equal(G.count(r.game, 2), 1)
+  assert.equal(r.open()[0].bonus, full)
+  ground(r)
+  for (const n of [1, 2, 3]) assert.ok(G.complete(r.game, r.task('moth', n)))
+  assert.equal(G.settle(r.game).length, 1)
+  assert.equal(G.count(r.game, TREASURY), 1)
   r.land('moth', 9, at(9, 18))
   assert.equal(r.open()[0].bonus, 0)
-  assert.equal(r.records()[0].bonus, rules.fullPlan)
+  assert.equal(r.records()[0].bonus, full)
+})
+
+test('a Treasury counts for the day that raised it, however the news arrives', () => {
+  const bonus = (arrive) => {
+    go(9, 9)
+    const r = realm()
+    planned(r)
+    ground(r)
+    go(10, 9)
+    arrive(r)
+    G.settle(r.game)
+    r.open()
+    return r.records()[0].bonus
+  }
+  const monday = (r, n) => r.land('tidepool', n, at(9, 10 + n))
+  const tuesday = (r) => r.land('moth', 1, at(10, 8))
+  const all = full + rules.treasury
+  assert.equal(bonus((r) => { [1, 2, 3].forEach((n) => monday(r, n)); G.settle(r.game); tuesday(r) }), all, 'one day at a time')
+  assert.equal(bonus((r) => { [1, 2, 3].forEach((n) => monday(r, n)); tuesday(r) }), all, 'both days at once')
+  assert.equal(bonus((r) => { monday(r, 1); monday(r, 2); tuesday(r); r.open(); monday(r, 3) }), all, 'the last of it late')
+  assert.equal(bonus((r) => { monday(r, 1); monday(r, 2); tuesday(r); G.settle(r.game) }), 0, 'Tuesday’s work is not Monday’s')
+})
+
+test('a day counts each rank a Treasury had by then', () => {
+  go(9)
+  const r = realm()
+  ground(r)
+  for (const n of [1, 2, 3]) assert.ok(G.complete(r.game, r.task('tidepool', n)))
+  assert.equal(G.countOn(r.game, TREASURY, '2026-03-09'), 1, 'a finished site counts before it joins the realm')
+  G.settle(r.game)
+  assert.equal(G.countOn(r.game, TREASURY, '2026-03-09'), 1)
+  assert.equal(G.countOn(r.game, TREASURY, '2026-03-08'), 0)
+  go(10, 9)
+  r.open()
+  // A new age lets it rise again.
+  r.game.history.unshift({ kind: 'ground', title: '', time: Date.now(), day: '2026-03-10', wonder: TREASURY, rank: 2, gold: 0 })
+  for (const n of [1, 2, 3]) assert.ok(G.complete(r.game, r.task('moth', n)))
+  G.settle(r.game)
+  assert.equal(G.count(r.game, TREASURY), 2)
+  assert.deepEqual(['2026-03-09', '2026-03-10'].map((day) => G.countOn(r.game, TREASURY, day)), [1, 2])
+  // Wonders from before ground was broken have always stood.
+  r.game.built.push(TREASURY + 3)
+  assert.equal(G.countOn(r.game, TREASURY, '2026-03-09'), 2)
 })
