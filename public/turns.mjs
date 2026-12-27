@@ -64,7 +64,7 @@ export function decreeOn(game, { turn, rec, missed }, time = Date.now()) {
 }
 
 function newRecord(game, { turn, day }, details = {}) {
-  const rec = { kind: 'turn', title: date({ turn }), time: dayEnd(day), turn, day, gold: 0, tribute: 0, bonus: 0, full: false, radiant: false, plan: [], owed: true, ...details }
+  const rec = { kind: 'turn', title: date({ turn }), time: dayEnd(day), turn, day, gold: 0, tribute: 0, bonus: 0, full: false, radiant: false, plan: [], treasury: count(game, 2), owed: true, ...details }
   game.history.unshift(rec)
   return rec
 }
@@ -115,32 +115,47 @@ export function strike(game, slot, e) {
   if (slot.rec) game.plan = game.plan.filter((id) => !finishes(e, id))
 }
 
+// How the mapped cities stood. A settled day keeps what it was settled with, so
+// a raid that ends or a city that joins the map later can't pay it again. Only
+// late work changes that, by lighting its own city.
+function standingAt(game, slot, lights, postures) {
+  if (slot.rec?.stood) {
+    // Pulling other people's commits is not a visit.
+    const visited = new Set(winsOf(game, slot).filter((e) => e.errand !== 'behind').map((e) => e.project))
+    return Object.entries(slot.rec.stood).map(([id, [stage, posture]]) => ({
+      id,
+      stage: visited.has(id) && stage !== 'resting' ? 'lit' : stage,
+      posture,
+    }))
+  }
+  const cozy = game.peril === 'cozy'
+  return game.pins
+    .flat()
+    .filter((id) => id && lights?.has(id))
+    .map((id) => ({ id, stage: lights.get(id).stage, posture: cozy ? 'calm' : postures?.get(id)?.state || 'calm' }))
+}
+
 // Lit cities send tribute when a day ends. Mist stops the caravans but takes
 // nothing away. In standard peril mode, a besieged or raided city also halts
 // tribute until defended, and a strained city sends half. A day with nothing
 // finished in it has nothing to celebrate.
 export function tribute(game, lights, postures = null, slot = slotFor(game)) {
-  const cozy = game.peril === 'cozy'
   const past = slot.rec && !slot.before
-  const cities = game.pins
-    .flat()
-    .filter((id) => id && lights?.has(id))
-    .map((id) => {
-      const { stage } = lights.get(id)
-      const posture = cozy ? 'calm' : postures?.get(id)?.state || 'calm'
-      const height = level(game, id, past ? (e) => dayFor(game, e) <= slot.day : undefined)
-      const full = rules.tributeBase + Math.min(rules.tributeMost, height)
-      let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
-      if (posture === 'besieged' || posture === 'raided') gold = 0
-      else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
-      return { id, stage, posture, gold }
-    })
+  const wins = winsOf(game, slot)
+  const cities = standingAt(game, slot, lights, postures).map(({ id, stage, posture }) => {
+    const height = level(game, id, past ? (e) => dayFor(game, e) <= slot.day : undefined)
+    const full = rules.tributeBase + Math.min(rules.tributeMost, height)
+    let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
+    if (posture === 'besieged' || posture === 'raided') gold = 0
+    else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
+    return { id, stage, posture, gold }
+  })
   const awake = cities.filter((c) => c.stage !== 'resting')
   const radiant =
     awake.length >= 6 &&
     awake.every((c) => c.stage === 'lit' && c.posture !== 'besieged' && c.posture !== 'raided')
   const sum = cities.reduce((total, c) => total + c.gold, 0)
-  const worked = winsOf(game, slot).length > 0
+  const worked = wins.length > 0
   // Turns could once end several times a day. That tribute counts too.
   const came = game.history
     .filter((e) => e.kind === 'turn' && e !== slot.rec && e.tribute && dayFor(game, e) === slot.day)
@@ -159,7 +174,7 @@ export function due(game, slot = slotFor(game), { lights = null, postures = null
   return {
     done,
     full,
-    gold: full ? rules.fullPlan + count(game, 2) * rules.treasury + wager : 0,
+    gold: full ? rules.fullPlan + (slot.rec?.treasury ?? count(game, 2)) * rules.treasury + wager : 0,
     tribute: tribute(game, lights, postures, slot),
   }
 }
@@ -170,7 +185,7 @@ export function settleDays(game, standing) {
   const paid = []
   const owed = game.history.filter((e) => isRecord(e) && e.owed).sort((a, b) => (a.day < b.day ? -1 : 1))
   for (const rec of owed) {
-    const seen = standing(rec.day)
+    const seen = rec.stood ? {} : standing(rec.day)
     const { done, full, gold, tribute: sent } = due(game, { turn: rec.turn, day: rec.day, rec }, seen || {})
     // Nothing already paid is ever taken back.
     const bonus = Math.max(0, gold - rec.bonus)
@@ -184,8 +199,9 @@ export function settleDays(game, standing) {
     game.gold += bonus + caravans
     if (!late) rec.gold += bonus + caravans
     else if (bonus + caravans)
-      game.history.unshift({ kind: 'late', title: 'Late news settled', time: Date.now(), turn: rec.turn, day: rec.day, gold: bonus + caravans })
+      game.history.unshift({ kind: 'late', title: 'Late news settled', time: Date.now(), turn: rec.turn, day: rec.day, gold: bonus + caravans, tribute: caravans })
     if (seen) {
+      rec.stood ||= Object.fromEntries(sent.cities.map((c) => [c.id, [c.stage, c.posture]]))
       delete rec.owed
       rec.settled = true
     }

@@ -137,6 +137,8 @@ test('late news joins its own day, pays that day’s rates and settles the diffe
   assert.equal(r.game.gold, gold + e.gold + rules.fullPlan)
   assert.deepEqual([r.game.turn, r.game.day], [2, '2026-03-10'], 'today carries on')
   assert.equal(r.records()[0].full, true)
+  const receipt = r.game.history.find((x) => x.kind === 'late')
+  assert.deepEqual([receipt.gold, receipt.tribute], [rules.fullPlan, 0], 'the receipt says how much was tribute')
   assert.deepEqual(r.open(), [])
   assert.equal(r.game.gold, 25 + r.earned())
 })
@@ -328,4 +330,58 @@ test('two weeks pay the same however often the game is opened', () => {
     return [r.game.gold, r.game.turn, r.records().map((e) => [e.day, e.gold])]
   }
   assert.deepEqual(play(true), play(false))
+})
+
+test('late work never pays a settled day by later conditions', () => {
+  go(9)
+  const r = realm(['tidepool', 'moth', 'kite'])
+  r.game.pins[0] = ['tidepool', 'moth', null, null, null, null]
+  assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+  assert.ok(G.complete(r.game, r.task('moth', 1)))
+  go(10, 9)
+  const raid = new Map([['moth', { state: 'raided' }]])
+  const [monday] = r.open({ posture: raid })
+  assert.deepEqual(monday.cities.map((c) => [c.id, c.gold > 0]), [['tidepool', true], ['moth', false]])
+  const { tribute } = monday.rec
+  // The raid ends, Kite joins the map and the player chooses a cozier game.
+  r.game.pins[0][2] = 'kite'
+  r.game.peril = 'cozy'
+  noteStanding(r.game, new Map(), new Map())
+  r.land('tidepool', 9, at(9, 18))
+  reload(r)
+  const gold = r.game.gold
+  assert.equal(r.open()[0].caravans, 0)
+  assert.equal(r.game.gold, gold)
+  assert.equal(r.records()[0].tribute, tribute)
+})
+
+test('late work can still light its own city on a settled day', () => {
+  go(9)
+  const r = realm()
+  r.game.rhythms = { tidepool: 'weekly', moth: 'weekly' }
+  for (const p of r.inventory.projects) p.founded = at(1, 12, 0, 1)
+  assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+  go(10, 9)
+  const [monday] = r.open()
+  assert.deepEqual(monday.cities.map((c) => c.stage), ['lit', 'misted'])
+  r.land('moth', 9, at(9, 18))
+  const [again] = r.open()
+  assert.deepEqual(again.cities.map((c) => c.stage), ['lit', 'lit'])
+  assert.equal(again.caravans, again.cities[1].gold)
+  assert.ok(again.caravans > 0)
+})
+
+test('a Treasury built later adds nothing to an old full plan', () => {
+  go(9)
+  const r = realm()
+  for (const n of [1, 2, 3]) assert.ok(G.plan(r.game, r.task('tidepool', n)))
+  for (const n of [1, 2, 3]) assert.ok(G.complete(r.game, r.task('tidepool', n)))
+  go(10, 9)
+  const [monday] = r.open()
+  assert.equal(monday.bonus, rules.fullPlan)
+  r.game.built.push(2)
+  assert.equal(G.count(r.game, 2), 1)
+  r.land('moth', 9, at(9, 18))
+  assert.equal(r.open()[0].bonus, 0)
+  assert.equal(r.records()[0].bonus, rules.fullPlan)
 })
