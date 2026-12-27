@@ -5,6 +5,7 @@
 
 import * as G from './game.mjs'
 import { decree } from './decrees.mjs'
+import { rules } from './rules.mjs'
 
 const STAR_TIERS = [10, 50, 100, 250, 500, 1000]
 const DOWNLOAD_TIERS = [100, 1000, 10000, 100000]
@@ -146,7 +147,7 @@ export function realmStanding(projects, survey, signals, game, lights = null) {
 function award(game, key, title, gold, details, now) {
   const milestones = (game.milestones ||= {})
   if (milestones[key]) return null
-  const gatesBonus = decree(game)?.id === 'gates' ? 10 : 0
+  const gatesBonus = decree(game)?.id === 'gates' ? rules.gates : 0
   const total = gold + gatesBonus
   milestones[key] = now
   game.gold += total
@@ -342,7 +343,7 @@ export function logDispatch(game, { title, url = '', channel = 'blog', project =
     (e) => e.kind === 'dispatch' && G.dayOf(e.time) === day && e.gold > 0,
   )
   const baseGold = paidToday ? 0 : 10
-  const gatesBonus = !paidToday && decree(game)?.id === 'gates' ? 10 : 0
+  const gatesBonus = !paidToday && decree(game)?.id === 'gates' ? rules.gates : 0
   const gold = baseGold + gatesBonus
   const entry = {
     id: 'dispatch:' + now + ':' + Math.random().toString(36).slice(2, 7),

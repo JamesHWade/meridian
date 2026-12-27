@@ -3,6 +3,7 @@
 
 import * as G from './game.mjs'
 import { decree } from './decrees.mjs'
+import { rules } from './rules.mjs'
 
 export const EMBASSY_TIERS = [
   { tier: 0, min: 0, name: 'Unvisited Shore', next: 1 },
@@ -110,7 +111,7 @@ export function applyTreaties(game, projects, lights, now = Date.now()) {
   const milestones = (game.milestones ||= {})
   const seals = (game.portSeals ||= [])
   const earned = []
-  const gatesBonus = decree(game)?.id === 'gates' ? 10 : 0
+  const gatesBonus = decree(game)?.id === 'gates' ? rules.gates : 0
 
   const projectByRepo = new Map()
   for (const p of projects.values()) {
