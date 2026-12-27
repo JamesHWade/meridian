@@ -1,4 +1,5 @@
 import { icon as i, coin } from './icons.mjs'
+import { portSeal } from './realm-map.mjs'
 import { destinations } from './destinations.mjs'
 import { esc } from './dom.mjs'
 import { count } from './errands.mjs'
@@ -156,7 +157,7 @@ export function chartPanel(game, button) {
     <div class="keepsakeGrid">${seals
       .map(
         (s) =>
-          `<span class="keepsakeChip earned" title="Treaty ratified at ${esc(s.name)}${s.repo ? ' (' + esc(s.repo) + ')' : ''}">${i('globe', 15)}<span>${esc(s.name)}</span></span>`,
+          `<span class="keepsakeChip earned" title="Treaty ratified at ${esc(s.name)}${s.repo ? ' (' + esc(s.repo) + ')' : ''}">${portSeal()}<span>${esc(s.name)}</span></span>`,
       )
       .join('')}</div>
   </div>`

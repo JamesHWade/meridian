@@ -173,3 +173,45 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
   const [, goldenBuild] = P.buildPanel({ game })
   assert.ok(goldenBuild.includes('art/golden-age.webp'))
 })
+
+test('realm maps and badges use every tier, watchport and seal at their painted sizes', async () => {
+  const { realms } = await import('./public/world.mjs')
+  const { realmMap, siteBadge, portSeal } = await import('./public/realm-map.mjs')
+  const { ESTATE_STAGES } = await import('./public/athenaeum.mjs')
+  const { EMBASSY_TIERS } = await import('./public/foreign.mjs')
+  const { chartPanel } = await import('./public/sea.mjs')
+  const game = G.initial({ projects: [], tasks: [] })
+  game.portSeals.push({ name: 'Reef' })
+  const chart = chartPanel(game, button)
+  assert.ok(chart.includes(portSeal()))
+  const dir = path.join(artDir, 'realms')
+  let html = chart
+  for (const [key, stages] of [['foreign', EMBASSY_TIERS], ['athenaeum', ESTATE_STAGES]]) {
+    const realm = realms[key]
+    const entries = stages.map(({ name, tier }) => ({ name: '<port>', stage: name, tier }))
+    const map = realmMap(key, [...entries, ...entries])
+    assert.equal(map.match(/data-act="realm-site"/g).length, stages.length)
+    assert.ok(map.includes('&lt;port&gt;') && !map.includes('<port>'))
+    assert.ok(realmMap(key, []).includes(realm.art + '.webp'))
+    entries.forEach((site, n) => {
+      const file = realm.stages[n] + '.webp'
+      assert.ok(siteBadge(key, site, n).includes(file))
+      assert.ok(map.includes(file))
+    })
+    html += map
+  }
+  html += realmMap('foreign', [{ name: 'Reef', stage: 'Camp', tier: 1, watchport: true }])
+  const used = new Set([...html.matchAll(/art\/realms\/([\w-]+\.webp)/g)].map((m) => m[1]))
+  assert.deepEqual([...used].sort(), fs.readdirSync(dir).filter((f) => f.endsWith('.webp')).sort())
+  assert.equal(used.size, 14)
+  for (const file of used) {
+    const data = fs.readFileSync(path.join(dir, file))
+    const painting = ['foreign.webp', 'athenaeum.webp'].includes(file)
+    assert.equal(data.toString('ascii', 8, 16), painting ? 'WEBPVP8 ' : 'WEBPVP8X')
+    if (painting) assert.deepEqual([data.readUInt16LE(26), data.readUInt16LE(28)], [1672, 941])
+    else {
+      assert.ok(data[20] & 16, file + ' needs transparency')
+      assert.deepEqual([data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1], [192, 192])
+    }
+  }
+})

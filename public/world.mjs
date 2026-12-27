@@ -67,6 +67,25 @@ export function validateWorld(data) {
       }
     }
   }
+  const asset = (s) => typeof s === 'string' && /^[a-z][a-z0-9-]*$/.test(s)
+  for (const key of ['foreign', 'athenaeum']) {
+    const realm = data.realms?.[key]
+    if (!asset(realm?.art) || !Array.isArray(realm.stages) || realm.stages.length !== 5 ||
+        !realm.stages.every(asset) || new Set(realm.stages).size !== 5 ||
+        (key === 'foreign' && (!asset(realm.watchport) || !asset(realm.seal))))
+      errors.push(`Realm ${key} needs a painting and safe, distinct stage art.`)
+    if (!Array.isArray(realm?.sites) || realm.sites.length !== 5 || !realm.sites.every(point) ||
+        new Set(realm.sites.map(String)).size !== 5)
+      errors.push(`Realm ${key} has invalid marker coordinates.`)
+    const sky = realm?.atmosphere
+    for (const [kind, size] of [['water', 4], ['sparkles', 2]]) {
+      const zones = sky?.[kind]
+      if (!Array.isArray(zones) || !zones.length || !zones.every((z) =>
+        Array.isArray(z) && z.length === size && z.every(unit) &&
+        (size === 2 || (z[2] > 0 && z[3] > 0 && z[0] + z[2] <= 1 && z[1] + z[3] <= 1))))
+        errors.push(`Realm ${key} has invalid atmosphere ${kind}.`)
+    }
+  }
   const islands = data.sea?.islands
   if (!Array.isArray(islands) || islands.length < 2) {
     errors.push('World manifest must define sea.islands.')
@@ -103,6 +122,7 @@ export function compileWorld(data) {
   const seasonNames = data.seasons.map((s) => s.name)
   const seasonPalettes = data.seasons.map(({ mote, glint }) => ({ mote, glint }))
   const atmosphereFor = (index) => {
+    if (Object.hasOwn(data.realms, index)) return data.realms[index].atmosphere
     if (index === 'sea' || index >= maps.length) return data.sea.atmosphere
     return maps[Math.max(0, Math.trunc(Number(index) || 0))]?.atmosphere || maps[0].atmosphere
   }
@@ -129,6 +149,7 @@ export function compileWorld(data) {
           )
         : {},
     anthem: data.anthem || {},
+    realms: data.realms,
     sea: data.sea,
     islands: data.sea.islands,
     fare: data.sea.fare,
@@ -148,6 +169,7 @@ export const {
   festivals,
   musicTracks,
   anthem,
+  realms,
   sea,
   islands,
   fare,

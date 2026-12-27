@@ -1,5 +1,6 @@
 import { button, esc } from './dom.mjs'
 import { count } from './errands.mjs'
+import { landscape } from './realm-map.mjs'
 import { icon } from './icons.mjs'
 
 export const realmTitles = { foreign: 'Foreign Shores', athenaeum: 'The Athenaeum' }
@@ -36,7 +37,7 @@ export function realmPreviews(ports, estates, feed, tasks) {
 
 export function destinations(previews, compact = false) {
   return `<div class="${compact ? 'seaRealms' : 'atlasRealms'}" data-key="destinations">${Object.entries(realmTitles)
-    .map(([key, title]) => button(key, icon(key === 'foreign' ? 'globe' : 'book', 18) +
+    .map(([key, title]) => button(key, (compact ? icon(key === 'foreign' ? 'globe' : 'book', 18) : landscape(key)) +
       `<span>${title}${compact ? '' : `<small>${esc(previews[key])}</small>`}</span>`,
       compact ? 'frame' : 'secondary'))
     .join('')}</div>`
