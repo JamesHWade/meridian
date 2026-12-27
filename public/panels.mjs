@@ -2,6 +2,7 @@
 // read, test, and evolve without bloating the application controller.
 
 import * as G from './game.mjs'
+import { canUndoLayout } from './layout.mjs'
 import { destinations } from './destinations.mjs'
 import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
@@ -123,7 +124,8 @@ export function regionPanel({ key, id, game, projectName, previews = {} }) {
     pin ? 'Place ' + projectName(id) : 'World atlas',
     (pin
       ? '<p>Choose a city to replace. Mapped projects trade places. All work stays in the project list.</p>'
-      : destinations(previews)) +
+      : row(button('layout', i('map', 16) + 'Suggest layout', 'gold'),
+          canUndoLayout(game) ? button('layout-undo', 'Undo layout', 'secondary') : '') + destinations(previews)) +
       G.maps
         .map(
           (m, n) => `<div class="regionrow">
