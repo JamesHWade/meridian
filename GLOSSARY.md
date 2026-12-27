@@ -1,0 +1,49 @@
+# Meridian
+
+The words players and contributors share when they talk about Meridian, a strategy game played with a real portfolio of projects.
+
+## Language
+
+**Turn**:
+One real day of play. It settles itself when the day is over, whether or not the player closes it.
+_Avoid_: Working session, round
+
+**Session**:
+One agent's conversation about a piece of work.
+_Avoid_: Turn, working session
+
+**Batch**:
+Pull requests in one project that merged together. It is the unit the player judges.
+_Avoid_: Bundle, stack, delivery
+
+**Verdict**:
+The player's own judgment of a **Batch** or a roadmap. It outranks what the checks say.
+_Avoid_: Review, approval, rating
+
+**Calling**:
+What a city is known for, taken from the kind of work done there.
+_Avoid_: Specialty, class, type
+
+**Close**:
+The optional evening step that ends the player's part of a **Turn**. Work that lands later still belongs to that **Turn**.
+_Avoid_: End turn, lock
+
+**Light accept**:
+What a **Batch** receives when its day settles without a **Verdict**. A merge alone earns this.
+_Avoid_: Auto-approve, skipped
+
+**Held up**:
+Said of a judged **Batch** that no later work had to repair by the third morning.
+_Avoid_: Passed, verified
+
+**Daily agent**:
+The read-only agent the player allows to run once a day. It names each **Batch**'s kind of work and links repairs to the **Batch** they fixed.
+_Avoid_: Classifier, background job
+
+**Follow-up**:
+A task drafted from a **Verdict** that found a problem in merged work.
+_Avoid_: Send back, reopen
+
+**Morning report**:
+What the player sees first in a new **Turn**: what landed, what settled overnight and which **Verdicts** **held up**.
+_Avoid_: Homecoming, digest
