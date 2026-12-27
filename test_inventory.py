@@ -847,3 +847,39 @@ def test_scan_marks_dynamic_python_dependencies_unread(tmp_path: Path) -> None:
     (py_app / "requirements.txt").write_text("py-core==1.0.0\n", encoding="utf-8")
     result = scan(tmp_path)
     assert "py-app" in result["supplyUnread"]
+
+
+def test_scan_preserves_pinned_poetry_and_cargo_sources(tmp_path: Path) -> None:
+    py_core = _git_project(tmp_path, "py-core")
+    (py_core / "pyproject.toml").write_text(
+        '[project]\nname = "py-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    py_app = _git_project(tmp_path, "py-app")
+    (py_app / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "py-app"\nversion = "0.1.0"\n\n'
+        '[tool.poetry.dependencies]\n'
+        'python = "^3.12"\n'
+        'py-core = { git = "https://github.com/player/py-core.git", tag = "v1.0.0" }\n',
+        encoding="utf-8",
+    )
+    rs_core = _git_project(tmp_path, "rs-core")
+    (rs_core / "Cargo.toml").write_text(
+        '[package]\nname = "rs-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    rs_app = _git_project(tmp_path, "rs-app")
+    (rs_app / "Cargo.toml").write_text(
+        '[package]\nname = "rs-app"\nversion = "0.1.0"\n\n'
+        '[dependencies]\n'
+        'rs-core = { git = "https://github.com/player/rs-core.git", tag = "v1.0.0" }\n',
+        encoding="utf-8",
+    )
+    result = scan(tmp_path)
+    by_pair = {(e["from"], e["to"]): e for e in result["supplyLines"]}
+    assert by_pair["py-core", "py-app"]["declaredSpecs"] == [
+        "git:https://github.com/player/py-core.git#v1.0.0"
+    ]
+    assert by_pair["py-core", "py-app"]["declaredVersion"] == ""
+    assert by_pair["rs-core", "rs-app"]["declaredSpecs"] == [
+        "git:https://github.com/player/rs-core.git#v1.0.0"
+    ]
+    assert by_pair["rs-core", "rs-app"]["declaredVersion"] == ""

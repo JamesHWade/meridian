@@ -590,6 +590,56 @@ _CLAUSE_VER_RE = re.compile(
     r"(\d+(?:\.\d+){0,3}(?:(?:-[A-Za-z0-9.-]+)|(?:\.?(?:a|alpha|b|beta|rc|pre|dev|post)\d*))?(?:\+[A-Za-z0-9.-]+)?)",
     re.IGNORECASE,
 )
+_NON_VERSION_SPEC_RE = re.compile(
+    r"^(?:@|(?:git\+?|github|gitlab|bitbucket|https?|ssh|url|archive|cargo-workspace|remote|source|catalog|file|link|path):)",
+    re.IGNORECASE,
+)
+_ARCHIVE_SUFFIXES = (".whl", ".tar.gz", ".tgz", ".zip", ".crate")
+
+
+def _table_dep_specs(val: Any) -> list[str]:
+    """Extract one or more constraint/source specs from a TOML dependency value."""
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        out: list[str] = []
+        for item in val:
+            out.extend(_table_dep_specs(item))
+        return out or ["source:list"]
+    if isinstance(val, dict):
+        out = []
+        ver = val.get("version")
+        if isinstance(ver, str) and ver.strip():
+            out.append(ver.strip())
+        git_url = val.get("git")
+        if isinstance(git_url, str) and git_url.strip():
+            ref = next(
+                (
+                    str(val[k]).strip()
+                    for k in ("tag", "rev", "branch")
+                    if isinstance(val.get(k), str) and str(val[k]).strip()
+                ),
+                "",
+            )
+            out.append(f"git:{git_url.strip()}" + (f"#{ref}" if ref else ""))
+        direct_url = val.get("url")
+        if isinstance(direct_url, str) and direct_url.strip():
+            out.append(f"url:{direct_url.strip()}")
+        file_ref = val.get("file")
+        if isinstance(file_ref, str) and file_ref.strip():
+            out.append(f"archive:{file_ref.strip()}")
+        if not out:
+            path_ref = val.get("path")
+            if isinstance(path_ref, str) and path_ref.strip():
+                p = path_ref.strip()
+                prefix = "archive" if p.lower().endswith(_ARCHIVE_SUFFIXES) else "path"
+                out.append(f"{prefix}:{p}")
+            elif val.get("workspace") is True:
+                out.append("cargo-workspace:true")
+            elif val:
+                out.append("source:table")
+        return out
+    return ["source:unknown"] if val is not None else []
 
 
 def _unwrap_spec(spec: str) -> str:
@@ -617,7 +667,7 @@ def _extract_version_hint(spec: str) -> str:
     The raw ``spec`` is always preserved for full constraint evaluation.
     """
     raw = _unwrap_spec(spec)
-    if not raw:
+    if not raw or _NON_VERSION_SPEC_RE.match(raw):
         return ""
     normalized = re.sub(r"(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+", r"\1", raw)
     candidates: list[tuple[tuple[int, ...], int, str]] = []
@@ -733,7 +783,8 @@ def detect_manifest_dependencies_checked(
                     continue
                 slug = match.group(1).lower().removesuffix(".git")
                 pkg = slug.split("/")[-1]
-                add("CRAN", pkg, "", "DESCRIPTION", repo=slug)
+                remote_spec = f"remote:{cleaned}" if ("@" in cleaned or "#" in cleaned) else ""
+                add("CRAN", pkg, remote_spec, "DESCRIPTION", repo=slug)
 
     # Python pyproject.toml
     data, bad = _read_manifest(root / "pyproject.toml", "toml")
@@ -785,14 +836,8 @@ def detect_manifest_dependencies_checked(
             for pkg, val in table.items():
                 if not isinstance(pkg, str) or pkg.lower() == "python":
                     continue
-                spec = (
-                    val
-                    if isinstance(val, str)
-                    else str(val.get("version") or "")
-                    if isinstance(val, dict)
-                    else ""
-                )
-                add("PyPI", pkg, spec, "pyproject.toml")
+                for spec in _table_dep_specs(val) or [""]:
+                    add("PyPI", pkg, spec, "pyproject.toml")
 
     # JavaScript / TypeScript package.json
     data, bad = _read_manifest(root / "package.json", "json")
@@ -857,14 +902,8 @@ def detect_manifest_dependencies_checked(
                     and val["package"].strip()
                     else pkg
                 )
-                spec = (
-                    val
-                    if isinstance(val, str)
-                    else str(val.get("version") or "")
-                    if isinstance(val, dict)
-                    else ""
-                )
-                add("crates.io", real_pkg, spec, "Cargo.toml")
+                for spec in _table_dep_specs(val) or [""]:
+                    add("crates.io", real_pkg, spec, "Cargo.toml")
 
     if len(found) > MAX_DEPS_PER_REPO:
         unread = True
