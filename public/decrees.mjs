@@ -76,7 +76,8 @@ export function decreeBonus(game, t, wins) {
   if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : rules.tour
   if (id === 'focus') {
     const repeats = wins.length - new Set(wins.map((e) => e.project)).size
-    return repeats * rules.focus < rules.focusMost && wins.some((e) => e.project === t.project) ? rules.focus : 0
+    const left = Math.max(0, rules.focusMost - repeats * rules.focus)
+    return wins.some((e) => e.project === t.project) ? Math.min(rules.focus, left) : 0
   }
   return 0
 }

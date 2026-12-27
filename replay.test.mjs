@@ -58,6 +58,25 @@ test('proposed numbers change only the replay', () => {
   assert.deepEqual(rules, usual)
 })
 
+test('a milestone recorded under Open the Gates isn’t paid its bonus twice', () => {
+  const usual = replay(sample())
+  const save = sample()
+  const noon = +new Date(2026, 2, 10, 12)
+  save.history.find((e) => e.kind === 'renown').gold += rules.gates
+  save.history.unshift({ kind: 'dispatch', title: 'dispatch', time: noon, turn: 1, gold: 10 + rules.gates, project: 'moth' })
+  const tuesday = on(replay(save), '2026-03-10')
+  assert.equal(tuesday.was.milestones, 40, 'the record is shown as it was')
+  assert.equal(tuesday.paid.milestones, on(usual, '2026-03-10').paid.milestones + 10)
+  assert.equal(tuesday.decrees.gates, 20)
+})
+
+test('One Great Work never pays past its limit', () => {
+  const most = (proposed) => Math.max(...replay(sample(), { proposed }).days.map((d) => d.decrees.focus))
+  assert.equal(most({ focus: 15 }), 40)
+  assert.equal(most({ focus: 15, focusMost: 50 }), 50)
+  assert.equal(most({ focusMost: 0 }), 0)
+})
+
 test('leaving plans out silences the Wager and the planned bonus', () => {
   const result = replay(sample(), { planned: false })
   assert.equal(result.best.wager, 0)

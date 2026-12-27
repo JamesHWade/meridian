@@ -3,6 +3,7 @@
 
 import * as G from './game.mjs'
 import { decree } from './decrees.mjs'
+import { milestonePay } from './renown.mjs'
 import { rules } from './rules.mjs'
 
 export const EMBASSY_TIERS = [
@@ -131,7 +132,7 @@ export function applyTreaties(game, projects, lights, now = Date.now()) {
     const repoKey = repoLow ? `treaty:repo:${repoLow}` : ''
     if (milestones[key] || (repoKey && milestones[repoKey])) continue
     const name = p?.name || projectId
-    const gold = 20 + gatesBonus
+    const gold = milestonePay(key) + gatesBonus
     milestones[key] = now
     if (repoKey) milestones[repoKey] = now
     game.gold += gold

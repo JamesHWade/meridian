@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
 import { decrees } from './public/decrees.mjs'
 import { kinds } from './public/errands.mjs'
+import { DISPATCH_PAY, milestonePay } from './public/renown.mjs'
 import { rules } from './public/rules.mjs'
 import { lights } from './public/upkeep.mjs'
 import { sample } from './replay-sample.mjs'
@@ -55,6 +56,11 @@ function taskOf(e, n) {
   }
 }
 
+// A milestone's receipt includes any bonus from the decree of the day, so go
+// back to what it pays without one.
+const newsPay = (e) =>
+  Math.min(e.gold, e.kind === 'dispatch' ? DISPATCH_PAY : e.milestone ? milestonePay(e.milestone) : e.gold)
+
 // What the Chronicle says each day really paid and cost.
 const sources = {
   complete: (e) => (e.origin === 'errand' ? 'errands' : 'tasks'),
@@ -93,7 +99,7 @@ function playDay(before, work, news, id, { planned, now, projects }) {
     const { kind, time, project, origin, errand } = work[n]
     game.history.unshift({ kind, time, project, origin, errand, task: t.id, turn: game.turn })
   })
-  for (const e of news) paid.milestones += e.gold
+  for (const e of news) paid.milestones += newsPay(e)
   if (id === 'gates') extra += news.length * rules.gates
   if (game.plan.length === 3) {
     paid.plan += rules.fullPlan
