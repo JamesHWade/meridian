@@ -257,10 +257,14 @@ class MeridianServer(ThreadingHTTPServer):
             ],
         )
         self.surveyor = survey.Surveyor(self.state.root)
-        self.sessions = sessions.Sessions(self.state.root)
+        self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
+
+    def server_close(self):
+        self.sessions.local.close()
+        super().server_close()
 
 
 class MeridianRequestHandler(BaseHTTPRequestHandler):
@@ -613,7 +617,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
         except Exception as exc:
             message = {
-                "/api/sessions": "Could not contact T3 Code.",
+                "/api/sessions": "Could not contact the agent.",
                 "/api/review": "Could not read this change.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)

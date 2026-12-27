@@ -14,12 +14,15 @@ from pathlib import Path
 from uuid import UUID
 
 if __package__:
-    from . import skills
+    from . import agent_commands, skills
+    from .local_agents import LocalAgents
     from .starts import Starts
     from .t3_cli import T3CLI, T3Error, fingerprint
     from .t3_projects import checkout, default_provider, linked_projects
 else:
+    import agent_commands
     import skills
+    from local_agents import LocalAgents
     from starts import Starts
     from t3_cli import T3CLI, T3Error, fingerprint
     from t3_projects import checkout, default_provider, linked_projects
@@ -263,9 +266,11 @@ def _agents(home: Path) -> dict[str, dict]:
     return dict(
         sorted(
             agents.items(),
-            key=lambda agent: order.index(agent[1]["driver"])
-            if agent[1]["driver"] in order
-            else len(order),
+            key=lambda agent: (
+                order.index(agent[1]["driver"])
+                if agent[1]["driver"] in order
+                else len(order)
+            ),
         )
     )
 
@@ -530,3 +535,88 @@ class Sessions:
                 raise ValueError("This session needs input. Choose another session.")
             return cli.send(thread_id, body.get("message"))
         return {**result, "threads": threads}
+
+
+def destination(thread):
+    # Slash cannot occur in a legacy T3 ID. The native CLI ID stays server-side.
+    if isinstance(thread, str) and thread.startswith("local/"):
+        return thread.split("/", 2)[1]
+    return "t3"
+
+
+class AgentHub:
+    """The browser selects a destination for new work. A saved ID owns its route."""
+
+    def __init__(self, root: Path, data: Path, config: Path | None = None):
+        self.t3 = Sessions(root)
+        commands, self.warning = agent_commands.discover(config)
+        self.local = LocalAgents(root, data, self.t3.starts, commands)
+
+    def request(self, body: dict, projects: list[dict]) -> dict:
+        action, thread = body.get("action"), body.get("thread")
+        if action == "backends":
+            state = "missing"
+            if executable():
+                try:
+                    state = "ready" if _runtime(self.t3.home) else "stopped"
+                except T3Error:
+                    state = "unavailable"
+            return {
+                "backends": [
+                    {
+                        "id": "t3",
+                        "name": "T3 Code",
+                        "state": state,
+                        "capabilities": {
+                            "start": True,
+                            "reply": True,
+                            "worktree": True,
+                            "skills": True,
+                        },
+                    },
+                    *(c.describe(k) for k, c in self.local.commands.items()),
+                    {
+                        "id": "manual",
+                        "name": "Copy brief",
+                        "state": "ready",
+                        "capabilities": {},
+                    },
+                ],
+                "warning": self.warning,
+            }
+        if action == "states":
+            items = body.get("threads")
+            if not isinstance(items, list) or len(items) > _MAX_WATCHED:
+                raise ValueError(f"Watch at most {_MAX_WATCHED} sessions.")
+            legacy, local = [], []
+            for item in items:
+                if not isinstance(item, dict) or not isinstance(
+                    item.get("thread"), str
+                ):
+                    continue
+                if destination(item["thread"]) == "t3":
+                    legacy.append(item)
+                else:
+                    local.append((item.get("project"), item["thread"]))
+            result = self.local.states(local, projects)
+            if legacy:
+                try:
+                    result.update(
+                        self.t3.request(
+                            {"action": "states", "threads": legacy}, projects
+                        )["threads"]
+                    )
+                except T3Error:
+                    if not local:
+                        raise
+            return {"threads": result}
+        if action in ("started", "filed"):
+            return self.t3.request(body, projects)
+        backend = body.get("backend", destination(thread))
+        if not isinstance(backend, str) or (thread and destination(thread) != backend):
+            raise ValueError("This session belongs to another agent.")
+        if backend == "t3":
+            return self.t3.request(body, projects)
+        if backend not in self.local.commands:
+            raise ValueError("Unknown agent. Check your local configuration.")
+        return self.local.request(backend, body, projects)

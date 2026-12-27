@@ -38,6 +38,7 @@ class _Start:
     mode: str
     began: float
     find: Find
+    backend: str = "t3"
     # When a start last timed out, or 0. It may still be under way in T3.
     slow: float = 0.0
     thread: str = ""
@@ -68,6 +69,8 @@ class Starts:
         begin: Callable[[], dict],
         find: Find,
         again: bool = False,
+        *,
+        backend: str = "t3",
     ) -> dict:
         """Start once. A repeat joins the first start instead of adding another.
 
@@ -78,6 +81,12 @@ class Starts:
             return begin()
         with self._lock:
             row = self._rows.get(task)
+            if row and (row.backend != backend or row.project != project):
+                if row.thread or row.unsure or not row.done.is_set():
+                    raise ValueError(
+                        "Check the previous agent before changing destinations."
+                    )
+                row = None
             joined = bool(row and (row.thread or not row.done.is_set()))
             prior = None if joined else row
             if not joined:
@@ -87,6 +96,7 @@ class Starts:
                     prior.began if prior else self._clock(),
                     # The brief may have changed since the first try.
                     (lambda since: prior.find(since) or find(since)) if prior else find,
+                    backend,
                     prior.slow if prior else 0.0,
                     unsure=bool(prior and prior.unsure),
                 )
