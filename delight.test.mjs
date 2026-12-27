@@ -518,3 +518,26 @@ test('town painter renders harbor star pennant, defense embers, and hover halos,
   assert.doesNotThrow(() => unlockSparks(null, [20, 30], [[50, 40]]))
   assert.doesNotThrow(() => siegeLiftFX(null, [20, 30]))
 })
+
+test('the deck, working residents and their supplies all select the same work in paint order', () => {
+  const place = site({ pins }, 'tidepool')
+  const model = { place, n: 28, land: plots(place, 28), routes: [] }
+  const scenes = [{ kind: 'repair', id: 'ci' }, { kind: 'build', id: 'agent' }]
+  const env = { n: 28, place, profile: { props: [] }, scenes, mood: 'day', weather: 'clear' }
+  const life = createTownLife()
+  const frame = (time) => paint(mockCanvas(), { cargo: {} }, model, time, voyageFrame(10), null, 1, [], env, life)
+  const { hits, crowd } = frame(1)
+  for (const scene of scenes) {
+    const group = hits.filter((h) => h.work === scene)
+    assert.deepEqual(group.map((h) => h.kind), ['work', 'person', 'person'])
+    assert.equal(group[1].person.action, 'hammer')
+    assert.ok(!crowd.includes(group[1].person), 'workers do not join unrelated chatter')
+  }
+  env.scenes = [{ kind: 'watch', id: 'quiet' }]
+  const keeper = frame(1).hits.find((h) => h.work)
+  assert.equal(keeper.person.action, 'lantern')
+  assert.equal(keeper.x, frame(1).hits.find((h) => h.work).x)
+  assert.ok(frame(5).hits.find((h) => h.work).x > keeper.x)
+  env.scenes = []
+  assert.ok(!frame(1).hits.some((h) => h.work), 'clearing work also removes targets while paused')
+})

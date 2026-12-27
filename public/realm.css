@@ -926,6 +926,9 @@
   opacity: 0.6;
   animation: gust 23s ease-in-out infinite alternate;
 }
+.townMist.watch {
+  opacity: 0.38;
+}
 .townMist.fading {
   opacity: 0.3;
 }

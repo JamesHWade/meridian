@@ -22,6 +22,7 @@ import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBri
 import { future, land, milestone, site } from './cities.mjs'
 import { firstSight, homecoming, opening as grewLink, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
+import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
 import { clearDesk, openDesk, waiting } from './desk.mjs'
 import { applyActivity } from './arrivals.mjs'
@@ -721,12 +722,13 @@ async function hail() {
       const { threads } = await request('states', {
         threads: out.map(({ project, thread }) => ({ project, thread })),
       })
-      for (const [id, state] of Object.entries(threads || {})) reports.set(id, state)
+      observeSessions(reports, out, threads)
       const polled = team().filter((e) => threads?.[e.thread])
       checkReturns(polled)
       hailNote = ''
     } catch (err) {
       // T3 may be closed. Keep its last word until it answers again.
+      observeSessions(reports, out, null)
       hailNote = /Unknown session action|Restart Meridian/.test(err.message)
         ? 'Restart Meridian to follow your sessions.'
         : ''
@@ -780,7 +782,7 @@ function handoffFor(task) {
     seen: ({ id, status, waiting, branch }) => {
       const e = team().find((e) => e.thread === id)
       if (e && statusReady(id, resent.get(id) || e.at))
-        reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch })
+        reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch, observedAt: Date.now() })
     },
     sent(id, thread, mode) {
       const t = tasks.get(id)
@@ -868,7 +870,7 @@ function deskPage() {
       const next = nextOnDesk(e.id)
       checkedReturns.delete(e.id)
       resent.set(e.thread, Date.now())
-      reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false })
+      reports.set(e.thread, { ...reports.get(e.thread), status: 'running', waiting: false, observedAt: 0 })
       clearTimeout(nextHail)
       nextHail = setTimeout(hail, destination(e.thread) === 't3' ? 45000 : 3000)
       renderWorld()
@@ -1925,6 +1927,15 @@ function show() {
         return [...errandsOf(id).map((t) => t.notes), ...extra]
       },
       errands: () => errandsOf(id),
+      work: () => workScenes({
+        repo: projects.get(id)?.repo,
+        github: signals?.errors?.includes('Unavailable') ? null : signals?.cities?.[id]?.github,
+        local: surveyNote ? null : survey?.cities?.[id],
+        stage: light.get(id)?.stage,
+        errands: errandsOf(id),
+        envoys: team().filter((e) => e.project === id),
+        reports,
+      }),
       envoys: () =>
         team()
           .filter((e) => e.project === id)

@@ -692,7 +692,8 @@ export function person(ctx, options = {}) {
   const outline = '#202846'
   const scale = height / MODEL_HEIGHT
   const phase = variant * 0.83 + 0.37
-  const walking = action === 'walk' || action === 'lantern'
+  const walking = action === 'walk' || (action === 'lantern' && params.walking !== false) ||
+    (action === 'play' && params.walking)
   const strideWave = Math.sin(time * (action === 'carry' ? 5.7 : 7.2) + phase)
   const stride = walking ? strideWave * 2.2 : action === 'carry' ? strideWave * 1.55 : 0
   const cheerJump = action === 'cheer' ? Math.max(0, Math.sin(time * 6.8 + phase)) * 2.1 : 0
