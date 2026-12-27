@@ -343,7 +343,7 @@ def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, boo
 
     return (False, uncertain)
 _ISSUE_FIELDS = (
-    "number title url createdAt author { login } "
+    "number title url createdAt updatedAt author { login } "
     "assignees(first: 50) { totalCount pageInfo { hasNextPage } nodes { login } } "
     "comments { totalCount } labels(first: 10) { nodes { name } }"
 )
@@ -557,7 +557,9 @@ def _parse_github_repo(
         if not isinstance(issue, Mapping):
             continue
         created = _parse_iso(issue.get("createdAt"))
+        updated = _parse_iso(issue.get("updatedAt")) or created
         age_days = (now - created) / 86400 if created else 0
+        quiet_days = (now - updated) / 86400 if updated else age_days
         author = str((issue.get("author") or {}).get("login") or "")
         external = bool(author) and author.lower() not in me and not author.endswith("[bot]")
         comments = int((issue.get("comments") or {}).get("totalCount") or 0)
@@ -582,7 +584,7 @@ def _parse_github_repo(
                     "author": author,
                 }
             )
-        if viewer_low and age_days >= UNANSWERED_ISSUE_DAYS:
+        if viewer_low and quiet_days >= UNANSWERED_ISSUE_DAYS:
             assignees = (issue.get("assignees") or {}).get("nodes") or []
             assigned_to_me = any(
                 str((a or {}).get("login") or "").lower() == viewer_low
@@ -595,7 +597,7 @@ def _parse_github_repo(
                         "number": issue.get("number"),
                         "title": str(issue.get("title") or "")[:120],
                         "url": str(issue.get("url") or ""),
-                        "days": int(age_days),
+                        "days": int(quiet_days),
                         "author": author,
                     }
                 )
@@ -794,8 +796,9 @@ def _read_further(
             if source == "openIssues" and viewer_low:
                 for node in nodes:
                     created = _parse_iso(node.get("createdAt"))
-                    age_days = (now - created) / 86400 if created else 0
-                    if age_days < UNANSWERED_ISSUE_DAYS:
+                    updated = _parse_iso(node.get("updatedAt")) or created
+                    quiet_days = (now - updated) / 86400 if updated else 0
+                    if quiet_days < UNANSWERED_ISSUE_DAYS:
                         continue
                     ass_conn = node.get("assignees") or {}
                     ass_nodes = [

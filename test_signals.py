@@ -1236,3 +1236,31 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
     assert parsed_trunc["waitingAtCourt"] == prev["waitingAtCourt"]
     assert "ownPrFeedback" in parsed_trunc["unread"]
     assert "waitingAtCourt" in parsed_trunc["unread"]
+
+
+def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
+    now = 1_750_000_000.0
+    old = signals._now_iso(now - 30 * 86400)
+    recent = signals._now_iso(now - 1 * 86400)
+    issue = {
+        "number": 31,
+        "title": "Long-running assigned issue",
+        "url": "https://github.com/org/shared/issues/31",
+        "createdAt": old,
+        "updatedAt": old,
+        "author": {"login": "pm"},
+        "assignees": {"nodes": [{"login": "me"}]},
+        "comments": {"totalCount": 1},
+        "labels": {"nodes": []},
+    }
+    quiet = signals._parse_github_repo({"openIssues": {"totalCount": 1, "nodes": [issue]}}, "org/shared", "me", now)
+    assert [i["number"] for i in quiet["assignedDuties"]] == [31]
+
+    # Posting a fresh status update advances updatedAt and clears assignedDuties.
+    tended = signals._parse_github_repo(
+        {"openIssues": {"totalCount": 1, "nodes": [{**issue, "updatedAt": recent}]}},
+        "org/shared",
+        "me",
+        now,
+    )
+    assert tended["assignedDuties"] == []
