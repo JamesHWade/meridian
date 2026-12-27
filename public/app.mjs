@@ -545,7 +545,7 @@ function reckon(force = false, { announce = true } = {}) {
   )
   const sealCount = game.portSeals.length
   const renownEarned = [
-    ...applyRenown(game, projects, survey, signals),
+    ...applyRenown(game, projects, survey, signals, Date.now(), light),
     ...applyTreaties(game, projects, light),
   ]
   const landed = cleared.length ? sail(game) : []
@@ -2987,7 +2987,7 @@ function regionPage(key, id) {
   page(...P.regionPanel({ key, id, game, projectName, previews }))
 }
 function stageControls() {
-  return R.worldStageBox(realmStanding(projects, survey, signals, game), signals, button, esc) +
+  return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc) +
     `<div class="subtle">${lastRefresh(signals.lastSuccess, 3600000)}</div>`
 }
 function dispatchFormPage(projectId = '') {
