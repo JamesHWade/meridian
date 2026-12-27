@@ -122,6 +122,7 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   const studyDaySet = new Set(Array.isArray(bucket?.days) ? bucket.days : [])
   let unseenNoteCount = 0
   let latestUnseenMs = 0
+  const cutoff = bucket?.cutoff || ''
   for (const t of doneNotes) {
     const h = t.id ? hashTaskId(t.id) : ''
     if (h && seenSet.has(h)) continue
@@ -129,7 +130,8 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
     unseenNoteCount++
     const at = t.updatedAt ? t.updatedAt * 1000 : 0
     if (at) {
-      studyDaySet.add(G.dayOf(at))
+      const day = G.dayOf(at)
+      if (!cutoff || day >= cutoff) studyDaySet.add(day)
       if (at > latestUnseenMs) latestUnseenMs = at
     }
   }
@@ -138,9 +140,15 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   let stageInfo = ESTATE_STAGES[0]
   for (const row of ESTATE_STAGES) if (totalDone >= row.min) stageInfo = row
 
-  for (const e of personalDone) if (e.time) studyDaySet.add(G.dayOf(e.time))
+  for (const e of personalDone) {
+    if (!e.time) continue
+    const day = G.dayOf(e.time)
+    if (!cutoff || day >= cutoff) studyDaySet.add(day)
+  }
   for (const act of correspondents?.activity || []) {
-    if (act.estate === id && act.at) studyDaySet.add(G.dayOf(act.at))
+    if (act.estate !== id || !act.at) continue
+    const day = G.dayOf(act.at)
+    if (!cutoff || day >= cutoff) studyDaySet.add(day)
   }
   const studyDays = studyDaySet.size + (bucket?.olderDays || 0)
 

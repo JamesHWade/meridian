@@ -135,6 +135,11 @@ test('applyAthenaeum keeps save payload compact even for a 20,000-checkbox vault
   const editedFeed = {
     ...feed,
     tasks: feed.tasks.map((t) => ({ ...t, updatedAt: Math.floor((NOW + DAY) / 1000) })),
+    activity: [
+      // Historical activity older than the 180-day cutoff must not be double-counted.
+      { estate: 'athenaeum:main/archive', at: NOW - 499 * DAY },
+      { estate: 'athenaeum:main/archive', at: NOW - 300 * DAY },
+    ],
   }
   assert.equal(applyAthenaeum(migrated, editedFeed, NOW + DAY).length, 0)
   const afterEdit = estateStanding(feed.estates[0], migrated, editedFeed, NOW + DAY)

@@ -52,6 +52,13 @@ Thinking through [[core-lib|Core Library]] upgrades and [[Verse Suite]].
 ```markdown
 - [ ] Not a real task inside a code fence
 ```
+
+````markdown
+```
+- [x] Nested fence example must stay ignored
+```
+- [x] Still inside four-backtick fence
+````
 """,
         encoding="utf-8",
     )
@@ -91,6 +98,8 @@ Thinking through [[core-lib|Core Library]] upgrades and [[Verse Suite]].
 
     tasks = {t["title"]: t for t in frag["tasks"]}
     assert "Not a real task inside a code fence" not in tasks
+    assert "Nested fence example must stay ignored" not in tasks
+    assert "Still inside four-backtick fence" not in tasks
     assert "secret outside vault" not in tasks
     assert "template task" not in tasks
     assert "ignored" not in tasks

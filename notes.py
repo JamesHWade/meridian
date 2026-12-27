@@ -28,7 +28,7 @@ _WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
 _INLINE_TAG_RE = re.compile(r"(?<!\w)#([A-Za-z][A-Za-z0-9/_-]*)")
 _EMOJI_DUE_RE = re.compile(r"📅\s*(\d{4}-\d{2}-\d{2})")
 _DATAVIEW_DUE_RE = re.compile(r"\bdue::\s*(\d{4}-\d{2}-\d{2})\b", re.IGNORECASE)
-_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+_FENCE_OPEN_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 _H1_RE = re.compile(r"^\s*#\s+(.+?)\s*#*\s*$")
 _FRONTMATTER_KV_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 
@@ -294,17 +294,32 @@ class ObsidianVaultProvider:
                     note_type = str(meta.get("type") or "").strip().lower()
                     uri = _obsidian_uri(vault_name, rel)
 
-                    # Extract Markdown checklist tasks outside fenced code blocks.
-                    fenced = False
+                    # Extract Markdown checklist tasks outside fenced code blocks
+                    # (matching closing fences to the opening delimiter & length).
+                    fence_char = ""
+                    fence_len = 0
                     seen_text: dict[str, int] = {}
                     open_in_note = 0
                     done_in_note = 0
                     for line in body.splitlines():
-                        if _FENCE_RE.match(line):
-                            fenced = not fenced
+                        fm = _FENCE_OPEN_RE.match(line)
+                        if fence_char:
+                            if (
+                                fm
+                                and fm.group(1)[0] == fence_char
+                                and len(fm.group(1)) >= fence_len
+                                and not fm.group(2).strip()
+                            ):
+                                fence_char = ""
+                                fence_len = 0
                             continue
-                        if fenced:
-                            continue
+                        if fm:
+                            delim, info = fm.group(1), fm.group(2)
+                            # CommonMark: backtick info strings cannot contain backticks.
+                            if delim[0] == "~" or "`" not in info:
+                                fence_char = delim[0]
+                                fence_len = len(delim)
+                                continue
                         cm = _CHECKBOX_RE.match(line)
                         if not cm:
                             continue
