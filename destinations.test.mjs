@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initial } from './public/game.mjs'
-import { linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
+import { knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
 import { regionPanel } from './public/panels.mjs'
 import { seaControls } from './public/sea.mjs'
 import { button, ib } from './public/dom.mjs'
@@ -77,4 +77,27 @@ test('realm history remembers the exact link beneath Settings and its child pane
   assert.equal(child.stack[1].scroll, 315)
   assert.equal(returningFromRealm({ ...state, realmOrigin: '' }, '').depth, 2)
   assert.equal(returningFromRealm({ ...state, realmOrigin: '#brief/quest' }, '#brief/quest').depth, 2)
+})
+
+test('knowledge search uses familiar words without putting note text in the results', () => {
+  for (const term of [' notes ', 'Study', 'KNOWLEDGE', 'Athenaeum', 'obsidian', 'the athenaeum'])
+    assert.match(knowledgeMatch(term), /data-act="athenaeum"/)
+  for (const term of ['', 'a', 'task', 'notes from work']) assert.equal(knowledgeMatch(term), '')
+})
+
+test('the study desk offers setup, a specific item, or an honest scan status', () => {
+  assert.match(studyDesk([], {}), /without a repository or Obsidian/)
+  const personal = { title: '<paper>', taskId: 'personal-1' }
+  const vault = { title: 'Read', uri: 'obsidian://open?vault=a&file=b' }
+  const desk = studyDesk([{ openTasks: [personal] }, { openTasks: [vault] }], {})
+  assert.match(desk, /2 open items/)
+  assert.match(desk, /&lt;paper&gt;/)
+  assert.match(desk, /data-act="task" data-id="personal-1".*>Resume/)
+  assert.match(studyAction(vault), /obsidian:.*&amp;file=b.*Open note/)
+  const quiet = [{ openTasks: [] }]
+  assert.match(studyDesk(quiet, {}), /desk is clear/)
+  for (const feed of [null, { errors: ['private path'] }]) {
+    assert.match(studyDesk(quiet, feed), /incomplete/)
+    assert.doesNotMatch(studyDesk(quiet, feed), /desk is clear|private path/)
+  }
 })

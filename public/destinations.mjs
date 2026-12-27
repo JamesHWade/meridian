@@ -42,3 +42,30 @@ export function destinations(previews, compact = false) {
       compact ? 'frame' : 'secondary'))
     .join('')}</div>`
 }
+
+export function knowledgeMatch(query) {
+  const term = query.trim().toLowerCase()
+  return term.length >= 2 && ['notes', 'study', 'knowledge', 'athenaeum', 'the athenaeum', 'obsidian']
+    .some((name) => name.startsWith(term))
+    ? button('athenaeum', icon('book', 15) + 'Knowledge · The Athenaeum', 'small')
+    : ''
+}
+
+export function studyDesk(standings, feed) {
+  const warning = !feed || feed.errors?.length
+    ? '<p role="status">Vault scan incomplete. Some notes may be missing or out of date. Rescan notes to try again.</p>'
+    : ''
+  if (!standings.length)
+    return warning + '<p>Keep your writing, reading and research here. Start a personal study without a repository or Obsidian, or connect a vault to read tasks from your notes.</p>'
+  const open = standings.flatMap((s) => s.openTasks)
+  const next = open.find((t) => t.taskId || t.uri)
+  return warning + (open.length
+    ? '<div class="studyNext"><strong>' + count(open.length, 'open item') + '</strong>' +
+      (next ? '<span>' + esc(next.title) + '</span>' + studyAction(next, 'Resume') : '') + '</div>'
+    : warning ? '' : '<p>Your desk is clear. Add a task to a study or take a quiet moment.</p>')
+}
+
+export function studyAction(item, label) {
+  if (item.uri) return `<a class="btn text" href="${esc(item.uri)}">${label || 'Open note'}</a>`
+  return item.taskId ? button('task', label || 'Open', 'text', item.taskId) : ''
+}

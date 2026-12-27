@@ -2903,3 +2903,24 @@ body:has(#time) .routeList {
     display: none;
   }
 }
+
+/* Keep the study entrance named even in the compact navigation. */
+@media (max-width: 1340px) {
+  nav { gap: 2px; }
+  nav button { gap: 5px; padding: 0 6px; font-size: 16px; }
+}
+@media (max-width: 1080px) {
+  nav button { padding: 0 3px; flex-direction: column; gap: 3px; font-size: 13px; }
+  .tools .new span { display: none; }
+}
+@media (max-width: 940px) {
+  nav [data-act='athenaeum'] { width: 68px; }
+  nav [data-act='athenaeum'] span { display: block; }
+}
+@media (max-width: 470px) {
+  #top { padding: 0 5px; }
+  #top .brand { display: none; }
+  nav { flex: 1; gap: 0; }
+  nav button { flex: 1; min-width: 0; padding: 0; }
+  nav [data-act='athenaeum'] { flex: 0 0 65px; font-size: 12px; }
+}
