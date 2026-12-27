@@ -48,6 +48,43 @@ export function estatesOf(game, correspondents = null) {
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
+const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'
+const HASH_LEN = 10
+const MAX_STUDY_DAYS_PER_ESTATE = 180
+const MAX_SEEN_PER_ESTATE = 25000
+const MAX_TOTAL_SEEN = 50000
+
+function hashTaskId(id) {
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b1
+  for (let idx = 0; idx < id.length; idx++) {
+    const c = id.charCodeAt(idx)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul(h2 ^ (c + idx), 0x85ebca6b)
+  }
+  h1 = (h1 ^ (h1 >>> 16)) >>> 0
+  h2 = (h2 ^ (h2 >>> 16)) >>> 0
+  let out = ''
+  for (let i = 0; i < 5; i++) {
+    out += B64[h1 & 63]
+    h1 >>>= 6
+  }
+  for (let i = 0; i < 5; i++) {
+    out += B64[h2 & 63]
+    h2 >>>= 6
+  }
+  return out
+}
+
+function unpackSeen(packed) {
+  const set = new Set()
+  if (typeof packed !== 'string' || !packed.length) return set
+  for (let i = 0; i + HASH_LEN <= packed.length; i += HASH_LEN) {
+    set.add(packed.slice(i, i + HASH_LEN))
+  }
+  return set
+}
+
 export function estateStanding(estate, game, correspondents = null, now = Date.now(), catalogTasks = null) {
   const id = typeof estate === 'string' ? estate : estate?.id
   const tasks = (correspondents?.tasks || []).filter((t) => t.estate === id)
@@ -81,24 +118,26 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   const openTasks = [...openNotes, ...personalOpen]
   const personalDone = G.earned(game).filter((e) => e.project === id && e.origin !== 'notes')
   const bucket = game?.study?.[id]
-  const mergedDays = { ...(bucket?.days || {}) }
-  const scannedByDay = new Map()
+  const seenSet = unpackSeen(bucket?.seen)
+  const studyDaySet = new Set(Array.isArray(bucket?.days) ? bucket.days : [])
+  let unseenNoteCount = 0
+  let latestUnseenMs = 0
   for (const t of doneNotes) {
-    const day = G.dayOf((t.updatedAt || 0) * 1000 || now)
-    scannedByDay.set(day, (scannedByDay.get(day) || 0) + 1)
+    const h = t.id ? hashTaskId(t.id) : ''
+    if (h && seenSet.has(h)) continue
+    if (h) seenSet.add(h)
+    unseenNoteCount++
+    const at = t.updatedAt ? t.updatedAt * 1000 : 0
+    if (at) {
+      studyDaySet.add(G.dayOf(at))
+      if (at > latestUnseenMs) latestUnseenMs = at
+    }
   }
-  for (const [day, count] of scannedByDay) {
-    if (bucket?.cutoff && day < bucket.cutoff) continue
-    mergedDays[day] = Math.max(mergedDays[day] || 0, count)
-  }
-  const noteDoneTotal =
-    (bucket?.olderCount || 0) + Object.values(mergedDays).reduce((sum, n) => sum + (n || 0), 0)
-  const totalDone = noteDoneTotal + personalDone.length
+  const totalDone = (bucket?.total || 0) + unseenNoteCount + personalDone.length
 
   let stageInfo = ESTATE_STAGES[0]
   for (const row of ESTATE_STAGES) if (totalDone >= row.min) stageInfo = row
 
-  const studyDaySet = new Set(Object.keys(mergedDays))
   for (const e of personalDone) if (e.time) studyDaySet.add(G.dayOf(e.time))
   for (const act of correspondents?.activity || []) {
     if (act.estate === id && act.at) studyDaySet.add(G.dayOf(act.at))
@@ -108,8 +147,8 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   const latestMs = Math.max(
     typeof estate === 'object' ? estate?.lastTouched || 0 : 0,
     bucket?.last || 0,
+    latestUnseenMs,
     ...personalDone.map((e) => e.time || 0),
-    ...doneNotes.map((t) => (t.updatedAt || 0) * 1000),
   )
   const quiet = latestMs ? days(latestMs, now) : null
   const lightStage = quiet === null ? 'quiet' : quiet >= 60 ? 'misted' : quiet >= 30 ? 'fading' : 'lit'
@@ -126,65 +165,73 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
   }
 }
 
-const MAX_STUDY_DAYS_PER_ESTATE = 180
-
-// Credit newly checked-off Obsidian tasks in compact per-estate daily aggregates
-// so large vaults stay well within the save size limit and never store raw prose.
+// Credit newly checked-off Obsidian tasks once per stable task ID using compact
+// packed 60-bit hashes so editing a note never double-counts completions and
+// even very large vaults stay well within the save size limit without raw prose.
 export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
   if (!game || !correspondents?.tasks?.length) return []
   const study = (game.study ||= {})
+  let totalSeenStored = Object.values(study).reduce(
+    (sum, b) => sum + (typeof b?.seen === 'string' ? Math.floor(b.seen.length / HASH_LEN) : 0),
+    0,
+  )
   const byEstate = new Map()
   for (const task of correspondents.tasks) {
     if (task.status !== 'done' || !task.id || !task.estate) continue
-    const at = task.updatedAt ? task.updatedAt * 1000 : now
-    const day = G.dayOf(at)
-    let info = byEstate.get(task.estate)
-    if (!info) {
-      info = { byDay: new Map(), latestAt: 0 }
-      byEstate.set(task.estate, info)
+    let list = byEstate.get(task.estate)
+    if (!list) {
+      list = []
+      byEstate.set(task.estate, list)
     }
-    info.byDay.set(day, (info.byDay.get(day) || 0) + 1)
-    if (at > info.latestAt) info.latestAt = at
+    list.push(task)
   }
   const credited = []
-  for (const [estateId, info] of byEstate) {
-    const bucket = (study[estateId] ||= { days: {}, olderCount: 0, olderDays: 0, last: 0 })
-    bucket.days ||= {}
+  for (const [estateId, list] of byEstate) {
+    const bucket = (study[estateId] ||= { total: 0, days: [], olderDays: 0, seen: '', last: 0 })
+    const seenSet = unpackSeen(bucket.seen)
+    const daySet = new Set(Array.isArray(bucket.days) ? bucket.days : [])
+    const appended = []
     let delta = 0
-    for (const [day, count] of info.byDay) {
-      if (bucket.cutoff && day < bucket.cutoff) continue
-      const prev = bucket.days[day] || 0
-      if (count > prev) {
-        delta += count - prev
-        bucket.days[day] = count
-      }
+    let latestAt = 0
+    for (const task of list) {
+      const h = hashTaskId(task.id)
+      if (seenSet.has(h)) continue
+      if (seenSet.size >= MAX_SEEN_PER_ESTATE || totalSeenStored >= MAX_TOTAL_SEEN) break
+      seenSet.add(h)
+      appended.push(h)
+      totalSeenStored++
+      delta++
+      const at = task.updatedAt ? task.updatedAt * 1000 : now
+      if (at > latestAt) latestAt = at
+      const day = G.dayOf(at)
+      if (!bucket.cutoff || day >= bucket.cutoff) daySet.add(day)
     }
-    if (info.latestAt > (bucket.last || 0)) bucket.last = info.latestAt
-    const sortedDays = Object.keys(bucket.days).sort()
+    if (!delta) continue
+    bucket.total = (bucket.total || 0) + delta
+    bucket.seen = (typeof bucket.seen === 'string' ? bucket.seen : '') + appended.join('')
+    if (latestAt > (bucket.last || 0)) bucket.last = latestAt
+    const sortedDays = [...daySet].sort()
     if (sortedDays.length > MAX_STUDY_DAYS_PER_ESTATE) {
-      const evict = sortedDays.slice(0, sortedDays.length - MAX_STUDY_DAYS_PER_ESTATE)
-      for (const day of evict) {
-        bucket.olderCount = (bucket.olderCount || 0) + (bucket.days[day] || 0)
-        bucket.olderDays = (bucket.olderDays || 0) + 1
-        delete bucket.days[day]
-      }
-      bucket.cutoff = sortedDays[sortedDays.length - MAX_STUDY_DAYS_PER_ESTATE]
+      const evictCount = sortedDays.length - MAX_STUDY_DAYS_PER_ESTATE
+      bucket.olderDays = (bucket.olderDays || 0) + evictCount
+      bucket.days = sortedDays.slice(evictCount)
+      bucket.cutoff = bucket.days[0]
+    } else {
+      bucket.days = sortedDays
     }
-    if (delta > 0) {
-      G.record(
-        game,
-        'study',
-        delta === 1 ? 'Completed 1 note item' : `Completed ${delta} note items`,
-        {
-          time: info.latestAt || now,
-          project: estateId,
-          origin: 'notes',
-          count: delta,
-          gold: 0,
-        },
-      )
-      credited.push(game.history[0])
-    }
+    G.record(
+      game,
+      'study',
+      delta === 1 ? 'Completed 1 note item' : `Completed ${delta} note items`,
+      {
+        time: latestAt || now,
+        project: estateId,
+        origin: 'notes',
+        count: delta,
+        gold: 0,
+      },
+    )
+    credited.push(game.history[0])
   }
   return credited
 }

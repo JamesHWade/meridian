@@ -125,8 +125,19 @@ test('applyAthenaeum keeps save payload compact even for a 20,000-checkbox vault
   // Re-running is idempotent and save size stays tiny (well under 4 MiB server limit).
   assert.equal(applyAthenaeum(game, feed, NOW).length, 0)
   const migrated = G.migrate(JSON.parse(JSON.stringify(game)))
-  assert.ok(JSON.stringify(migrated).length < 64 * 1024)
+  assert.ok(JSON.stringify(migrated).length < 256 * 1024)
   const standing = estateStanding(feed.estates[0], migrated, null, NOW)
   assert.equal(standing.completions, 20000)
   assert.equal(standing.studyDays, 500)
+
+  // Editing an already-imported note on a later day changes file mtime (`updatedAt`)
+  // without inflating completion totals or study-days.
+  const editedFeed = {
+    ...feed,
+    tasks: feed.tasks.map((t) => ({ ...t, updatedAt: Math.floor((NOW + DAY) / 1000) })),
+  }
+  assert.equal(applyAthenaeum(migrated, editedFeed, NOW + DAY).length, 0)
+  const afterEdit = estateStanding(feed.estates[0], migrated, editedFeed, NOW + DAY)
+  assert.equal(afterEdit.completions, 20000)
+  assert.equal(afterEdit.studyDays, 500)
 })
