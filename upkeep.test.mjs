@@ -768,6 +768,8 @@ test('resupply retains prerelease pins and evaluates all declared specs across m
   assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2600, null, null, wsPin, []).cleared.length, 0)
   const catalogPin = [{ ...baseLine, declaredVersion: '', declaredSpec: 'catalog:default', declaredSpecs: ['catalog:default'] }]
   assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2700, null, null, catalogPin, []).cleared.length, 0)
+  const githubTagPin = [{ ...baseLine, declaredVersion: '', declaredSpec: 'github:player/core#v1.0.0', declaredSpecs: ['github:player/core#v1.0.0'] }]
+  assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2750, null, null, githubTagPin, []).cleared.length, 0)
   const dynamicUpstream = [{ ...baseLine, upstreamVersion: '' }]
   assert.equal(applySurvey(game, survey, projects, 'player', NOW + 2800, null, null, dynamicUpstream, []).cleared.length, 0)
   assert.equal(game.gold, goldBefore)

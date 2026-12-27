@@ -459,7 +459,7 @@ function unwrapSpec(raw) {
   return clean
 }
 
-const ALWAYS_CURRENT_SPEC_RE = /^(?:\*|x|X|latest|(?:file|link|path|git\+|https?|github):.+)$/i
+const ALWAYS_CURRENT_SPEC_RE = /^(?:\*|x|X|latest|(?:file|link|path):.+)$/i
 
 function evaluateSpec(declaredSpec, upstreamVersion) {
   const raw = unwrapSpec(declaredSpec)
