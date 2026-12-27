@@ -3,7 +3,9 @@
 // `game.rise` remembers how far the last report read and which steps are done.
 // `read` is the last day it covered and `mark` is how long the history was, so
 // anything that turns up later for those days is late news. `was` holds the
-// same for the report before, which keeps the latest one readable.
+// same for the report before, which keeps the latest one readable. A report can
+// open before a survey has settled its days. `waiting` holds what it could say
+// of each, so the next report tells the rest.
 
 import { dayAfter, dayBefore, dayEnd, weekday } from './calendar.mjs'
 import { milestone, planned, site, stageName, vista } from './cities.mjs'
@@ -29,27 +31,37 @@ const by = (entries, key) => {
   return groups
 }
 
+// What each day had paid by now, for the ones no survey has settled yet.
+const unsettled = (game, day) =>
+  Object.fromEntries(game.history.filter((e) => G.isRecord(e) && e.day < day && e.owed && !e.settled).map((e) => [e.day, [e.gold, e.tribute]]))
+
 // Everything the report has to tell, already grouped. Pass an earlier window to
-// read an older report again.
-export function news(game, { read, mark } = game.rise, { day = today(game), end = game.history.length } = {}) {
-  const { history } = game
+// read an older report again, with `held` for the days it was still waiting on.
+export function news(game, { read, mark, waiting = {} } = game.rise, { day = today(game), end = game.history.length, held = {} } = {}) {
+  // Later differences have entries of their own, so leave them out of the day's.
+  const added = {}
+  for (const e of game.history) if (e.kind === 'late') added[e.day] = (added[e.day] || 0) + e.tribute
+  const history = game.history.map((e) => {
+    if (!G.isRecord(e)) return e
+    if (!held[e.day]) return added[e.day] ? { ...e, tribute: e.tribute - added[e.day] } : e
+    const [gold, tribute] = held[e.day]
+    return { ...e, gold, tribute, owed: true, settled: false }
+  })
   const on = (e) => G.dayFor(game, e)
   const known = history.slice(Math.max(0, history.length - end))
   const entries = known.filter((e, n) => on(e) < day && (on(e) > read || n < end - mark))
   const isLate = (e) => on(e) <= read
   const fresh = entries.filter((e) => !isLate(e))
-  const late = entries.filter((e) => isLate(e) && (e.kind === 'complete' || e.gold > 0))
+  const caughtUp = history
+    .filter((e) => G.isRecord(e) && waiting[e.day])
+    .map((e) => ({ kind: 'late', after: true, day: e.day, gold: e.gold - waiting[e.day][0], tribute: e.tribute - waiting[e.day][1] }))
+  const late = [...entries.filter(isLate), ...caughtUp].filter((e) => e.kind === 'complete' || e.gold > 0)
   const wins = fresh.filter((e) => e.kind === 'complete')
 
-  // A settled day pays a bonus and tribute. Later differences have entries of
-  // their own, so leave them out of the day's.
+  // A settled day pays a bonus and tribute.
   const settled = fresh.filter((e) => e.kind === 'turn' || e.kind === 'late')
-  const tributeOf = (e) =>
-    e.kind === 'late'
-      ? e.tribute || 0
-      : (e.tribute || 0) - history.filter((x) => x.kind === 'late' && x.day === e.day).reduce((n, x) => n + (x.tribute || 0), 0)
-  const tribute = settled.map((e) => ({ day: on(e), gold: tributeOf(e), sent: e.sent, radiant: e.radiant })).filter((t) => t.gold > 0)
-  const bonus = settled.map((e) => ({ day: on(e), gold: (e.gold || 0) - tributeOf(e) })).filter((b) => b.gold > 0)
+  const tribute = settled.map((e) => ({ day: on(e), gold: e.tribute || 0, sent: e.sent })).filter((t) => t.gold > 0)
+  const bonus = settled.map((e) => ({ day: on(e), gold: (e.gold || 0) - (e.tribute || 0) })).filter((b) => b.gold > 0)
 
   const plans = new Map(history.filter(G.isRecord).map((r) => [r.day, r.plan || []]))
   const cities = [...by(wins, (e) => e.project)]
@@ -75,7 +87,18 @@ const worthTelling = ({ cities, total }) => cities.length > 0 || total > 0
 
 // The report the player opened last, as it read then.
 export const lastReport = (game) =>
-  game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark }) : null
+  game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark, held: game.rise.waiting }) : null
+
+// A survey can settle a day after its report was opened. If that report is on
+// screen it can tell the rest itself, and then the next one won't.
+export function catchUp(game) {
+  const { waiting, ...rise } = game.rise
+  const now = unsettled(game, rise.on)
+  const left = Object.entries(waiting || {}).filter(([day]) => now[day]).map(([day]) => [day, now[day]])
+  if (JSON.stringify(left) === JSON.stringify(Object.entries(waiting || {}))) return false
+  game.rise = left.length ? { ...rise, waiting: Object.fromEntries(left) } : rise
+  return true
+}
 
 // Nobody holds council before there is anything to decide.
 export const firstDay = (game) => game.turn === 1 && !game.history.some((e) => e.kind === 'turn')
@@ -91,11 +114,14 @@ export function stepOf(game) {
 // Opening the report is what reads it. Skipping the rest leaves it for later.
 export function read(game) {
   const day = today(game)
-  const { read, mark, on = '', day: stepped = '' } = game.rise
+  const { waiting, ...rise } = game.rise
+  const { read, mark, on = '', day: stepped = '' } = rise
   if (on === day) return
+  const left = unsettled(game, day)
   game.rise = {
-    ...game.rise,
-    was: { read, mark, seen: on > stepped ? on : stepped },
+    ...rise,
+    ...(Object.keys(left).length ? { waiting: left } : {}),
+    was: { read, mark, seen: on > stepped ? on : stepped, ...(waiting ? { waiting } : {}) },
     read: dayBefore(day),
     mark: game.history.length,
     on: day,
@@ -208,7 +234,7 @@ function ledger(game, story, { crest, projectName, light, now }) {
   const tribute = paid
     ? line(seal('crate'), 'Tribute', [came, mist].filter(Boolean).join('. '), paid,
         senders.length
-          ? [...senders.map(([id, gold]) => item(esc(projectName(id)), gold)), ...(story.tribute[0].radiant ? [item('Every waking city was lit, so the caravans carried half as much again')] : [])]
+          ? [...senders.map(([id, gold]) => item(esc(projectName(id)), gold)), ...(paid > senders.reduce((n, [, gold]) => n + gold, 0) ? [item('Every waking city was lit, so the caravans carried half as much again')] : [])]
           : story.tribute.length > 1 ? story.tribute.map((t) => item(weekday(t.day), t.gold)) : [])
     : story.waiting ? line(seal('crate'), 'Tribute', 'Arrives once Meridian has looked at your projects', 0) : ''
 
@@ -222,10 +248,13 @@ function ledger(game, story, { crest, projectName, light, now }) {
   const lateWins = story.late.filter((e) => e.kind === 'complete')
   const lateText = lateWins.length
     ? `${esc(list(names(lateWins).slice(0, 3)))}${names(lateWins).length > 3 ? ' and others' : ''} finished ${lateWins.length === 1 ? 'one' : few(lateWins.length)} more`
-    : 'More tribute for work that landed late'
+    : story.late.some((e) => e.after) ? 'Settled after you read the last report' : 'More tribute for work that landed late'
+  const lateItems = story.late.flatMap((e) =>
+    e.kind === 'turn' || e.kind === 'late'
+      ? [e.tribute > 0 && item(e.kind === 'late' && !e.after ? 'More tribute' : 'Tribute', e.tribute), e.gold > e.tribute && item('Full plan', e.gold - e.tribute)].filter(Boolean)
+      : [item(link(e), e.gold)])
   const late = story.late.length
-    ? line(seal('clock'), 'Late news from ' + (lateDays.length > 2 ? few(lateDays.length) + ' earlier days' : list(lateDays.map((d) => dayName(d, now)))), lateText, sum(story.late),
-        story.late.map((e) => item(e.kind === 'complete' ? link(e) : 'Difference in tribute', e.gold)))
+    ? line(seal('clock'), 'Late news from ' + (lateDays.length > 2 ? few(lateDays.length) + ' earlier days' : list(lateDays.map((d) => dayName(d, now)))), lateText, sum(story.late), lateItems)
     : ''
   return cities.slice(0, cut).join('') + folded + bonus + tribute + others + late
 }

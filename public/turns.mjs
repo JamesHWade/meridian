@@ -202,8 +202,9 @@ export function settleDays(game, standing) {
       game.history.unshift({ kind: 'late', title: 'Late news settled', time: Date.now(), turn: rec.turn, day: rec.day, gold: bonus + caravans, tribute: caravans })
     if (seen) {
       rec.stood ||= Object.fromEntries(sent.cities.map((c) => [c.id, [c.stage, c.posture]]))
-      // Which cities sent what, for the morning report.
-      rec.sent = Object.fromEntries(sent.cities.filter((c) => c.gold && sent.gold).map((c) => [c.id, c.gold]))
+      // Which cities sent what, for the morning report. A later difference has
+      // an entry of its own.
+      rec.sent ||= Object.fromEntries(sent.cities.filter((c) => c.gold && sent.gold).map((c) => [c.id, c.gold]))
       delete rec.owed
       rec.settled = true
     }
@@ -228,7 +229,9 @@ export function adoptDays(game) {
 // morning.mjs for what `rise` holds.
 export function adoptMorning(game) {
   const { rise } = game
-  const whole = (r) => r && typeof r.read === 'string' && Number.isInteger(r.mark) && r.mark >= 0
+  const amounts = (w) => Array.isArray(w) && w.length === 2 && w.every(Number.isFinite)
+  const whole = (r) =>
+    r && typeof r.read === 'string' && Number.isInteger(r.mark) && r.mark >= 0 && Object.values(r.waiting || {}).every(amounts)
   if (whole(rise) && (!rise.was || whole(rise.was))) return
   const yesterday = dayBefore(dayOf())
   const last = isDay(game.day) && game.day < yesterday ? game.day : yesterday

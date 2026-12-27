@@ -198,7 +198,67 @@ test('a report opened before the first survey says tribute is coming', () => {
   r.read()
   assert.match(words(r.page().body), /Tribute Arrives once/)
   r.settle()
+  assert.match(words(r.page().body), /Tribute Arrives once/, 'it waits until the page can draw it')
+  assert.ok(M.catchUp(r.game))
   assert.match(words(r.page().body), /Tribute Six cities sent caravans \+\d/)
+  assert.equal(M.lastReport(r.game).total, paid(r.game))
+  assert.ok(!M.catchUp(r.game), 'drawing it again changes nothing')
+  r.go(7)
+  assert.equal(M.news(r.game).total, 0, 'the next report has nothing to repeat')
+})
+
+test('a day that settles after its report was closed is told in the next one', () => {
+  const r = realm()
+  r.finish('tidepool1', 'tidepool2', 'moth1')
+  for (const id of ['foxglove1', 'foxglove2', 'foxglove3']) assert.ok(G.plan(r.game, r.task(id)))
+  r.finish('foxglove1', 'foxglove2', 'foxglove3')
+  mock.timers.setTime(at(6, 9))
+  G.roll(r.game)
+  const first = r.read()
+  assert.equal(first.total, paid(r.game), 'only the work itself so far')
+  r.settle()
+  // Even work that lands late the same day must not muddle the two.
+  r.land('tidepool', 9, at(5, 18))
+  r.settle()
+  r.game = G.migrate(JSON.parse(JSON.stringify(r.game)), r.inventory)
+  assert.deepEqual([M.lastReport(r.game).total, M.lastReport(r.game).waiting], [first.total, true])
+  r.go(7)
+  assert.equal(M.stepOf(r.game), 'report', 'tribute alone is worth telling')
+  const story = r.read()
+  assert.equal(first.total + story.total, paid(r.game))
+  assert.match(words(r.page().body), /Late news from Monday Tidepool finished one more \+\d+ .*Full plan \+\d+/)
+  assert.ok(story.late.find((e) => e.after).tribute > 0)
+  r.go(8)
+  assert.notEqual(M.stepOf(r.game), 'report', 'it is told only once')
+})
+
+test('a day can wait through more than one report', () => {
+  const r = realm()
+  r.finish('tidepool1')
+  mock.timers.setTime(at(6, 9))
+  G.roll(r.game)
+  let told = r.read().total
+  r.finish('moth1')
+  mock.timers.setTime(at(7, 9))
+  G.roll(r.game)
+  told += r.read().total
+  r.go(8)
+  const last = r.read()
+  told += last.total
+  assert.equal(told, paid(r.game))
+  assert.deepEqual(last.late.map((e) => e.day).sort(), ['2026-10-05', '2026-10-06'])
+  assert.match(words(r.page().body), /Late news from Monday and Tuesday Settled after you read the last report/)
+})
+
+test('a report opened again keeps the caravans it told', () => {
+  const r = realm()
+  r.finish('tidepool1', 'tidepool2')
+  r.go(6)
+  r.read()
+  const before = r.page().body
+  r.land('tidepool', 9, at(5, 18))
+  r.settle()
+  assert.equal(r.page().body, before)
 })
 
 test('an older save opens with its last day of work, and only once', () => {

@@ -1510,6 +1510,7 @@ function openReport() {
 }
 const reported = () => M.lastReport(game)?.grown || []
 function reportPage() {
+  if (M.catchUp(game)) save(true)
   const story = M.lastReport(game)
   if (!story) return go('world')
   const next = M.stepOf(game)
