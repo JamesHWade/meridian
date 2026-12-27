@@ -492,27 +492,6 @@
   margin-left: 2px;
   font-weight: 700;
 }
-.growthLink {
-  position: absolute;
-  top: 22px;
-  right: calc(var(--pad) + 170px);
-  min-height: 42px;
-  color: var(--bright);
-  padding: 7px 11px;
-  gap: 7px;
-  font-weight: 600;
-  font-size: 16px;
-  background: linear-gradient(155deg, #214c4c, #0c2430);
-  white-space: nowrap;
-}
-.growthLink svg:first-child {
-  color: #93f7d0;
-}
-.growthLink.atPort {
-  right: var(--pad);
-  top: 80px;
-}
-.growthLink:hover,
 .portrait:hover {
   filter: brightness(1.16);
 }
@@ -774,38 +753,7 @@ dialog.film {
   background: #2f4655;
   color: var(--bright);
 }
-@media (max-height: 740px) {
-  .growthLink {
-    top: 14px;
-  }
-}
-@media (max-width: 1200px) {
-  .growthLink:not(.atPort) {
-    padding: 6px 9px;
-  }
-}
-@media (max-width: 1080px) and (min-width: 681px) {
-  .growthLink:not(.atPort) {
-    top: 74px;
-    right: var(--pad);
-    min-height: 35px;
-    padding: 4px 9px;
-    font-size: 14px;
-  }
-}
 @media (max-width: 680px) {
-  .growthLink,
-  .growthLink.atPort {
-    top: 62px;
-    left: var(--pad);
-    min-height: 36px;
-    right: auto;
-    font-size: 14px;
-    padding: 5px 9px;
-  }
-  .growthLink.atPort {
-    top: 60px;
-  }
   .film .heading {
     padding: 12px;
   }

@@ -124,6 +124,8 @@ export function rank({ game, tasks, projects, supplyLines = [], now = Date.now()
     let lane = handoff(t).lane
     // A task in progress has the player's own hands on it.
     if (t.source !== 'errand' && (t.status === 'doing' || (lane === 'send' && personal(t)))) lane = 'self'
+    // What the player planned for today is theirs to do or to send.
+    if (planned && lane !== 'self') continue
     if (lane === 'send' && waitingOnUpstreamAgent(t)) continue
     if (lane === 'self' ? t.role === 'needs-info' || t.source === 'errand' : !dispatchable(t, projects)) continue
     // "One small improvement" names no work. A real task there lifts the mist too.
@@ -754,6 +756,14 @@ export function createMorning(app) {
     )
   }
 
+  // How much could go out this morning. Nothing is offered until an agent
+  // answers, and asking never starts one.
+  async function offer() {
+    if (!entry('line')) return 0
+    if (host?.state !== 'ready') await look()
+    return host?.state === 'ready' && backend !== 'manual' ? unsent().length : 0
+  }
+
   function rowView(row, n, close) {
     const t = task(row.id)
     const mark = marks.get(row.id)
@@ -1116,7 +1126,7 @@ export function createMorning(app) {
     }
   }
 
-  return { entry, open: openPage, recover, draw }
+  return { entry, offer, open: openPage, recover, draw }
 }
 
 // A small send-off. Each courier leaves the turn panel for its city.
