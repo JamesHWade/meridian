@@ -48,3 +48,15 @@ test('returning through Settings recognizes the underlying realm hash, including
   state.page = 'settings'
   assert.ok(!returningFromRealm(state, ''))
 })
+
+test('browser Back from a child restores the panel below the realm and keeps its scroll', () => {
+  const atlas = { page: 'regions', scroll: 128 }
+  const state = { page: 'settings', stack: [atlas, { page: 'foreign' }] }
+  const leaving = returningFromRealm(state, '')
+  assert.deepEqual(leaving, { depth: 1, page: 'foreign' })
+  assert.equal(state.stack[leaving.depth - 1], atlas)
+  state.stack.push({ page: 'settings' }, { page: 'athenaeum' })
+  state.page = 'new-project'
+  assert.deepEqual(returningFromRealm(state, '#foreign'), { depth: 3, page: 'athenaeum' })
+  assert.equal(returningFromRealm(state, '#explore'), null)
+})

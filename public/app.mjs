@@ -1783,7 +1783,10 @@ function back() {
   // restores the panel and scroll position, also for the browser Back button.
   if (realmTitles[state.page] && history.state?.realm === state.page && linkedRealm(location.hash) === state.page)
     return history.back()
-  const leaving = realmTitles[state.page] && state.page
+  return restorePanel(realmTitles[state.page] && state.page)
+}
+
+function restorePanel(leaving) {
   const prior = state.stack.pop()
   if (!prior) return go('world')
   Object.assign(state, prior)
@@ -4298,10 +4301,14 @@ async function start() {
     window.addEventListener('blur', leave)
     window.addEventListener('focus', returnToGame)
     document.addEventListener('visibilitychange', () => (document.hidden ? leave() : returnToGame()))
-    window.addEventListener('hashchange', () => {
+    window.addEventListener('hashchange', (event) => {
       const id = linkedCity()
       const realm = linkedRealm(location.hash)
-      if (returningFromRealm(state, location.hash)) return back()
+      const leaving = returningFromRealm(state, location.hash)
+      if (leaving && linkedRealm(new URL(event.oldURL).hash) === leaving.page) {
+        state.stack.length = leaving.depth
+        return restorePanel(leaving.page)
+      }
       if (realm) go(realm)
       else if (id) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()

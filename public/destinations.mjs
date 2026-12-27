@@ -9,12 +9,16 @@ export function linkedRealm(hash) {
   return hash.startsWith('#') && Object.hasOwn(realmTitles, key) ? key : null
 }
 
-// A child panel such as Settings keeps its parent realm's URL. Returning
-// from the second realm must reveal that panel, even across two different maps.
+// Browser Back exits the entire history entry, including any panels opened
+// over the realm. The in-game Back button still pops one panel at a time.
 export function returningFromRealm(state, hash) {
-  if (!Object.hasOwn(realmTitles, state.page)) return false
-  const parent = state.stack.findLast((s) => Object.hasOwn(realmTitles, s.page))
-  return hash === (parent ? '#' + parent.page : state.sea ? '#explore' : '')
+  const frames = [...state.stack, state]
+  const isRealm = (frame) => Object.hasOwn(realmTitles, frame.page)
+  const depth = frames.findLastIndex(isRealm)
+  if (depth < 0) return null
+  const parent = frames.slice(0, depth).findLast(isRealm)
+  const target = parent ? '#' + parent.page : state.sea ? '#explore' : ''
+  return hash === target ? { depth, page: frames[depth].page } : null
 }
 
 export function realmPreviews(ports, estates, feed, tasks) {
