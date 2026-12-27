@@ -408,3 +408,62 @@ test('siegeLayer emits a one-shot lifting transition when a city recovers from s
   // Subsequent calm renders emit nothing.
   assert.equal(R.siegeLayer(r.game, calm, drawn), '')
 })
+
+test('milestones in someone else’s repository are news, not the player’s achievement', () => {
+  const famous = () => ({
+    github: {
+      isPrivate: false,
+      stars: 1200,
+      contributors: ['ada', 'bo', 'cy', 'dee', 'eli'],
+      releases: { count: 9, latest: { tag: 'v9.0.0', url: '' }, downloads: 0 },
+      community: { health: 100, missing: [] },
+    },
+    packages: [{ ecosystem: 'PyPI', name: 'famous', version: '9', downloadsMonth: 90000, revdeps: 40, url: '' }],
+  })
+  const list = [
+    { id: 'mine', name: 'Mine', repo: 'me/mine' },
+    { id: 'shared', name: 'Shared', repo: 'org/shared' },
+    { id: 'checkout', name: 'Checkout', repo: 'org/checkout' },
+    { id: 'watchport:org/lighthouse', name: 'Lighthouse', repo: 'org/lighthouse', watchport: true },
+  ]
+  const projects = new Map(list.map((p) => [p.id, p]))
+  const survey = {
+    cities: { mine: baseCity(), shared: baseCity({ mine: sec(3) }), checkout: baseCity({ mine: 0 }) },
+  }
+  const signals = {
+    cities: Object.fromEntries(list.map((p) => [p.id, famous()])),
+    outreach: {
+      posts: [],
+      social: list.map((p) => ({ source: 'hn', text: p.name, url: 'https://news.ycombinator.com/item?id=' + p.id, at: '2026-09-11', project: p.id })),
+      citations: { total: 0, works: 0, byProject: {} },
+    },
+  }
+  const game = G.initial({ projects: list, tasks: [] })
+  // An award from before this rule stays in the Chronicle and is never taken back.
+  game.milestones = { 'stars:checkout:100': NOW - DAY }
+  const before = game.gold
+  const light = lights(game, survey, projects, 'me', NOW)
+  assert.deepEqual(list.map((p) => light.get(p.id).stance), ['sovereign', 'allied', 'foreign', 'foreign'])
+
+  const earned = applyRenown(game, projects, survey, signals, NOW, light)
+  const paid = (id) => earned.filter((e) => e.project === id)
+  // Stars, a package, its downloads and dependents, contributors, community,
+  // a release and Hacker News: eight for each city the player helps build.
+  assert.equal(paid('mine').length, 8)
+  assert.equal(paid('shared').length, 8)
+  assert.deepEqual(paid('checkout'), [])
+  assert.deepEqual(paid('watchport:org/lighthouse'), [])
+  assert.equal(game.gold - before, earned.reduce((sum, e) => sum + e.gold, 0))
+  assert.deepEqual(Object.keys(game.milestones).filter((k) => /checkout|lighthouse/.test(k)), ['stars:checkout:100'])
+  assert.equal(deeds.find((d) => d.id === 'diplomacy').count(game), 16)
+
+  // Without a reading of the realm, a watchport still isn't the player's own.
+  const fresh = G.initial({ projects: list, tasks: [] })
+  assert.ok(!applyRenown(fresh, projects, survey, signals, NOW).some((e) => e.project.startsWith('watchport:')))
+
+  // The world stage adds up the player's cities, and each port keeps its news.
+  const realm = realmStanding(projects, survey, signals, game, light)
+  assert.equal(realm.stars, 2400)
+  assert.equal(realm.packages, 2)
+  assert.equal(realm.byCity.get('watchport:org/lighthouse').stars, 1200)
+})

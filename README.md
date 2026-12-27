@@ -206,7 +206,7 @@ Switch **Peril: Standard / Cozy** in **Settings** if you want visuals and bounti
 Sharing your work is encouraged and never required—core Ages, Wonders and City stages remain 100% achievable solo.
 
 - **Harbor & world standing** inside each city panel surfaces GitHub stars, forks, external contributors, releases (with asset downloads), community profile health, and—for **public repositories** or explicitly mapped packages—CRAN/R-universe, PyPI, npm and crates.io download stats and reverse dependencies.
-- **One-time world milestones** (published packages, star & download tiers, first external contributor, 100% community profile, blog posts and Hacker News mentions) are recorded in the Chronicle with bonus gold.
+- **One-time world milestones** (published packages, star & download tiers, first external contributor, 100% community profile, blog posts and Hacker News mentions) are recorded in the Chronicle with bonus gold. Repositories you only follow or have checked out don’t count toward these milestones or your world stage totals. Your own pull requests merged there still earn treaties.
 - **Log a dispatch** in any city panel or Chronicle lets you record blog posts, talks, podcasts or social posts manually.
 - Optional outreach sources live in `.private/portfolio.json`:
 

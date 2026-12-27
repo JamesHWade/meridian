@@ -104,7 +104,12 @@ export function cityStanding(id, survey, signals, game) {
   }
 }
 
-export function realmStanding(projects, survey, signals, game) {
+// Someone else's repository can be famous without the player's help. Its news
+// belongs on Foreign Shores, and only the player's own treaties pay there.
+const abroad = (p, lights) =>
+  (lights?.get(p?.id)?.stance ?? (p?.watchport ? 'foreign' : '')) === 'foreign'
+
+export function realmStanding(projects, survey, signals, game, lights = null) {
   let stars = 0
   let downloadsMonth = 0
   let packages = 0
@@ -114,6 +119,7 @@ export function realmStanding(projects, survey, signals, game) {
   for (const p of projects.values()) {
     const s = cityStanding(p.id, survey, signals, game)
     byCity.set(p.id, s)
+    if (abroad(p, lights)) continue
     stars += s.stars
     downloadsMonth += s.downloadsMonth
     packages += s.packages.length
@@ -170,12 +176,13 @@ function isRecent(at, now) {
 
 // Materialize newly reached external/community milestones once each.
 // Quiet periods never remove anything.
-export function applyRenown(game, projects, survey, signals, now = Date.now()) {
+export function applyRenown(game, projects, survey, signals, now = Date.now(), lights = null) {
   if (!signals?.cities && !signals?.outreach) return []
   const earned = []
   const push = (entry) => entry && earned.push(entry)
 
   for (const p of projects.values()) {
+    if (abroad(p, lights)) continue
     const s = cityStanding(p.id, survey, signals, game)
     const name = p.name || p.id
 
@@ -302,7 +309,7 @@ export function applyRenown(game, projects, survey, signals, now = Date.now()) {
   }
 
   for (const item of signals?.outreach?.social || []) {
-    if (item.source === 'hn' && item.url) {
+    if (item.source === 'hn' && item.url && !abroad(projects.get(item.project), lights)) {
       const key = `hn:${item.url}`
       if (!isRecent(item.at, now)) {
         ;(game.milestones ||= {})[key] ||= now
