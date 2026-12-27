@@ -127,3 +127,105 @@ export function jointBacklog(league, tasks, projects, supplyLines = []) {
   )
   return rows
 }
+
+const memberKey = (members) => JSON.stringify([...new Set(members)].sort())
+
+// Follow suppliers toward each end product. A shared library can support
+// several leagues without tying all of its consumers together.
+export function suggestLeagues(game, inventory, projects, tasks) {
+  const upstream = new Map()
+  const suppliers = new Set()
+  function connect(from, to, reason) {
+    if (from === to || !projects.has(from) || !projects.has(to)) return
+    if (!upstream.has(to)) upstream.set(to, new Map())
+    upstream.get(to).set(from, reason)
+    suppliers.add(from)
+  }
+  for (const line of inventory.supplyLines || []) connect(line.from, line.to, 'Supply Line')
+  for (const line of inventory.portfolio?.links || []) connect(line.from, line.to, 'Portfolio link')
+  for (const task of tasks.values()) {
+    if (task.missing || task.archived || task.status === 'done') continue
+    const prerequisites = task.waiting ?? [...(task.blockedBy || []), task.dependency]
+    for (const id of prerequisites) {
+      const parent = tasks.get(id)
+      if (parent && !parent.missing && !parent.archived && parent.status !== 'done')
+        connect(parent.project, task.project, 'Prerequisite')
+    }
+  }
+  const existing = allLeagues(game, inventory.portfolio)
+  const seen = new Set([...existing.map((l) => memberKey(l.members)), ...(game.dismissedLeagues || [])])
+  const groups = []
+  const covered = new Set()
+  const roots = [...upstream.keys()].sort()
+  // Visit remaining nodes after sinks so cycles also have a stable entry.
+  for (const root of [...roots.filter((id) => !suppliers.has(id)), ...roots]) {
+    if (covered.has(root)) continue
+    const members = new Set([root])
+    const reasons = []
+    for (const to of members) {
+      const inputs = upstream.get(to)
+      if (!inputs) continue
+      for (const from of [...inputs.keys()].sort()) {
+        if (members.has(from)) continue
+        members.add(from)
+        reasons.push({ from, to, reason: inputs.get(from) })
+        if (members.size === 6) break
+      }
+      if (members.size === 6) break
+    }
+    for (const id of members) covered.add(id)
+    const key = memberKey(members)
+    if (seen.has(key) || members.size < 2) continue
+    seen.add(key)
+    const name = uniqueName(projects.get(root).name + ' League', [...existing, ...groups])
+    groups.push({ key, name, members: [...members], reasons })
+  }
+  return groups
+}
+
+function uniqueName(name, leagues) {
+  const used = new Set(leagues.flatMap((l) => [l.id, slugOf(l.name)]))
+  const base = name.trim().slice(0, 65)
+  let candidate = base
+  for (let n = 2; used.has(slugOf(candidate)); n++) {
+    const suffix = ' ' + n
+    candidate = base.slice(0, 65 - suffix.length) + suffix
+  }
+  return candidate
+}
+
+export function skipLeague(game, key) {
+  const skipped = (game.dismissedLeagues ||= [])
+  if (!key || skipped.includes(key)) return false
+  skipped.push(key)
+  return true
+}
+
+// Keep a narrow undo record so later task edits and unrelated progress survive.
+export function formLeagues(game, portfolio, drafts) {
+  const leagues = allLeagues(game, portfolio)
+  const sets = new Set(leagues.map((l) => memberKey(l.members)))
+  const created = []
+  for (const draft of drafts) {
+    const key = memberKey(draft.members)
+    if (sets.has(key) || new Set(draft.members).size < 2 || !draft.name.trim()) continue
+    const name = uniqueName(draft.name, leagues)
+    let id = slugOf(name) || 'league'
+    for (let n = 2; leagues.some((l) => l.id === id); n++) id = 'league-' + n
+    const league = saveLeague(game, { id, name, members: draft.members })
+    sets.add(key)
+    leagues.push(league)
+    const skipped = draft.key && draft.key !== key && skipLeague(game, draft.key)
+    created.push({ ...league, members: [...league.members], skipped: skipped ? draft.key : null })
+  }
+  return created
+}
+
+export function undoLeagues(game, created) {
+  for (const { id, name, members, skipped } of created) {
+    const current = game.leagues.find((l) => l.id === id)
+    if (current?.name !== name || memberKey(current.members) !== memberKey(members)) continue
+    removeLeague(game, id)
+    if (skipped) game.dismissedLeagues = game.dismissedLeagues.filter((key) => key !== skipped)
+  }
+}

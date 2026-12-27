@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
-import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague } from './public/leagues.mjs'
+import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague, suggestLeagues, formLeagues, skipLeague, undoLeagues } from './public/leagues.mjs'
 import { campaigns, conclude, follow } from './public/campaigns.mjs'
 import { choose, rank } from './public/dispatch.mjs'
 
@@ -106,4 +106,67 @@ test('Morning Dispatch holds downstream builds while an upstream supply-line age
     picked.rows.filter((r) => r.lane === 'send').map((r) => r.id),
     ['c1', 'o1'],
   )
+})
+
+test('league drafts explain mixed upstream evidence, stay stable and exclude isolated cities', () => {
+  const inventory = {
+    projects: ['lib', 'api', 'app', 'other', 'assets'].map((id) => ({ id, name: id })),
+    tasks: [
+      { id: 'icon', project: 'assets', status: 'todo' },
+      { id: 'launch', project: 'app', blockedBy: ['icon'], status: 'todo' },
+    ],
+    portfolio: { links: [{ from: 'api', to: 'app' }] },
+    supplyLines: [{ from: 'lib', to: 'api' }, { from: 'api', to: 'app' }],
+  }
+  const game = G.initial(inventory)
+  const { projects, tasks } = G.catalog(inventory, game)
+  const scan = () => suggestLeagues(game, inventory, projects, tasks)
+  const [draft] = scan()
+  assert.deepEqual(draft.members, ['app', 'api', 'assets', 'lib'])
+  assert.deepEqual(draft.reasons.map((r) => r.reason), ['Portfolio link', 'Prerequisite', 'Supply Line'])
+  inventory.supplyLines.reverse()
+  assert.deepEqual(scan(), [draft])
+  const created = formLeagues(game, {}, [{ ...draft, name: 'Edited', members: ['app', 'api'] }])
+  assert.deepEqual(scan(), [])
+  assert.deepEqual(suggestLeagues(G.migrate(game, inventory), inventory, projects, tasks), [])
+  undoLeagues(game, created)
+  assert.deepEqual(scan(), [draft])
+  skipLeague(game, draft.key)
+  assert.deepEqual(suggestLeagues(G.migrate(game, inventory), inventory, projects, tasks), [])
+})
+
+test('shared suppliers allow overlap without swallowing all projects or overwriting names', () => {
+  const projects = new Map(['lib', 'one', 'two', 'three', 'four'].map((id) => [id, { id, name: 'Studio' }]))
+  const inventory = { supplyLines: ['one', 'two', 'three'].map((to) => ({ from: 'lib', to })),
+    portfolio: { leagues: [{ id: 'studio-league', name: 'Studio League', members: ['one', 'lib'] }] } }
+  const game = { leagues: [{ id: 'old', name: 'Old', members: ['four', 'lib'] }] }
+  const scan = () => suggestLeagues(game, inventory, projects, new Map())
+  const drafts = scan()
+  assert.deepEqual(drafts.map((d) => d.members), [['three', 'lib'], ['two', 'lib']])
+  const created = formLeagues(game, inventory.portfolio, [...drafts, ...drafts])
+  assert.deepEqual(created.map((l) => l.name), ['Studio League 2', 'Studio League 3'])
+  assert.deepEqual(scan(), [])
+  game.turn = 42
+  game.plan = ['next']
+  assert.equal(allLeagues(game, inventory.portfolio).length, 4)
+  undoLeagues(game, created)
+  assert.equal(game.turn, 42)
+  assert.deepEqual(game.plan, ['next'])
+  assert.deepEqual(allLeagues(game, inventory.portfolio).map((l) => l.name), ['Old', 'Studio League'])
+  assert.deepEqual(scan(), drafts)
+  assert.deepEqual(suggestLeagues(game, {}, projects, new Map()), [])
+})
+
+test('edited league names survive rescans and undo only removes unchanged creations', () => {
+  const game = { leagues: [{ id: 'first', name: 'First', members: ['a', 'b'] }] }
+  const config = { leagues: [{ id: 'other', name: 'Second', members: ['d', 'a'] }] }
+  const created = formLeagues(game, config, [
+    { name: 'First', members: ['b', 'c'] },
+    { name: 'Second', members: ['b', 'd'] },
+    { name: 'Repeated', members: ['a', 'd'] },
+  ])
+  assert.deepEqual(created.map((l) => l.name), ['First 2', 'Second 2'])
+  saveLeague(game, { ...created[0], name: 'My version' })
+  undoLeagues(game, created)
+  assert.deepEqual(allLeagues(game, config).map((l) => l.name), ['First', 'My version', 'Second'])
 })

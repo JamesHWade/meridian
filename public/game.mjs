@@ -168,6 +168,7 @@ export function initial(inventory) {
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     stances: {},
     leagues: [],
+    dismissedLeagues: [],
     portSeals: [],
     sound: false,
     ambience: true,
@@ -206,6 +207,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   })
   game.stances = tidyStances(game.stances)
   game.leagues = tidyLeagues(game.leagues)
+  game.dismissedLeagues = Array.isArray(game.dismissedLeagues)
+    ? [...new Set(game.dismissedLeagues.filter((key) => typeof key === 'string'))]
+    : []
   game.portSeals = Array.isArray(game.portSeals)
     ? game.portSeals
         .filter((s) => s && typeof s.id === 'string' && s.id && typeof s.name === 'string' && s.name)

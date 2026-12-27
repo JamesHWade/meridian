@@ -23,7 +23,7 @@ import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
-import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague } from './leagues.mjs'
+import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { applyTreaties, foreignPorts } from './foreign.mjs'
@@ -2121,23 +2121,59 @@ function projectPage(key) {
   )
   results()
 }
+let displayedLeagues = []
+let lastLeagues = []
+
+function createLeagues(drafts) {
+  const created = formLeagues(game, inventory.portfolio, drafts)
+  if (!created.length) return notify('Give your league a name and choose at least two members in a new combination.')
+  lastLeagues = created
+  save()
+  renderWorld()
+  go('leagues', '', true)
+  go('league', created[0].id)
+}
+
+function leagueSuggestions() {
+  displayedLeagues = suggestLeagues(game, inventory, projects, tasks).slice(0, 5)
+  if (!displayedLeagues.length) return empty('No suggestions right now. Link projects or add a prerequisite across projects to see a league here.')
+  const cards = displayedLeagues.map(({ key, name, reasons }) => {
+    const links = reasons.map(({ from, to, reason }) =>
+      `<li>${esc(projectName(from))} → ${esc(projectName(to))} <small>· ${reason}</small></li>`,
+    ).join('')
+    return `<article class="leagueDraft"><h3>${esc(name)}</h3><ul>${links}</ul>${row(
+      button('form-league', 'Form league', 'gold', key),
+      button('new-league', 'Edit', 'secondary', key),
+      button('skip-league', 'Skip', 'text', key),
+    )}</article>`
+  })
+  return `<h2>Suggested leagues</h2>${row(button('form-leagues', 'Create suggested leagues', 'gold'), count(cards.length, 'suggestion'))}${cards.join('')}`
+}
+
 function leaguePage(key, id) {
   const leagues = allLeagues(game, inventory?.portfolio)
+  const canUndo = key === 'leagues' || lastLeagues.some((l) => l.id === id)
+  const undo = canUndo && lastLeagues.length
+    ? row(button('undo-leagues', 'Undo ' + count(lastLeagues.length, 'league'), 'secondary'))
+    : ''
   if (key === 'new-league') {
+    const draft = displayedLeagues.find((item) => item.key === id)
     const memberChecks = [...projects.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(
         (p) =>
-          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}"> ${esc(p.name)}</label>`,
+          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}" ${draft?.members.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`,
       )
       .join('')
     return page(
       'Form a league',
       form(
         'new-league',
-        entry('League name', 'name', '', 'required autofocus maxlength="65"') +
-          `<div class="field"><label>Members</label><div class="memberList">${memberChecks || '<p class="subtle">No projects yet.</p>'}</div></div>` +
+        entry('League name', 'name', draft?.name || '', 'required autofocus maxlength="65"') +
+          field('Find members', '<input type="search" id="findMember" autocomplete="off">') +
+          `<div>Choose at least two members<div class="memberList">${memberChecks || '<p class="subtle">No projects yet.</p>'}</div></div>` +
           submit('Create league'),
+        id,
       ),
       'detail',
       'Unite related projects under one joint backlog',
@@ -2172,7 +2208,11 @@ function leaguePage(key, id) {
       : empty('No open tasks across this league.')
     return page(
       league.name,
-      header + items,
+      header + undo +
+        (lastLeagues.length > 1 && lastLeagues.some((l) => l.id === id)
+          ? row(...lastLeagues.filter((l) => l.id !== id).map((l) => button('league', esc(l.name), 'secondary', l.id)))
+          : '') +
+        '<h2>Joint Backlog</h2>' + items,
       'wide',
       `${count(rows.length, 'open task')} · ${count(league.members.length, 'member')}`,
     )
@@ -2194,8 +2234,9 @@ function leaguePage(key, id) {
   return page(
     'Leagues',
     advisorBar('wren', D.pages.leagues(leagues.length)) +
-      row(button('new-league', i('plus', 16) + 'Form a league', 'gold')) +
-      (cards ? `<div class="cards">${cards}</div>` : empty('No leagues yet. Group related repositories into a league to share a joint backlog.')),
+      row(button('new-league', i('plus', 16) + 'Form a league', 'secondary')) + undo +
+      (cards ? `<div class="cards">${cards}</div>` : '') +
+      leagueSuggestions(),
     'wide',
     count(leagues.length, 'league'),
   )
@@ -3347,8 +3388,23 @@ async function handle(a, id) {
       show()
       return notify(key ? `Watching ${key} again.` : 'Watching this again.', button('undo', 'Undo', 'text'), prior)
     }
+    case 'form-leagues':
+      return createLeagues(displayedLeagues)
+    case 'form-league':
+      return createLeagues(displayedLeagues.filter((item) => item.key === id))
+    case 'skip-league':
+      skipLeague(game, id)
+      save()
+      return show()
+    case 'undo-leagues':
+      undoLeagues(game, lastLeagues)
+      lastLeagues = []
+      save()
+      renderWorld()
+      return go('leagues', '', true)
     case 'delete-league': {
       if (!removeLeague(game, id)) return
+      lastLeagues = lastLeagues.filter((l) => l.id !== id)
       save()
       renderWorld()
       return go('leagues', '', true)
@@ -3790,6 +3846,12 @@ dialog.addEventListener('close', () => {
   if (!dialog.open && state.page !== 'world') go('world')
 })
 dialog.addEventListener('input', (e) => {
+  if (e.target.id === 'findMember') {
+    const query = e.target.value.trim().toLowerCase()
+    for (const label of dialog.querySelectorAll('.memberList label')) {
+      label.hidden = !label.textContent.toLowerCase().includes(query)
+    }
+  }
   if (e.target.id === 'search') {
     state.query = e.target.value
     results()
@@ -3867,11 +3929,7 @@ dialog.addEventListener('submit', (e) => {
     const fd = new FormData(el)
     const name = String(fd.get('name') || '').trim()
     const members = fd.getAll('members').map(String)
-    const created = saveLeague(game, { name, members })
-    if (!created) return notify('Name the league and pick at least one member.')
-    save()
-    renderWorld()
-    return go('league', created.id, true)
+    return createLeagues([{ name, members, key: id }])
   }
   if (el.dataset.form === 'new-project') {
     const key = 'personal:' + crypto.randomUUID()
