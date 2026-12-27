@@ -47,3 +47,19 @@ _Avoid_: Send back, reopen
 **Morning report**:
 What the player sees first in a new **Turn**: what landed, what settled overnight and which **Verdicts** **held up**.
 _Avoid_: Homecoming, digest
+
+**Breakthrough**:
+A moment from the history of science that the player works toward, learns about and gains a new choice from. One is in progress at a time.
+_Avoid_: Technology, discovery (that word belongs to landfalls), research
+
+**Spark**:
+The one kind of real work that gives a **Breakthrough** a head start.
+_Avoid_: Eureka, boost, quest
+
+**Story pack**:
+A set of **Breakthroughs** a group keeps in its own private folder.
+_Avoid_: Mod, plugin, add-on
+
+**Work item**:
+A piece of planned work in Azure DevOps. It appears in the game as a task.
+_Avoid_: Ticket, issue
