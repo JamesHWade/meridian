@@ -233,7 +233,8 @@ export function adoptMorning(game) {
   const whole = (r) =>
     r && typeof r.read === 'string' && Number.isInteger(r.mark) && r.mark >= 0 && Object.values(r.waiting || {}).every(amounts)
   if (whole(rise) && (!rise.was || whole(rise.was))) return
-  const yesterday = dayBefore(dayOf())
-  const last = isDay(game.day) && game.day < yesterday ? game.day : yesterday
+  const today = dayOf()
+  const worked = earned(game).map((e) => dayFor(game, e)).filter((day) => day < today)
+  const last = worked.sort().at(-1) || dayBefore(today)
   game.rise = game.history.length ? { read: dayBefore(last), mark: game.history.length } : { read: '', mark: 0 }
 }

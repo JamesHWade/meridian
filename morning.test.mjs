@@ -279,6 +279,34 @@ test('an older save opens with its last day of work, and only once', () => {
   assert.notEqual(M.stepOf(r.game), 'report')
 })
 
+test('an older save that has been quiet for days still opens with its last day of work', () => {
+  const r = realm()
+  r.finish('tidepool1')
+  r.go(6)
+  r.finish('moth1', 'moth2')
+  r.go(7)
+  assert.equal(r.game.day, '', 'the last day of work has settled')
+  delete r.game.rise
+  mock.timers.setTime(at(10, 9))
+  r.game = G.migrate(JSON.parse(JSON.stringify(r.game)), r.inventory)
+  r.settle()
+  assert.equal(M.stepOf(r.game), 'report')
+  const story = r.read()
+  assert.deepEqual(story.cities.map(({ id, events }) => [id, events.length]), [['moth', 2]])
+  assert.equal(story.tribute.length, 1)
+  assert.equal(story.total, paid(r.game) - r.game.history.filter((e) => G.dayFor(r.game, e) === '2026-10-05').reduce((n, e) => n + e.gold, 0))
+  r.go(11)
+  assert.notEqual(M.stepOf(r.game), 'report', 'and only once')
+  // Work done before upgrading today doesn't hide it.
+  const busy = realm()
+  busy.finish('tidepool1')
+  busy.go(9)
+  busy.finish('moth1')
+  delete busy.game.rise
+  busy.game = G.migrate(JSON.parse(JSON.stringify(busy.game)), busy.inventory)
+  assert.deepEqual(busy.read().cities.map((c) => c.id), ['tidepool'])
+})
+
 test('the picture goes to the city that changed most', () => {
   const r = realm()
   const row = (project, before, after) => ({ project, before, after, events: [] })
