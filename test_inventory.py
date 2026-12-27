@@ -831,3 +831,19 @@ def test_scan_detects_cargo_target_dependencies_and_pnpm_workspace_pins(tmp_path
     edge = next(e for e in result2["supplyLines"] if (e["from"], e["to"]) == ("py-core", "py-app"))
     assert edge["declaredSpec"] == long_spec
     assert edge["declaredSpecs"] == [long_spec]
+
+
+def test_scan_marks_dynamic_python_dependencies_unread(tmp_path: Path) -> None:
+    py_core = _git_project(tmp_path, "py-core")
+    (py_core / "pyproject.toml").write_text(
+        '[project]\nname = "py-core"\nversion = "2.0.0"\n', encoding="utf-8"
+    )
+    py_app = _git_project(tmp_path, "py-app")
+    (py_app / "pyproject.toml").write_text(
+        '[project]\nname = "py-app"\ndynamic = ["dependencies"]\n\n'
+        '[tool.setuptools.dynamic]\ndependencies = {file = ["requirements.txt"]}\n',
+        encoding="utf-8",
+    )
+    (py_app / "requirements.txt").write_text("py-core==1.0.0\n", encoding="utf-8")
+    result = scan(tmp_path)
+    assert "py-app" in result["supplyUnread"]

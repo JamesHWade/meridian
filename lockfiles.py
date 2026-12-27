@@ -740,6 +740,14 @@ def detect_manifest_dependencies_checked(
     unread = unread or bad
     if isinstance(data, dict):
         project = data.get("project") if isinstance(data.get("project"), dict) else {}
+        dynamic = project.get("dynamic")
+        if dynamic is not None:
+            if not isinstance(dynamic, list) or any(
+                isinstance(field, str)
+                and field.strip().lower() in ("dependencies", "optional-dependencies")
+                for field in dynamic
+            ):
+                unread = True
         specs: list[str] = []
         if isinstance(project.get("dependencies"), list):
             specs.extend(s for s in project["dependencies"] if isinstance(s, str))
