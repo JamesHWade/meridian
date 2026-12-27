@@ -79,3 +79,20 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
     'audio/crownlands-2.mp3',
   ])
 })
+
+test('realm paintings have separate marker positions and lighting without adding city regions', () => {
+  for (const key of ['foreign', 'athenaeum']) {
+    assert.equal(world.atmosphereFor(key), world.realms[key].atmosphere)
+    assert.equal(world.realms[key].sites.length, 5)
+  }
+  assert.equal(world.maps.flatMap((m) => m.slots).length, 18)
+  const broken = structuredClone(world.raw)
+  broken.realms.foreign.watchport = '../escape'
+  broken.realms.athenaeum.sites[0] = [100, -1]
+  broken.realms.foreign.atmosphere.water[0] = [0.9, 0.1, 0.3, 0.2]
+  broken.realms.athenaeum.atmosphere.sparkles[0] = [0.5, 2]
+  const errors = validateWorld(broken).join()
+  for (const message of ['stage art', 'marker coordinates', 'atmosphere water', 'atmosphere sparkles'])
+    assert.ok(errors.includes(message))
+  assert.throws(() => compileWorld(broken))
+})

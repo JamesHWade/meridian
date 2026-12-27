@@ -1076,3 +1076,100 @@
 .setupSection code { color: var(--bright); font-size: .9em; }
 .setupSection select { max-width: 100%; }
 .setupSection .extras { overflow-x: auto; }
+
+/* The inset maps share no slots or camera transforms with the coding regions. */
+.realmMap {
+  position: relative;
+  aspect-ratio: 1672 / 941;
+  max-width: 740px;
+  margin: 0 auto 16px;
+  border: 1px solid var(--bronze);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  isolation: isolate;
+}
+.realmMap > .realmLandscape { width: 100%; display: block; border-radius: inherit; }
+.atlasRealms .realmLandscape { width: 32%; border-radius: 5px; }
+.atlasRealms .secondary { padding: 8px; }
+.portSeal { flex: none; width: 32px; height: 32px; }
+.realmMap i {
+  position: absolute;
+  pointer-events: none;
+  animation: realmLight 4s ease-in-out infinite alternate;
+}
+.realmMap .glimmer {
+  background: radial-gradient(ellipse, #fff4bd55, transparent 68%);
+  mix-blend-mode: screen;
+}
+.realmMap .sunFleck {
+  width: 1.5%;
+  aspect-ratio: 1;
+  background: #fffbd8;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+@keyframes realmLight {
+  from { opacity: .1; transform: scale(.65); }
+  to { opacity: .95; transform: scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .realmMap i { animation: none; opacity: .45; }
+}
+.realmMarker {
+  position: absolute;
+  width: var(--span);
+  min-width: 44px;
+  min-height: 44px;
+  aspect-ratio: 1;
+  transform: translate(-50%, -77%);
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.realmMarker::before {
+  content: '';
+  position: absolute;
+  left: 7%;
+  bottom: 0;
+  width: 104%;
+  height: 25%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #0b1c12aa 45%, #0b1c1266 72%, transparent);
+  mix-blend-mode: multiply;
+}
+.realmMarker img { width: 100%; filter: saturate(.95) drop-shadow(1px 2px 1px #15262966); }
+.realmMarker b, .realmBadge b {
+  position: absolute;
+  right: 0;
+  bottom: 5%;
+  border-radius: 50%;
+  background: var(--base);
+  color: var(--bright);
+  border: 1px solid var(--gold);
+  font: 700 14px/20px Source;
+  text-align: center;
+  width: 22px;
+  box-shadow: var(--shadow);
+}
+.realmMarker span {
+  display: none;
+  position: absolute;
+  top: 98%;
+  background: var(--base);
+  border-radius: 5px;
+  padding: 3px 6px;
+  color: var(--bright);
+  max-width: 155%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.realmMarker:is(:hover,:focus-visible) { z-index: 1; }
+.realmMarker:is(:hover,:focus-visible) span { display: block; }
+.realmList { display: grid; gap: 10px; margin-top: 16px; }
+.realmSite { display: flex; align-items: start; overflow-wrap: anywhere; }
+.realmSite:focus { outline: 2px solid var(--gold); }
+.realmSite .realmBadge { position: relative; flex: 0 0 clamp(52px, 12vw, 82px); }
+.realmBadge img { width: 100%; }
+.realmSite h3 { margin: 0 0 6px; }
+.realmSite small, .realmSite .courtItem { display: block; }
+.realmSite .row { margin-top: 10px; }

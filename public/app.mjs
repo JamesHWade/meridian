@@ -9,6 +9,7 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { realmMap, siteBadge } from './realm-map.mjs'
 import { linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
@@ -2287,8 +2288,9 @@ function foreignPage() {
   const ports = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
   const courtTotal = ports.reduce((sum, p) => sum + p.waitingAtCourt.length, 0)
   const repliesTotal = ports.reduce((sum, p) => sum + p.needsReply.length, 0)
+  const sites = ports.map((p) => ({ name: p.name, tier: p.embassy.tier, stage: p.embassy.name, watchport: p.watchport }))
   const cards = ports
-    .map((port) => {
+    .map((port, index) => {
       const forkNote = port.fork
         ? `<small>Fork: ${port.fork.behind ? count(port.fork.behind, 'commit') + ' behind' : 'level with'} ${esc(port.fork.ref)}${port.fork.ahead ? ' · ' + port.fork.ahead + ' ahead' : ''}</small>`
         : ''
@@ -2309,7 +2311,8 @@ function foreignPage() {
           ? `<a class="btn secondary" href="https://github.com/${esc(port.repo)}" target="_blank" rel="noopener">${i('external', 14)} GitHub</a>`
           : '',
       )
-      return `<article class="card foreignPort${port.needsReply.length ? ' strained' : ''}">
+      return `<article class="card realmSite foreignPort${port.needsReply.length ? ' strained' : ''}" tabindex="-1">
+        ${siteBadge('foreign', sites[index], index)}
         <div>
           <h3>${esc(port.name)} <span class="tag">${esc(port.watchport ? 'Watchport · ' + port.embassy.name : port.embassy.name)}</span></h3>
           <span>${esc(port.repo || 'External repository')} · ${count(port.embassy.count, 'contribution')}</span>
@@ -2320,9 +2323,10 @@ function foreignPage() {
     .join('')
   return page(
     'Foreign Shores',
-    advisorBar('wren', D.pages.foreign(ports.length)) +
+    realmMap('foreign', sites) +
+      advisorBar('wren', D.pages.foreign(ports.length)) +
       row(button('settings', 'Follow a repository', 'secondary', 'projects')) +
-      (cards ||
+      (cards ? `<div class="realmList">${cards}</div>` :
         empty(
           'Follow a public repository in Settings to add a Watchport. These ports leave all 18 home city slots free.',
         )),
@@ -2334,9 +2338,11 @@ function athenaeumPage() {
   const estates = estatesOf(game, correspondents)
   const upkeepList = knowledgeUpkeep(correspondents, game)
   const inquiries = correspondents?.inquiries || []
+  const standings = estates.map((est) => estateStanding(est, game, correspondents, Date.now(), tasks))
+  const sites = estates.map((est, index) => ({ name: est.name, tier: standings[index].stage.tier, stage: standings[index].stage.name }))
   const estateCards = estates
-    .map((est) => {
-      const s = estateStanding(est, game, correspondents, Date.now(), tasks)
+    .map((est, index) => {
+      const s = standings[index]
       const estUpkeep = upkeepList.filter((u) => u.estate === est.id)
       const tasksHtml = s.openTasks.length
         ? `<ul class="waivedList">${s.openTasks
@@ -2367,7 +2373,8 @@ function athenaeumPage() {
             )
             .join('')}</ul>`
         : ''
-      return `<article class="card ${s.lightStage}">
+      return `<article class="card realmSite ${s.lightStage}" tabindex="-1">
+        ${siteBadge('athenaeum', sites[index], index)}
         <div>
           <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
           <span>${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}</span>
@@ -2389,13 +2396,14 @@ function athenaeumPage() {
     : ''
   return page(
     'The Athenaeum',
-    advisorBar('hartley', D.pages.athenaeum(estates.length)) +
+    realmMap('athenaeum', sites) +
+      advisorBar('hartley', D.pages.athenaeum(estates.length)) +
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
         button('new-project', i('plus', 16) + 'New personal study', 'gold', 'study'),
         button('settings', 'Connect a vault', 'secondary', 'projects'),
       ) +
-      (estateCards ? `<div class="cards">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
+      (estateCards ? `<div class="realmList">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
       inquiryHtml,
     'wide',
     `${count(estates.length, 'estate')} · ${count(upkeepList.length, 'upkeep note')}`,
@@ -3478,6 +3486,11 @@ async function handle(a, id) {
       save()
       renderWorld()
       return go('leagues', '', true)
+    }
+    case 'realm-site': {
+      const site = dialog.querySelectorAll('.realmSite')[Number(id)]
+      site?.focus({ preventScroll: true })
+      return site?.scrollIntoView({ block: 'center' })
     }
     case 'settings-section':
       state.id = id

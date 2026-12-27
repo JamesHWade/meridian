@@ -17,6 +17,7 @@ Most of the art, and all of the voices, were made with AI.
 | What | Where | Made with |
 | --- | --- | --- |
 | Paintings and characters | `public/art/`, `prologue/cast/`, `trailer/` | AI image generators, with the prompts in [ART.md](ART.md). The larger copies in `public/art/fine/` were enlarged with Real-ESRGAN |
+| Athenaeum and Foreign Shores | `public/art/realms/` | OpenAI image generation. Two 1672 × 941 painted maps and twelve 192 × 192 transparent markers from an original sheet. The art terms above apply. See the [prompts and stage gallery](ART.md#the-athenaeum-and-foreign-shores). |
 | Voices | `public/audio/voices/`, `prologue/voices/`, `trailer/fox/`, `trailer/mostly-grass/voice/` | ElevenLabs, on a paid plan. See [VOICES.md](VOICES.md) |
 | Region, sea and town music | `public/audio/` | Lyria, in the Gemini app. See [MUSIC.md](MUSIC.md) |
 | `overture.mp3`, `anthem.mp3` and the first trailer's score | `public/audio/`, `trailer/stems/` | Written in code and played with the GeneralUser GS sound bank, which is not included |

@@ -1,0 +1,35 @@
+import { realms } from './world.mjs'
+import { button, esc } from './dom.mjs'
+
+const picture = (art, cls = '') => `<img class="${cls}" src="art/realms/${art}.webp" alt="" draggable="false">`
+export const portSeal = () => picture(realms.foreign.seal, 'portSeal')
+export const landscape = (key) => picture(realms[key].art, 'realmLandscape')
+
+function marker(key, site, map) {
+  const realm = realms[key]
+  return picture(map && site.watchport ? realm.watchport : realm.stages[site.tier])
+}
+
+export function siteBadge(key, site, index) {
+  return `<div class="realmBadge">${marker(key, site, false)}${index < realms[key].sites.length ? `<b>${index + 1}</b>` : ''}</div>`
+}
+
+// The list is authoritative. The painting is a shortcut to its first five
+// entries, including the ports with outstanding replies first.
+export function realmMap(key, entries) {
+  const { sites, atmosphere } = realms[key]
+  const water = atmosphere.water.map(([x, y, w, h]) =>
+    `<i class="glimmer" style="left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%"></i>`).join('')
+  const stars = atmosphere.sparkles.map(([x, y], n) =>
+    `<i class="sunFleck" style="left:${100*x}%;top:${100*y}%;animation-delay:-${n * 0.7}s"></i>`).join('')
+  const pins = entries.slice(0, sites.length).map((entry, n) => {
+    const [x, y] = sites[n]
+    // Like Wonders, nearer buildings have a larger footprint. The inset
+    // maps are about twice as close to the ground as the coding regions.
+    const span = (10 + y * 0.05).toFixed(1)
+    const title = `${n + 1}. ${entry.name} · ${entry.watchport ? 'Watchport · ' : ''}${entry.stage}`
+    return button('realm-site', marker(key, entry, true) + `<b>${n + 1}</b><span>${esc(entry.name)}</span>`,
+      'realmMarker', n, title, `style="left:${x}%;top:${y}%;--span:${span}%"`)
+  }).join('')
+  return `<div class="realmMap">${landscape(key)}${water}${stars}${pins}</div>`
+}
