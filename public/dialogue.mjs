@@ -591,6 +591,14 @@ export function entry(date, turn, n = 0) {
 // In the square. Say something to one resident and another may answer.
 
 export function chatter(n, person, { goods, latest, next, left, city }) {
+  if (person.walking && person.destination === 'home')
+    return ['Last one home trims the lamps.', 'Then why are we walking so slowly?']
+  if (person.walking && person.friend != null && person.destination === 'fountain')
+    return ['We’ve got one coin between us.', 'We’ll have to agree on a wish.']
+  if (person.action === 'lantern' && n % 2)
+    return ['I can see my lamp in the water.', 'That one’s mine. Yours is the wobbly one.']
+  if (person.action === 'sit' && person.destination === 'bench')
+    return ['I’ve been saving you a seat.', 'I thought that was your lunch.']
   // People at work shout about it half the time.
   const shout = {
     hammer: ['Mind the hammer!', 'Mind the thumb.'],

@@ -4,6 +4,7 @@ import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
 import { paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
 import { skyline } from './town-sites.mjs'
+import { hours, townDay } from './town-day.mjs'
 import { lens } from './town-camera.mjs'
 import { aside, cast } from './cast.mjs'
 import {
@@ -279,7 +280,7 @@ export function visitTown({
       ${local('board', icon('board', 18) + '<span>Board</span>', 'Town notice board (tasks & errands)', 'townAction')}
       ${local('craft', icon('palette', 18) + '<span>Craft</span>', 'Civic commissions & city identity', 'townAction')}
       ${local('scrapbook', icon('book', 18), 'City scrapbook (milestones built here)', 'townIcon')}
-      ${local('mood', icon('sparkle', 18), 'Lighting, weather & soundscape', 'townIcon')}
+      ${local('mood', icon('sparkle', 18), 'Atmosphere, time in town & soundscape', 'townIcon')}
       ${local('postcard', icon('camera', 18), 'Save city postcard PNG', 'townIcon')}
       ${button('growth', icon('repeat', 18) + '<span>History</span>', 'townHistory', id, 'Replay city history')}
       ${button('city', icon('tasks', 18) + '<span>Tasks</span>', 'townTasks', id, 'View tasks for ' + projectName(id))}
@@ -346,6 +347,9 @@ export function visitTown({
     taps = 0,
     toyTaps = 0,
     time = 0,
+    dayOffset = isFestivalActive(game, id, model.n) ? 100 : 4,
+    visit = 0,
+    shownHour,
     sailing = paused ? 10 : 4.85,
     routeOffset = 0,
     route = null,
@@ -374,8 +378,10 @@ export function visitTown({
   const buildEnv = () => {
     const n = activeN()
     const profile = cityProfile(game, id)
+    const festival = eraPreview === null ? isFestivalActive(game, id, n) : n >= 36
     return {
       n,
+      day: townDay(time + dayOffset, festival, visit),
       place: model.place,
       land: eraPreview === null ? visible.land : plots(model.place, n),
       name: projectName(id),
@@ -383,7 +389,7 @@ export function visitTown({
       upkeepStage: stage(),
       posture: posture(),
       standing: standing(),
-      festival: eraPreview === null ? isFestivalActive(game, id, n) : n >= 36,
+      festival,
       mood: profile.mood,
       weather: profile.weather,
       profile,
@@ -468,7 +474,7 @@ export function visitTown({
       <span class="sanctuaryClock">${ringSvg}<b>${clock}</b></span>
       ${presets}
       <span class="sanctuaryTask">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
-      ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape & mood', 'small')}
+      ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape, time in town & mood', 'small')}
       ${local('sanctuary', icon('collapse', 16) + '<span>Exit zen</span>', 'Exit focus sanctuary', 'small')}
       ${button('world', icon('map', 15) + '<span>World map</span>', 'small', '', 'Return to World map')}
     `
@@ -626,6 +632,12 @@ export function visitTown({
       const mix = sound?.mix?.() || {}
       drawer.innerHTML = `
         <div class="drawerHead">${icon('sparkle', 18)}<strong>Atmosphere & soundscape</strong>${local('closeDrawer', icon('cross', 18), 'Close atmosphere')}</div>
+        <h4>Time in town</h4>
+        <div class="chipGrid" role="group" aria-label="Time in town">${hours.map((h) => {
+          const active = townDay(time + dayOffset).hour === h
+          return `<button type="button" data-hour="${h.sample}" aria-pressed="${active}" class="${active ? 'chosen' : ''}">${h.name}</button>`
+        }).join('')}</div>
+        <p class="drawerSub">A day lasts two minutes. Jump to a time for this visit. Choose Natural to watch the light change.</p>
         <h4>Lighting mood</h4>
         <div class="chipGrid">${CITY_MOODS.map((m) => {
           const locked = m.souvenir && !hasSouvenir(game, m.souvenir)
@@ -876,7 +888,16 @@ export function visitTown({
         ? visible
         : { ...model, n, land: plots(model.place, n) }
     trip.freight = freightFor(shownModel, game, trip, routeOffset)
-    const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, buildEnv(), life, hoveredHit)
+    const env = buildEnv()
+    if (shownHour !== env.day.hour) {
+      shownHour = env.day.hour
+      if (openDrawer === 'mood') for (const btn of drawer.querySelectorAll('[data-hour]')) {
+        const selected = +btn.dataset.hour === shownHour.sample
+        btn.classList.toggle('chosen', selected)
+        btn.setAttribute('aria-pressed', String(selected))
+      }
+    }
+    const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, env, life, hoveredHit)
     crowd = painted.crowd || []
     hits = painted.hits || []
     trade(trip)
@@ -925,12 +946,12 @@ export function visitTown({
       Math.max(balloon.offsetHeight + 12, view.h / 2 + (y - view.y) * view.sy - 8) + 'px'
     speechTimer = setTimeout(() => (reply ? reply() : (balloon.hidden = true)), reply ? 2300 : 3800)
   }
-  // Whoever is standing nearest has something to say about that.
-  function answer(text, { x, y, variant }) {
+  // A traveling companion gets the first word, then a nearby neighbor.
+  function answer(text, { x, y, waveId, friend }) {
     const away = (p) => Math.hypot(p.x - x, p.y - y)
-    const [other] = crowd
-      .filter((p) => p.variant !== variant && away(p) > 20 && away(p) < 460)
-      .sort((a, b) => away(a) - away(b))
+    const nearby = crowd.filter((p) => p.waveId !== waveId && away(p) > 12 && away(p) < 460)
+    const other = nearby.find((p) => p.waveId === friend && away(p) < 140) ||
+      nearby.sort((a, b) => away(a) - away(b))[0]
     if (!other || signal.aborted) return (balloon.hidden = true)
     sound?.play('townTap', { variant: other.variant })
     say(text, other.x, other.y - other.height, speakerCell(other, model.place))
@@ -1374,6 +1395,13 @@ export function visitTown({
         sound?.play('tick')
         labels()
         renderDrawer()
+        draw()
+        return
+      }
+      const hourBtn = e.target.closest('[data-hour]')
+      if (hourBtn) {
+        dayOffset = +hourBtn.dataset.hour - time
+        visit++
         draw()
         return
       }

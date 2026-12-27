@@ -93,7 +93,7 @@ function footprints(env, trade) {
   return obstacles
 }
 
-const stepX = 22, stepY = 16, columns = 49, rows = 17
+const stepX = 22, stepY = 16, columns = 49, rows = 16
 const metric = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2
 
 export function streets(env, trade) {
@@ -127,29 +127,40 @@ export function streets(env, trade) {
     }
   }
 
-  function nearest(point, free = true) {
+  function nearest(point, free = true, gathering = false) {
     let best, d = Infinity
     for (const cell of cells) {
       if (!cell.links.length || (free && (cell.owner || cell.guest))) continue
-      const dist = metric(cell, point)
-      if (dist < d) { d = dist; best = cell }
+      let dist = metric(cell, point)
+      if (dist >= d) continue
+      if (gathering) {
+        // Gather on the broad paving, leaving the narrow crossing above
+        // the barrow for people passing through. Spread out around a stop.
+        if (trade && cell.x > 682 && cell.x < 990) dist += 40000
+        if (cell.links.length < 5) dist += 3500
+        for (const link of cell.links) if (link.owner || link.guest) dist += 4500
+      }
+      if (dist < d) {
+        d = dist
+        best = cell
+      }
     }
     return best
   }
 
   // Seats are destinations, never shortcuts through a bench or teahouse.
   const seats = []
-  function seat(x, y) {
+  function seat(x, y, shelter = false) {
     const step = nearest({ x, y: y + 16 })
     if (!step || metric(step, { x, y }) > 36 ** 2 || (trade && x >= 668 && x <= 984 && y >= 430)) return
-    const end = { x, y, links: [step] }
+    const end = { x, y, shelter, links: [step] }
     seats.push(end)
     step.links.push(end)
   }
   if (env.profile?.props?.includes('benches')) for (const b of benches(env.profile)) seat(b.x, b.y)
   if (env.profile?.props?.includes('gazebo')) {
     const { x, y } = propSpot(env.profile, 'gazebo')
-    seat(x - 12, y + 3)
+    seat(x - 12, y + 3, true)
   }
 
   // Search backwards only on departure or when another walker blocks the
