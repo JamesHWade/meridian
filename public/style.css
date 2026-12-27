@@ -2333,6 +2333,12 @@ dialog #save-error:not(:empty) {
   stroke-dasharray: 2 9;
   filter: drop-shadow(0 0 6px rgba(255, 214, 102, 0.55));
 }
+.alliedCrest {
+  display: inline-flex;
+  align-items: center;
+  color: #9ad6e0;
+  margin-left: 2px;
+}
 @keyframes travel {
   to {
     stroke-dashoffset: -30;

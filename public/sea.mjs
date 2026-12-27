@@ -1,4 +1,5 @@
 import { icon as i, coin } from './icons.mjs'
+import { esc } from './dom.mjs'
 import { count } from './errands.mjs'
 import { voyage, islands } from './voyage.mjs'
 import { aside } from './cast.mjs'
@@ -146,11 +147,23 @@ export function chartPanel(game, button) {
       )
     }).join('')}</div>
   </div>`
+  const seals = Array.isArray(game.portSeals) ? game.portSeals : []
+  const sealShelf = seals.length
+    ? `<div class="keepsakeShelf" aria-label="Port Seals">
+    <div class="keepsakeHead"><strong>Port Seals</strong><small>${seals.length} ratified</small></div>
+    <div class="keepsakeGrid">${seals
+      .map(
+        (s) =>
+          `<span class="keepsakeChip earned" title="Treaty ratified at ${esc(s.name)}${s.repo ? ' (' + esc(s.repo) + ')' : ''}">${i('globe', 15)}<span>${esc(s.name)}</span></span>`,
+      )
+      .join('')}</div>
+  </div>`
+    : ''
   const rule =
     lap > 1
       ? 'You know these waters now, so the ship follows your attention. A city where you finish something brings one league a day, however much you finish there. Treasure is richer on every voyage.'
       : 'Earn one league when a PR you authored merges, you merge a PR, close an issue or finish a task. Your ship sails automatically. Steer toward another shore at any time and keep your distance.'
-  return `${target ? `<p>${rule}</p>` : again(lap, button)}${shelf}
+  return `${target ? `<p>${rule}</p>` : again(lap, button)}${shelf}${sealShelf}
  <div class="seaList">${[
    ...available,
    ...islands.map((_, i) => i).filter((n) => n && !available.includes(n)),

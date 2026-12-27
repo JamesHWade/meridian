@@ -41,6 +41,10 @@ const waivedLabels = {
   detritus: 'Repo detritus',
   stashes: 'Forgotten stashes',
   resupply: 'Upstream version drift',
+  review_duty: 'Requested PR reviews',
+  assigned_duty: 'Assigned issues',
+  own_pr_stale: 'PR feedback waiting on you',
+  envoy_reply: 'Upstream maintainer replies',
 }
 const keptItemLabels = {
   idle: 'Kept branch',
@@ -53,6 +57,7 @@ const keptItemLabels = {
 
 const LOCAL_KINDS = new Set(['loose', 'unsent', 'beacon', 'idle', 'behind', 'detritus', 'stashes', 'conflicts', 'quiet'])
 const REMOTE_KINDS = new Set(['cve', 'ci', 'cran', 'prs', 'issues'])
+const ALLIED_DUTY_KINDS = new Set(['review_duty', 'assigned_duty', 'own_pr_stale'])
 
 // Specific branches, files, detritus or advisories the player chose to leave alone.
 export function keptOf(game, id) {
@@ -110,16 +115,39 @@ export function stanceOf(p, city, owner, game = null, portfolio = null, now = Da
   return { stance: override || inferred, owned, override: !!override }
 }
 
-// Someone else's repository moves without you. Only your own commits count.
+// Someone else's foreign repository moves without you (only your commits count).
+// Allied co-maintained cities share a hearth: teammate commits keep the city lit.
 function reading(p, city, owner, now, game = null, portfolio = null) {
   const { stance, owned } = stanceOf(p, city, owner, game, portfolio, now)
   const guest = stance !== 'sovereign'
-  const at = (guest ? city?.mine : city?.last) * 1000 || 0
+  const at = (stance === 'foreign' ? city?.mine : city?.last) * 1000 || 0
   return { stance, owned, guest, at, active: stance !== 'foreign' }
 }
 
+function withWatchports(projects, portfolio) {
+  if (!portfolio?.watchports?.length) return projects
+  const expanded = new Map(projects)
+  const cloned = new Set([...expanded.values()].map((p) => p?.repo?.toLowerCase()).filter(Boolean))
+  for (const wp of portfolio.watchports) {
+    const repo = typeof wp?.repo === 'string' ? wp.repo.toLowerCase() : ''
+    if (!repo || cloned.has(repo)) continue
+    const id = 'watchport:' + repo
+    if (!expanded.has(id)) {
+      expanded.set(id, {
+        id,
+        name: wp.name || repo.split('/').at(-1),
+        repo,
+        group: 'Foreign',
+        watchport: true,
+      })
+    }
+  }
+  return expanded
+}
+
 export function lights(game, survey, projects, viewer, now = Date.now(), portfolio = null) {
-  const owner = household(projects, viewer)
+  const catalogProjects = withWatchports(projects, portfolio)
+  const owner = household(catalogProjects, viewer)
   const visits = new Map()
   for (const e of G.earned(game)) {
     // Pulling other people's commits is not a visit.
@@ -127,7 +155,7 @@ export function lights(game, survey, projects, viewer, now = Date.now(), portfol
     visits.set(e.project, Math.max(visits.get(e.project) || 0, e.time || 0))
   }
   const result = new Map()
-  for (const p of projects.values()) {
+  for (const p of catalogProjects.values()) {
     const city = survey?.cities[p.id]
     const { stance, owned, guest, at, active } = reading(p, city, owner, now, game, portfolio)
     const rhythm = game.rhythms?.[p.id] || (active ? 'monthly' : 'resting')
@@ -271,6 +299,10 @@ function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
   if (kind === 'ci') return ['SUCCESS', 'FAILURE', 'ERROR'].includes(signal?.github?.ci?.state)
   if (kind === 'prs') return Array.isArray(signal?.github?.stalePrs)
   if (kind === 'issues') return Array.isArray(signal?.github?.staleIssues)
+  if (kind === 'review_duty') return Array.isArray(signal?.github?.reviewDuties)
+  if (kind === 'assigned_duty') return Array.isArray(signal?.github?.assignedDuties)
+  if (kind === 'own_pr_stale') return Array.isArray(signal?.github?.ownPrFeedback)
+  if (kind === 'envoy_reply') return Array.isArray(signal?.github?.waitingAtCourt)
   // `secret` combines local tracked filenames and GitHub secret scanning. With
   // the checkout unread, GitHub can prove a leak but not that there is none.
   if (kind === 'secret') {
@@ -421,6 +453,23 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
     const count = signal?.github?.staleIssues?.length || 0
     return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
   }
+  if (kind === 'review_duty') {
+    const count = signal?.github?.reviewDuties?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
+  if (kind === 'assigned_duty') {
+    const count = signal?.github?.assignedDuties?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
+  if (kind === 'own_pr_stale') {
+    const count = signal?.github?.ownPrFeedback?.length || 0
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
+  if (kind === 'envoy_reply') {
+    const listed = (signal?.github?.waitingAtCourt || []).filter((pr) => pr.needsReply).length
+    const count = Math.max(listed, signal?.github?.waitingAtCourtNeedsReply || 0)
+    return { count, rawCount: count, items: [], allNames: new Set(), complete: true }
+  }
   if (kind === 'stashes') {
     const { count, since } = oldStashes(city, now)
     return { count, rawCount: count, since, items: [], allNames: new Set(), complete: true }
@@ -479,6 +528,8 @@ function findingFor(kind, city, light, view, now) {
   if (kind === 'conflicts') return view.count ? { n: view.count, state: view.state } : undefined
   if (kind === 'prs') return view.count ? { n: view.count } : undefined
   if (kind === 'issues') return view.count ? { n: view.count } : undefined
+  if (kind === 'review_duty' || kind === 'assigned_duty' || kind === 'own_pr_stale' || kind === 'envoy_reply')
+    return view.count ? { n: view.count } : undefined
   if (kind === 'detritus')
     return view.count ? { n: view.count, seen: view.items, raw: view.rawCount } : undefined
   if (kind === 'stashes')
@@ -535,7 +586,7 @@ function finished(e, city, light, view, removed) {
   if (e.kind === 'behind') return city.behind < 5
   if (e.kind === 'detritus' || e.kind === 'cve' || e.kind === 'resupply')
     return view.rawCount === 0 || (view.count === 0 && removed > 0)
-  if (['secret', 'ci', 'cran', 'conflicts', 'prs', 'issues', 'stashes'].includes(e.kind))
+  if (['secret', 'ci', 'cran', 'conflicts', 'prs', 'issues', 'stashes', 'review_duty', 'assigned_duty', 'own_pr_stale', 'envoy_reply'].includes(e.kind))
     return view.count === 0
   return light.tended > e.at
 }
@@ -589,35 +640,49 @@ export function applySurvey(
   supplyLines = null,
   supplyUnread = null,
 ) {
+  const allProjects = withWatchports(projects, portfolio)
   const posted = [],
     cleared = []
   let changed = false
   const errands = (game.errands ||= {})
   const waived = (game.waived ||= {})
   const pinned = new Set(game.pins.flat().filter(Boolean))
-  const owner = household(projects, viewer)
-  const allLights = lights(game, survey, projects, owner, now, portfolio)
+  const owner = household(allProjects, viewer)
+  const allLights = lights(game, survey, allProjects, owner, now, portfolio)
+  const foreignIds = new Set(
+    [...allProjects.keys()].filter((id) => allLights.get(id)?.stance === 'foreign'),
+  )
   const drop = (id) => {
     dropErrand(game, id)
     changed = true
   }
-  for (const [id, e] of Object.entries(errands)) if (!e.done && !pinned.has(e.project)) drop(id)
+  for (const [id, e] of Object.entries(errands)) {
+    if (e.done) continue
+    if (e.kind === 'envoy_reply' && foreignIds.has(e.project)) continue
+    if (!pinned.has(e.project)) drop(id)
+  }
   const orderedKinds = [...Object.keys(kinds).filter((k) => k !== 'quiet'), 'quiet']
-  for (const project of pinned) {
-    if (!projects.has(project)) continue
+  const targets = new Set([...pinned, ...foreignIds])
+  for (const project of targets) {
+    if (!allProjects.has(project)) continue
+    const isPinned = pinned.has(project)
     const city = survey ? survey.cities?.[project] : { error: 'Not surveyed yet' }
     const signal = signals?.cities?.[project]
     if ((!city || city.error) && !signal && !Array.isArray(supplyLines)) continue
     // A long silence is judged last, because other errands can break it.
     for (const kind of orderedKinds) {
+      if (!isPinned && kind !== 'envoy_reply') continue
       const id = errandId(project, kind)
       const e = errands[id]
       if (!hasSource(kind, city, signal, supplyLines, { project, supplyUnread, errand: e, keptList: waived[id] }))
         continue
-      const light = lights(game, survey, new Map([[project, projects.get(project)]]), owner, now, portfolio).get(project)
+      const light = lights(game, survey, new Map([[project, allProjects.get(project)]]), owner, now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
+      // Allied repos surface personal collaboration duties; foreign ports wake only on envoy_reply.
       const maintainerAlert = light.stance !== 'sovereign' && (REMOTE_KINDS.has(kind) || kind === 'secret' || kind === 'resupply')
-      const awake = light.rhythm !== 'resting' && !maintainerAlert
+      const wrongDutyStance = ALLIED_DUTY_KINDS.has(kind) && light.stance !== 'allied'
+      const wrongEnvoyStance = kind === 'envoy_reply' && light.stance !== 'foreign'
+      const awake = (kind === 'envoy_reply' ? !wrongEnvoyStance : light.rhythm !== 'resting') && !maintainerAlert && !wrongDutyStance && !wrongEnvoyStance
       if (e?.done) continue
       const ctx = { project, supplyLines, lights: allLights }
       // Prune kept items that have since left the repository or advisories.
@@ -741,15 +806,16 @@ export function errandCheck(
       error: err,
     }
   }
-  const project = projects.get(e.project)
-  const owner = household(projects, viewer)
-  const allLights = lights(game, survey, projects, owner, now, portfolio)
+  const allProjects = withWatchports(projects, portfolio)
+  const project = allProjects.get(e.project)
+  const owner = household(allProjects, viewer)
+  const allLights = lights(game, survey, allProjects, owner, now, portfolio)
   const light = project ? allLights.get(e.project) : null
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const kept = keptOf(game, id)
   const view = errandView(e.kind, city, kept, signal, now, ctx)
   const removed = removedCount(e, view)
-  const ready = !!light && light.rhythm !== 'resting' && finished(e, city, light, view, removed)
+  const ready = !!light && (e.kind === 'envoy_reply' ? light.stance === 'foreign' : light.rhythm !== 'resting') && finished(e, city, light, view, removed)
   const { items, extra } = evidenceItems(e.kind, city, now, kept, signal, ctx)
   const remaining = [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
   return {

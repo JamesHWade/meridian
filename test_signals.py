@@ -714,3 +714,608 @@ def test_targeted_check_during_patrol_runs_after_it(tmp_path: Path) -> None:
     monitor.check()
     assert refreshed.wait(2)
     assert calls == [["alpha", "beta"], ["alpha"]]
+
+
+def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None:
+    now = 1_750_000_000.0
+    old_iso = signals._now_iso(now - 10 * 86400)
+    recent_iso = signals._now_iso(now - 2 * 86400)
+    repo_data = {
+        "isPrivate": False,
+        "isArchived": False,
+        "url": "https://github.com/org/shared",
+        "openPrs": {
+            "totalCount": 3,
+            "nodes": [
+                {
+                    "number": 10,
+                    "title": "Teammate PR requesting viewer review",
+                    "url": "https://github.com/org/shared/pull/10",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "teammate"},
+                    "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                    "comments": {"nodes": []},
+                },
+                {
+                    "number": 11,
+                    "title": "Viewer PR awaiting maintainer quietly",
+                    "url": "https://github.com/org/shared/pull/11",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "me"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": [{"author": {"login": "me"}, "createdAt": recent_iso}]},
+                },
+                {
+                    "number": 12,
+                    "title": "Viewer PR with maintainer changes requested",
+                    "url": "https://github.com/org/shared/pull/12",
+                    "updatedAt": recent_iso,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "CHANGES_REQUESTED",
+                    "author": {"login": "me"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": [{"author": {"login": "maintainer"}, "createdAt": recent_iso}]},
+                },
+            ],
+        },
+        "openIssues": {
+            "totalCount": 1,
+            "nodes": [
+                {
+                    "number": 21,
+                    "title": "Assigned aging issue",
+                    "url": "https://github.com/org/shared/issues/21",
+                    "createdAt": old_iso,
+                    "author": {"login": "pm"},
+                    "assignees": {"nodes": [{"login": "me"}]},
+                    "comments": {"totalCount": 1},
+                    "labels": {"nodes": []},
+                }
+            ],
+        },
+        "releases": {"totalCount": 0, "nodes": []},
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    assert [p["number"] for p in parsed["reviewDuties"]] == [10]
+    assert [i["number"] for i in parsed["assignedDuties"]] == [21]
+    assert [p["number"] for p in parsed["ownPrFeedback"]] == [12]
+    assert [(p["number"], p["needsReply"]) for p in parsed["waitingAtCourt"]] == [
+        (12, True),
+        (11, False),
+    ]
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+
+
+def test_read_further_paginates_duties_and_preserves_previous_on_pagination_failure() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    stale = signals._now_iso(now - 30 * 86400)
+    first_page = {
+        "openPrs": {
+            "totalCount": 25,
+            "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            "nodes": [
+                {
+                    "number": 1,
+                    "title": "Old stale PR",
+                    "url": "https://github.com/org/shared/pull/1",
+                    "updatedAt": stale,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "",
+                    "author": {"login": "other"},
+                    "reviewRequests": {"nodes": []},
+                    "comments": {"nodes": []},
+                }
+            ],
+        },
+        "openIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": False}, "nodes": []},
+        "releases": {"totalCount": 0, "nodes": []},
+    }
+    second_page = {
+        "data": {
+            "repository": {
+                "page": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                    "nodes": [
+                        {
+                            "number": 25,
+                            "title": "Later-page review request",
+                            "url": "https://github.com/org/shared/pull/25",
+                            "updatedAt": recent,
+                            "mergeable": "MERGEABLE",
+                            "isDraft": False,
+                            "reviewDecision": "REVIEW_REQUIRED",
+                            "author": {"login": "teammate"},
+                            "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "me"}}]},
+                            "comments": {"nodes": []},
+                        }
+                    ],
+                }
+            }
+        }
+    }
+
+    class Resp:
+        stdout = json.dumps(second_page)
+
+    parsed = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    assert parsed["reviewDuties"] == []
+    signals._read_further(parsed, first_page, "org/shared", "me", {}, lambda q, v: Resp(), now)
+    assert [p["number"] for p in parsed["reviewDuties"]] == [25]
+
+    # When pagination fails, prior duties are preserved rather than falsely cleared.
+    def fail_gh(q, v):
+        raise OSError("offline")
+
+    parsed_fail = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    prev = {"reviewDuties": [{"number": 99, "title": "Prior duty"}]}
+    signals._read_further(parsed_fail, first_page, "org/shared", "me", prev, fail_gh, now)
+    assert parsed_fail["reviewDuties"] == prev["reviewDuties"]
+    assert "reviewDuties" in parsed_fail["unread"]
+
+
+def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    calm_prs = [
+        {
+            "number": n,
+            "title": f"Calm PR {n}",
+            "url": f"https://github.com/org/ext/pull/{n}",
+            "updatedAt": recent,
+            "mergeable": "MERGEABLE",
+            "isDraft": False,
+            "reviewDecision": "",
+            "author": {"login": "me"},
+            "reviewRequests": {"nodes": []},
+            "comments": {"nodes": [{"author": {"login": "me"}, "createdAt": recent}]},
+        }
+        for n in range(1, 14)
+    ]
+    reply_pr = {
+        "number": 99,
+        "title": "Needs reply after 13 calm PRs",
+        "url": "https://github.com/org/ext/pull/99",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "CHANGES_REQUESTED",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {"nodes": [{"author": {"login": "maintainer"}, "createdAt": recent}]},
+    }
+    parsed = signals._parse_github_repo(
+        {"openPrs": {"totalCount": 14, "nodes": calm_prs + [reply_pr]}},
+        "org/ext",
+        "me",
+        now,
+    )
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert parsed["waitingAtCourt"][0]["number"] == 99
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+
+    # Also preserved when the reply-needed PR arrives on a later page.
+    page1 = {
+        "openPrs": {
+            "totalCount": 14,
+            "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+            "nodes": calm_prs,
+        }
+    }
+    page2 = {
+        "data": {
+            "repository": {
+                "page": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                    "nodes": [reply_pr],
+                }
+            }
+        }
+    }
+
+    class Resp:
+        stdout = json.dumps(page2)
+
+    paged = signals._parse_github_repo(page1, "org/ext", "me", now)
+    assert paged["waitingAtCourtNeedsReply"] == 0
+    signals._read_further(paged, page1, "org/ext", "me", {}, lambda q, v: Resp(), now)
+    assert paged["waitingAtCourtNeedsReply"] == 1
+    assert paged["waitingAtCourt"][0]["number"] == 99
+    assert paged["waitingAtCourt"][0]["needsReply"] is True
+
+
+def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    pr_with_bot_tail = {
+        "number": 42,
+        "title": "PR with maintainer feedback followed by bot comment",
+        "url": "https://github.com/org/ext/pull/42",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {
+            "totalCount": 2,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": recent},
+                {"author": {"__typename": "Bot", "login": "codecov"}, "createdAt": recent},
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo(
+        {"openPrs": {"totalCount": 1, "nodes": [pr_with_bot_tail]}},
+        "org/ext",
+        "me",
+        now,
+    )
+    assert parsed["waitingAtCourt"][0]["maintainerReplied"] is True
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert [p["number"] for p in parsed["ownPrFeedback"]] == [42]
+
+    # When 10+ bot comments push the last human comment out of the window,
+    # preserve prior feedback instead of treating it as answered.
+    bot_flood_pr = {
+        **pr_with_bot_tail,
+        "comments": {
+            "totalCount": 15,
+            "nodes": [
+                {"author": {"__typename": "Bot", "login": "github-actions"}, "createdAt": recent}
+                for _ in range(10)
+            ],
+        },
+    }
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [bot_flood_pr],
+        }
+    }
+    flooded = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 42, "needsReply": True}],
+        "waitingAtCourt": [{"number": 42, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(flooded, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    assert flooded["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert flooded["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert flooded["waitingAtCourtNeedsReply"] == 1
+    assert "ownPrFeedback" in flooded["unread"]
+    assert "waitingAtCourt" in flooded["unread"]
+
+
+def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    old = signals._now_iso(now - 20 * 86400)
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "number": 7,
+                    "title": "Large team PR",
+                    "url": "https://github.com/org/shared/pull/7",
+                    "updatedAt": recent,
+                    "mergeable": "MERGEABLE",
+                    "isDraft": False,
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "author": {"login": "teammate"},
+                    "reviewRequests": {
+                        "totalCount": 60,
+                        "pageInfo": {"hasNextPage": True},
+                        "nodes": [{"requestedReviewer": {"login": "someone-else"}}],
+                    },
+                    "comments": {"totalCount": 0, "nodes": []},
+                }
+            ],
+        },
+        "openIssues": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "number": 8,
+                    "title": "Crowded issue",
+                    "url": "https://github.com/org/shared/issues/8",
+                    "createdAt": old,
+                    "author": {"login": "pm"},
+                    "assignees": {
+                        "totalCount": 60,
+                        "pageInfo": {"hasNextPage": True},
+                        "nodes": [{"login": "someone-else"}],
+                    },
+                    "comments": {"totalCount": 1},
+                    "labels": {"nodes": []},
+                }
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    prev = {
+        "reviewDuties": [{"number": 7, "title": "Large team PR"}],
+        "assignedDuties": [{"number": 8, "title": "Crowded issue"}],
+    }
+    signals._read_further(parsed, repo_data, "org/shared", "me", prev, lambda q, v: None, now)
+    assert parsed["reviewDuties"] == prev["reviewDuties"]
+    assert parsed["assignedDuties"] == prev["assignedDuties"]
+    assert "reviewDuties" in parsed["unread"]
+    assert "assignedDuties" in parsed["unread"]
+
+
+def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
+    now = 1_750_000_000.0
+    t1 = signals._now_iso(now - 3 * 86400)
+    t2 = signals._now_iso(now - 2 * 86400)
+    base_pr = {
+        "number": 55,
+        "title": "PR with inline feedback",
+        "url": "https://github.com/org/ext/pull/55",
+        "updatedAt": t2,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"nodes": []},
+        "comments": {"totalCount": 0, "nodes": []},
+    }
+
+    # Unresolved inline review thread from maintainer sets needsReply=True.
+    pr_inline = {
+        **base_pr,
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": False,
+                    "comments": {
+                        "totalCount": 1,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": t1}
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline]}}, "org/ext", "me", now)
+    assert parsed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+
+    # COMMENTED review without CHANGES_REQUESTED also sets needsReply=True until viewer replies.
+    pr_commented = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 1,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "maintainer"}, "state": "COMMENTED", "submittedAt": t1}
+            ],
+        },
+    }
+    parsed2 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_commented]}}, "org/ext", "me", now)
+    assert parsed2["waitingAtCourt"][0]["needsReply"] is True
+
+    # Viewer reply after the COMMENTED review clears needsReply.
+    pr_answered = {
+        **pr_commented,
+        "comments": {
+            "totalCount": 1,
+            "nodes": [{"author": {"__typename": "User", "login": "me"}, "createdAt": t2}],
+        },
+    }
+    parsed3 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_answered]}}, "org/ext", "me", now)
+    assert parsed3["waitingAtCourt"][0]["needsReply"] is False
+    assert parsed3["waitingAtCourtNeedsReply"] == 0
+
+    # Answering a maintainer's inline review comment inside the review thread
+    # clears the accompanying COMMENTED review without needing a conversation comment.
+    pr_inline_answered = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 1,
+            "nodes": [
+                {
+                    "author": {"__typename": "User", "login": "maintainer"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                }
+            ],
+        },
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": True,
+                    "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "maintainer"}, "createdAt": t1},
+                            {"author": {"__typename": "User", "login": "me"}, "createdAt": t2},
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed4 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline_answered]}}, "org/ext", "me", now)
+    assert parsed4["waitingAtCourt"][0]["needsReply"] is False
+
+    # Replying to reviewer B's inline thread must NOT clear reviewer A's nonempty
+    # review-body feedback.
+    pr_mixed_reviewers = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 3,
+            "nodes": [
+                {
+                    "author": {"__typename": "User", "login": "reviewer-a"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "Please clarify the API contract.",
+                    "comments": {"totalCount": 0},
+                },
+                {
+                    "author": {"__typename": "User", "login": "reviewer-b"},
+                    "state": "COMMENTED",
+                    "submittedAt": t1,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                },
+                {
+                    "author": {"__typename": "User", "login": "me"},
+                    "state": "COMMENTED",
+                    "submittedAt": t2,
+                    "body": "",
+                    "comments": {"totalCount": 1},
+                },
+            ],
+        },
+        "reviewThreads": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "isResolved": True,
+                    "comments": {
+                        "totalCount": 2,
+                        "nodes": [
+                            {"author": {"__typename": "User", "login": "reviewer-b"}, "createdAt": t1},
+                            {"author": {"__typename": "User", "login": "me"}, "createdAt": t2},
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+    parsed_mixed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_mixed_reviewers]}}, "org/ext", "me", now)
+    assert parsed_mixed["waitingAtCourt"][0]["needsReply"] is True
+    assert parsed_mixed["waitingAtCourtNeedsReply"] == 1
+
+    # Truncated reviews containing a human APPROVED + bots (with no viewer reply)
+    # stay uncertain so prior review-feedback duties are preserved.
+    pr_trunc_reviews = {
+        **base_pr,
+        "reviews": {
+            "totalCount": 15,
+            "nodes": [
+                {"author": {"__typename": "User", "login": "approver"}, "state": "APPROVED", "submittedAt": t2},
+                *[
+                    {"author": {"__typename": "Bot", "login": "bot"}, "state": "COMMENTED", "submittedAt": t2}
+                    for _ in range(9)
+                ],
+            ],
+        },
+    }
+    repo_trunc = {"openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_trunc_reviews]}}
+    parsed_trunc = signals._parse_github_repo(repo_trunc, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 55, "needsReply": True}],
+        "waitingAtCourt": [{"number": 55, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(parsed_trunc, repo_trunc, "org/ext", "me", prev, lambda q, v: None, now)
+    assert parsed_trunc["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert parsed_trunc["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert "ownPrFeedback" in parsed_trunc["unread"]
+    assert "waitingAtCourt" in parsed_trunc["unread"]
+
+
+def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
+    now = 1_750_000_000.0
+    old = signals._now_iso(now - 30 * 86400)
+    recent = signals._now_iso(now - 1 * 86400)
+    issue = {
+        "number": 31,
+        "title": "Long-running assigned issue",
+        "url": "https://github.com/org/shared/issues/31",
+        "createdAt": old,
+        "updatedAt": old,
+        "author": {"login": "pm"},
+        "assignees": {"nodes": [{"login": "me"}]},
+        "comments": {"totalCount": 1},
+        "labels": {"nodes": []},
+    }
+    quiet = signals._parse_github_repo({"openIssues": {"totalCount": 1, "nodes": [issue]}}, "org/shared", "me", now)
+    assert [i["number"] for i in quiet["assignedDuties"]] == [31]
+
+    # Posting a fresh status update advances updatedAt and clears assignedDuties.
+    tended = signals._parse_github_repo(
+        {"openIssues": {"totalCount": 1, "nodes": [{**issue, "updatedAt": recent}]}},
+        "org/shared",
+        "me",
+        now,
+    )
+    assert tended["assignedDuties"] == []
+
+
+def test_unreadable_nested_review_connections_preserve_prior_feedback() -> None:
+    now = 1_750_000_000.0
+    recent = signals._now_iso(now - 2 * 86400)
+    pr_null_reviews = {
+        "number": 71,
+        "title": "PR with partial GraphQL null reviews",
+        "url": "https://github.com/org/ext/pull/71",
+        "updatedAt": recent,
+        "mergeable": "MERGEABLE",
+        "isDraft": False,
+        "reviewDecision": "",
+        "author": {"login": "me"},
+        "reviewRequests": {"totalCount": 0, "nodes": []},
+        "comments": {"totalCount": 0, "nodes": []},
+        "reviews": None,
+        "reviewThreads": {"totalCount": 0, "pageInfo": {"hasNextPage": False}, "nodes": []},
+    }
+    repo_data = {
+        "openPrs": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [pr_null_reviews],
+        }
+    }
+    parsed = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    prev = {
+        "ownPrFeedback": [{"number": 71, "needsReply": True}],
+        "waitingAtCourt": [{"number": 71, "needsReply": True}],
+        "waitingAtCourtNeedsReply": 1,
+    }
+    signals._read_further(parsed, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    assert parsed["ownPrFeedback"] == prev["ownPrFeedback"]
+    assert parsed["waitingAtCourt"] == prev["waitingAtCourt"]
+    assert parsed["waitingAtCourtNeedsReply"] == 1
+    assert "ownPrFeedback" in parsed["unread"]
+    assert "waitingAtCourt" in parsed["unread"]
+
+    # Null reviewRequests on a teammate PR also preserves prior reviewDuties.
+    pr_null_reqs = {
+        **pr_null_reviews,
+        "number": 72,
+        "author": {"login": "teammate"},
+        "reviewRequests": None,
+        "reviews": {"totalCount": 0, "nodes": []},
+    }
+    repo_reqs = {
+        "openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_null_reqs]}
+    }
+    parsed_reqs = signals._parse_github_repo(repo_reqs, "org/ext", "me", now)
+    prev_reqs = {"reviewDuties": [{"number": 72}]}
+    signals._read_further(parsed_reqs, repo_reqs, "org/ext", "me", prev_reqs, lambda q, v: None, now)
+    assert parsed_reqs["reviewDuties"] == prev_reqs["reviewDuties"]
+    assert "reviewDuties" in parsed_reqs["unread"]

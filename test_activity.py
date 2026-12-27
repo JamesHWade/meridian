@@ -124,3 +124,45 @@ def test_watch_offers_closed_tickets_so_a_merge_can_claim_them(tmp_path):
     watch = Watch(state, lambda *_: feed, read)
     watch.check()
     assert offered == [ticket]
+
+
+def test_watch_includes_cloneless_watchports_in_activity_targets(tmp_path):
+    state = MeridianState(
+        root=tmp_path / "projects",
+        data=tmp_path / "data",
+        scanner=lambda _: {
+            "projects": [],
+            "tasks": [],
+            "portfolio": {
+                "watchports": [{"repo": "Org/Lighthouse", "name": "Lighthouse"}]
+            },
+        },
+    )
+    seen_targets = []
+
+    def fake_fetch(projects, since):
+        seen_targets.extend(projects)
+        return {
+            "viewer": "Me",
+            "events": [
+                {
+                    "kind": "pr",
+                    "project": "watchport:org/lighthouse",
+                    "repo": "org/lighthouse",
+                    "number": 12,
+                    "title": "Upstream fix",
+                    "url": "https://github.com/org/lighthouse/pull/12",
+                    "at": "2026-04-02T12:00:00Z",
+                    "personal": True,
+                }
+            ],
+            "errors": [],
+        }
+
+    watch = Watch(state, fake_fetch, lambda *_: ([], []))
+    watch.check()
+    assert len(seen_targets) == 1
+    assert seen_targets[0]["id"] == "watchport:org/lighthouse"
+    assert seen_targets[0]["repo"] == "org/lighthouse"
+    assert len(watch.data["events"]) == 1
+    assert watch.data["events"][0]["project"] == "watchport:org/lighthouse"

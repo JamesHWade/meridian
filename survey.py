@@ -517,6 +517,51 @@ def _hygiene(path: Path, tracked: list[str], email: str) -> dict[str, Any]:
     }
 
 
+def _fork_status(path: Path, default: str) -> dict[str, Any] | None:
+    """Read-only divergence against a local ``upstream`` remote, if configured."""
+    if not default:
+        return None
+    upstream_ref = ""
+    try:
+        ref = _git(path, "symbolic-ref", "--short", "refs/remotes/upstream/HEAD").strip()
+        if ref:
+            upstream_ref = f"refs/remotes/{ref}"
+    except SurveyError:
+        pass
+    if not upstream_ref:
+        try:
+            refs = set(
+                _git(path, "for-each-ref", "--format=%(refname)", "refs/remotes/upstream").split()
+            )
+        except SurveyError:
+            return None
+        for candidate in ("main", "master", default):
+            full = f"refs/remotes/upstream/{candidate}"
+            if full in refs:
+                upstream_ref = full
+                break
+    if not upstream_ref:
+        return None
+    try:
+        counts = _git(
+            path,
+            "rev-list",
+            "--left-right",
+            "--count",
+            f"refs/heads/{default}...{upstream_ref}",
+        ).split()
+    except SurveyError:
+        return None
+    if len(counts) != 2 or not (counts[0].isdigit() and counts[1].isdigit()):
+        return None
+    return {
+        "remote": "upstream",
+        "ref": upstream_ref.removeprefix("refs/remotes/"),
+        "ahead": int(counts[0]),
+        "behind": int(counts[1]),
+    }
+
+
 def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
     """Describe one checkout."""
 
@@ -526,15 +571,18 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
     oldest, newest = _touched(path, files)
     branches = _branches(path)
     names = {b["name"] for b in branches}
+    default = _default_branch(path, names)
     current = head.get("branch.head", "")
     behind = next((b["behind"] for b in branches if b["name"] == current), 0)
     tracked = _tracked_files(path)
+    fork = _fork_status(path, default)
     return {
         **_history(path, email, now),
         "branch": "" if current == "(detached)" else current,
         "remote": remote,
         "behind": behind,
         "upstream": head.get("branch.upstream", ""),
+        **({"fork": fork} if fork else {}),
         "loose": {
             "count": len(files),
             "oldest": oldest,
@@ -542,7 +590,7 @@ def inspect(path: Path, now: int | None = None) -> dict[str, Any]:
             "files": sorted(files)[:MAX_TRACKED],
         },
         "unsent": _unsent(path, branches),
-        "idle": _idle(path, branches, _default_branch(path, names), now),
+        "idle": _idle(path, branches, default, now),
         "stashes": _stashes(path),
         "detritus": _detritus(path, tracked, head.get("branch.oid") != "(initial)"),
         "secrets": _secrets(tracked),

@@ -185,9 +185,190 @@ def _outreach_config(data_dir: Path) -> dict[str, Any]:
     return outreach if isinstance(outreach, dict) else {}
 
 
-_PR_FIELDS = "number title url updatedAt mergeable isDraft author { login }"
+_PR_FIELDS = (
+    "number title url updatedAt mergeable isDraft reviewDecision author { login } "
+    "reviewRequests(first: 50) { totalCount pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } "
+    "comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } "
+    "reviews(last: 10) { totalCount nodes { author { __typename login } state submittedAt body comments { totalCount } } } "
+    "reviewThreads(first: 20) { totalCount pageInfo { hasNextPage } nodes { isResolved comments(last: 10) { totalCount nodes { author { __typename login } createdAt } } } }"
+)
+_KNOWN_BOTS = frozenset(
+    {"dependabot", "renovate", "github-actions", "codecov", "coveralls", "netlify", "vercel"}
+)
+
+
+def _is_bot_author(author: Any) -> bool:
+    if not isinstance(author, Mapping):
+        return False
+    if str(author.get("__typename") or "") == "Bot":
+        return True
+    login = str(author.get("login") or "").lower()
+    return login.endswith("[bot]") or login in _KNOWN_BOTS
+
+
+def _invalid_conn(parent: Mapping[str, Any], key: str) -> bool:
+    """True when a present GraphQL connection is null, malformed, or contains null nodes."""
+    if key not in parent:
+        return False
+    conn = parent.get(key)
+    if not isinstance(conn, Mapping):
+        return True
+    nodes = conn.get("nodes")
+    return not isinstance(nodes, list) or any(not isinstance(n, Mapping) for n in nodes)
+
+
+def _pr_comment_state(pr: Mapping[str, Any], viewer_low: str) -> tuple[bool, bool]:
+    """Return ``(maintainer_replied, uncertain)`` for a viewer-authored PR.
+
+    Inline review threads are evaluated per thread so replying to reviewer B's
+    thread never marks reviewer A's review-body feedback as answered. PR-level
+    conversation comments and review bodies are compared against PR-level viewer
+    replies only. If a truncated or unreadable connection could hide feedback
+    newer than the latest verified PR-level viewer reply, ``uncertain`` is True.
+    """
+    uncertain = False
+    latest_viewer_ts = 0.0
+    latest_maintainer_ts = 0.0
+
+    # 1. Inline review threads: evaluate each unresolved thread independently.
+    threads_invalid = _invalid_conn(pr, "reviewThreads")
+    threads_conn = pr.get("reviewThreads") if isinstance(pr.get("reviewThreads"), Mapping) else {}
+    thread_nodes = [
+        n for n in (threads_conn.get("nodes") or []) if isinstance(n, Mapping)
+    ]
+    threads_truncated = (
+        threads_invalid
+        or bool((threads_conn.get("pageInfo") or {}).get("hasNextPage"))
+        or (int(threads_conn.get("totalCount") or len(thread_nodes)) > len(thread_nodes))
+    )
+    for thread in thread_nodes:
+        if thread.get("isResolved"):
+            continue
+        if _invalid_conn(thread, "comments"):
+            uncertain = True
+            continue
+        t_conn = thread.get("comments") or {}
+        t_nodes = [n for n in (t_conn.get("nodes") or []) if isinstance(n, Mapping)]
+        t_total = int(t_conn.get("totalCount") or len(t_nodes))
+        t_human = ""
+        for comment in reversed(t_nodes):
+            author = comment.get("author")
+            if _is_bot_author(author):
+                continue
+            login = (
+                str((author or {}).get("login") or "").lower()
+                if isinstance(author, Mapping)
+                else ""
+            )
+            if login:
+                t_human = login
+                break
+        if t_human and t_human != viewer_low:
+            return (True, False)
+        if not t_human and t_total > len(t_nodes):
+            uncertain = True
+    if threads_truncated:
+        uncertain = True
+
+    # 2. Top-level PR conversation comments.
+    if _invalid_conn(pr, "comments"):
+        uncertain = True
+    comments_conn = pr.get("comments") if isinstance(pr.get("comments"), Mapping) else {}
+    c_nodes = [n for n in (comments_conn.get("nodes") or []) if isinstance(n, Mapping)]
+    c_total = int(comments_conn.get("totalCount") or len(c_nodes))
+    last_comment_human = ""
+    viewer_in_comments = False
+    earliest_c_ts = 0.0
+    for comment in c_nodes:
+        ts = _parse_iso(comment.get("createdAt"))
+        if ts and (earliest_c_ts == 0.0 or ts < earliest_c_ts):
+            earliest_c_ts = ts
+        author = comment.get("author")
+        if _is_bot_author(author):
+            continue
+        login = (
+            str((author or {}).get("login") or "").lower()
+            if isinstance(author, Mapping)
+            else ""
+        )
+        if not login:
+            continue
+        last_comment_human = login
+        if login == viewer_low:
+            viewer_in_comments = True
+            latest_viewer_ts = max(latest_viewer_ts, ts)
+        else:
+            latest_maintainer_ts = max(latest_maintainer_ts, ts)
+
+    # 3. Submitted PR reviews: empty-body inline-only wrappers are governed by
+    #    Step 1's per-thread check (when threads are complete); review-body
+    #    feedback requires a PR-level reply.
+    if _invalid_conn(pr, "reviews"):
+        uncertain = True
+    reviews_conn = pr.get("reviews") if isinstance(pr.get("reviews"), Mapping) else {}
+    r_nodes = [n for n in (reviews_conn.get("nodes") or []) if isinstance(n, Mapping)]
+    r_total = int(reviews_conn.get("totalCount") or len(r_nodes))
+    viewer_in_reviews = False
+    saw_maintainer_review = False
+    earliest_r_ts = 0.0
+    for review in r_nodes:
+        ts = _parse_iso(review.get("submittedAt"))
+        if ts and (earliest_r_ts == 0.0 or ts < earliest_r_ts):
+            earliest_r_ts = ts
+        state = str(review.get("state") or "").upper()
+        if state == "PENDING":
+            continue
+        author = review.get("author")
+        if _is_bot_author(author):
+            continue
+        login = (
+            str((author or {}).get("login") or "").lower()
+            if isinstance(author, Mapping)
+            else ""
+        )
+        if not login:
+            continue
+        review_comments = review.get("comments")
+        inline_known = "comments" not in review or isinstance(review_comments, Mapping)
+        inline_count = int((review_comments or {}).get("totalCount") or 0) if inline_known else 0
+        has_body = "body" not in review or bool(str(review.get("body") or "").strip())
+        inline_only = inline_known and state == "COMMENTED" and inline_count > 0 and not has_body
+        if login == viewer_low:
+            if not inline_only:
+                viewer_in_reviews = True
+                latest_viewer_ts = max(latest_viewer_ts, ts)
+        elif state in ("COMMENTED", "CHANGES_REQUESTED"):
+            if inline_only and not threads_truncated:
+                continue
+            saw_maintainer_review = True
+            latest_maintainer_ts = max(latest_maintainer_ts, ts)
+
+    if latest_maintainer_ts > latest_viewer_ts:
+        return (True, False)
+    if latest_maintainer_ts == latest_viewer_ts:
+        if last_comment_human and last_comment_human != viewer_low:
+            return (True, False)
+        if saw_maintainer_review and last_comment_human != viewer_low:
+            return (True, False)
+
+    # 4. Truncated comment/review windows stay uncertain unless a verified
+    #    PR-level viewer reply falls at or after the window start.
+    if c_total > len(c_nodes) and not (
+        viewer_in_comments
+        or (latest_viewer_ts > 0 and earliest_c_ts > 0 and latest_viewer_ts >= earliest_c_ts)
+    ):
+        uncertain = True
+    if r_total > len(r_nodes) and not (
+        viewer_in_reviews
+        or (latest_viewer_ts > 0 and earliest_r_ts > 0 and latest_viewer_ts >= earliest_r_ts)
+    ):
+        uncertain = True
+
+    return (False, uncertain)
 _ISSUE_FIELDS = (
-    "number title url createdAt author { login } comments { totalCount } labels(first: 10) { nodes { name } }"
+    "number title url createdAt updatedAt author { login } "
+    "assignees(first: 50) { totalCount pageInfo { hasNextPage } nodes { login } } "
+    "comments { totalCount } labels(first: 10) { nodes { name } }"
 )
 # How to ask for more of a list, oldest first, and which finding it feeds.
 _GITHUB_LISTS = {
@@ -328,6 +509,10 @@ def _parse_github_repo(
     )
 
     stale_prs: list[dict[str, Any]] = []
+    review_duties: list[dict[str, Any]] = []
+    own_pr_feedback: list[dict[str, Any]] = []
+    waiting_at_court: list[dict[str, Any]] = []
+    viewer_low = viewer.lower()
     open_prs = repo_data.get("openPrs") or {}
     for pr in open_prs.get("nodes") or []:
         if not isinstance(pr, Mapping):
@@ -336,7 +521,9 @@ def _parse_github_repo(
         age_days = (now - updated) / 86400 if updated else 0
         conflicting = pr.get("mergeable") == "CONFLICTING"
         author = str((pr.get("author") or {}).get("login") or "")
-        external = bool(author) and author.lower() not in me and not author.endswith("[bot]")
+        author_low = author.lower()
+        external = bool(author) and author_low not in me and not author.endswith("[bot]")
+        review_decision = str(pr.get("reviewDecision") or "")
         if age_days >= STALE_PR_DAYS or conflicting:
             stale_prs.append(
                 {
@@ -349,14 +536,53 @@ def _parse_github_repo(
                     "author": author,
                 }
             )
+        if viewer_low:
+            req_nodes = (pr.get("reviewRequests") or {}).get("nodes") or []
+            requested = any(
+                str(((n or {}).get("requestedReviewer") or {}).get("login") or "").lower()
+                == viewer_low
+                for n in req_nodes
+                if isinstance(n, Mapping)
+            )
+            if requested and author_low != viewer_low:
+                review_duties.append(
+                    {
+                        "number": pr.get("number"),
+                        "title": str(pr.get("title") or "")[:120],
+                        "url": str(pr.get("url") or ""),
+                        "days": int(age_days),
+                        "author": author,
+                        "draft": bool(pr.get("isDraft")),
+                    }
+                )
+            if author_low == viewer_low:
+                maintainer_replied, _ = _pr_comment_state(pr, viewer_low)
+                changes_requested = review_decision == "CHANGES_REQUESTED"
+                needs_reply = conflicting or changes_requested or maintainer_replied
+                court_item = {
+                    "number": pr.get("number"),
+                    "title": str(pr.get("title") or "")[:120],
+                    "url": str(pr.get("url") or ""),
+                    "days": int(age_days),
+                    "conflicting": conflicting,
+                    "reviewDecision": review_decision,
+                    "maintainerReplied": maintainer_replied,
+                    "needsReply": needs_reply,
+                }
+                waiting_at_court.append(court_item)
+                if needs_reply:
+                    own_pr_feedback.append(court_item)
 
     stale_issues: list[dict[str, Any]] = []
+    assigned_duties: list[dict[str, Any]] = []
     open_issues = repo_data.get("openIssues") or {}
     for issue in open_issues.get("nodes") or []:
         if not isinstance(issue, Mapping):
             continue
         created = _parse_iso(issue.get("createdAt"))
+        updated = _parse_iso(issue.get("updatedAt")) or created
         age_days = (now - created) / 86400 if created else 0
+        quiet_days = (now - updated) / 86400 if updated else age_days
         author = str((issue.get("author") or {}).get("login") or "")
         external = bool(author) and author.lower() not in me and not author.endswith("[bot]")
         comments = int((issue.get("comments") or {}).get("totalCount") or 0)
@@ -381,6 +607,23 @@ def _parse_github_repo(
                     "author": author,
                 }
             )
+        if viewer_low and quiet_days >= UNANSWERED_ISSUE_DAYS:
+            assignees = (issue.get("assignees") or {}).get("nodes") or []
+            assigned_to_me = any(
+                str((a or {}).get("login") or "").lower() == viewer_low
+                for a in assignees
+                if isinstance(a, Mapping)
+            )
+            if assigned_to_me:
+                assigned_duties.append(
+                    {
+                        "number": issue.get("number"),
+                        "title": str(issue.get("title") or "")[:120],
+                        "url": str(issue.get("url") or ""),
+                        "days": int(quiet_days),
+                        "author": author,
+                    }
+                )
 
     contributors: list[str] = []
     seen_c: set[str] = set()
@@ -415,6 +658,9 @@ def _parse_github_repo(
             "url": str(first.get("url") or ""),
         }
 
+    waiting_at_court.sort(key=lambda pr: not pr.get("needsReply"))
+    waiting_needs_reply = sum(1 for pr in waiting_at_court if pr.get("needsReply"))
+
     return {
         "isPrivate": bool(repo_data.get("isPrivate")),
         "isArchived": bool(repo_data.get("isArchived")),
@@ -427,8 +673,13 @@ def _parse_github_repo(
         "alertsTotal": int(vuln_conn.get("totalCount") or len(alerts)),
         "openPrs": int(open_prs.get("totalCount") or 0),
         "stalePrs": stale_prs[:12],
+        "reviewDuties": review_duties[:12],
+        "ownPrFeedback": own_pr_feedback[:12],
+        "waitingAtCourt": waiting_at_court[:12],
+        "waitingAtCourtNeedsReply": waiting_needs_reply,
         "openIssues": int(open_issues.get("totalCount") or 0),
         "staleIssues": stale_issues[:12],
+        "assignedDuties": assigned_duties[:12],
         "releases": {
             "count": int(rel_conn.get("totalCount") or len(rel_nodes)),
             "latest": latest_rel,
@@ -442,8 +693,15 @@ def _parse_github_repo(
 # Which parsed fields each GitHub connection feeds.
 _GITHUB_SOURCES = {
     "vulnerabilityAlerts": ("alerts", "alertsTotal"),
-    "openPrs": ("openPrs", "stalePrs"),
-    "openIssues": ("openIssues", "staleIssues"),
+    "openPrs": (
+        "openPrs",
+        "stalePrs",
+        "reviewDuties",
+        "ownPrFeedback",
+        "waitingAtCourt",
+        "waitingAtCourtNeedsReply",
+    ),
+    "openIssues": ("openIssues", "staleIssues", "assignedDuties"),
 }
 
 
@@ -478,6 +736,36 @@ def _next_page(run_gh, repo: str, source: str, cursor: str) -> Mapping[str, Any]
     return page if isinstance(page, Mapping) and isinstance(page.get("nodes"), list) else None
 
 
+_GITHUB_DUTY_FIELDS = {
+    "openPrs": ("stalePrs", "reviewDuties", "ownPrFeedback", "waitingAtCourt"),
+    "openIssues": ("staleIssues", "assignedDuties"),
+}
+_MERGEABLE_SENSITIVE = frozenset({"stalePrs", "ownPrFeedback", "waitingAtCourt"})
+_COMMENT_SENSITIVE = frozenset({"ownPrFeedback", "waitingAtCourt"})
+
+
+def _merge_numbered(
+    existing: list[dict[str, Any]],
+    incoming: list[dict[str, Any]],
+    limit: int = 12,
+    *,
+    prioritize: Any = None,
+) -> list[dict[str, Any]]:
+    seen = {item.get("number") for item in existing}
+    merged = list(existing)
+    for item in incoming:
+        num = item.get("number")
+        if num in seen:
+            continue
+        seen.add(num)
+        merged.append(item)
+        if prioritize is None and len(merged) >= limit:
+            break
+    if prioritize is not None:
+        merged.sort(key=prioritize)
+    return merged[:limit]
+
+
 def _read_further(
     parsed: dict[str, Any],
     repo_data: Mapping[str, Any],
@@ -487,23 +775,82 @@ def _read_further(
     run_gh,
     now: float,
 ) -> None:
-    """Only report no stale pull requests or issues once the whole list was read."""
+    """Paginate PRs and issues before treating missing stale items or duties as resolved."""
 
-    for source, (_, _, _, finding) in _GITHUB_LISTS.items():
+    viewer_low = viewer.lower()
+    for source, (_, _, _, _primary) in _GITHUB_LISTS.items():
         page = repo_data.get(source)
         if not isinstance(page, Mapping):
             continue  # _keep_unread handles a list GitHub did not return.
-        settled = True
+        fields = _GITHUB_DUTY_FIELDS[source]
+        pages_complete = True
+        mergeable_unknown = False
+        comments_uncertain = False
+        review_requests_truncated = False
+        assignees_truncated = False
         for turn in range(MAX_GITHUB_PAGES):
-            if parsed[finding]:
+            raw_nodes = page.get("nodes")
+            if not isinstance(raw_nodes, list) or any(
+                not isinstance(node, Mapping) for node in raw_nodes
+            ):
+                pages_complete = False
                 break
-            nodes = [node for node in page.get("nodes") or [] if isinstance(node, Mapping)]
+            nodes = raw_nodes
             # GitHub works out conflicts in the background and says UNKNOWN until then.
-            settled = settled and not any(node.get("mergeable") == "UNKNOWN" for node in nodes)
+            if any(node.get("mergeable") == "UNKNOWN" for node in nodes):
+                mergeable_unknown = True
+            if source == "openPrs" and viewer_low:
+                for node in nodes:
+                    author_low = str((node.get("author") or {}).get("login") or "").lower()
+                    if author_low != viewer_low:
+                        if _invalid_conn(node, "reviewRequests"):
+                            review_requests_truncated = True
+                            continue
+                        req_conn = node.get("reviewRequests") or {}
+                        req_nodes = [
+                            n for n in (req_conn.get("nodes") or []) if isinstance(n, Mapping)
+                        ]
+                        req_has_more = bool((req_conn.get("pageInfo") or {}).get("hasNextPage")) or (
+                            int(req_conn.get("totalCount") or len(req_nodes)) > len(req_nodes)
+                        )
+                        if req_has_more and not any(
+                            str(((n.get("requestedReviewer") or {}).get("login") or "")).lower()
+                            == viewer_low
+                            for n in req_nodes
+                        ):
+                            review_requests_truncated = True
+                        continue
+                    if node.get("mergeable") == "CONFLICTING" or node.get("reviewDecision") == "CHANGES_REQUESTED":
+                        continue
+                    replied, uncertain = _pr_comment_state(node, viewer_low)
+                    if not replied and uncertain:
+                        comments_uncertain = True
+            if source == "openIssues" and viewer_low:
+                for node in nodes:
+                    created = _parse_iso(node.get("createdAt"))
+                    updated = _parse_iso(node.get("updatedAt")) or created
+                    quiet_days = (now - updated) / 86400 if updated else 0
+                    if quiet_days < UNANSWERED_ISSUE_DAYS:
+                        continue
+                    if _invalid_conn(node, "assignees"):
+                        assignees_truncated = True
+                        continue
+                    ass_conn = node.get("assignees") or {}
+                    ass_nodes = [
+                        n for n in (ass_conn.get("nodes") or []) if isinstance(n, Mapping)
+                    ]
+                    ass_has_more = bool((ass_conn.get("pageInfo") or {}).get("hasNextPage")) or (
+                        int(ass_conn.get("totalCount") or len(ass_nodes)) > len(ass_nodes)
+                    )
+                    if ass_has_more and not any(
+                        str(n.get("login") or "").lower() == viewer_low for n in ass_nodes
+                    ):
+                        assignees_truncated = True
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 break
-            # Issues come oldest first, so none after a young one can be stale.
+            # Issues come oldest first, so once createdAt is younger than UNANSWERED_ISSUE_DAYS
+            # neither staleIssues nor assignedDuties can match on later pages.
             newest = _parse_iso(nodes[-1].get("createdAt")) if source == "openIssues" and nodes else 0
             if newest and (now - newest) / 86400 < min(UNANSWERED_ISSUE_DAYS, STALE_BUG_DAYS):
                 break
@@ -511,13 +858,51 @@ def _read_further(
             if turn + 1 < MAX_GITHUB_PAGES:
                 more = _next_page(run_gh, repo, source, str(info.get("endCursor") or ""))
             if more is None:
-                settled = False
+                pages_complete = False
                 break
             page = more
-            parsed[finding] = _parse_github_repo({source: page}, repo, viewer, now)[finding]
-        if not parsed[finding] and not settled:
-            parsed.setdefault("unread", []).append(finding)
-            parsed[finding] = previous.get(finding)
+            chunk = _parse_github_repo({source: page}, repo, viewer, now)
+            for field in fields:
+                prioritize = (
+                    (lambda pr: not pr.get("needsReply"))
+                    if field == "waitingAtCourt"
+                    else None
+                )
+                parsed[field] = _merge_numbered(
+                    parsed.get(field) or [],
+                    chunk.get(field) or [],
+                    prioritize=prioritize,
+                )
+            if source == "openPrs":
+                parsed["waitingAtCourtNeedsReply"] = int(
+                    parsed.get("waitingAtCourtNeedsReply") or 0
+                ) + int(chunk.get("waitingAtCourtNeedsReply") or 0)
+
+        for field in fields:
+            settled = (
+                pages_complete
+                and (not mergeable_unknown or field not in _MERGEABLE_SENSITIVE)
+                and (not comments_uncertain or field not in _COMMENT_SENSITIVE)
+                and (not review_requests_truncated or field != "reviewDuties")
+                and (not assignees_truncated or field != "assignedDuties")
+            )
+            if settled:
+                continue
+            empty = (
+                not (
+                    int(parsed.get("waitingAtCourtNeedsReply") or 0) > 0
+                    or any(pr.get("needsReply") for pr in (parsed.get(field) or []))
+                )
+                if field == "waitingAtCourt"
+                else not parsed.get(field)
+            )
+            if empty:
+                parsed.setdefault("unread", []).append(field)
+                parsed[field] = previous.get(field)
+                if field == "waitingAtCourt":
+                    parsed["waitingAtCourtNeedsReply"] = previous.get(
+                        "waitingAtCourtNeedsReply"
+                    )
 
 
 def fetch_github_signals(
@@ -1187,6 +1572,21 @@ class SignalMonitor:
         try:
             inv = self.state.inventory_response()
             all_projects = list(inv.get("projects") or [])
+            cloned_repos = {
+                str(p.get("repo") or "").lower() for p in all_projects if p.get("repo")
+            }
+            for wp in (inv.get("portfolio") or {}).get("watchports") or []:
+                repo = str(wp.get("repo") or "").lower()
+                if not repo or repo in cloned_repos:
+                    continue
+                all_projects.append(
+                    {
+                        "id": f"watchport:{repo}",
+                        "name": wp.get("name") or repo.split("/")[-1],
+                        "repo": repo,
+                        "watchport": True,
+                    }
+                )
             wanted = (
                 [p for p in all_projects if p["id"] in ids]
                 if ids

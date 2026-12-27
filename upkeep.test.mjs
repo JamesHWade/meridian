@@ -216,7 +216,7 @@ test('someone else’s repository rests until you have worked in it', () => {
     [...seen].map(([id, l]) => [id, l.stage, l.days]),
     [
       ['bramble', 'resting', null],
-      ['thistle', 'lit', 12],
+      ['thistle', 'lit', 1],
       ['mine', 'lit', 1],
       ['idea', 'lit', 3],
     ],
@@ -831,4 +831,56 @@ test('upstream peril surfaces non-punitive tethers and clearing upstream threat 
   assert.equal(res.cleared[0].keystone, 5)
   assert.equal(res.cleared[0].keystoneGold, 40)
   assert.equal(game.gold - beforeGold, 70)
+})
+
+test('allied cities stay lit on teammate commits, post personal duty errands, and skip whole-repo maintainer blame', () => {
+  const projects = new Map([
+    ['teamapp', { id: 'teamapp', name: 'Team App', repo: 'org/teamapp' }],
+  ])
+  // Teammate committed yesterday (last=sec(1)), player hasn't committed in 45 days (mine=sec(45)).
+  const survey = { cities: { teamapp: tidy({ last: sec(1), mine: sec(45) }) } }
+  const game = G.initial({ projects: [...projects.values()], tasks: [] })
+  game.stances = { teamapp: 'allied' }
+
+  const lightMap = lights(game, survey, projects, 'player', NOW)
+  assert.equal(lightMap.get('teamapp').stance, 'allied')
+  assert.equal(lightMap.get('teamapp').stage, 'lit')
+  assert.equal(lightMap.get('teamapp').days, 1) // Shared hearth uses teammate activity.
+
+  const sigs = {
+    cities: {
+      teamapp: {
+        github: {
+          ci: { state: 'FAILURE', branch: 'main' },
+          stalePrs: [{ number: 1, title: 'Someone else PR', days: 30 }],
+          reviewDuties: [{ number: 12, title: 'Add caching', author: 'teammate', days: 2 }],
+          assignedDuties: [{ number: 18, title: 'Fix timeout', author: 'pm', days: 10 }],
+          ownPrFeedback: [{ number: 19, title: 'Refactor auth', reviewDecision: 'CHANGES_REQUESTED', days: 3 }],
+        },
+      },
+    },
+  }
+  const posted = applySurvey(game, survey, projects, 'player', NOW, sigs)
+  assert.deepEqual(posted.posted.sort(), [
+    'errand:teamapp/assigned_duty',
+    'errand:teamapp/own_pr_stale',
+    'errand:teamapp/review_duty',
+  ])
+
+  // Resolving duties clears and pays automatically on the next refresh.
+  const clearSigs = {
+    cities: {
+      teamapp: {
+        github: {
+          ci: { state: 'FAILURE', branch: 'main' },
+          stalePrs: [{ number: 1, title: 'Someone else PR', days: 30 }],
+          reviewDuties: [],
+          assignedDuties: [],
+          ownPrFeedback: [],
+        },
+      },
+    },
+  }
+  const res = applySurvey(game, survey, projects, 'player', NOW + 1000, clearSigs)
+  assert.equal(res.cleared.length, 3)
 })

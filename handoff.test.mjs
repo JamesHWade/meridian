@@ -133,13 +133,17 @@ test('scouts and reviewers only read, and a builder starts from what the scout s
 test('returned errands batch projects and skip scouts and ordinary tasks', () => {
   const rows = [
     ['port', 'loose'], ['port', 'idle'], ['cove', 'ci'], ['cove', 'issues'],
+    ['ally', 'review_duty'], ['ally', 'assigned_duty'], ['ally', 'own_pr_stale'], ['ext', 'envoy_reply'],
     ['bay', 'issues', 'scout'], ['hill', null],
   ].map(([project, kind, mode = 'build'], id) => ({
     id, project, mode, thread: String(id), phase: 'back', task: { source: kind ? 'errand' : 'github', kind },
   }))
   const reports = new Map(rows.map((e) => [e.thread, { status: 'completed' }]))
   const seen = new Map()
-  assert.deepEqual(returnedErrands(rows, reports, seen), { local: ['port', 'cove'], remote: ['cove'] })
+  assert.deepEqual(returnedErrands(rows, reports, seen), {
+    local: ['port', 'cove', 'ally', 'ext'],
+    remote: ['cove', 'ally', 'ext'],
+  })
   assert.deepEqual(returnedErrands(rows, reports, seen), { local: [], remote: [] })
 })
 
@@ -151,4 +155,16 @@ test('a failed or partial GitHub refresh leaves the return eligible for another 
   assert.equal(returnVerified(e, old, old, true), false)
   assert.equal(returnVerified(e, old, result(11, ['staleIssues']), true), false)
   assert.equal(returnVerified(e, old, result(12, ['stalePrs']), true), true)
+
+  // New collaborative/foreign duty kinds also check freshness and unread flags.
+  const duty = { project: 'ext', task: { kind: 'envoy_reply' } }
+  const oldExt = { cities: { ext: { github: { checkedAt: 10, waitingAtCourt: [] } } } }
+  assert.equal(
+    returnVerified(duty, oldExt, { cities: { ext: { github: { checkedAt: 11, unread: ['waitingAtCourt'], waitingAtCourt: [] } } } }, true),
+    false,
+  )
+  assert.equal(
+    returnVerified(duty, oldExt, { cities: { ext: { github: { checkedAt: 12, unread: [], waitingAtCourt: [] } } } }, true),
+    true,
+  )
 })

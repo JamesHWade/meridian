@@ -55,7 +55,7 @@ export const decrees = {
     name: 'Open the Gates',
     icon: 'globe',
     advisor: 'courier',
-    rule: 'Community milestones and logged dispatches earn 10 extra gold.',
+    rule: 'Community milestones, Allied review duties, Foreign Port treaties, and Envoy replies earn 10 extra gold.',
     short: 'diplomacy +10',
   },
 }
@@ -70,6 +70,7 @@ export function decreeBonus(game, t, wins) {
   if (id === 'lamps') return t.kind === 'quiet' ? t.bounty : 0
   if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? 15 : 0
   if (id === 'bulwark') return t.source === 'errand' && t.defense ? 25 : 0
+  if (id === 'gates') return ['review_duty', 'envoy_reply'].includes(t.kind) || t.diplomacy ? 10 : 0
   if (id === 'roads') return t.unlocks?.length || t.kind === 'resupply' || t.keystone ? 20 : 0
   if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : 15
   if (id === 'focus') {

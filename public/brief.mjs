@@ -12,7 +12,7 @@ const blocked = (t) => t.status !== 'done' && (t.status === 'blocked' || t.role 
 // An errand hands over what the survey or signals saw, so nobody has to find it again.
 function errand(t, project, city, kept, signal, extraContext = null) {
   const seen = evidence(t.kind, city, Date.now(), kept, signal, extraContext)
-  const sourceLabel = ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
+  const sourceLabel = ['cve', 'ci', 'cran', 'prs', 'issues', 'review_duty', 'assigned_duty', 'own_pr_stale'].includes(t.kind)
     ? 'Meridian security & repository signals'
     : t.kind === 'resupply'
       ? 'Meridian local supply-line check'
@@ -58,7 +58,7 @@ function delivery(t, project, stanceOrGuest) {
   const own = t.checklist?.some((c) => cleanupSteps.includes(c.text))
   if (t.source === 'errand' ? t.kind !== 'quiet' : own || !project?.path) return ''
   const stance = resolveStance(stanceOrGuest)
-  if (stance !== 'sovereign')
+  if (stance === 'foreign')
     return 'Deliver: if you change files, commit them to your own branch. This repository belongs to someone else, so do not push or open a pull request.'
   if (!project.repo)
     return 'Deliver: if you change files, commit them to your own branch and leave the merge to me.'
