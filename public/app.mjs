@@ -9,6 +9,7 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
@@ -1122,7 +1123,8 @@ function seaWorld() {
 function renderTop() {
   const current = state.sea && state.page === 'world' ? 'explore' : state.page
   const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow'].includes(current) ? 'sessions' : current)) || tabs[0]
-  if (!game.timer) document.title = 'Meridian · ' + tab[2]
+  const title = realmTitles[current] || (current === 'settings' ? 'Settings' : tab[2])
+  if (!game.timer || realmTitles[current]) document.title = 'Meridian · ' + title
   morphChildren(
     $('#top'),
     `
@@ -1615,7 +1617,7 @@ function showTime() {
   $('#time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   const ring = $('#focusbar .focusRing circle.progress')
   if (ring) ring.style.strokeDashoffset = (FOCUS_RING_C * (1 - Math.min(1, s / total))).toFixed(2)
-  document.title = $('#time').textContent + ' · ' + (tasks.get(game.timer.id)?.title || 'Meridian')
+  document.title = $('#time').textContent + ' · ' + (realmTitles[state.page] || tasks.get(game.timer.id)?.title || 'Meridian')
   if (!s) {
     const t = tasks.get(game.timer.id)
     G.record(game, 'focus', t?.title || 'Focus', { project: t?.project, task: t?.id })
@@ -1745,6 +1747,7 @@ function go(key, id = '', reset = false) {
   else if (state.page === key && state.id === id) {
     return show()
   } else if (state.stack.at(-1)?.page === key && state.stack.at(-1)?.id === id) {
+    if (realmTitles[state.page]) return back()
     // Avoid ping-pong stacks (e.g. City View <-> City Tasks) when toggling back and forth.
     const prior = state.stack.pop()
     Object.assign(state, prior)
@@ -1752,8 +1755,8 @@ function go(key, id = '', reset = false) {
     if ($('.content')) $('.content').scrollTop = prior.scroll || 0
     return
   } else if (state.page !== 'world') {
-    const { page, id, query, filter, scope, project } = state
-    state.stack.push({ page, id, query, filter, scope, project, scroll: $('.content')?.scrollTop })
+    const { page, id, query, filter, scope, project, realmOrigin } = state
+    state.stack.push({ page, id, query, filter, scope, project, realmOrigin, scroll: $('.content')?.scrollTop })
   }
   Object.assign(state, {
     page: key,
@@ -1776,11 +1779,20 @@ function go(key, id = '', reset = false) {
 }
 function back() {
   dismissNotice()
+  // Consume the history entry we added for a realm. The hashchange handler
+  // restores the panel and scroll position, also for the browser Back button.
+  if (realmTitles[state.page] && history.state?.realm === state.page && linkedRealm(location.hash) === state.page)
+    return history.back()
+  return restorePanel(realmTitles[state.page] && state.page)
+}
+
+function restorePanel(leaving) {
   const prior = state.stack.pop()
   if (!prior) return go('world')
   Object.assign(state, prior)
   show()
   $('.content').scrollTop = prior.scroll || 0
+  if (leaving) dialog.querySelector(`[data-act="${leaving}"]`)?.focus({ preventScroll: true })
 }
 const POPUP_PAGES = new Set([
   'task',
@@ -1803,6 +1815,7 @@ const POPUP_PAGES = new Set([
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
+  if (realmTitles[state.page] || (state.page === 'settings' && realmTitles[state.stack.at(-1)?.page])) return back()
   if (state.page !== 'town') {
     const townIdx = state.stack.findLastIndex((f) => f.page === 'town')
     if (townIdx >= 0) {
@@ -1839,6 +1852,16 @@ function show() {
       if (location.hash.startsWith('#city/'))
         history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
     }
+  }
+  if (realmTitles[key]) {
+    if (linkedRealm(location.hash) !== key)
+      history.pushState({ realm: key, sea: !!state.sea, realmOrigin: location.hash }, '', '#' + key)
+    // A panel like Settings can sit over a deep link. Keep the actual URL
+    // with the realm frame, including when revisiting it with browser Forward.
+    // After reload there is no panel stack, so let the link itself reopen.
+    state.realmOrigin = state.stack.length && history.state?.realm === key ? history.state.realmOrigin : undefined
+  } else if (linkedRealm(location.hash) && !state.stack.some((s) => realmTitles[s.page])) {
+    history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
   }
   renderTop()
   if (key === 'town') {
@@ -2076,8 +2099,12 @@ function show() {
   }
   if (key === 'projects' || key === 'choose') return projectPage(key)
   if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
-  if (key === 'foreign') return foreignPage()
-  if (key === 'athenaeum') return athenaeumPage()
+  if (realmTitles[key]) {
+    if (key === 'foreign') foreignPage()
+    else athenaeumPage()
+    if (!dialog.contains(document.activeElement)) dialog.querySelector('.heading button')?.focus()
+    return
+  }
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
@@ -2294,9 +2321,10 @@ function foreignPage() {
   return page(
     'Foreign Shores',
     advisorBar('wren', D.pages.foreign(ports.length)) +
+      row(button('settings', 'Follow a repository', 'secondary', 'projects')) +
       (cards ||
         empty(
-          'No Foreign Ports or Watchports yet. External repositories and configured watchports appear here instead of taking up your 18 home city slots.',
+          'Follow a public repository in Settings to add a Watchport. These ports leave all 18 home city slots free.',
         )),
     'wide',
     `${count(ports.length, 'port')} · ${count(courtTotal, 'PR')} at court${repliesTotal ? ' · ' + repliesTotal + ' needing reply' : ''}`,
@@ -2365,6 +2393,7 @@ function athenaeumPage() {
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
         button('new-project', i('plus', 16) + 'New personal study', 'gold', 'study'),
+        button('settings', 'Connect a vault', 'secondary', 'projects'),
       ) +
       (estateCards ? `<div class="cards">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
       inquiryHtml,
@@ -2906,7 +2935,11 @@ function taskForm(t, id) {
   )
 }
 function regionPage(key, id) {
-  page(...P.regionPanel({ key, id, game, projectName }))
+  const previews = realmPreviews(
+    foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
+    estatesOf(game, correspondents), correspondents, tasks,
+  )
+  page(...P.regionPanel({ key, id, game, projectName, previews }))
 }
 function stageControls() {
   return R.worldStageBox(realmStanding(projects, survey, signals, game), signals, button, esc) +
@@ -3002,7 +3035,6 @@ function settings(key) {
       },
     }))
   if (key !== 'settings') return
-  if (!game.timer) document.title = 'Meridian · Settings'
   if (state.id === 'agents') loadDestinations()
   if (focus === 'settings-section') $('.setupNav [aria-current]')?.focus()
   else if (focus) dialog.querySelector(`[data-act="${focus}"]`)?.focus({ preventScroll: true })
@@ -4230,13 +4262,15 @@ async function start() {
         notify(`Map coords ${text} · atmo [${(x / 100).toFixed(2)}, ${(y / 100).toFixed(2)}]`)
       })
     }
-    state.sea = location.hash === '#explore'
+    const realm = linkedRealm(location.hash)
+    state.sea = location.hash === '#explore' || !!(realm && history.state?.sea)
     const city = linkedCity()
     const briefLink = location.hash.startsWith('#brief/')
-    renderWorld(!city && !briefLink && location.hash !== '#sessions')
+    renderWorld(!realm && !city && !briefLink && location.hash !== '#sessions')
     if (location.hash === '#prologue') playPrologue()
     else if (!location.hash && unseen()) playPrologue(true)
-    if (city) go('town', city)
+    if (realm) go(realm)
+    else if (city) go('town', city)
     else if (briefLink) openLinkedBrief()
     else if (location.hash === '#sessions') go('sessions')
     // Let other news finish first, but don't leave the open land unexplained.
@@ -4272,9 +4306,16 @@ async function start() {
     window.addEventListener('blur', leave)
     window.addEventListener('focus', returnToGame)
     document.addEventListener('visibilitychange', () => (document.hidden ? leave() : returnToGame()))
-    window.addEventListener('hashchange', () => {
+    window.addEventListener('hashchange', (event) => {
       const id = linkedCity()
-      if (id) go('town', id, true)
+      const realm = linkedRealm(location.hash)
+      const leaving = returningFromRealm(state, location.hash)
+      if (leaving && linkedRealm(new URL(event.oldURL).hash) === leaving.page) {
+        state.stack.length = leaving.depth
+        return restorePanel(leaving.page)
+      }
+      if (realm) go(realm)
+      else if (id) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()
       else if (location.hash.startsWith('#brief/')) openLinkedBrief()
       else if (location.hash === '#sessions') go('sessions', '', true)

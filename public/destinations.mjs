@@ -1,0 +1,43 @@
+import { button, esc } from './dom.mjs'
+import { count } from './errands.mjs'
+import { icon } from './icons.mjs'
+
+export const realmTitles = { foreign: 'Foreign Shores', athenaeum: 'The Athenaeum' }
+
+export function linkedRealm(hash) {
+  const key = hash.slice(1)
+  return hash.startsWith('#') && Object.hasOwn(realmTitles, key) ? key : null
+}
+
+// Browser Back exits the entire history entry, including any panels opened
+// over the realm. The in-game Back button still pops one panel at a time.
+export function returningFromRealm(state, hash) {
+  const frames = [...state.stack, state]
+  const isRealm = (frame) => Object.hasOwn(realmTitles, frame.page)
+  const depth = frames.findLastIndex(isRealm)
+  if (depth < 0) return null
+  const parent = frames.slice(0, depth).findLast(isRealm)
+  const target = frames[depth].realmOrigin ?? (parent ? '#' + parent.page : state.sea ? '#explore' : '')
+  return hash === target ? { depth, page: frames[depth].page } : null
+}
+
+export function realmPreviews(ports, estates, feed, tasks) {
+  const replies = ports.reduce((n, p) => n + p.needsReply.length, 0)
+  const open = new Set((feed?.tasks || []).filter((t) => t.status !== 'done').map((t) => t.estate))
+  for (const task of tasks.values()) {
+    if (!task.archived && task.status !== 'done' && task.source !== 'errand') open.add(task.project)
+  }
+  return {
+    foreign: ports.length ? count(ports.length, 'port') + ' · ' + replies + ' awaiting reply' : 'Follow a repository',
+    athenaeum: estates.length ? count(estates.length, 'estate') + ' · ' +
+      estates.filter((e) => open.has(e.id)).length + ' with open work' : 'Start a personal study',
+  }
+}
+
+export function destinations(previews, compact = false) {
+  return `<div class="${compact ? 'seaRealms' : 'atlasRealms'}" data-key="destinations">${Object.entries(realmTitles)
+    .map(([key, title]) => button(key, icon(key === 'foreign' ? 'globe' : 'book', 18) +
+      `<span>${title}${compact ? '' : `<small>${esc(previews[key])}</small>`}</span>`,
+      compact ? 'frame' : 'secondary'))
+    .join('')}</div>`
+}

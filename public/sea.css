@@ -775,3 +775,35 @@
     display: none;
   }
 }
+
+.seaRealms {
+  position: absolute;
+  top: calc(var(--pad) + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.seaRealms .frame {
+  color: #fff1cd;
+  font-size: 15px;
+  min-height: 40px;
+  padding: 6px 12px;
+}
+.atlasRealms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.atlasRealms button { text-align: left; justify-content: start; white-space: normal; }
+.atlasRealms small { display: block; font-weight: 400; color: var(--muted); }
+@media (max-width: 560px) {
+  .seaRealms { top: 56px; }
+  .seaRealms .frame { padding: 5px 9px; font-size: 14px; gap: 4px; }
+  .atlasRealms { grid-template-columns: 1fr; }
+}
+@media (max-height: 500px) {
+  .seaRealms { top: 60px; }
+}
