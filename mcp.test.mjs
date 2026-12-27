@@ -27,7 +27,7 @@ function fixture(claims = false, port) {
     return { id: 'local/desktop/test' }
   }
   const handle = bridge(api, { claims, port })
-  return { handle, sent, call: (name, args) => handle(rpc('tools/call', { name, arguments: args })) }
+  return { data, handle, sent, call: (name, args) => handle(rpc('tools/call', { name, arguments: args })) }
 }
 
 test('read-only tools use the catalog, preserve privacy and never assign work', async () => {
@@ -56,6 +56,29 @@ test('read-only tools use the catalog, preserve privacy and never assign work', 
   assert.equal((await call('get_brief', { task: 'open', path: '/tmp' })).error.code, -32602)
   assert.equal((await call('survey_project', { project: '../p' })).result.isError, true)
   assert.deepEqual(sent, [])
+})
+
+test('MCP drafts and claims honor a foreign portfolio stance even for the remote owner', async () => {
+  const { data, call } = fixture(true)
+  data.activity.viewer = 'someone'
+  data.inventory.portfolio = { stances: { 'someone/port': 'foreign' } }
+  for (const tool of ['get_brief', 'claim_task']) {
+    const { draft } = (await call(tool, { task: 'open', mode: 'build' })).result.structuredContent
+    assert.match(draft, /do not push or open a pull request/)
+    assert.doesNotMatch(draft, /open one draft pull request/)
+  }
+  const city = (await call('get_city', { project: 'p' })).result.structuredContent
+  assert.equal(city.light, 'resting')
+})
+
+test('MCP respects in-game allied overrides and keeps remote work local without a viewer', async () => {
+  const { data, call } = fixture()
+  data.inventory.portfolio = { stances: { p: 'foreign' } }
+  data.save.game.stances = { p: 'allied' }
+  const draft = async () => (await call('get_brief', { task: 'open' })).result.structuredContent.draft
+  assert.match(await draft(), /open one draft pull request/)
+  data.activity.viewer = ''
+  assert.match(await draft(), /do not push or open a pull request/)
 })
 
 test('claims and reports only use explicit inbox operations', async () => {

@@ -85,6 +85,7 @@ async function perform(api, name, args) {
   const { tasks: pending } = await api('sessions', { action: 'pending' })
   const assigned = new Set([...Object.keys(game.envoys || {}), ...pending])
   const available = (t) => dispatchable(t, projects) && local.has(t.project) && !assigned.has(t.id) && !t.awaiting
+  const projectLights = (survey, viewer) => lights(game, survey, projects, viewer, Date.now(), inventory.portfolio)
   if (name === 'get_brief' || name === 'claim_task') {
     const t = tasks.get(args.task)
     if (!available(t)) throw new Error('This quest is unavailable or already assigned.')
@@ -94,9 +95,10 @@ async function perform(api, name, args) {
     const [survey, activity, signals] = await Promise.all([
       api('survey', { ids: [t.project] }), api('activity'), api('signals'),
     ])
-    const guest = projects.get(t.project).repo && (!activity.viewer ||
-      lights(game, survey, projects, activity.viewer).get(t.project).guest)
-    const options = { guest, kept: keptOf(game, t.id), signals }
+    const lamps = projectLights(survey, activity.viewer)
+    // Without a viewer, inferred ownership cannot authorize publishing from a remote checkout.
+    const stance = projects.get(t.project).repo && !activity.viewer ? 'foreign' : lamps.get(t.project).stance
+    const options = { stance, kept: keptOf(game, t.id), signals, supplyLines: inventory.supplyLines || [], lights: lamps }
     const draft = selected === 'scout'
       ? scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options)
       : sessionBrief(t, projects, tasks, survey, options)
@@ -120,7 +122,7 @@ async function perform(api, name, args) {
   const page = { total: quests.length, offset, quests: quests.slice(offset, offset + 24) }
   if (name === 'list_quests') return page
   const [survey, activity] = await Promise.all([api('survey'), api('activity')])
-  const lamps = lights(game, survey, projects, activity.viewer)
+  const lamps = projectLights(survey, activity.viewer)
   const defenses = postures(game, lamps)
   const city = (id) => ({
     id, name: projects.get(id).name, light: lamps.get(id).stage, daysSinceVisit: lamps.get(id).days,
