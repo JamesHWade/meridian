@@ -60,3 +60,21 @@ test('browser Back from a child restores the panel below the realm and keeps its
   assert.deepEqual(returningFromRealm(state, '#foreign'), { depth: 3, page: 'athenaeum' })
   assert.equal(returningFromRealm(state, '#explore'), null)
 })
+
+test('realm history remembers the exact link beneath Settings and its child panels', () => {
+  const settings = { page: 'settings', id: 'projects', scroll: 315 }
+  const state = {
+    page: 'foreign', realmOrigin: '#sessions',
+    stack: [{ page: 'sessions' }, settings],
+  }
+  assert.deepEqual(returningFromRealm(state, '#sessions'), { depth: 2, page: 'foreign' })
+  assert.equal(returningFromRealm(state, ''), null)
+  const child = {
+    page: 'new-project',
+    stack: [...state.stack, { page: 'foreign', realmOrigin: '#sessions' }, { page: 'settings' }],
+  }
+  assert.deepEqual(returningFromRealm(child, '#sessions'), { depth: 2, page: 'foreign' })
+  assert.equal(child.stack[1].scroll, 315)
+  assert.equal(returningFromRealm({ ...state, realmOrigin: '' }, '').depth, 2)
+  assert.equal(returningFromRealm({ ...state, realmOrigin: '#brief/quest' }, '#brief/quest').depth, 2)
+})

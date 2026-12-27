@@ -17,7 +17,7 @@ export function returningFromRealm(state, hash) {
   const depth = frames.findLastIndex(isRealm)
   if (depth < 0) return null
   const parent = frames.slice(0, depth).findLast(isRealm)
-  const target = parent ? '#' + parent.page : state.sea ? '#explore' : ''
+  const target = frames[depth].realmOrigin ?? (parent ? '#' + parent.page : state.sea ? '#explore' : '')
   return hash === target ? { depth, page: frames[depth].page } : null
 }
 

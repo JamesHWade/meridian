@@ -1755,8 +1755,8 @@ function go(key, id = '', reset = false) {
     if ($('.content')) $('.content').scrollTop = prior.scroll || 0
     return
   } else if (state.page !== 'world') {
-    const { page, id, query, filter, scope, project } = state
-    state.stack.push({ page, id, query, filter, scope, project, scroll: $('.content')?.scrollTop })
+    const { page, id, query, filter, scope, project, realmOrigin } = state
+    state.stack.push({ page, id, query, filter, scope, project, realmOrigin, scroll: $('.content')?.scrollTop })
   }
   Object.assign(state, {
     page: key,
@@ -1853,9 +1853,14 @@ function show() {
         history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
     }
   }
-  if (realmTitles[key] && linkedRealm(location.hash) !== key) {
-    history.pushState({ realm: key, sea: !!state.sea }, '', '#' + key)
-  } else if (!realmTitles[key] && linkedRealm(location.hash) && !state.stack.some((s) => realmTitles[s.page])) {
+  if (realmTitles[key]) {
+    if (linkedRealm(location.hash) !== key)
+      history.pushState({ realm: key, sea: !!state.sea, realmOrigin: location.hash }, '', '#' + key)
+    // A panel like Settings can sit over a deep link. Keep the actual URL
+    // with the realm frame, including when revisiting it with browser Forward.
+    // After reload there is no panel stack, so let the link itself reopen.
+    state.realmOrigin = state.stack.length && history.state?.realm === key ? history.state.realmOrigin : undefined
+  } else if (linkedRealm(location.hash) && !state.stack.some((s) => realmTitles[s.page])) {
     history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
   }
   renderTop()
