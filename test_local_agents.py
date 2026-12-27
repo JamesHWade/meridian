@@ -252,21 +252,27 @@ def test_native_clients_are_identified_by_bundle_and_rechecked(tmp_path, monkeyp
     assert claude.describe("claude")["capabilities"]["resumeDesktop"]
 
 
-def test_native_credential_free_terminal(tmp_path):
+def test_native_credential_free_terminal(tmp_path, capfd):
     from agent_commands import launch_desktop
 
     path = tmp_path / "checkout with spaces"
     path.mkdir()
     check = """import os,sys
 assert os.path.basename(os.getcwd())=='checkout with spaces'
-assert os.isatty(0) == os.isatty(1) == (sys.argv[1]=='tty')
+if sys.argv[1] == 'tty':
+    assert os.isatty(0) and os.isatty(1)
+else:
+    # Windows NUL is a character device, so isatty can be true.
+    assert os.read(0, 1) == b''
+    os.write(1, b'private launcher output')
 """
     for terminal in (True, False) if hasattr(os, "openpty") else (False,):
         launch_desktop(
-            [sys.executable, "-c", check, "tty" if terminal else "pipes"],
+            [sys.executable, "-c", check, "tty" if terminal else "devnull"],
             path,
             terminal=terminal,
         )
+        assert capfd.readouterr() == ("", "")
 
 
 @pytest.mark.parametrize(

@@ -236,7 +236,7 @@ def tool(tmp_path, monkeypatch):
             "@echo off\n"
             f'>>"{log}" echo %TAILSCALE_BE_CLI% %*\n'
             f'if "%1"=="status" type "{tmp_path / "status"}"\n'
-            f'if exist "{tmp_path / "fail"}" exit /b 1\n'
+            f'if "%1"=="serve" if exist "{tmp_path / "fail"}" exit /b 1\n'
             "exit /b 0\n"
         )
     else:
@@ -273,6 +273,7 @@ def test_sharing_explains_what_went_wrong_and_is_silent_without_tailscale(
     (tool / "status").write_text(json.dumps(status()))
     (tool / "fail").touch()
     assert tailnet.share(7842) == 1
+    assert (tool / "asked").read_text().splitlines()[-1].startswith("1 serve ")
     assert "could not share" in capfd.readouterr().out
 
     monkeypatch.setattr(tailnet, "command", lambda: None)
