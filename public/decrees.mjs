@@ -1,4 +1,5 @@
 import { counsels } from './dialogue.mjs'
+import { rules } from './rules.mjs'
 
 // One decree per turn. Each rewards a different way of spending your attention.
 export const decrees = {
@@ -67,15 +68,16 @@ export function decree(game) {
 // `wins` holds the completions already credited this turn.
 export function decreeBonus(game, t, wins) {
   const id = decree(game)?.id
-  if (id === 'lamps') return t.kind === 'quiet' ? t.bounty : 0
-  if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? 15 : 0
-  if (id === 'bulwark') return t.source === 'errand' && t.defense ? 25 : 0
-  if (id === 'gates') return ['review_duty', 'envoy_reply'].includes(t.kind) || t.diplomacy ? 10 : 0
-  if (id === 'roads') return t.unlocks?.length || t.kind === 'resupply' || t.keystone ? 20 : 0
-  if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : 15
+  if (id === 'lamps') return t.kind === 'quiet' ? t.bounty * rules.lamps : 0
+  if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? rules.harbor : 0
+  if (id === 'bulwark') return t.source === 'errand' && t.defense ? rules.bulwark : 0
+  if (id === 'gates') return ['review_duty', 'envoy_reply'].includes(t.kind) || t.diplomacy ? rules.gates : 0
+  if (id === 'roads') return t.unlocks?.length || t.kind === 'resupply' || t.keystone ? rules.roads : 0
+  if (id === 'tour') return wins.some((e) => e.project === t.project) ? 0 : rules.tour
   if (id === 'focus') {
     const repeats = wins.length - new Set(wins.map((e) => e.project)).size
-    return repeats < 8 && wins.some((e) => e.project === t.project) ? 5 : 0
+    const left = Math.max(0, rules.focusMost - repeats * rules.focus)
+    return wins.some((e) => e.project === t.project) ? Math.min(rules.focus, left) : 0
   }
   return 0
 }

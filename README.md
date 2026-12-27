@@ -470,6 +470,18 @@ GitHub runs both suites on Linux for every pull request and push to `main`, cove
 
 For a second instance alongside a running game, start a separate server with `python3 server.py --port 7843 --root /path/to/test-projects --data "$(mktemp -d)" --open`. This keeps test progress separate from your save and leaves the GitHub watch off. To test Sessions, also set `T3CODE_HOME` to a fresh temporary directory and use a disconnected test provider. A separate Meridian save does not isolate T3.
 
+### Try different pay rules
+
+`public/rules.mjs` holds the numbers that decide what a day's work pays. Before changing one, replay a save to see what it would have done:
+
+```sh
+node replay.mjs .private/save.json --set tour=10 --set wager=45
+```
+
+The replay treats each day as one turn. It shows what the save recorded, what each day would pay, which decree would have paid best and how your numbers compare. Use `--rules file.json` to try several at once, `--plan none` to leave out planned tasks, or `--sample` in place of a save to use two made-up weeks. Add `--help` to list every rule.
+
+It never writes to the save, and it prints totals without project or task names. It keeps the play exactly as it was, so it can't predict how new rules would change what a player does.
+
 See the [trailer and production notes](trailer/README.md) and [art prompts](ART.md).
 
 ## License

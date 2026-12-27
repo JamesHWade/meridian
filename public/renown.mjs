@@ -5,6 +5,7 @@
 
 import * as G from './game.mjs'
 import { decree } from './decrees.mjs'
+import { rules } from './rules.mjs'
 
 const STAR_TIERS = [10, 50, 100, 250, 500, 1000]
 const DOWNLOAD_TIERS = [100, 1000, 10000, 100000]
@@ -143,11 +144,21 @@ export function realmStanding(projects, survey, signals, game, lights = null) {
   }
 }
 
-function award(game, key, title, gold, details, now) {
+// What a milestone pays before any decree. Its key says what was reached.
+export function milestonePay(key) {
+  const kind = key.split(':')[0], tier = Number(key.split(':').at(-1))
+  if (kind === 'stars') return tier >= 100 ? 20 : 10
+  if (kind === 'dl') return tier >= 10000 ? 25 : 15
+  if (kind === 'contrib' || kind === 'treaty') return 20
+  return kind === 'release' ? 10 : 15
+}
+export const DISPATCH_PAY = 10
+
+function award(game, key, title, details, now) {
   const milestones = (game.milestones ||= {})
   if (milestones[key]) return null
-  const gatesBonus = decree(game)?.id === 'gates' ? 10 : 0
-  const total = gold + gatesBonus
+  const gatesBonus = decree(game)?.id === 'gates' ? rules.gates : 0
+  const total = milestonePay(key) + gatesBonus
   milestones[key] = now
   game.gold += total
   G.record(game, 'renown', title, { time: now, gold: total, milestone: key, ...details })
@@ -163,8 +174,8 @@ function awardHighestTier(game, tiers, value, keyOf, build, now) {
   if (!fresh.length) return null
   const top = fresh.at(-1)
   for (const lower of fresh.slice(0, -1)) milestones[keyOf(lower)] = now
-  const { title, gold, details } = build(top)
-  return award(game, keyOf(top), title, gold, details, now)
+  const { title, details } = build(top)
+  return award(game, keyOf(top), title, details, now)
 }
 
 const RECENT_OUTREACH_MS = 45 * 24 * 60 * 60 * 1000
@@ -194,7 +205,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
         (tier) => `stars:${p.id}:${tier}`,
         (tier) => ({
           title: `${name} reached ${tier.toLocaleString('en')} GitHub stars`,
-          gold: tier >= 100 ? 20 : 10,
           details: { project: p.id, diplomacy: true },
         }),
         now,
@@ -207,7 +217,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
           game,
           `pkg:${p.id}:${pkg.ecosystem}:${pkg.name}`,
           `${name} chartered on ${pkg.ecosystem} (${pkg.name})`,
-          15,
           { project: p.id, url: pkg.url, diplomacy: true },
           now,
         ),
@@ -220,7 +229,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
           (tier) => `dl:${p.id}:${pkg.ecosystem}:${tier}`,
           (tier) => ({
             title: `${pkg.name} sailed past ${tier.toLocaleString('en')} monthly ${pkg.ecosystem} downloads`,
-            gold: tier >= 10000 ? 25 : 15,
             details: { project: p.id, url: pkg.url, diplomacy: true },
           }),
           now,
@@ -232,7 +240,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
             game,
             `revdep:${p.id}:${pkg.ecosystem}`,
             `Allied packages now depend on ${pkg.name}`,
-            15,
             { project: p.id, url: pkg.url, diplomacy: true },
             now,
           ),
@@ -251,7 +258,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
             tier === 1
               ? `${name} welcomed its first external contributor`
               : `${name} reached ${tier} external contributors`,
-          gold: 20,
           details: { project: p.id, diplomacy: true },
         }),
         now,
@@ -264,7 +270,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
           game,
           `harbor:${p.id}`,
           `${name} earned an Open Harbor Charter (100% community profile)`,
-          15,
           { project: p.id, diplomacy: true },
           now,
         ),
@@ -277,7 +282,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
           game,
           `release:${p.id}:${s.releases.latest.tag}`,
           `Shipped ${name} ${s.releases.latest.tag}`,
-          10,
           { project: p.id, url: s.releases.latest.url, diplomacy: true },
           now,
         ),
@@ -298,7 +302,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
       game,
       key,
       `Published “${post.title}”`,
-      15,
       { ...(post.project ? { project: post.project } : {}), url: post.url, diplomacy: true },
       now,
     )
@@ -320,7 +323,6 @@ export function applyRenown(game, projects, survey, signals, now = Date.now(), l
           game,
           key,
           `Word reached Hacker News · ${item.text}`,
-          15,
           { ...(item.project ? { project: item.project } : {}), url: item.url, diplomacy: true },
           now,
         ),
@@ -341,8 +343,8 @@ export function logDispatch(game, { title, url = '', channel = 'blog', project =
   const paidToday = (game.history || []).some(
     (e) => e.kind === 'dispatch' && G.dayOf(e.time) === day && e.gold > 0,
   )
-  const baseGold = paidToday ? 0 : 10
-  const gatesBonus = !paidToday && decree(game)?.id === 'gates' ? 10 : 0
+  const baseGold = paidToday ? 0 : DISPATCH_PAY
+  const gatesBonus = !paidToday && decree(game)?.id === 'gates' ? rules.gates : 0
   const gold = baseGold + gatesBonus
   const entry = {
     id: 'dispatch:' + now + ':' + Math.random().toString(36).slice(2, 7),

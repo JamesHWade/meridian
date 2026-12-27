@@ -1,4 +1,5 @@
 import * as G from './game.mjs'
+import { rules } from './rules.mjs'
 
 const lower = (s) => (typeof s === 'string' ? s.toLowerCase() : '')
 const valid = (e) =>
@@ -96,8 +97,8 @@ export function applyActivity(game, inventory, events, tickets = []) {
         !finished
       ) {
         receipt.planned = true
-        receipt.gold += 5
-        game.gold += 5
+        receipt.gold += rules.planned
+        game.gold += rules.planned
       }
       if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
     }

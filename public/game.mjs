@@ -4,6 +4,7 @@ import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
+import { rules } from './rules.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
@@ -354,7 +355,7 @@ function wage(game, t, now) {
   const n = earned(game).filter(
     (e) => e.project === t.project && e.origin !== 'errand' && dayOf(e.time) === day,
   ).length
-  return n < 3 ? 10 : n < 6 ? 5 : 2
+  return n < 3 ? rules.taskFirst : n < 6 ? rules.taskNext : rules.taskRest
 }
 
 // Itemized, so the game can always say why something pays what it pays.
@@ -363,9 +364,9 @@ export function payout(game, t, now = Date.now()) {
   const wins = earned(game).filter((e) => e.turn === game.turn)
   const parts = [[t.bounty ? 'Bounty' : 'Task', t.bounty || wage(game, t, now)]]
   const add = (label, gold) => gold && parts.push([label, gold])
-  add('Planned', game.plan.includes(t.id) ? 5 : 0)
-  if (!wins.length) add('Observatory', count(game, 0) * 5)
-  else if (!wins.some((e) => e.project === t.project)) add('Guildhall', count(game, 1) * 5)
+  add('Planned', game.plan.includes(t.id) ? rules.planned : 0)
+  if (!wins.length) add('Observatory', count(game, 0) * rules.observatory)
+  else if (!wins.some((e) => e.project === t.project)) add('Guildhall', count(game, 1) * rules.guildhall)
   add(decree(game)?.name, decreeBonus(game, t, wins))
   return parts
 }
@@ -503,7 +504,7 @@ export function tribute(game, lights, now = Date.now(), postures = null) {
     .map((id) => {
       const { stage } = lights.get(id)
       const posture = cozy ? 'calm' : postures?.get(id)?.state || 'calm'
-      const full = 2 + Math.min(10, level(game, id))
+      const full = rules.tributeBase + Math.min(rules.tributeMost, level(game, id))
       let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
       if (posture === 'besieged' || posture === 'raided') gold = 0
       else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
@@ -516,7 +517,7 @@ export function tribute(game, lights, now = Date.now(), postures = null) {
   const sum = cities.reduce((total, c) => total + c.gold, 0)
   const worked = earned(game).some((e) => e.turn === game.turn)
   const came = game.history.some((e) => e.kind === 'turn' && e.tribute && dayOf(e.time) === dayOf(now))
-  const gold = worked && !came ? Math.round(sum * (radiant ? 1.5 : 1)) : 0
+  const gold = worked && !came ? Math.round(sum * (radiant ? rules.radiant : 1)) : 0
   return { cities, radiant, worked, came, gold }
 }
 export function report(game, tasks, lights, postures = null) {
@@ -525,11 +526,11 @@ export function report(game, tasks, lights, postures = null) {
   const perfect =
     done.length === 3 &&
     done.every((id) => game.history.some((e) => e.turn === game.turn && credited(e, tasks.get(id))))
-  const wager = decree(game)?.id === 'wager' ? 60 : 0
+  const wager = decree(game)?.id === 'wager' ? rules.wager : 0
   return {
     done,
     carry,
-    gold: perfect ? 15 + count(game, 2) * 20 + wager : 0,
+    gold: perfect ? rules.fullPlan + count(game, 2) * rules.treasury + wager : 0,
     tribute: tribute(game, lights, Date.now(), postures),
   }
 }
