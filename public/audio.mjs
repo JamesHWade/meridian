@@ -1,7 +1,5 @@
 // Procedural Web Audio engine for Meridian.
-// Every tactile cue, subtle scene ambience, and cozy regional score is
-// synthesized locally with zero external audio files or dependencies, echoing
-// the palette of trailer/foley.py and trailer/score.py.
+// Milestones can also use local foley. A missing recording never delays play.
 
 import { createMusic } from './music.mjs'
 
@@ -77,7 +75,11 @@ export function createAudio({
   function ensureContext() {
     if (!Ctor) return null
     if (!ctx) {
-      ctx = new Ctor()
+      try {
+        ctx = new Ctor()
+      } catch {
+        return null
+      }
       master = ctx.createGain()
       master.gain.value = 0.78
       master.connect(ctx.destination)
@@ -1056,6 +1058,54 @@ export function createAudio({
     })
   }
 
+  // Decode on unlock, never in the timing path. A cold or failed load gets
+  // one synthesized cue instead. Finishing a fetch never starts playback.
+  const recordings = new Map()
+  let activeEffect
+  function prepareEffects() {
+    if (!fetcher || !ctx.decodeAudioData || recordings.size) return
+    for (const name of ['study', 'seal', 'landfall']) {
+      recordings.set(name, null)
+      Promise.resolve().then(() => fetcher('audio/effects/' + name + '.mp3')).then(async (response) => {
+        if (response.ok) recordings.set(name, await ctx.decodeAudioData(await response.arrayBuffer()))
+      }).catch(() => {})
+    }
+  }
+
+  function stopEffect() {
+    activeEffect?.stop()
+    activeEffect = null
+  }
+
+  function moment(name) {
+    if (!enabled || !ctx || ctx.state !== 'running' || doc?.hidden) return false
+    stopEffect()
+    music.duck(1.6, 0.32)
+    const buffer = recordings.get(name)
+    if (buffer) {
+      const src = ctx.createBufferSource()
+      const level = ctx.createGain()
+      level.gain.value = name === 'seal' ? 0.58 : 0.72
+      src.buffer = buffer
+      src.connect(level)
+      level.connect(master)
+      src.onended = () => { if (activeEffect === src) activeEffect = null }
+      src.start()
+      activeEffect = src
+    } else if (name === 'market') {
+      noiseBurst({ duration: 0.42, gain: 0.1, fromHz: 2300, toHz: 400, attack: 0.045 })
+      woodTap({ delay: 0.18, gain: 0.13, brightness: 0.76 })
+      woodTap({ delay: 0.27, gain: 0.055, brightness: 0.9 })
+    } else if (name === 'seal') {
+      woodTap({ gain: 0.13, brightness: 0.74 })
+      thud({ gain: 0.14, pitch: 105 })
+    } else if (name === 'study') {
+      noiseBurst({ duration: 0.3, gain: 0.055, fromHz: 700, toHz: 3500, attack: 0.08 })
+      bell(1318, { delay: 0.18, duration: 0.9, gain: 0.05 })
+    } else return play('landfall')
+    return true
+  }
+
   function configure({
     sound,
     ambience,
@@ -1066,6 +1116,7 @@ export function createAudio({
     focus: nextFocus,
   } = {}) {
     if (sound !== undefined) enabled = !!sound
+    if (!enabled) stopEffect()
     if (ambience !== undefined) ambienceEnabled = ambience !== false
     if (nextMusic !== undefined) musicEnabled = nextMusic !== false
     if (nextScene !== undefined) scene = nextScene || 'none'
@@ -1080,6 +1131,7 @@ export function createAudio({
   function unlock() {
     if (!enabled) return false
     if (!ensureContext()) return false
+    prepareEffects()
     syncAmbience()
     syncMusic()
     return true
@@ -1087,6 +1139,7 @@ export function createAudio({
 
   function onVisibility() {
     if (doc?.hidden) {
+      stopEffect()
       stopAmbience(true)
       music.stop(true)
     } else if (ctx) {
@@ -1099,6 +1152,7 @@ export function createAudio({
 
   return {
     play,
+    moment,
     chime,
     configure,
     unlock,
@@ -1116,6 +1170,7 @@ export function createAudio({
       mix: { ...mixState },
     }),
     dispose() {
+      stopEffect()
       stopAmbience(true)
       music.dispose()
       doc?.removeEventListener?.('visibilitychange', onVisibility)

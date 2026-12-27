@@ -1,0 +1,140 @@
+/* A miniature of the place that changed. The result stays readable after
+   the animation and travels with the player between dialog and map. */
+.moments {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  background: radial-gradient(ellipse at left, #284456, #101f2e 80%);
+  color: var(--bright);
+  border: 1px solid var(--bronze);
+  padding: 7px 10px 7px 7px;
+  border-radius: 12px;
+  pointer-events: auto;
+  text-align: left;
+}
+body > .moments, dialog > .moments {
+  position: fixed;
+  top: calc(var(--top) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(400px, 94vw);
+  z-index: 15;
+  box-shadow: var(--shadow);
+}
+.inner > .moments { margin: 8px 10px 0; }
+.momentLinks {
+  flex: 1;
+  min-width: 0;
+  max-height: 20dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.momentLinks button {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 4px 0;
+  color: var(--bright);
+  font: 600 17px Georgia, serif;
+}
+.momentLinks button:hover strong { text-decoration: underline; }
+.momentLinks small, .momentLinks summary {
+  display: block;
+  color: var(--gold);
+  font: 600 13px Source, sans-serif;
+  letter-spacing: .04em;
+}
+.momentLinks summary { display: list-item; cursor: pointer; }
+.momentLinks details { margin: 3px 0; }
+.vignette {
+  width: clamp(86px, 24vw, 136px);
+  flex: none;
+  aspect-ratio: 1.55;
+  overflow: hidden;
+  position: relative;
+  background: #234454;
+  border-radius: 7px;
+  isolation: isolate;
+  box-shadow: inset 0 0 0 1px #ebc6798a;
+}
+.vignette > * { position: absolute; display: block; }
+.vignette img { width: 100%; height: 100%; object-fit: cover; }
+.vignette .pennant {
+  height: 32%; width: 24%; top: 10%; left: 50%;
+  border-left: 2px solid #f6d996;
+  filter: drop-shadow(1px 2px 1px #392310aa);
+}
+.pennant::after {
+  content: ''; display: block; height: 74%;
+  background: linear-gradient(105deg, #9c2a26, #ff865a 50%, #a62230);
+  clip-path: polygon(0 0, 100% 10%, 70% 48%, 100% 95%, 0 85%);
+  transform-origin: left center;
+  animation: raisePennant .65s ease-out both;
+}
+.vignette .awning {
+  bottom: 19%; width: 39%; aspect-ratio: 1; left: 13%;
+  background: url(art/quay-market.webp) 0 0 / 400% auto;
+  filter: drop-shadow(0 2px 2px #1c1009aa);
+  transform-origin: center bottom;
+  animation: openStall .55s ease-out both;
+}
+.vignette .awning:last-child { left: 54%; bottom: 25%; animation-delay: .1s; filter: hue-rotate(125deg) drop-shadow(0 2px 2px #1c1009aa); }
+.vignette.study { background: linear-gradient(#213051, #487577); }
+.vignette.study img { object-fit: contain; }
+.windowLight {
+  width: 11%; height: 13%; top: 55%; left: 47%;
+  background: #ffd883; border-radius: 50%;
+  filter: blur(3px); box-shadow: 0 0 12px 6px #ffac34;
+  mix-blend-mode: screen; animation: lampLit 1.4s .12s both;
+}
+.folio {
+  inset: 10% 6% 10% 50%;
+  background: repeating-linear-gradient(#e9ca95 0 7px, #b3905d 7px 8px);
+  border: 3px solid #ffe1a6; transform-origin: left;
+  animation: turnLeaf .72s ease-in-out both;
+  opacity: 0;
+}
+.vignette.seal { background: radial-gradient(ellipse, #f6daa2, #987340); }
+.vignette.seal img {
+  inset: 0; margin: auto; width: 66%; height: 90%; object-fit: contain;
+  animation: pressSeal .52s ease-out both;
+}
+.wax {
+  height: 78%; aspect-ratio: 1; inset: 0; margin: auto;
+  background: #982e20; border-radius: 48% 42% 46% 38%;
+  box-shadow: 0 2px 4px #581400aa;
+  animation: spreadWax .32s both;
+}
+.landfall img:first-child { animation: sightLand 1.1s both; }
+.vignette.landfall img:nth-of-type(2) {
+  width: 45%; height: 65%; object-fit: contain; bottom: 0; left: 9%;
+  animation: cutWake 1.35s ease-out both;
+}
+.spindrift {
+  inset: 0;
+  background: url(art/mist.webp) center/cover;
+  animation: clearCoast 1.2s ease-out both;
+  opacity: 0;
+}
+.landfall .pennant { left: 68%; top: 19%; }
+.landfall .pennant::after { animation-delay: .24s; }
+@keyframes sightLand { from { filter: blur(5px); } }
+@keyframes clearCoast { from { opacity: 1; } to { translate: 80% -15%; opacity: 0; } }
+@keyframes cutWake { from { translate: -130% 12%; rotate: -6deg; } 62% { rotate: 5deg; } }
+@keyframes lampLit { from { opacity: 0; } 38% { scale: 1.5; } }
+@keyframes turnLeaf { from { transform: perspective(220px) rotateY(0); opacity: 1; } 72% { opacity: 1; } to { transform: perspective(220px) rotateY(-178deg); opacity: 0; } }
+@keyframes pressSeal { from { scale: 1.65; opacity: 0; } 13% { scale: .85; opacity: 1; } 48% { scale: 1.08; } }
+@keyframes spreadWax { from { scale: .5; } 25% { scale: 1.1; } }
+@keyframes raisePennant { from { scale: .02 1; } 55% { scale: 1.08 1; } 78% { transform: skewY(-8deg); } }
+@keyframes openStall { from { scale: 1 .02; } 50% { scale: 1 1.13; } }
+.moments.still .vignette *, .moments.still .pennant::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .moments .vignette *, .moments .pennant::after { animation: none; }
+}
+@media (max-width: 540px), (max-height: 550px) {
+  .moments { gap: 7px; padding: 5px; }
+  .vignette { width: 86px; }
+  .momentLinks button { font-size: 15px; }
+  .momentLinks small { font-size: 12px; }
+}

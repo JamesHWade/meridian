@@ -157,7 +157,7 @@ export function chartPanel(game, button) {
     <div class="keepsakeGrid">${seals
       .map(
         (s) =>
-          `<span class="keepsakeChip earned" title="Treaty ratified at ${esc(s.name)}${s.repo ? ' (' + esc(s.repo) + ')' : ''}">${portSeal()}<span>${esc(s.name)}</span></span>`,
+          `<span data-seal="${esc(s.id)}" tabindex="-1" class="keepsakeChip earned" title="Treaty ratified at ${esc(s.name)}${s.repo ? ' (' + esc(s.repo) + ')' : ''}">${portSeal()}<span>${esc(s.name)}</span></span>`,
       )
       .join('')}</div>
   </div>`

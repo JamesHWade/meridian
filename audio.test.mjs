@@ -325,3 +325,45 @@ test('a voice is as loud as it is asked to be, and the music can step back for i
   music.dip(0.3, 0.3)
   assert.deepEqual(out.sent.map(([to, , tau]) => [to, tau]), [[0.66 * 0.3, 0.3 / 3]], 'asking twice changes nothing')
 })
+
+test('milestone recordings wait for unlock and never replay when a download finishes', async () => {
+  const { MockContext, created } = fakeAudioContext()
+  const starts = []
+  class Context extends MockContext {
+    async decodeAudioData(data) { return { name: data } }
+    createBufferSource() {
+      const source = super.createBufferSource()
+      source.start = () => starts.push(source.buffer.name)
+      return source
+    }
+  }
+  const doc = { hidden: false, addEventListener() {} }
+  const fetch = async (name) => ({ ok: !name.includes('seal'), arrayBuffer: async () => name })
+  const sound = createAudio({ AudioContext: Context, document: doc, fetch })
+  sound.configure({ sound: true, ambience: false, music: false })
+  assert.equal(sound.moment('study'), false)
+  sound.unlock()
+  assert.equal(sound.moment('study'), true)
+  assert.ok(created.oscillators > 0)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(starts.filter(Boolean).length, 0)
+  assert.ok(sound.moment('study'))
+  assert.deepEqual(starts.filter(Boolean), ['audio/effects/study.mp3'])
+  const before = created.oscillators
+  assert.ok(sound.moment('seal'))
+  assert.ok(created.oscillators > before)
+  doc.hidden = true
+  assert.equal(sound.moment('landfall'), false)
+  doc.hidden = false
+  sound.configure({ sound: false })
+  assert.equal(sound.moment('landfall'), false)
+  assert.equal(starts.filter(Boolean).length, 1)
+})
+
+test('unavailable sound devices leave the game playable', () => {
+  class Missing { constructor() { throw new Error('device busy') } }
+  const sound = createAudio({ AudioContext: Missing })
+  sound.configure({ sound: true, music: false })
+  assert.equal(sound.unlock(), false)
+  assert.equal(sound.moment('market'), false)
+})

@@ -3,6 +3,7 @@ import { sea as seaData, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
+import { createMoments, milestones } from './moments.mjs'
 import { createFx } from './fx.mjs'
 import { suggestLayout, applyLayout, undoLayout } from './layout.mjs'
 import { layoutPanel } from './layout-panel.mjs'
@@ -53,6 +54,14 @@ const dialog = $('#overlay'),
   stage = $('#stage')
 const sound = createAudio({ tracks: musicTracks })
 const fx = createFx()
+const moments = createMoments(sound, dialog)
+const openedAt = Math.floor(Date.now() / 1000) * 1000
+// Watch and survey run separately. Let the actual seal award own the
+// sound for a new foreign merge, even when it comes on the next survey.
+const pendingTreaties = new Set()
+function markProgress(changes) {
+  return moments.add(milestones(game, correspondents, projectName, changes))
+}
 const chime = (notes, length) => sound.chime(notes, length)
 function audioScene() {
   if (state.page === 'town') return 'town'
@@ -414,17 +423,25 @@ function watchControls() {
 
 // The server keeps a durable activity journal. Materialize it on load and
 // during play. A background read never races the user's versioned saves.
-function collect() {
+function collect(initial = false) {
   appliedCheck = watch.checked
   const before = Object.keys(game.arrivals || {}).length
   const newTickets = watch.tickets?.some((t) => game.changes[t.id]?.mergedPR !== t.pr)
   const earned = applyActivity(game, inventory, watch.events, watch.tickets)
   const found = sail(game)
   if (G.settle(game).length) marvels.herald()
-  pendingLandfalls.push(...found)
+  const live = initial ? [] : earned.filter((e) => e.time >= openedAt)
+  const landed = live.length ? found : []
+  pendingLandfalls.push(...landed)
+  const marked = live.length && markProgress({ wins: live, landed })
+  for (const e of live) {
+    if (e.origin === 'pr' && light.get(e.project)?.stance === 'foreign' &&
+        !game.portSeals.some((s) => s.id === e.project || s.repo?.toLowerCase() === e.repo.toLowerCase()))
+      pendingTreaties.add(e.project)
+  }
   return {
+    marked: marked || live.some((e) => pendingTreaties.has(e.project)),
     earned,
-    found,
     changed:
       newTickets || found.length || earned.length || before !== Object.keys(game.arrivals || {}).length,
   }
@@ -469,7 +486,7 @@ function announceCleared(cleared, landed, prior = null) {
   const lifted = cleared.filter((e) => e.errand === 'quiet')
   const defended = cleared.filter((e) => e.errand === 'cve' || e.errand === 'secret')
   const [star] = defended.length ? defended : lifted.length ? lifted : cleared
-  sound.play(defended.length ? 'siegeLift' : lifted.length ? 'mistLift' : 'errand', { gold })
+  if (!moments.pending()) sound.play(defended.length ? 'siegeLift' : lifted.length ? 'mistLift' : 'errand', { gold })
   for (const id of new Set(cleared.map((e) => e.project))) {
     const liftedCity = lifted.some((e) => e.project === id)
     const defendedCity = defended.some((e) => e.project === id)
@@ -525,12 +542,15 @@ function reckon(force = false, { announce = true } = {}) {
     inventory?.supplyLines ?? null,
     inventory?.supplyUnread ?? null,
   )
+  const sealCount = game.portSeals.length
   const renownEarned = [
     ...applyRenown(game, projects, survey, signals),
     ...applyTreaties(game, projects, light),
   ]
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
+  const seals = game.portSeals.slice(sealCount).filter((s) => pendingTreaties.delete(s.id))
+  const marked = markProgress({ wins: cleared, seals, landed })
   // Let the mist part or siege break when the player next sees the city.
   for (const e of cleared) {
     if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
@@ -544,7 +564,7 @@ function reckon(force = false, { announce = true } = {}) {
     if (cleared.length) announceCleared(cleared, landed)
     else if (renownEarned.length) {
       const gold = renownEarned.reduce((sum, e) => sum + (e.gold || 0), 0)
-      sound.play('milestone', { gold })
+      if (!marked && !renownEarned.every((e) => e.treaty)) sound.play('milestone', { gold })
       notify(
         renownEarned.length === 1
           ? renownEarned[0].title + (gold ? ' · +' + gold + ' gold' : '')
@@ -978,7 +998,7 @@ async function poll(action) {
     watch = data
     if (action && action !== 'pause' && !watch.paused) watch.running = true
     if (watch.checked !== appliedCheck && settled()) {
-      const { earned, found, changed } = collect()
+      const { earned, changed, marked } = collect()
       if (changed) {
         recalculate()
         renderWorld()
@@ -986,7 +1006,8 @@ async function poll(action) {
         if (earned.length) {
           const landmark = earned.length === 1 ? newLandmark(earned[0].project) : ''
           const totalGold = earned.reduce((s, e) => s + e.gold, 0)
-          sound.play(landmark ? 'milestone' : 'complete', { gold: totalGold })
+          if (!marked && earned.some((e) => e.time >= openedAt))
+            sound.play(landmark ? 'milestone' : 'complete', { gold: totalGold })
           for (const id of new Set(earned.map((e) => e.project))) {
             const sum = earned.filter((e) => e.project === id).reduce((s, e) => s + e.gold, 0)
             const mark = newLandmark(id)
@@ -1004,7 +1025,6 @@ async function poll(action) {
             landmark ? remark('landmark') : null,
           )
         }
-        if (found.length) announce(found)
       }
     }
     if (action && !watch.running) notify(activityText())
@@ -1063,16 +1083,6 @@ function watchLink() {
     'watchLink frame',
     '',
     activityText() + ' · View Chronicle',
-  )
-}
-
-function announce(found) {
-  sound.play('landfall')
-  notify(
-    found.length === 1 ? 'Landfall at ' + islands[found[0]].name : found.length + ' islands discovered',
-    state.sea ? button('island', 'Visit', 'small', found[0]) : button('explore', 'Explore', 'small'),
-    null,
-    remark('landfall'),
   )
 }
 
@@ -1746,6 +1756,7 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
   dialog.innerHTML = `<div class="inner"><div class="heading">${banner}</div><section class="content">${body}</section></div>`
   dialog.querySelector('.inner').prepend($('#save-error'))
   if (!dialog.open) dialog.showModal()
+  moments.restore()
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
@@ -1982,6 +1993,7 @@ function show() {
       history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
+    moments.restore()
     // The notice that opened a page may be gone. Keep the keyboard on the map.
     if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
     syncAudio()
@@ -2373,7 +2385,7 @@ function athenaeumPage() {
             )
             .join('')}</ul>`
         : ''
-      return `<article class="card realmSite ${s.lightStage}" tabindex="-1">
+      return `<article data-estate="${esc(est.id)}" class="card realmSite ${s.lightStage}" tabindex="-1">
         ${siteBadge('athenaeum', sites[index], index)}
         <div>
           <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
@@ -3065,8 +3077,13 @@ async function rescanNotes() {
     correspondents = { ...correspondents, errors: ['unavailable'] }
     return 'Could not rescan notes.'
   }
+  const known = new Set(correspondents?.estates?.map((e) => e.id))
   correspondents = feed
-  if (applyAthenaeum(game, feed).length) save()
+  const studies = applyAthenaeum(game, feed)
+  if (studies.length) {
+    markProgress({ studies: studies.filter((e) => known.has(e.project)) })
+    save()
+  }
   return feed.errors?.length ? 'Vault scan incomplete.' : ''
 }
 
@@ -3288,6 +3305,7 @@ function keepErrand(id, keys = null) {
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
+  markProgress({ wins: cleared, landed })
   for (const e of cleared) {
     if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
     if ((e.errand === 'cve' || e.errand === 'secret') && !siegeDrawn.has(e.project)) siegeDrawn.set(e.project, 'besieged')
@@ -3361,12 +3379,15 @@ function toggle(t, { stayDesk = false } = {}) {
   const earned = game.history[0].gold
   const grew = G.level(game, t.project) > before
   const landmark = earned ? newLandmark(t.project) : ''
+  const win = game.history[0]
   const landed = earned ? sail(game) : []
   pendingLandfalls.push(...landed)
   if (was) sound.play('reopen')
-  else if (landmark) sound.play('milestone')
-  else if (grew) sound.play('levelUp')
-  else sound.play('complete', { gold: earned })
+  else if (!earned || !markProgress({ wins: [win], landed })) {
+    if (landmark) sound.play('milestone')
+    else if (grew) sound.play('levelUp')
+    else sound.play('complete', { gold: earned })
+  }
   if (stayDesk) {
     save()
     renderWorld()
@@ -3496,6 +3517,20 @@ async function handle(a, id) {
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
+    case 'dismiss-moments':
+      return moments.clear()
+    case 'visit-moment': {
+      const event = moments.take(+id)
+      if (!event) return
+      if (event.kind === 'market') return go('town', event.id)
+      if (event.kind === 'landfall') return go('island', String(event.id))
+      const estate = event.kind === 'study'
+      go(estate ? 'athenaeum' : 'chart')
+      const attr = estate ? 'estate' : 'seal'
+      const target = [...dialog.querySelectorAll(`[data-${attr}]`)].find((node) => node.dataset[attr] === event.id)
+      target?.focus({ preventScroll: true })
+      return target?.scrollIntoView({ block: 'center' })
+    }
     case 'ask':
       return ask()
     case 'hush':
@@ -3760,7 +3795,7 @@ async function handle(a, id) {
     case 'dispatch-form':
       return go('dispatch-form', id)
     case 'steer':
-    case 'charter-note': {
+    case 'charter': {
       const before = voyage(game).log.length
       if (a === 'steer') {
         if (!steer(game, +id)) return
@@ -3768,9 +3803,9 @@ async function handle(a, id) {
       const log = voyage(game).log
       const found = log.slice(0, log.length - before).map((e) => e.island)
       pendingLandfalls.push(...found)
+      markProgress({ landed: found })
       update('map')
-      if (found.length) announce(found)
-      else {
+      if (!found.length) {
         shipCenter()
         sound.play('steer')
         notify('Course set · ' + islands[+id].hint)
@@ -3920,6 +3955,7 @@ async function handle(a, id) {
     case 'undo':
       if (!undoGame) return
       pendingLandfalls = []
+      moments.clear()
       game = undoGame
       syncAudio()
       sound.play('undo')
@@ -4370,7 +4406,7 @@ async function start() {
     }
     syncAudio()
     visits = homecoming(game, watch.viewer)
-    collect()
+    collect(true)
     recalculate()
     camera(stage)
     bindWorldToys({
