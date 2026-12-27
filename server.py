@@ -138,6 +138,8 @@ class MeridianState:
             "synced": synced,
             "closed": list(self._inventory.get("closed", [])),
             "sources": dict(self._inventory.get("sources", {})),
+            "supplyLines": list(self._inventory.get("supplyLines", [])),
+            "supplyUnread": list(self._inventory.get("supplyUnread", [])),
             "portfolio": dict(self._inventory.get("portfolio", {})),
             "errors": dict(self._errors),
             "truncated": truncated,

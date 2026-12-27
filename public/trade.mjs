@@ -38,7 +38,7 @@ function neighbors(game, id) {
   return []
 }
 
-export function tradeRoutes(game, tasks, projects, id) {
+export function tradeRoutes(game, tasks, projects, id, supplyLines = []) {
   if (!validId(id) || !(tasks instanceof Map) || !(projects instanceof Map) || !projects.has(id))
     return []
 
@@ -50,6 +50,37 @@ export function tradeRoutes(game, tasks, projects, id) {
   const trading = (project) => count(project) >= TRADE
   const routes = []
   const used = new Set()
+
+  // Real Supply Lines (upstream library -> downstream repo) sail first with
+  // real package cargo names and versions.
+  if (Array.isArray(supplyLines)) {
+    const supplies = supplyLines
+      .filter(
+        (line) =>
+          line &&
+          validId(line.from) &&
+          validId(line.to) &&
+          line.from !== line.to &&
+          (line.from === id || line.to === id) &&
+          projects.has(line.from) &&
+          projects.has(line.to) &&
+          (trading(line.from) || trading(line.to)),
+      )
+      .sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || compare(a.package || '', b.package || ''))
+    for (const line of supplies) {
+      const partner = line.from === id ? line.to : line.from
+      if (used.has(partner)) continue
+      routes.push({
+        partner,
+        from: line.from,
+        to: line.to,
+        kind: 'supply',
+        package: line.package || '',
+        version: line.upstreamVersion || line.declaredVersion || '',
+      })
+      used.add(partner)
+    }
+  }
 
   // A dependency is an actual edge in the catalog. Keep completed prerequisites
   // too: the edge remains useful context after the work has been supplied.

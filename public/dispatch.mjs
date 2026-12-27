@@ -70,9 +70,43 @@ const personal = (t) => /^(release|publish|announce|submit|deploy|choose|decide)
 const needsPeople = (t) => /\b(human|in person|(intended|another|real)[- ](person|user|reader|scientist|reviewer))\b/i.test(words(t))
 const asks = (t) => /(#|\*\*)\s*(question|find out|open questions?)\b/i.test(t.notes || '')
 
+function buildSupplyMaps(supplyLines = []) {
+  const upstreamByDownstream = new Map()
+  const supplyDependents = new Map()
+  for (const line of supplyLines || []) {
+    if (!line?.from || !line?.to || line.from === line.to) continue
+    const up = upstreamByDownstream.get(line.to) || new Set()
+    up.add(line.from)
+    upstreamByDownstream.set(line.to, up)
+    const down = supplyDependents.get(line.from) || new Set()
+    down.add(line.to)
+    supplyDependents.set(line.from, down)
+  }
+  return { upstreamByDownstream, supplyDependents }
+}
+
+function blockedByActiveUpstream(t, outTasks, outProjects, upstreamByDownstream) {
+  if (!t) return false
+  const deps = [...(t.blockedBy || []), ...(t.dependency ? [t.dependency] : [])]
+  if (deps.some((id) => outTasks.has(id))) return true
+  const upProjects = upstreamByDownstream.get(t.project)
+  if (!upProjects) return false
+  for (const up of upProjects) if (outProjects.has(up)) return true
+  return false
+}
+
 // Rank every task that could start now, by lane. Lower scores come first.
-export function rank({ game, tasks, projects, now = Date.now() }) {
+export function rank({ game, tasks, projects, supplyLines = [], now = Date.now() }) {
   const { waits, leads, parents } = ties(tasks, projects)
+  // Projects that currently have an active agent out, plus downstream dependents
+  // that should wait for an upstream library agent to finish first.
+  const outTasks = new Set(Object.keys(game.envoys || {}))
+  const outProjects = new Set(
+    [...outTasks].map((id) => tasks.get(id)?.project || game.envoys?.[id]?.project).filter(Boolean),
+  )
+  const { upstreamByDownstream, supplyDependents } = buildSupplyMaps(supplyLines)
+  const waitingOnUpstreamAgent = (t) =>
+    blockedByActiveUpstream(t, outTasks, outProjects, upstreamByDownstream)
   // Every mapped city counts, not only the ones on the map in view.
   const flat = { ...game, plan: [], region: 0, pins: [game.pins.flat()] }
   const care = {}
@@ -89,10 +123,16 @@ export function rank({ game, tasks, projects, now = Date.now() }) {
     let lane = handoff(t).lane
     // A task in progress has the player's own hands on it.
     if (t.source !== 'errand' && (t.status === 'doing' || (lane === 'send' && personal(t)))) lane = 'self'
+    if (lane === 'send' && waitingOnUpstreamAgent(t)) continue
     if (lane === 'self' ? t.role === 'needs-info' || t.source === 'errand' : !dispatchable(t, projects)) continue
     // "One small improvement" names no work. A real task there lifts the mist too.
     if (t.kind === 'quiet') continue
-    let score = urgency(t, flat) - Math.min(15, care[t.project] || 0) - (waiting && 6 + Math.min(30, 6 * waiting))
+    const supplyReach = supplyDependents.get(t.project)?.size || 0
+    let score =
+      urgency(t, flat) -
+      Math.min(15, care[t.project] || 0) -
+      (waiting && 6 + Math.min(30, 6 * waiting)) -
+      Math.min(18, supplyReach * 6)
     if (planned) score -= 100
     if (reason(t, game) === 'Newly unlocked') score -= 35
     if (lane === 'send') {
@@ -153,22 +193,29 @@ export function room(team) {
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
 
 // What to send today. The same portfolio always gives the same list.
-export function choose({ game, tasks, projects, team, now }) {
-  const pools = rank({ game, tasks, projects, now })
+export function choose({ game, tasks, projects, team, supplyLines = [], now }) {
+  const pools = rank({ game, tasks, projects, supplyLines, now })
   const { builds, scouts, note } = room(team)
   const project = projectOf(tasks)
-  const spread = (pool, size, taken = new Set()) => {
+  const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
+  const spread = (pool, size, { checkUpstream = false } = {}) => {
     const picked = []
+    const taken = new Set()
+    const pickedIds = new Set()
     for (const id of pool) {
       if (picked.length === size) break
-      if (taken.has(project(id))) continue
-      taken.add(project(id))
+      const proj = project(id)
+      if (taken.has(proj)) continue
+      if (checkUpstream && blockedByActiveUpstream(tasks.get(id), pickedIds, taken, upstreamByDownstream))
+        continue
+      taken.add(proj)
+      pickedIds.add(id)
       picked.push(id)
     }
     return picked
   }
   const rows = [
-    ...spread(pools.send, builds).map((id) => ({ id, lane: 'send' })),
+    ...spread(pools.send, builds, { checkUpstream: true }).map((id) => ({ id, lane: 'send' })),
     ...spread(pools.scout, scouts).map((id) => ({ id, lane: 'scout' })),
   ]
   return { back: team.filter((e) => phases[e.phase].yours), rows, own: ownTask(game, tasks, pools, rows), note, pools }
@@ -418,8 +465,17 @@ export function createMorning(app) {
       throw Object.assign(new Error(text), { unsure: again, ...kind })
     }
     if (!ready(id)) refuse('This task can’t be sent any more.')
-    const { projects, tasks } = app.world()
+    const { game, projects, tasks, supplyLines = [] } = app.world()
     const job = app.job(id)
+    if (job?.mode === 'build') {
+      const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
+      const outTasks = new Set([...Object.keys(game.envoys || {}), ...pending])
+      const outProjects = new Set(
+        [...outTasks].map((tid) => tasks.get(tid)?.project || game.envoys?.[tid]?.project).filter(Boolean),
+      )
+      if (blockedByActiveUpstream(tasks.get(id), outTasks, outProjects, upstreamByDownstream))
+        refuse('An upstream supply-line session is already running.')
+    }
     const { agent, hasDefault } = settings()
     const body = startRequest(job, agent, chosen(id))
     const problem = draftError(body, hasDefault)

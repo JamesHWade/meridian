@@ -36,10 +36,7 @@ def _read_text(path: Path, limit: int) -> str | None:
         return None
 
 
-def _read_description(path: Path) -> dict[str, str]:
-    text = _read_text(path, MAX_MANIFEST_BYTES)
-    if not text:
-        return {}
+def _parse_description_text(text: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     current = ""
     for line in text.splitlines():
@@ -55,13 +52,57 @@ def _read_description(path: Path) -> dict[str, str]:
     return fields
 
 
-def detect_packages(root: Path) -> list[dict[str, Any]]:
-    """Return package registry metadata inferred from root manifest files."""
+def _read_description(path: Path) -> dict[str, str]:
+    text = _read_text(path, MAX_MANIFEST_BYTES)
+    if not text:
+        return {}
+    return _parse_description_text(text)
+
+
+def _read_manifest(path: Path, kind: str) -> tuple[Any, bool]:
+    """Read and parse a root manifest, returning ``(data, unread)``.
+
+    ``unread`` is True only when the file exists on disk (or cannot be stat'd)
+    and could not be read or parsed cleanly.
+    """
+    try:
+        exists = path.exists() or path.is_symlink()
+    except OSError:
+        return None, True
+    if not exists:
+        return None, False
+    text = _read_text(path, MAX_MANIFEST_BYTES)
+    if text is None:
+        return None, True
+    if kind == "description":
+        fields = _parse_description_text(text)
+        return (fields, False) if fields else (None, True)
+    if kind == "toml":
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            return None, True
+        return (data, False) if isinstance(data, dict) else (None, True)
+    if kind == "json":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return None, True
+        return (data, False) if isinstance(data, dict) else (None, True)
+    return None, False
+
+
+def detect_packages_checked(root: Path) -> tuple[list[dict[str, Any]], bool]:
+    """Return ``(packages, unread)`` inferred from root manifest files."""
+    if not root.is_dir():
+        return [], True
 
     found: list[dict[str, Any]] = []
+    unread = False
 
-    desc = _read_description(root / "DESCRIPTION")
-    if desc.get("Package") and re.fullmatch(
+    desc, bad = _read_manifest(root / "DESCRIPTION", "description")
+    unread = unread or bad
+    if isinstance(desc, dict) and desc.get("Package") and re.fullmatch(
         r"[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]", desc["Package"]
     ):
         found.append(
@@ -74,12 +115,9 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
             }
         )
 
-    pyproject = _read_text(root / "pyproject.toml", MAX_MANIFEST_BYTES)
-    if pyproject:
-        try:
-            data = tomllib.loads(pyproject)
-        except tomllib.TOMLDecodeError:
-            data = {}
+    data, bad = _read_manifest(root / "pyproject.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
         project = data.get("project") if isinstance(data.get("project"), dict) else {}
         poetry = (
             data.get("tool", {}).get("poetry")
@@ -104,31 +142,24 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
                 }
             )
 
-    pkg_json = _read_text(root / "package.json", MAX_MANIFEST_BYTES)
-    if pkg_json:
-        try:
-            data = json.loads(pkg_json)
-        except ValueError:
-            data = {}
-        if isinstance(data, dict):
-            name = data.get("name")
-            if isinstance(name, str) and name.strip():
-                found.append(
-                    {
-                        "ecosystem": "npm",
-                        "name": name.strip(),
-                        "version": str(data.get("version") or ""),
-                        "private": bool(data.get("private")),
-                        "manifest": "package.json",
-                    }
-                )
+    data, bad = _read_manifest(root / "package.json", "json")
+    unread = unread or bad
+    if isinstance(data, dict):
+        name = data.get("name")
+        if isinstance(name, str) and name.strip():
+            found.append(
+                {
+                    "ecosystem": "npm",
+                    "name": name.strip(),
+                    "version": str(data.get("version") or ""),
+                    "private": bool(data.get("private")),
+                    "manifest": "package.json",
+                }
+            )
 
-    cargo = _read_text(root / "Cargo.toml", MAX_MANIFEST_BYTES)
-    if cargo:
-        try:
-            data = tomllib.loads(cargo)
-        except tomllib.TOMLDecodeError:
-            data = {}
+    data, bad = _read_manifest(root / "Cargo.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
         pkg = data.get("package") if isinstance(data.get("package"), dict) else {}
         name = pkg.get("name")
         if isinstance(name, str) and name.strip():
@@ -144,7 +175,12 @@ def detect_packages(root: Path) -> list[dict[str, Any]]:
                 }
             )
 
-    return found
+    return found, unread
+
+
+def detect_packages(root: Path) -> list[dict[str, Any]]:
+    """Return package registry metadata inferred from root manifest files."""
+    return detect_packages_checked(root)[0]
 
 
 # Dependency names leave the machine, so only those known to come from a public
@@ -528,3 +564,357 @@ def detect_blog_posts(root: Path, limit: int = 8) -> list[dict[str, Any]]:
             )
     posts.sort(key=lambda item: (item["date"], item["at"]), reverse=True)
     return posts[:limit]
+
+
+# Strictly local manifest dependency parsing for intra-portfolio Supply Lines.
+# These names never leave the machine; read_lockfiles() above keeps its own
+# public-registry-only filter for OSV.dev queries.
+_PY_SPEC_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*(.*?)\s*$"
+)
+_DESC_DEP_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9.]*)(?:\s*\(([^)]+)\))?\s*$")
+_DESC_REMOTE_RE = re.compile(
+    r"^(?:(?:github|gitlab)::)?([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:[@#].*)?$",
+    re.IGNORECASE,
+)
+
+
+def normalize_package_name(ecosystem: str, name: str) -> str:
+    clean = name.strip().lower()
+    if ecosystem in ("PyPI", "crates.io"):
+        return re.sub(r"[-_.]+", "-", clean)
+    return clean
+
+
+_CLAUSE_VER_RE = re.compile(
+    r"(\d+(?:\.\d+){0,3}(?:(?:-[A-Za-z0-9.-]+)|(?:\.?(?:a|alpha|b|beta|rc|pre|dev|post)\d*))?(?:\+[A-Za-z0-9.-]+)?)",
+    re.IGNORECASE,
+)
+_NON_VERSION_SPEC_RE = re.compile(
+    r"^(?:@|(?:git\+?|github|gitlab|bitbucket|https?|ssh|url|archive|cargo-workspace|remote|source|catalog|file|link|path):)",
+    re.IGNORECASE,
+)
+_ARCHIVE_SUFFIXES = (".whl", ".tar.gz", ".tgz", ".zip", ".crate")
+
+
+def _table_dep_specs(val: Any) -> list[str]:
+    """Extract one or more constraint/source specs from a TOML dependency value."""
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        out: list[str] = []
+        for item in val:
+            out.extend(_table_dep_specs(item))
+        return out or ["source:list"]
+    if isinstance(val, dict):
+        out = []
+        ver = val.get("version")
+        if isinstance(ver, str) and ver.strip():
+            out.append(ver.strip())
+        git_url = val.get("git")
+        if isinstance(git_url, str) and git_url.strip():
+            ref = next(
+                (
+                    str(val[k]).strip()
+                    for k in ("tag", "rev", "branch")
+                    if isinstance(val.get(k), str) and str(val[k]).strip()
+                ),
+                "",
+            )
+            out.append(f"git:{git_url.strip()}" + (f"#{ref}" if ref else ""))
+        direct_url = val.get("url")
+        if isinstance(direct_url, str) and direct_url.strip():
+            out.append(f"url:{direct_url.strip()}")
+        file_ref = val.get("file")
+        if isinstance(file_ref, str) and file_ref.strip():
+            out.append(f"archive:{file_ref.strip()}")
+        if not out:
+            path_ref = val.get("path")
+            if isinstance(path_ref, str) and path_ref.strip():
+                p = path_ref.strip()
+                prefix = "archive" if p.lower().endswith(_ARCHIVE_SUFFIXES) else "path"
+                out.append(f"{prefix}:{p}")
+            elif val.get("workspace") is True:
+                out.append("cargo-workspace:true")
+            elif val:
+                out.append("source:table")
+        return out
+    return ["source:unknown"] if val is not None else []
+
+
+def _unwrap_spec(spec: str) -> str:
+    """Strip PEP 508 markers, outer parentheses, and supported protocol prefixes."""
+    raw = spec.split(";", 1)[0].strip()
+    while len(raw) >= 2 and raw.startswith("(") and raw.endswith(")"):
+        raw = raw[1:-1].strip()
+    low = raw.lower()
+    if low.startswith("workspace:"):
+        rest = raw[len("workspace:") :].strip()
+        return "*" if rest in ("*", "^", "~", "") else rest
+    if low.startswith(("npm:", "jsr:")):
+        rest = raw.split(":", 1)[1].strip()
+        at = rest.rfind("@")
+        if at > 0:
+            return rest[at + 1 :].strip()
+    return raw
+
+
+def _extract_version_hint(spec: str) -> str:
+    """Extract an order-independent lower/exact version hint from a constraint.
+
+    Pure upper or exclusion bounds (``<``, ``<=``, ``!=``) are ignored here so
+    reordering ``>=1.0.0,<2.0.0`` to ``<2.0.0,>=1.0.0`` produces the same hint.
+    The raw ``spec`` is always preserved for full constraint evaluation.
+    """
+    raw = _unwrap_spec(spec)
+    if not raw or _NON_VERSION_SPEC_RE.match(raw):
+        return ""
+    normalized = re.sub(r"(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+", r"\1", raw)
+    candidates: list[tuple[tuple[int, ...], int, str]] = []
+    saw_bound = False
+    for token in re.split(r"[\s,]+", normalized):
+        if not token or token == "||" or token == "-":
+            continue
+        if token.startswith(("<", "!=")):
+            saw_bound = True
+            continue
+        match = _CLAUSE_VER_RE.search(token)
+        if not match:
+            continue
+        ver = match.group(1)
+        core = re.match(r"(\d+(?:\.\d+){0,3})", ver)
+        if not core:
+            continue
+        nums = tuple(int(p) for p in core.group(1).split("."))
+        rest = ver[core.end() :].split("+", 1)[0]
+        # Prereleases sort below the corresponding final release.
+        is_final = 0 if (rest and not rest.lower().lstrip(".").startswith("post")) else 1
+        candidates.append((nums, is_final, ver))
+    if candidates:
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return candidates[-1][2]
+    return "" if saw_bound else raw[:40]
+
+
+def detect_manifest_dependencies_checked(
+    root: Path,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read local manifest files and return ``(dependencies, unread)`` (stays local).
+
+    ``unread`` is True when ``root`` is missing or any present manifest file
+    could not be read/parsed cleanly, so downstream Resupply checks will not
+    treat omitted edges as verified completion.
+    """
+    if not root.is_dir():
+        return [], True
+
+    found: list[dict[str, Any]] = []
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    unread = False
+
+    def add(
+        ecosystem: str,
+        name: str,
+        spec: str,
+        manifest: str,
+        *,
+        repo: str = "",
+    ) -> None:
+        nonlocal unread
+        clean_name = name.strip()
+        clean_repo = repo.strip().lower().removesuffix(".git")
+        if not clean_name and not clean_repo:
+            return
+        clean_spec = _unwrap_spec(spec)
+        if len(clean_spec) > 1024:
+            unread = True
+            clean_spec = clean_spec[:1024]
+        ver_hint = _extract_version_hint(spec)
+        key = (
+            ecosystem,
+            normalize_package_name(ecosystem, clean_name) if clean_name else "",
+            clean_repo,
+        )
+        existing = by_key.get(key)
+        if existing is not None:
+            specs: list[str] = existing.setdefault("specs", [])
+            if clean_spec and clean_spec not in specs:
+                specs.append(clean_spec)
+            if not existing.get("spec") and clean_spec:
+                existing["spec"] = clean_spec
+            if not existing.get("version") and ver_hint:
+                existing["version"] = ver_hint
+            return
+        entry: dict[str, Any] = {
+            "ecosystem": ecosystem,
+            "name": clean_name,
+            "version": ver_hint,
+            "spec": clean_spec,
+            "specs": [clean_spec] if clean_spec else [],
+            "manifest": manifest,
+        }
+        if clean_repo:
+            entry["repo"] = clean_repo
+        by_key[key] = entry
+        found.append(entry)
+
+    # R package DESCRIPTION
+    desc, bad = _read_manifest(root / "DESCRIPTION", "description")
+    unread = unread or bad
+    if isinstance(desc, dict):
+        for field in ("Depends", "Imports", "LinkingTo", "Suggests"):
+            raw = desc.get(field, "")
+            if not raw:
+                continue
+            for token in raw.split(","):
+                match = _DESC_DEP_RE.match(token)
+                if not match:
+                    continue
+                pkg, constraint = match.group(1), match.group(2) or ""
+                if pkg == "R":
+                    continue
+                add("CRAN", pkg, constraint, "DESCRIPTION")
+        remotes = desc.get("Remotes", "")
+        if remotes:
+            for token in remotes.split(","):
+                cleaned = token.strip()
+                match = _DESC_REMOTE_RE.match(cleaned)
+                if not match:
+                    continue
+                slug = match.group(1).lower().removesuffix(".git")
+                pkg = slug.split("/")[-1]
+                remote_spec = f"remote:{cleaned}" if ("@" in cleaned or "#" in cleaned) else ""
+                add("CRAN", pkg, remote_spec, "DESCRIPTION", repo=slug)
+
+    # Python pyproject.toml
+    data, bad = _read_manifest(root / "pyproject.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
+        project = data.get("project") if isinstance(data.get("project"), dict) else {}
+        dynamic = project.get("dynamic")
+        if dynamic is not None:
+            if not isinstance(dynamic, list) or any(
+                isinstance(field, str)
+                and field.strip().lower() in ("dependencies", "optional-dependencies")
+                for field in dynamic
+            ):
+                unread = True
+        specs: list[str] = []
+        if isinstance(project.get("dependencies"), list):
+            specs.extend(s for s in project["dependencies"] if isinstance(s, str))
+        opt = project.get("optional-dependencies")
+        if isinstance(opt, dict):
+            for group_specs in opt.values():
+                if isinstance(group_specs, list):
+                    specs.extend(s for s in group_specs if isinstance(s, str))
+        dep_groups = data.get("dependency-groups")
+        if isinstance(dep_groups, dict):
+            for group_specs in dep_groups.values():
+                if isinstance(group_specs, list):
+                    specs.extend(s for s in group_specs if isinstance(s, str))
+        for item in specs:
+            match = _PY_SPEC_RE.match(item)
+            if match:
+                add("PyPI", match.group(1), match.group(2), "pyproject.toml")
+        poetry = (
+            data.get("tool", {}).get("poetry")
+            if isinstance(data.get("tool"), dict)
+            and isinstance(data["tool"].get("poetry"), dict)
+            else {}
+        )
+        poetry_tables: list[Any] = [
+            poetry.get("dependencies"),
+            poetry.get("dev-dependencies"),
+        ]
+        if isinstance(poetry.get("group"), dict):
+            for grp in poetry["group"].values():
+                if isinstance(grp, dict):
+                    poetry_tables.append(grp.get("dependencies"))
+        for table in poetry_tables:
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if not isinstance(pkg, str) or pkg.lower() == "python":
+                    continue
+                for spec in _table_dep_specs(val) or [""]:
+                    add("PyPI", pkg, spec, "pyproject.toml")
+
+    # JavaScript / TypeScript package.json
+    data, bad = _read_manifest(root / "package.json", "json")
+    unread = unread or bad
+    if isinstance(data, dict):
+        for section in (
+            "dependencies",
+            "devDependencies",
+            "peerDependencies",
+            "optionalDependencies",
+        ):
+            table = data.get(section)
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if isinstance(pkg, str) and isinstance(val, str):
+                    target_pkg = pkg
+                    stripped = val.strip()
+                    if stripped.lower().startswith(("npm:", "jsr:")):
+                        rest = stripped.split(":", 1)[1].strip()
+                        at = rest.rfind("@")
+                        if at > 0:
+                            target_pkg = rest[:at].strip() or pkg
+                        elif rest:
+                            target_pkg = rest
+                    add("npm", target_pkg, val, "package.json")
+
+    # Rust Cargo.toml
+    data, bad = _read_manifest(root / "Cargo.toml", "toml")
+    unread = unread or bad
+    if isinstance(data, dict):
+        cargo_tables: list[Any] = [
+            data.get("dependencies"),
+            data.get("dev-dependencies"),
+            data.get("build-dependencies"),
+        ]
+        workspace = data.get("workspace")
+        if isinstance(workspace, dict):
+            cargo_tables.append(workspace.get("dependencies"))
+        target_map = data.get("target")
+        if isinstance(target_map, dict):
+            for cfg_table in target_map.values():
+                if not isinstance(cfg_table, dict):
+                    continue
+                cargo_tables.extend(
+                    (
+                        cfg_table.get("dependencies"),
+                        cfg_table.get("dev-dependencies"),
+                        cfg_table.get("build-dependencies"),
+                    )
+                )
+        for table in cargo_tables:
+            if not isinstance(table, dict):
+                continue
+            for pkg, val in table.items():
+                if not isinstance(pkg, str):
+                    continue
+                real_pkg = (
+                    val["package"].strip()
+                    if isinstance(val, dict)
+                    and isinstance(val.get("package"), str)
+                    and val["package"].strip()
+                    else pkg
+                )
+                for spec in _table_dep_specs(val) or [""]:
+                    add("crates.io", real_pkg, spec, "Cargo.toml")
+
+    if len(found) > MAX_DEPS_PER_REPO:
+        unread = True
+        found = found[:MAX_DEPS_PER_REPO]
+    return found, unread
+
+
+def detect_manifest_dependencies(root: Path) -> list[dict[str, str]]:
+    """Read local manifest files and return declared dependencies (stays local).
+
+    Each item has ``ecosystem``, ``name``, ``version`` (version hint or empty),
+    ``spec`` (raw constraint), ``manifest``, and optional ``repo`` (for R Remotes).
+    """
+    return detect_manifest_dependencies_checked(root)[0]

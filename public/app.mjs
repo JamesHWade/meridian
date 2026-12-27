@@ -21,7 +21,8 @@ import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
-import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, waive, waivedList } from './upkeep.mjs'
+import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
+import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, saveLeague } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
@@ -501,7 +502,17 @@ function announceCleared(cleared, landed, prior = null) {
 function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
     return announce ? [] : { cleared: [], landed: [] }
-  const { posted, cleared, changed } = applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
+  const { posted, cleared, changed } = applySurvey(
+    game,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   const renownEarned = applyRenown(game, projects, survey, signals)
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -605,6 +616,19 @@ const verifying = new Map()
 
 async function refreshErrands(local, remote) {
   await scout(local)
+  const needsSupplyRescan =
+    local.length > 0 &&
+    Object.values(game?.errands || {}).some(
+      (e) => e && !e.done && e.kind === 'resupply' && local.includes(e.project),
+    )
+  if (needsSupplyRescan) {
+    try {
+      inventory = await api('refresh', { ids: [] })
+      recalculate()
+    } catch {
+      // Keep the previous inventory if rescan fails.
+    }
+  }
   return remote.length ? freshSignals(remote) : !surveyNote
 }
 
@@ -693,7 +717,7 @@ async function hail() {
 
 // The tie between a T3 session and the task it was given.
 function handoffFor(task) {
-  const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals })
+  const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
   const jobOf = (t, mode, briefs) => {
     const { lane, why } = handoff(t)
     // Conflict markers and a half-done merge exist only in the surveyed checkout.
@@ -775,7 +799,21 @@ function deskPage() {
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
     reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
-    check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio) : null),
+    check: () =>
+      isErrand(e.task)
+        ? errandCheck(
+            game,
+            e.id,
+            survey,
+            projects,
+            watch.viewer,
+            Date.now(),
+            signals,
+            inventory?.portfolio,
+            inventory?.supplyLines ?? null,
+            inventory?.supplyUnread ?? null,
+          )
+        : null,
     resurvey: isErrand(e.task)
       ? (manual) => verifying.get(e.project) ||
           refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
@@ -820,7 +858,7 @@ function showDesk(id) {
 
 // The morning dispatch borrows the game. Its page and its queue live apart.
 const morning = createMorning({
-  world: () => ({ game, tasks, projects, team: team(), day: G.today() }),
+  world: () => ({ game, tasks, projects, team: team(), supplyLines: inventory?.supplyLines || [], day: G.today() }),
   job: (id) => handoffFor(tasks.get(id)).job,
   sent: (id, thread, mode) => handoffFor().sent(id, thread, mode),
   request,
@@ -1089,6 +1127,36 @@ function routes() {
 function routeMap(next) {
   const pins = game.pins[game.region]
   const sites = G.maps[game.region].sites
+  const supplyPaths = []
+  const seenSupply = new Set()
+  const hovered = state.hoveredCity || ''
+  for (const line of inventory?.supplyLines || []) {
+    const a = pins.indexOf(line.from),
+      b = pins.indexOf(line.to)
+    if (a < 0 || b < 0 || a === b) continue
+    const pairKey = `${line.from}->${line.to}`
+    if (seenSupply.has(pairKey)) continue
+    seenSupply.add(pairKey)
+    const [[x, y], [u, v]] = [sites[a], sites[b]]
+    const arc = `M${x * 10} ${y * 6} Q${(x + u) * 5} ${(y + v) * 3 + (a < b ? 55 : -55)} ${u * 10} ${v * 6}`
+    const strained = (posture.get(line.from)?.tier || 0) >= 2
+    const active = hovered && (hovered === line.from || hovered === line.to)
+    supplyPaths.push(
+      `<path d="${arc}" class="supplyLine${strained ? ' strained' : ''}${active ? ' active' : ''}" data-from="${esc(line.from)}" data-to="${esc(line.to)}"/>`,
+    )
+  }
+  const harmonyPaths = []
+  for (const league of allLeagues(game, inventory?.portfolio)) {
+    if (!leagueHarmony(league, light).harmonious) continue
+    const inRegion = league.members.map((m) => pins.indexOf(m)).filter((idx) => idx >= 0)
+    for (let k = 0; k + 1 < inRegion.length; k++) {
+      const a = inRegion[k],
+        b = inRegion[k + 1]
+      const [[x, y], [u, v]] = [sites[a], sites[b]]
+      const arc = `M${x * 10} ${y * 6} Q${(x + u) * 5} ${(y + v) * 3} ${u * 10} ${v * 6}`
+      harmonyPaths.push(`<path d="${arc}" class="harmonyLine"/>`)
+    }
+  }
   const paths = new Set()
   let idx = 0
   for (const [from, to] of routes()) {
@@ -1103,8 +1171,8 @@ function routeMap(next) {
       `<path d="${arc}" class="base"/><path d="${arc}" class="trail"/><circle class="routeSpark" r="4.4"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${arc}"/></circle>`,
     )
   }
-  if (!paths.size && !state.routes) return ''
-  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${[...paths].join('')}</svg>`
+  if (!paths.size && !supplyPaths.length && !harmonyPaths.length && !state.routes) return ''
+  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${harmonyPaths.join('')}${supplyPaths.join('')}${[...paths].join('')}</svg>`
 }
 
 function routePage() {
@@ -1765,6 +1833,7 @@ function show() {
       game,
       tasks,
       projects,
+      supplyLines: inventory?.supplyLines || [],
       id,
       page,
       esc,
@@ -1981,6 +2050,7 @@ function show() {
     return
   }
   if (key === 'projects' || key === 'choose') return projectPage(key)
+  if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
@@ -2026,6 +2096,7 @@ function projectPage(key) {
     row(
       queryBox('Search projects'),
       pick('scope', scopes, state.scope),
+      key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
       button('new-project', i('plus', 16) + 'New project', 'gold'),
     ) +
       (key === 'projects' ? frontierNote() : '') +
@@ -2034,6 +2105,84 @@ function projectPage(key) {
     projects.size + ' projects · ' + slots().filter(Boolean).length + ' mapped',
   )
   results()
+}
+function leaguePage(key, id) {
+  const leagues = allLeagues(game, inventory?.portfolio)
+  if (key === 'new-league') {
+    const memberChecks = [...projects.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(
+        (p) =>
+          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}"> ${esc(p.name)}</label>`,
+      )
+      .join('')
+    return page(
+      'Form a league',
+      form(
+        'new-league',
+        entry('League name', 'name', '', 'required autofocus maxlength="65"') +
+          `<div class="field"><label>Members</label><div class="memberList">${memberChecks || '<p class="subtle">No projects yet.</p>'}</div></div>` +
+          submit('Create league'),
+      ),
+      'detail',
+      'Unite related projects under one joint backlog',
+    )
+  }
+  if (key === 'league') {
+    const league = leagues.find((l) => l.id === id)
+    if (!league) return go('leagues')
+    const harmony = leagueHarmony(league, light)
+    const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
+    const header = `<div class="standing ${harmony.harmonious ? 'lit' : ''}"><div><strong>${esc(league.name)}${
+      harmony.harmonious ? ' · League Harmony' : ''
+    }</strong><span class="subtle">${league.members.map((m) => esc(projectName(m))).join(' · ')}</span></div>${
+      league.source === 'save' ? button('delete-league', 'Dissolve', 'secondary', league.id) : ''
+    }</div>`
+    const items = rows.length
+      ? rows
+          .map(({ task: t, waitingCrossRepo, unlocksCrossRepo }) => {
+            const notes = [
+              unlocksCrossRepo.length
+                ? `Unlocks ${unlocksCrossRepo.map((x) => projectName(x.project)).join(', ')}`
+                : '',
+              waitingCrossRepo.length
+                ? `Waits on ${waitingCrossRepo.map((x) => projectName(x.project)).join(', ')}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return taskRow(t, false, notes)
+          })
+          .join('')
+      : empty('No open tasks across this league.')
+    return page(
+      league.name,
+      header + items,
+      'wide',
+      `${count(rows.length, 'open task')} · ${count(league.members.length, 'member')}`,
+    )
+  }
+  const cards = leagues
+    .map((league) => {
+      const harmony = leagueHarmony(league, light)
+      const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
+      return button(
+        'league',
+        `<div><h3>${esc(league.name)}${harmony.harmonious ? ' <span class="tag">Harmony</span>' : ''}</h3><span>${league.members
+          .map((m) => esc(projectName(m)))
+          .join(' · ')}</span><small>${count(rows.length, 'open task')} · ${harmony.lit}/${harmony.awake} awake lit</small></div>`,
+        'card' + (harmony.harmonious ? ' lit' : ''),
+        league.id,
+      )
+    })
+    .join('')
+  return page(
+    'Leagues',
+    row(button('new-league', i('plus', 16) + 'Form a league', 'gold')) +
+      (cards ? `<div class="cards">${cards}</div>` : empty('No leagues yet. Group related repositories into a league to share a joint backlog.')),
+    'wide',
+    count(leagues.length, 'league'),
+  )
 }
 function frontierNote() {
   const f = frontier(game, survey, projects, light)
@@ -2187,6 +2336,12 @@ function upkeep(p) {
         )
         .join('')}</ul></details>`
     : ''
+  const upstreamAlerts = upstreamPerils(inventory?.supplyLines || [], posture).get(p.id) || []
+  const upstreamBanner = upstreamAlerts.length
+    ? `<div class="defenseBanner strained"><div><strong>${i('branch', 15)} Supply line strained</strong><span>${upstreamAlerts
+        .map((u) => `${esc(projectName(u.from))}${u.package ? ' (' + esc(u.package) + ')' : ''} is ${esc(u.posture.label)}`)
+        .join(' · ')}. Your tribute is unaffected; defending the upstream city earns a Keystone bonus.</span></div>${button('city', 'Visit upstream', 'small', upstreamAlerts[0].from)}</div>`
+    : ''
   const defenseTask = list.find((t) => t.status !== 'done' && t.tier >= 2)
   const defenseBanner =
     pos?.tier >= 2 && defenseTask
@@ -2199,11 +2354,11 @@ function upkeep(p) {
         }</span></div>${button('task', 'Inspect defense', 'small', defenseTask.id)}</div>`
       : ''
   if (list.length)
-    return `${standing}${defenseBanner}<div class="errands">${list.map((t) => R.errandCard(t, game.plan.includes(t.id), G.reward(game, t), button, esc)).join('')}</div>${keptHtml}`
+    return `${standing}${defenseBanner}${upstreamBanner}<div class="errands">${list.map((t) => R.errandCard(t, game.plan.includes(t.id), G.reward(game, t), button, esc)).join('')}</div>${keptHtml}`
   if (l.stage === 'resting')
-    return standing + '<p class="subtle">A resting city posts no errands and sends no tribute.</p>' + keptHtml
-  if (!locationOf(p.id)) return standing + '<p class="subtle">Settle this project on a map to post its errands.</p>' + keptHtml
-  return standing + `<p class="contented">${i('check', 17)}The streets are swept and the letters are sent.</p>${keptHtml}`
+    return standing + upstreamBanner + '<p class="subtle">A resting city posts no errands and sends no tribute.</p>' + keptHtml
+  if (!locationOf(p.id)) return standing + upstreamBanner + '<p class="subtle">Settle this project on a map to post its errands.</p>' + keptHtml
+  return standing + upstreamBanner + `<p class="contented">${i('check', 17)}The streets are swept and the letters are sent.</p>${keptHtml}`
 }
 function matches(t) {
   const s = t.status
@@ -2294,7 +2449,7 @@ function handoffNote(t) {
   }[lane]
   return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
-function taskRow(t, picking = false) {
+function taskRow(t, picking = false, note = '') {
   const planned = game.plan.includes(t.id),
     done = t.status === 'done',
     locked = t.status === 'blocked'
@@ -2323,7 +2478,7 @@ function taskRow(t, picking = false) {
       ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
       ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
-      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${t.missing ? ' · Saved copy' : ''}
+      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${note ? ' · ' + esc(note) : ''}${t.missing ? ' · Saved copy' : ''}
     </small>`,
       'tasktitle',
       t.id,
@@ -2352,8 +2507,28 @@ function errandPage(t) {
   const done = t.status === 'done'
   const planned = game.plan.includes(t.id)
   const kept = keptOf(game, t.id)
-  const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio) : null
-  const { items, extra } = evidenceItems(t.kind, survey?.cities[t.project], Date.now(), kept, signals?.cities?.[t.project])
+  const check = !done
+    ? errandCheck(
+        game,
+        t.id,
+        survey,
+        projects,
+        watch.viewer,
+        Date.now(),
+        signals,
+        inventory?.portfolio,
+        inventory?.supplyLines ?? null,
+        inventory?.supplyUnread ?? null,
+      )
+    : null
+  const { items, extra } = evidenceItems(
+    t.kind,
+    survey?.cities[t.project],
+    Date.now(),
+    kept,
+    signals?.cities?.[t.project],
+    { project: t.project, supplyLines: inventory?.supplyLines || [], lights: light },
+  )
   const parts = G.payout(game, t)
   const ideas = sorted
     .filter((x) => x.project === t.project && active(x) && !isErrand(x) && x.status !== 'blocked')
@@ -2671,10 +2846,22 @@ async function inspect(t) {
   const { cleared, landed } = reckon(true, { announce: false })
   if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
   if (cleared.length) return announceCleared(cleared, landed)
-  const check = errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
+  const check = errandCheck(
+    game,
+    t.id,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   notify(
     surveyNote ||
       survey?.cities[t.project]?.error ||
+      check?.error ||
       (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
       (check?.removed > 0 && check.canKeep
         ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
@@ -2696,10 +2883,22 @@ async function verifyErrand(id) {
     announceCleared(cleared, landed)
   } else {
     if (dialog.open) show()
-    const check = errandCheck(game, id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
+    const check = errandCheck(
+      game,
+      id,
+      survey,
+      projects,
+      watch.viewer,
+      Date.now(),
+      signals,
+      inventory?.portfolio,
+      inventory?.supplyLines ?? null,
+      inventory?.supplyUnread ?? null,
+    )
     notify(
       surveyNote ||
         survey?.cities[t.project]?.error ||
+        check?.error ||
         (remote && (signals.running ? 'Still checking. This errand will update by itself.' : signals.errors?.[0])) ||
         (check?.removed > 0 && check.canKeep
           ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
@@ -2713,7 +2912,19 @@ function keepErrand(id, keys = null) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const { cleared, waived, kept, changed } = keepItems(game, id, keys, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
+  const { cleared, waived, kept, changed } = keepItems(
+    game,
+    id,
+    keys,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -2753,7 +2964,14 @@ function waiveErrand(id) {
   const prior = structuredClone(game)
   const city = t && survey?.cities?.[t.project]
   const signal = t && signals?.cities?.[t.project]
-  if (!waive(game, id, city, signal)) return
+  if (
+    !waive(game, id, city, signal, {
+      supplyLines: inventory?.supplyLines ?? null,
+      supplyUnread: inventory?.supplyUnread ?? null,
+      lights: light,
+    })
+  )
+    return
   const keptList = Array.isArray(game.waived?.[id]) ? game.waived[id] : null
   if (stayDesk) {
     save()
@@ -2966,11 +3184,27 @@ async function handle(a, id) {
       const key = cut < 0 ? '' : id.slice(cut + 1)
       const prior = structuredClone(game)
       if (!unwaive(game, eid, key)) return
-      applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
+      applySurvey(
+        game,
+        survey,
+        projects,
+        watch.viewer,
+        Date.now(),
+        signals,
+        inventory?.portfolio,
+        inventory?.supplyLines ?? null,
+        inventory?.supplyUnread ?? null,
+      )
       save()
       renderWorld()
       show()
       return notify(key ? `Watching ${key} again.` : 'Watching this again.', button('undo', 'Undo', 'text'), prior)
+    }
+    case 'delete-league': {
+      if (!removeLeague(game, id)) return
+      save()
+      renderWorld()
+      return go('leagues', '', true)
     }
     case 'campaign':
       held = null
@@ -3270,7 +3504,7 @@ async function handle(a, id) {
     case 'copy-plan': {
       const content =
         a === 'copy'
-          ? brief(t, projects, tasks, survey, { stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals })
+          ? brief(t, projects, tasks, survey, { stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
           : a === 'copy-roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
             : turnBrief(game, projects, tasks, survey, (id) => light.get(id)?.stance || 'sovereign', signals)
@@ -3347,6 +3581,20 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]')
   if (el && !el.disabled) handle(el.dataset.act, el.dataset.id)
   else if (e.target === dialog) dismissModal()
+})
+const highlightSupply = (cityId) => {
+  for (const path of document.querySelectorAll('.lines .supplyLine')) {
+    const hit = !!cityId && (path.dataset.from === cityId || path.dataset.to === cityId)
+    path.classList.toggle('active', hit)
+  }
+}
+document.addEventListener('pointerover', (e) => {
+  const city = e.target.closest?.('.city [data-id]')
+  if (city) highlightSupply(city.dataset.id)
+})
+document.addEventListener('pointerout', (e) => {
+  const city = e.target.closest?.('.city')
+  if (city && !city.contains(e.relatedTarget)) highlightSupply('')
 })
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault()
@@ -3430,6 +3678,16 @@ dialog.addEventListener('submit', (e) => {
       null,
       remark('dispatch', true),
     )
+  }
+  if (el.dataset.form === 'new-league') {
+    const fd = new FormData(el)
+    const name = String(fd.get('name') || '').trim()
+    const members = fd.getAll('members').map(String)
+    const created = saveLeague(game, { name, members })
+    if (!created) return notify('Name the league and pick at least one member.')
+    save()
+    renderWorld()
+    return go('league', created.id, true)
   }
   if (el.dataset.form === 'new-project') {
     const key = 'personal:' + crypto.randomUUID()

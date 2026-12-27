@@ -5,7 +5,7 @@ import { gitCleanup } from './cleanup.mjs'
 // work is done.
 export const DAY = 24 * 60 * 60 * 1000
 export const MAX_SHOWN = 12
-export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve'])
+export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve', 'resupply'])
 export const DEFENSE_KINDS = new Set(['cve', 'secret', 'ci', 'cran', 'conflicts'])
 export const THREAT_KINDS = new Set([
   'cve',
@@ -245,6 +245,19 @@ export const kinds = {
     advice:
       'Inspect each stash with git stash show -p. Apply and commit anything worth keeping; drop stashes whose changes are already superseded.',
   },
+  resupply: {
+    icon: 'crate',
+    tier: 1,
+    base: 20,
+    cap: 15,
+    title: (e) => 'Resupply ' + count(e.left, 'upstream dependency', 'upstream dependencies'),
+    story: () => 'An upstream library in your realm moved ahead while this city stayed pinned behind.',
+    reason: (e) => count(e.left, 'drifted pin'),
+    done: (e) => 'Resupplied ' + count(e.cleared ?? e.n, 'dependency', 'dependencies'),
+    clears: () => 'Pinned upstream dependencies match the latest upstream version or are kept.',
+    advice:
+      'Review changes in the upstream repository, bump the version constraint or pin in the manifest, run the test suite, and commit.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind
@@ -304,7 +317,307 @@ export function mergedVulns(signal) {
 export function itemName(kind, key) {
   if (kind === 'detritus') return key.replace(/^(junk|blob|worktree|drift):/, '')
   if (kind === 'cve') return key.replace(':', ' in ')
+  if (kind === 'resupply') return key.replace(':', ' → ')
   return key
+}
+
+const PRE_ALIAS = { dev: '0dev', a: 'alpha', alpha: 'alpha', b: 'beta', beta: 'beta', pre: 'pre', rc: 'rc' }
+
+function parseVersion(raw) {
+  if (typeof raw !== 'string') return null
+  const clean = raw.trim().split('+', 1)[0].trim()
+  if (!clean) return null
+  // Support SemVer prereleases (2.0.0-beta.1), PEP 440 prereleases/postreleases
+  // (2.0.0rc1, 2.0.0.dev0, 2.0.0.post1), and wildcard suffixes (1.2.* / 1.x).
+  const match = clean.match(
+    /^v?(\d+(?:\.\d+){0,3})(?:\.(?:\*|x|X))?(?:-([A-Za-z0-9.-]+)|\.?(a|alpha|b|beta|rc|pre|dev|post)\.?(\d*))?$/i,
+  )
+  if (!match) return null
+  const nums = match[1].split('.').map((n) => Number.parseInt(n, 10))
+  let pre = null
+  let post = null
+  if (match[2]) {
+    pre = match[2].split('.').map((seg) => seg.toLowerCase())
+  } else if (match[3]) {
+    const tag = match[3].toLowerCase()
+    if (tag === 'post') post = Number.parseInt(match[4] || '0', 10)
+    else pre = [PRE_ALIAS[tag] || tag, match[4] || '0']
+  }
+  return { nums, pre, post }
+}
+
+function comparePre(a, b) {
+  if (a === null && b === null) return 0
+  // Prerelease always sorts below the corresponding final release.
+  if (a !== null && b === null) return -1
+  if (a === null && b !== null) return 1
+  const len = Math.max(a.length, b.length)
+  for (let idx = 0; idx < len; idx++) {
+    if (idx >= a.length) return -1
+    if (idx >= b.length) return 1
+    const left = a[idx]
+    const right = b[idx]
+    if (left === right) continue
+    const leftNum = /^\d+$/.test(left)
+    const rightNum = /^\d+$/.test(right)
+    if (leftNum && rightNum) return Number.parseInt(left, 10) < Number.parseInt(right, 10) ? -1 : 1
+    if (leftNum !== rightNum) return leftNum ? -1 : 1
+    return left < right ? -1 : 1
+  }
+  return 0
+}
+
+function compareVersions(a, b) {
+  const len = Math.max(a.nums.length, b.nums.length)
+  for (let idx = 0; idx < len; idx++) {
+    const left = a.nums[idx] || 0
+    const right = b.nums[idx] || 0
+    if (left !== right) return left < right ? -1 : 1
+  }
+  const preCmp = comparePre(a.pre, b.pre)
+  if (preCmp !== 0) return preCmp
+  const leftPost = a.post ?? -1
+  const rightPost = b.post ?? -1
+  if (leftPost !== rightPost) return leftPost < rightPost ? -1 : 1
+  return 0
+}
+
+export function semverBehind(declared, upstream) {
+  const a = parseVersion(declared)
+  const b = parseVersion(upstream)
+  if (!a || !b) return false
+  return compareVersions(a, b) < 0
+}
+
+function prefixMatches(upstream, prefix) {
+  if (upstream.pre !== null) return false
+  for (let idx = 0; idx < prefix.length; idx++) {
+    if ((upstream.nums[idx] || 0) !== prefix[idx]) return false
+  }
+  return true
+}
+
+function clauseSatisfied(clause, upstream) {
+  const trimmed = clause.trim()
+  if (!trimmed || trimmed === '*' || trimmed === 'x' || trimmed === 'X') return true
+  const match = trimmed.match(/^(===|==|!=|>=|<=|~=|~|\^|>|<|=)?\s*(.*)$/)
+  if (!match) return null
+  const op = match[1] || ''
+  const rhs = (match[2] || '').trim()
+  const wildcard = /(?:\.|^)(?:\*|x|X)$/.test(rhs)
+  const target = parseVersion(rhs)
+  if (!target) return null
+  if (op === '==' || op === '===' || op === '=' || op === '') {
+    return wildcard ? prefixMatches(upstream, target.nums) : compareVersions(upstream, target) === 0
+  }
+  if (op === '!=') {
+    return wildcard ? !prefixMatches(upstream, target.nums) : compareVersions(upstream, target) !== 0
+  }
+  if (op === '>=') return compareVersions(upstream, target) >= 0
+  if (op === '>') return compareVersions(upstream, target) > 0
+  if (op === '<=') return compareVersions(upstream, target) <= 0
+  if (op === '<') return compareVersions(upstream, target) < 0
+  if (op === '~=') {
+    if (compareVersions(upstream, target) < 0) return false
+    const upperNums =
+      target.nums.length >= 2
+        ? [...target.nums.slice(0, -2), target.nums[target.nums.length - 2] + 1]
+        : [target.nums[0] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
+  }
+  if (op === '~') {
+    if (compareVersions(upstream, target) < 0) return false
+    const upperNums = target.nums.length === 1 ? [target.nums[0] + 1] : [target.nums[0], target.nums[1] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
+  }
+  if (op === '^') {
+    if (compareVersions(upstream, target) < 0) return false
+    const firstNonZero = target.nums.findIndex((n) => n > 0)
+    const bumpAt = firstNonZero >= 0 ? firstNonZero : target.nums.length - 1
+    const upperNums = [...target.nums.slice(0, bumpAt), target.nums[bumpAt] + 1]
+    return compareVersions(upstream, { nums: upperNums, pre: null, post: null }) < 0
+  }
+  return null
+}
+
+function unwrapSpec(raw) {
+  if (typeof raw !== 'string') return ''
+  let clean = raw.split(';', 1)[0].trim()
+  while (clean.length >= 2 && clean.startsWith('(') && clean.endsWith(')')) {
+    clean = clean.slice(1, -1).trim()
+  }
+  const low = clean.toLowerCase()
+  if (low.startsWith('workspace:')) {
+    const rest = clean.slice('workspace:'.length).trim()
+    return rest === '*' || rest === '^' || rest === '~' || !rest ? '*' : rest
+  }
+  if (low.startsWith('npm:') || low.startsWith('jsr:')) {
+    const rest = clean.slice(clean.indexOf(':') + 1).trim()
+    const at = rest.lastIndexOf('@')
+    if (at > 0) return rest.slice(at + 1).trim()
+  }
+  return clean
+}
+
+const ALWAYS_CURRENT_SPEC_RE = /^(?:\*|x|X|latest|(?:file|link|path):.+)$/i
+
+function evaluateSpec(declaredSpec, upstreamVersion) {
+  const raw = unwrapSpec(declaredSpec)
+  if (!raw) return { recognized: false, excluded: false }
+  if (ALWAYS_CURRENT_SPEC_RE.test(raw)) return { recognized: true, excluded: false }
+  const upstream = parseVersion(upstreamVersion)
+  if (!upstream) return { recognized: false, excluded: false }
+  const branches = raw.split('||').map((b) => b.trim()).filter(Boolean)
+  let recognizedAny = false
+  let unrecognizedAny = false
+  for (const branch of branches) {
+    const hyphen = branch.match(/^(\S+)\s+-\s+(\S+)$/)
+    if (hyphen) {
+      const lo = parseVersion(hyphen[1])
+      const hi = parseVersion(hyphen[2])
+      if (lo && hi) {
+        recognizedAny = true
+        if (compareVersions(upstream, lo) >= 0 && compareVersions(upstream, hi) <= 0) {
+          return { recognized: true, excluded: false }
+        }
+        continue
+      }
+    }
+    const normalized = branch.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
+    const clauses = normalized.split(/[\s,]+/).filter(Boolean)
+    let branchRecognized = false
+    let branchOk = true
+    for (const clause of clauses) {
+      const verdict = clauseSatisfied(clause, upstream)
+      if (verdict === null) {
+        unrecognizedAny = true
+        branchOk = false
+        continue
+      }
+      branchRecognized = true
+      recognizedAny = true
+      if (!verdict) {
+        branchOk = false
+        break
+      }
+    }
+    if (branchRecognized && branchOk) return { recognized: true, excluded: false }
+  }
+  if (recognizedAny) return { recognized: true, excluded: true }
+  return { recognized: !unrecognizedAny, excluded: false }
+}
+
+// Whether a declared version constraint explicitly excludes the upstream version.
+export function specExcludes(declaredSpec, upstreamVersion) {
+  return evaluateSpec(declaredSpec, upstreamVersion).excluded
+}
+
+export function supplyInconclusiveKeys(projectId, supplyLines = []) {
+  const keys = new Set()
+  if (!projectId || !Array.isArray(supplyLines)) return keys
+  for (const line of supplyLines) {
+    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
+    const specs =
+      Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
+        ? line.declaredSpecs
+        : line.declaredSpec
+          ? [line.declaredSpec]
+          : []
+    const key = `${line.from}:${line.package.toLowerCase()}`
+    if (!line.upstreamVersion || !parseVersion(line.upstreamVersion)) {
+      const alwaysCurrent =
+        specs.length > 0 && specs.every((s) => ALWAYS_CURRENT_SPEC_RE.test(unwrapSpec(s)))
+      if (!alwaysCurrent && (specs.length || line.declaredVersion)) keys.add(key)
+      continue
+    }
+    if (!specs.length) continue
+    let anyDrifting = false
+    let anyUnrecognized = false
+    for (const spec of specs) {
+      const res = evaluateSpec(spec, line.upstreamVersion)
+      const hint = specLowerHint(spec)
+      if (res.excluded || (hint && semverBehind(hint, line.upstreamVersion))) {
+        anyDrifting = true
+        break
+      }
+      if (!res.recognized) anyUnrecognized = true
+    }
+    if (!anyDrifting && anyUnrecognized) keys.add(key)
+  }
+  return keys
+}
+
+function specLowerHint(spec) {
+  const raw = unwrapSpec(spec)
+  if (!raw) return ''
+  const normalized = raw.replace(/(===|==|!=|>=|<=|~=|~|\^|>|<|=)\s+/g, '$1')
+  let best = null
+  let bestStr = ''
+  for (const token of normalized.split(/[\s,]+/).filter(Boolean)) {
+    if (token === '||' || token === '-' || token.startsWith('<') || token.startsWith('!=')) continue
+    const rhs = token.replace(/^(===|==|>=|~=|~|\^|>|=)/, '')
+    const parsed = parseVersion(rhs)
+    if (!parsed) continue
+    if (!best || compareVersions(best, parsed) < 0) {
+      best = parsed
+      bestStr = rhs
+    }
+  }
+  return bestStr
+}
+
+function driftingSpec(line) {
+  const specs =
+    Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
+      ? line.declaredSpecs
+      : line.declaredSpec
+        ? [line.declaredSpec]
+        : []
+  for (const spec of specs) {
+    if (specExcludes(spec, line.upstreamVersion)) return spec
+    const hint = specLowerHint(spec)
+    if (hint && semverBehind(hint, line.upstreamVersion)) return hint
+  }
+  if (line.declaredVersion && semverBehind(line.declaredVersion, line.upstreamVersion)) {
+    const allExplicitlyCurrent =
+      specs.length > 0 && specs.every((spec) => {
+        const res = evaluateSpec(spec, line.upstreamVersion)
+        return res.recognized && !res.excluded
+      })
+    if (!allExplicitlyCurrent) return line.declaredVersion
+  }
+  return ''
+}
+
+export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null, { includeForeign = false } = {}) {
+  if (!projectId || !Array.isArray(supplyLines)) return []
+  const rows = []
+  const seen = new Set()
+  for (const line of supplyLines) {
+    if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
+    if (!line.upstreamVersion) continue
+    const hasSpecs = Array.isArray(line.declaredSpecs) && line.declaredSpecs.length > 0
+    if (!line.declaredVersion && !line.declaredSpec && !hasSpecs) continue
+    const foreign = lightMap?.get(line.from)?.stance === 'foreign'
+    if (foreign && !includeForeign) continue
+    const pinLabel = driftingSpec(line)
+    if (!pinLabel) continue
+    const key = `${line.from}:${line.package.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push({
+      key,
+      from: line.from,
+      package: line.package,
+      declaredVersion: line.declaredVersion || '',
+      declaredSpec: line.declaredSpec || '',
+      upstreamVersion: line.upstreamVersion,
+      manifest: line.manifest || '',
+      foreign,
+      text: `${line.package} pinned at ${pinLabel} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
+    })
+  }
+  return rows
 }
 
 const STASH_IDLE = 14 * DAY
@@ -331,8 +644,18 @@ export function detritusEntries(city) {
 }
 
 // What the survey or signals actually saw, in words an agent or person can check.
-export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null) {
+export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
   const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
+  if (kind === 'resupply') {
+    const raw = supplyDriftEntries(extraContext?.project, extraContext?.supplyLines, extraContext?.lights)
+    const open = skip ? raw.filter((x) => !skip.has(x.key)) : raw
+    if (!open.length && !raw.length)
+      return { items: [{ key: '', text: 'Update pinned upstream dependencies to the latest upstream version' }], extra: 0 }
+    return {
+      items: open.slice(0, MAX_SHOWN).map((x) => ({ key: x.key, text: x.text })),
+      extra: Math.max(0, open.length - MAX_SHOWN),
+    }
+  }
   if (kind === 'cve') {
     const raw = mergedVulns(signal)
     const open = skip ? raw.filter((v) => !skip.has(v.key)) : raw
@@ -479,7 +802,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
   }
 }
 
-export function evidence(kind, city, now = Date.now(), kept = null, signal = null) {
-  const { items, extra } = evidenceItems(kind, city, now, kept, signal)
+export function evidence(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
+  const { items, extra } = evidenceItems(kind, city, now, kept, signal, extraContext)
   return [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
 }

@@ -10,13 +10,15 @@ function source(t, project) {
 const blocked = (t) => t.status !== 'done' && (t.status === 'blocked' || t.role === 'needs-info')
 
 // An errand hands over what the survey or signals saw, so nobody has to find it again.
-function errand(t, project, city, kept, signal) {
-  const seen = evidence(t.kind, city, Date.now(), kept, signal)
+function errand(t, project, city, kept, signal, extraContext = null) {
+  const seen = evidence(t.kind, city, Date.now(), kept, signal, extraContext)
   const sourceLabel = ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
     ? 'Meridian security & repository signals'
-    : t.kind === 'secret'
-      ? 'Meridian secret check (rotate credentials; never paste secret values)'
-      : 'local Git survey'
+    : t.kind === 'resupply'
+      ? 'Meridian local supply-line check'
+      : t.kind === 'secret'
+        ? 'Meridian secret check (rotate credentials; never paste secret values)'
+        : 'local Git survey'
   return [
     `${project?.name || t.project} · ${t.title}`,
     project?.path && 'Project: ' + project.path,
@@ -73,10 +75,17 @@ function delivery(t, project, stanceOrGuest) {
   )
 }
 
-function description(t, projects, tasks, survey, kept, signals = null) {
+function description(t, projects, tasks, survey, kept, signals = null, extraContext = null) {
   const project = projects.get(t.project)
   if (t.source === 'errand')
-    return errand(t, project, survey?.cities?.[t.project], kept, signals?.cities?.[t.project])
+    return errand(
+      t,
+      project,
+      survey?.cities?.[t.project],
+      kept,
+      signals?.cities?.[t.project],
+      extraContext ? { ...extraContext, project: t.project } : { project: t.project },
+    )
   const lines = []
   if (blocked(t)) {
     lines.push(
@@ -160,10 +169,10 @@ function assignment(t, projects, stanceOrGuest) {
 
 const join = (...parts) => parts.filter(Boolean).join('\n\n')
 
-export function brief(t, projects, tasks, survey, { stance, guest = false, kept = null, signals = null } = {}) {
+export function brief(t, projects, tasks, survey, { stance, guest = false, kept = null, signals = null, supplyLines = [], lights = null } = {}) {
   const effective = stance || (guest ? 'foreign' : 'sovereign')
   return join(
-    description(t, projects, tasks, survey, kept, signals),
+    description(t, projects, tasks, survey, kept, signals, { supplyLines, lights }),
     assignment(t, projects, effective),
     promptGuidance([t], projects),
   )

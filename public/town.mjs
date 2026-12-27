@@ -98,8 +98,12 @@ export function freightFor(model, game, trip, offset = 0) {
   const { n, id, routes } = model
   if (n < 9 || !routes.length) return
   const route = routes[(trip.trip + offset) % routes.length]
-  const ware = goods(route.from, game)
-  return { route, ware, cell: wareCell(ware), incoming: route.to === id }
+  const fallback = goods(route.from, game)
+  const ware =
+    route.kind === 'supply' && route.package
+      ? `${route.package}${route.version ? ' ' + route.version : ''}`
+      : fallback
+  return { route, ware, cell: wareCell(fallback), incoming: route.to === id }
 }
 
 export function speakerCell(person, place) {
@@ -110,7 +114,7 @@ export function speakerCell(person, place) {
   return [3, 5, 0, 1, 2, 4][person.variant % 6]
 }
 
-export function townModel(game, tasks, projects, id) {
+export function townModel(game, tasks, projects, id, supplyLines = []) {
   const place = site(game, id)
   const events =
     changes(game, { projects: [] })
@@ -123,7 +127,7 @@ export function townModel(game, tasks, projects, id) {
     events,
     n,
     land: plots(place, n),
-    routes: tradeRoutes(game, tasks, projects, id),
+    routes: tradeRoutes(game, tasks, projects, id, supplyLines),
     next: future(place, n),
     current: milestone(place, n),
     open: [...tasks.values()].filter(
@@ -229,6 +233,7 @@ export function visitTown({
   game,
   tasks,
   projects,
+  supplyLines = [],
   id,
   page,
   esc,
@@ -257,7 +262,7 @@ export function visitTown({
   sanctuaryStart = false,
 }) {
   const name = esc(projectName(id))
-  let model = townModel(game, tasks, projects, id)
+  let model = townModel(game, tasks, projects, id, supplyLines)
   const local = (key, content, title, cls = '', extra = '') =>
     `<button type="button" data-town="${key}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}" ${extra}>${content}</button>`
   const head = `
@@ -1477,11 +1482,12 @@ export function visitTown({
         'Could not load the city. ' + button('town', 'Try again', 'small', id)
     })
   return {
-    refresh(nextTasks, nextProjects) {
+    refresh(nextTasks, nextProjects, nextSupplyLines = supplyLines) {
       tasks = nextTasks
       projects = nextProjects
+      supplyLines = nextSupplyLines
       const before = model
-      model = townModel(game, tasks, projects, id)
+      model = townModel(game, tasks, projects, id, supplyLines)
       visible = model
       const keep = model.routes.findIndex(
         (r) =>
