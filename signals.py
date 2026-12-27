@@ -1691,6 +1691,7 @@ class SignalMonitor:
             payload = {
                 "version": 1,
                 "checked": _now_iso(now),
+                "lastSuccess": self.data.get("lastSuccess") if errors else _now_iso(now),
                 "cities": cities,
                 "outreach": outreach,
             }

@@ -2,6 +2,7 @@
 // read, test, and evolve without bloating the application controller.
 
 import * as G from './game.mjs'
+import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
 import { count, kinds } from './errands.mjs'
@@ -295,7 +296,7 @@ export function turnPanelView({ game, tasks, light, survey, crest, projectName, 
   ]
 }
 
-export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '' }) {
+export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '', setup = {} }) {
   if (key === 'guide') {
     return [
       'How to play',
@@ -334,12 +335,22 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     ]
   }
   const imported = inventory.tasks.filter((t) => t.source === 'github').length
+  const sections = {
+    play: 'Gameplay and sound', projects: 'Projects and realms', agents: 'Agents',
+    refresh: 'GitHub and refresh', saves: 'Saves and exports',
+  }
+  const current = Object.hasOwn(sections, setup.section) ? setup.section : 'play'
+  const section = (id) => `<section class="setupSection" ${current === id ? '' : 'hidden'}><h2>${sections[id]}</h2>`
   const ambienceOn = game.ambience !== false
   const musicOn = game.music !== false
   return [
     'Settings',
-    `${row(
-      button('guide', i('book', 16) + 'How to play', 'secondary'),
+    `<div role="navigation" class="setupNav" aria-label="Settings sections">${Object.entries(sections).map(([id, title]) =>
+      button('settings-section', title, 'secondary', id, '', current === id ? 'aria-current="true"' : '')
+    ).join('')}${button('guide', i('book', 16) + 'How to play', 'text')}</div>
+    ${section('play')}
+    <p>These preferences travel with your local save.</p>
+    ${row(
       button('sound', i(game.sound ? 'sound' : 'mute', 16) + (game.sound ? 'Sound on' : 'Sound off'), 'secondary'),
       button(
         'music',
@@ -372,22 +383,32 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
         'Standard pauses tribute during raids and sieges; Cozy keeps visuals and bounties without reducing tribute',
       ),
     )}
+    </section>
+    ${section('projects')}${projectsSetup(game, inventory, { ...setup, busy })}</section>
+    ${section('agents')}
+    <p>Choose the default for new Sessions and Morning dispatch in this browser. Changing it leaves existing assignments alone and starts no session.</p>
+    <div id="agentOptions" aria-live="polite">Checking destinations…</div>
+    ${button('check-agents', 'Check destinations', 'secondary')}
+    </section>
+    ${section('refresh')}
     ${watchHtml}
     ${stageHtml}
+    <details class="extras"><summary>What gets checked?</summary>
     <p>Meridian checks GitHub every five minutes while the launcher runs. A merged PR you authored or merged and each issue you close earn one reward apiece. The first check covers 24 hours. The watch only reads GitHub.</p>
     <p>Signals check Dependabot alerts, CI status, stale PRs and issues, local lockfiles via OSV.dev, and (for public repositories only) CRAN/PyPI/npm/crates.io stats. Private repository names are never sent to public registries. Configure optional blog RSS feeds, Bluesky, Mastodon or ORCID/DOIs under <code>"outreach"</code> in <code>.private/portfolio.json</code>.</p>
+    </details>
     <h3>Project sources</h3>
+    ${issueStatus(inventory, imported)}
+    ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + 'Refresh mapped issues', 'secondary'))}
     <p>${inventory.tasks.length - imported} open tickets in .scratch folders and ${imported} open GitHub issues, from ${inventory.projects.length} local projects.</p>
     <p>Meridian reads .scratch every two minutes while it is in view. It uses the newest copy it finds in your folder or on the shared branch from your last fetch. Open GitHub issues for mapped projects you own refresh about once an hour, up to the newest 100 for each.</p>
     ${sources ? `<details class="extras"><summary>Open work by project</summary>${sources}</details>` : ''}
     <p>To find errands, Meridian runs read-only Git commands in your checkouts when you open the game, return to its window and every two minutes while it is in view. It never fetches, so it only knows what your last fetch or pull saw. It also reads each project’s roadmap. Copied briefs can include file names, branch names and lines from the roadmap.</p>
-    ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + 'Refresh mapped issues', 'secondary'))}
-    ${Object.entries(inventory.errors)
-      .map(([k, v]) => `<p class="due">${esc(projectName(k))} · ${esc(v)}</p>`)
-      .join('')}
     ${inventory.truncated.length ? `<p>Latest 100 only · ${esc(inventory.truncated.map(projectName).join(', '))}</p>` : ''}
+    </section>
+    ${section('saves')}
     <h3>Local save</h3><p>Progress saves automatically on this computer. The default save folder is .private in the Meridian checkout. Downloads can contain private task notes.</p>
-    ${row(button('export', i('download', 16) + 'Download save', 'gold'), button('csv', i('download', 16) + 'Export tasks CSV', 'secondary'))}`,
+    ${row(button('export', i('download', 16) + 'Download save', 'gold'), button('csv', i('download', 16) + 'Export tasks CSV', 'secondary'))}</section>`,
     'detail',
   ]
 }

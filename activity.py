@@ -201,6 +201,7 @@ class Watch:
                     events=sorted(log.values(), key=lambda e: e["at"]),
                     viewer=result["viewer"],
                     checked=stamp(began),
+                    lastSuccess=self.data.get("lastSuccess") if self.errors else stamp(began),
                     since=since if result["errors"] else cursor,
                 )
         except Exception:

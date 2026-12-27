@@ -166,3 +166,13 @@ def test_watch_includes_cloneless_watchports_in_activity_targets(tmp_path):
     assert seen_targets[0]["repo"] == "org/lighthouse"
     assert len(watch.data["events"]) == 1
     assert watch.data["events"][0]["project"] == "watchport:org/lighthouse"
+
+
+def test_watch_keeps_last_success_when_a_later_refresh_is_partial(tmp_path):
+    watch, feed, _ = prepare(tmp_path, [])
+    watch.check()
+    successful = watch.status()["lastSuccess"]
+    assert successful == watch.status()["checked"]
+    feed["errors"] = ["partial"]
+    watch.check()
+    assert watch.status()["lastSuccess"] == successful

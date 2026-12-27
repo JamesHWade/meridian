@@ -286,7 +286,7 @@ export function worldStageBox(realm, signals, button, esc) {
   ].filter(Boolean)
   return `<div class="watchBox worldStage"><h3>${i('globe', 17)} World stage &amp; defenses</h3>
     <div class="subtle">${esc(status)}${pills.length ? ' · ' + esc(pills.join(' · ')) : ''}</div>
-    ${signals?.errors?.length ? `<p class="due">${esc(signals.errors[0].slice(0, 200))}</p>` : ''}
+    ${signals?.errors?.length ? `<p class="due">Some signals are unavailable. Check the host connection and retry.</p>` : ''}
     <div class="row">
       ${button('signals', i('repeat', 15) + (signals?.running ? 'Checking…' : 'Check signals'), 'small', '', '', signals?.running ? 'disabled' : '')}
       ${button('dispatch-form', i('megaphone', 15) + 'Log a dispatch', 'small')}
