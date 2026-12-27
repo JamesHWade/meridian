@@ -118,6 +118,7 @@ test('a week away settles each day that had work, in order', () => {
 test('late news joins its own day, pays that day’s rates and settles the difference', () => {
   go(9)
   const r = realm()
+  for (const p of r.inventory.projects) p.founded = at(8)
   for (const n of [1, 2]) G.plan(r.game, r.task('tidepool', n))
   G.plan(r.game, r.task('moth', 1))
   G.complete(r.game, r.task('tidepool', 1))
@@ -369,6 +370,36 @@ test('late work can still light its own city on a settled day', () => {
   assert.deepEqual(again.cities.map((c) => c.stage), ['lit', 'lit'])
   assert.equal(again.caravans, again.cities[1].gold)
   assert.ok(again.caravans > 0)
+})
+
+test('a city founded later sends nothing for a day before it stood', () => {
+  go(8)
+  const r = realm()
+  r.inventory.projects[0].founded = at(8)
+  G.complete(r.game, r.task('tidepool', 2))
+  go(10, 9)
+  r.open()
+  r.inventory.projects[1].founded = at(10, 8)
+  // Monday had no turn until GitHub reported its work on Tuesday.
+  r.land('tidepool', 1, at(9, 18))
+  const [monday] = r.open()
+  assert.deepEqual(monday.cities.map((c) => [c.id, c.stage, c.gold > 0]), [['tidepool', 'lit', true], ['moth', 'misted', false]])
+  assert.equal(monday.caravans, monday.cities[0].gold)
+})
+
+test('a checkout that can’t be read never lights a past day by itself', () => {
+  go(9)
+  const r = realm()
+  const known = new Map(r.inventory.projects.map((p) => [p.id, p]))
+  const broken = { cities: { moth: { at: at(10) / 1000, error: 'Could not read this checkout' } } }
+  const stage = () => standingOn(r.game, '2026-03-09', { survey: broken, projects: known, viewer: 'player' }).lights.get('moth').stage
+  r.game.rhythms = { moth: 'weekly' }
+  go(10, 9)
+  assert.equal(stage(), 'misted', 'nothing vouches for it')
+  for (const [day, expected] of [[8, 'lit'], [1, 'fading']]) {
+    r.game.seen = { day: '2026-03-09', at: at(9, 18), tended: { moth: at(day) }, posture: {} }
+    assert.equal(stage(), expected, 'an earlier look can')
+  }
 })
 
 test('a Treasury built later adds nothing to an old full plan', () => {

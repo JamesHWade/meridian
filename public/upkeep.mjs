@@ -149,10 +149,10 @@ function withWatchports(projects, portfolio) {
 }
 
 // The survey knows only the newest commit. When that came after the day being
-// asked about, fall back on what an earlier look saw, then on the weekly counts.
-// A city nobody can vouch for doesn't count as lit.
+// asked about, or couldn't be read, fall back on what an earlier look saw, then
+// on the weekly counts. A city nobody can vouch for doesn't count as lit.
 function touchedBy(end, at, city, seen, id, guest) {
-  if (at <= end) return at
+  if (at && at <= end) return at
   const known = seen?.at <= end ? seen.tended?.[id] || 0 : 0
   const weeks = guest ? [] : city?.weeks || []
   const read = (city?.at || 0) * 1000
@@ -179,7 +179,8 @@ export function lights(game, survey, projects, viewer, now = Date.now(), portfol
     const { stance, owned, guest, at, active } = reading(p, city, owner, now, game, portfolio)
     const rhythm = game.rhythms?.[p.id] || (active ? 'monthly' : 'resting')
     const touched = past ? touchedBy(now, at, city, game.seen, p.id, guest) : at
-    const tended = Math.max(touched, visits.get(p.id) || 0, p.founded || 0)
+    const founded = past && p.founded > now ? 0 : p.founded || 0
+    const tended = Math.max(touched, visits.get(p.id) || 0, founded)
     const quiet = tended ? days(tended, now) : null
     const ratio = quiet === null ? 0 : quiet / rhythms[rhythm].days
     const stage =
