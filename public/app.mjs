@@ -4,6 +4,8 @@ import { icon as i, coin, gem, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
 import { createFx } from './fx.mjs'
+import { suggestLayout, applyLayout, undoLayout } from './layout.mjs'
+import { layoutPanel } from './layout-panel.mjs'
 import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
@@ -1805,6 +1807,7 @@ const POPUP_PAGES = new Set([
   'swap',
   'edit-plan',
   'compare',
+  'layout',
   'released',
   'bottle',
   'island',
@@ -2114,6 +2117,7 @@ function show() {
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
   if (key === 'edit' || key === 'new') return taskForm(key === 'edit' ? tasks.get(id) : null, id)
+  if (key === 'layout') return page(...layoutPanel(layoutWorld(), draftLayout))
   if (key === 'regions' || key === 'pin') return regionPage(key, id)
   if (key === 'new-project')
     return page(
@@ -2147,6 +2151,7 @@ function projectPage(key) {
     all: 'All projects',
     ...Object.fromEntries(folders().map((name) => ['in:' + name, name])),
     pinned: 'On the map',
+    unplaced: 'Off the map',
     needs: 'Needs attention',
     roadmap: 'Needs a roadmap',
     active: 'With open tasks',
@@ -2438,6 +2443,7 @@ function projectCards() {
       {
         all: true,
         pinned: !!locationOf(p.id),
+        unplaced: !locationOf(p.id),
         needs: worth.has(p.id),
         roadmap: charted(p.id) && wanting(roads.get(p.id)),
         active: stats.has(p.id),
@@ -2939,6 +2945,17 @@ function taskForm(t, id) {
     t ? projectName(pid) : 'Meridian',
   )
 }
+let draftLayout
+const layoutWorld = () => ({ game, projects, projectName, inventory, tasks, light })
+
+function redrawLayout(locks, replacements, focus) {
+  const top = $('.content').scrollTop
+  draftLayout = suggestLayout(layoutWorld(), locks, replacements)
+  show()
+  $('.content').scrollTop = top
+  dialog.querySelector(focus)?.focus({ preventScroll: true })
+}
+
 function regionPage(key, id) {
   const previews = realmPreviews(
     foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
@@ -3156,6 +3173,7 @@ function move(pid, idx) {
     current = flat.indexOf(pid)
   if (current >= 0) flat[current] = flat[idx]
   flat[idx] = pid
+  delete game.layoutUndo
   game.pins = G.maps.map((_, n) => flat.slice(6 * n, 6 * n + 6))
   travel(Math.floor(idx / 6))
   center(G.maps[game.region].sites[idx % 6])
@@ -3792,6 +3810,29 @@ async function handle(a, id) {
       return travel(game.region + 1)
     case 'travel':
       return travel(+id)
+    case 'layout':
+      draftLayout = suggestLayout(layoutWorld())
+      return go('layout')
+    case 'layout-lock': {
+      const locks = new Set(draftLayout.locks)
+      const project = draftLayout.before[Number(id)]
+      if (!locks.delete(project)) locks.add(project)
+      return redrawLayout(locks, draftLayout.replacements, `[data-act="layout-lock"][data-id="${id}"]`)
+    }
+    case 'layout-replace':
+      return redrawLayout(draftLayout.locks, !draftLayout.replacements, '[data-act="layout-replace"]')
+    case 'layout-apply':
+      if (arrived || watch.checked !== appliedCheck) applyImports()
+      if (!applyLayout(layoutWorld(), draftLayout, $('.layoutConsent input')?.checked)) {
+        renderWorld()
+        redrawLayout(draftLayout.locks, draftLayout.replacements, '[data-act="layout-apply"]')
+        return notify('The map changed. Review the updated suggestion.')
+      }
+      update('back')
+      return notify('Layout saved. Undo it in the World atlas.')
+    case 'layout-undo':
+      if (undoLayout(game)) update()
+      return
     case 'locate': {
       const index = slots().indexOf(id)
       travel(Math.floor(index / 6))
@@ -4025,6 +4066,10 @@ dialog.addEventListener('change', (e) => {
   if (el.matches('#agentOptions [data-backend]')) {
     rememberBackend(el.value)
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
+  }
+  if (el.matches('.layoutConsent input')) {
+    $('[data-act="layout-apply"]').disabled = !el.checked
+    return
   }
   if (el.hasAttribute('data-choice')) return switchChoice(dialog, el, comparisonWorld())
   if (el.dataset.task) {

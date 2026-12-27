@@ -119,3 +119,46 @@
   .futureBody svg { width: 14px; margin: 0; }
   .outcome .gold { margin: 10px 8px; min-height: 42px; }
 }
+
+.layoutMaps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.layoutMaps article {
+  background: #091927;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.layoutMaps h3 { padding: 10px; margin: 0; text-align: center; }
+.layoutMaps .futureMap b {
+  height: 21px;
+  width: 21px;
+  font-size: 12px;
+  border: 1px solid #614428;
+  background: var(--gild);
+  color: var(--base);
+}
+.layoutMaps ul { padding: 0 12px 0 24px; color: var(--muted); }
+.plot {
+  display: grid;
+  grid-template-columns: 16px 1fr 34px 1fr;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  min-height: 39px;
+  border-bottom: 1px solid var(--line);
+}
+.plot span:first-of-type { grid-column: 2; }
+.plot span:last-child { grid-column: 4; }
+.plot small { display: block; color: var(--gold); }
+.plot .bare { width: 32px; }
+.plot [aria-pressed=true], [data-act=layout-replace][aria-pressed=true] {
+  background: var(--gild);
+  color: var(--base);
+}
+.layoutConsent { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
