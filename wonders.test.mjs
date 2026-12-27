@@ -177,9 +177,11 @@ test('every wonder fits every ground, clear of cities, nameplates and panels', (
     const plates = map.sites.map(([x, y]) => [x - 6.8, x + 6.8, y - 2.6, y + 2.6])
     // How far the paint of each kind reaches from its ground, in its own width.
     const crown = [0.9, 0.845, 0.83][region]
-    const boxes = map.grounds.flatMap(({ name, at }) =>
-      [0.41, 0.46, 0.34].map((half) => {
-        const wide = W.span(at)
+    const boxes = map.grounds.flatMap((ground) =>
+      [0.41, 0.46, 0.34].map((half, type) => {
+        const { at, name, footprint } = ground
+        const wide = W.span(ground, type)
+        assert.ok(wide * W.plinths.wonders[type][1] <= footprint + 0.005, name)
         const tall = (wide * 1440) / 828
         return { name, box: [at[0] - half * wide, at[0] + half * wide, at[1] - crown * tall, at[1] + 0.08 * tall] }
       }),

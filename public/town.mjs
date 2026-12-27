@@ -3,6 +3,7 @@ import { site, future, milestone, milestones, stageName } from './cities.mjs'
 import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
 import { paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
+import { skyline } from './town-sites.mjs'
 import { lens } from './town-camera.mjs'
 import { aside, cast } from './cast.mjs'
 import {
@@ -127,6 +128,7 @@ export function townModel(game, tasks, projects, id, supplyLines = []) {
     events,
     n,
     land: plots(place, n),
+    regionWonders: skyline(game, place),
     routes: tradeRoutes(game, tasks, projects, id, supplyLines),
     next: future(place, n),
     current: milestone(place, n),
@@ -366,10 +368,6 @@ export function visitTown({
     timerInterval = null
 
   const activeN = () => (eraPreview === null ? visible.n : eraPreview)
-  const regionWonders = () => {
-    const r = model.place.region
-    return [0, 1, 2].filter((k) => game.built?.includes(r * 3 + k))
-  }
   const cityPennants = () => (game.pennants || []).filter((p) => p.project === id && p.sung)
   const buildEnv = () => {
     const n = activeN()
@@ -390,7 +388,7 @@ export function visitTown({
       envoys: eraPreview === null ? envoys() : [],
       pennants: eraPreview === null ? cityPennants() : [],
       openTasks: openTasks(),
-      regionWonders: regionWonders(),
+      regionWonders: model.regionWonders,
       souvenirs: unlockedSouvenirs(game).map((s) => s.id),
       arranging,
       focusing: sanctuary || (!!game.timer && tasks.get(game.timer.id)?.project === id),
@@ -909,20 +907,13 @@ export function visitTown({
       if (arranging && h.kind !== 'spot') continue
       if (h.kind === 'ship') {
         if (Math.abs(x - h.trip.x) < 113 && y > h.trip.y - 151 && y < h.trip.y + 16) return h
+      } else if (h.kind === 'plot') {
+        if (Math.abs(x - h.x) < h.w && Math.abs(y - h.y) < h.h) return h
       } else if (Math.hypot(x - h.x, y - h.y) <= h.r) {
         return h
       }
     }
     if (arranging) return null
-    const n = activeN()
-    if (n >= 3) {
-      const shown = eraPreview === null ? visible.land : plots(model.place, n)
-      const plot = shown
-        .slice()
-        .reverse()
-        .find((b) => Math.abs(b.x - x) < b.size * 0.4 && y < b.y && y > b.y - b.size * 0.8)
-      if (plot) return { kind: 'plot', plot }
-    }
     if (y > 678) return { kind: 'water', x, y }
     if (y < 185) return { kind: 'sky', x, y }
     return null
@@ -1098,10 +1089,11 @@ export function visitTown({
       })
       return say(line, person.x, person.y - person.height, speaker, () => answer(reply, person))
     }
+    if (hit?.kind === 'wonder') return say(hit.label, hit.x, hit.y, 'ashlar')
     if (hit?.kind === 'plot') {
       const { plot } = hit
       sound?.play('townTap', { variant: plot.at })
-      ping(plot.x, plot.y - plot.size * 0.45, 38)
+      ping(hit.x, hit.y, 38)
       const ev = model.events[plot.at - 1]
       return say(
         ev ? raised(plot.name, ev.title) : `${plot.name} stands proud over ${projectName(id)}.`,
@@ -1444,10 +1436,21 @@ export function visitTown({
   play(!paused)
   const startFrame = eraFraming(model.n)
   camera.center(startFrame.x, startFrame.y, startFrame.zoom)
+  function loadSkyline() {
+    const sheets = model.regionWonders.map((w) => w.sheet).filter((name) => !images[name])
+    if (!sheets.length) return
+    // A missing distant landmark should never block a visit to the square.
+    loadNamedArt(sheets).then((loaded) => {
+      if (signal.aborted) return
+      Object.assign(images, loaded)
+      draw()
+    }).catch(() => {})
+  }
   loadArt(model.place, model.n)
     .then(async (loaded) => {
       if (signal.aborted) return
       images = loaded
+      loadSkyline()
       const wanted = [backdropFor(model.place, activeN()), ...marketArt(model.n)]
       if (wanted.some((name) => !images[name])) {
         const extra = await loadNamedArt(wanted).catch(() => ({}))
@@ -1489,6 +1492,7 @@ export function visitTown({
       const before = model
       model = townModel(game, tasks, projects, id, supplyLines)
       visible = model
+      if (images) loadSkyline()
       const keep = model.routes.findIndex(
         (r) =>
           r.partner === route?.partner &&

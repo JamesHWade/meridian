@@ -148,14 +148,14 @@ export const COMMISSION_MAP = new Map(COMMISSIONS.map((c) => [c.id, c]))
 
 // Scenic unobstructed anchor pads for arranging commissioned plaza props.
 export const PLAZA_SPOTS = [
-  { id: 'west-quay', name: 'West Quay', x: 368, y: 638 },
-  { id: 'west-promenade', name: 'West Promenade', x: 518, y: 622 },
+  { id: 'west-quay', name: 'West Quay', x: 368, y: 604 },
+  { id: 'west-promenade', name: 'West Promenade', x: 518, y: 600 },
   { id: 'west-plaza', name: 'West Compass', x: 642, y: 468 },
   { id: 'north-left', name: 'Terrace West', x: 758, y: 414 },
   { id: 'north-right', name: 'Terrace East', x: 916, y: 414 },
   { id: 'east-plaza', name: 'East Compass', x: 1030, y: 468 },
-  { id: 'east-promenade', name: 'East Promenade', x: 1152, y: 622 },
-  { id: 'east-quay', name: 'East Quay', x: 1304, y: 638 },
+  { id: 'east-promenade', name: 'East Promenade', x: 1152, y: 600 },
+  { id: 'east-quay', name: 'East Quay', x: 1304, y: 604 },
 ]
 export const PLAZA_SPOT_MAP = new Map(PLAZA_SPOTS.map((s) => [s.id, s]))
 

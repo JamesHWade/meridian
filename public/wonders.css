@@ -23,21 +23,21 @@
 /* Light falls from the upper left, as it does in the paintings. */
 .shade {
   position: absolute;
-  left: 4%;
-  bottom: -5%;
-  width: 112%;
-  height: 27%;
+  left: 1%;
+  bottom: -4%;
+  width: 106%;
+  height: 24%;
   border-radius: 50%;
-  background: radial-gradient(closest-side, #0b1c12d9 58%, #0b1c1280 76%, transparent);
+  background: radial-gradient(closest-side, #241711ac 36%, #2e20195e 70%, transparent);
   mix-blend-mode: multiply;
 }
 .kind0 .shade {
-  left: 10%;
-  width: 96%;
+  left: 11%;
+  width: 86%;
 }
 .kind2 .shade {
-  left: 13%;
-  width: 90%;
+  left: 14%;
+  width: 78%;
 }
 /* One lamp for each finished task the site still needs. */
 .courses {

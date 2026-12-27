@@ -1,6 +1,7 @@
 import { collectMarket, marketFrame, pulley, voyageLength } from './quay.mjs'
 import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
+import { contact as shadow, foot, terrace, drawSkyline } from './town-sites.mjs'
 import { sceneryFor } from './world.mjs'
 import {
   backdropFor,
@@ -10,7 +11,6 @@ import {
   drawArrangeOverlay,
   drawAtmosphere,
   drawGroundDecals,
-  drawHorizonWonders,
   drawPlotLife,
   drawReleasedLanterns,
   drawWaterEffects,
@@ -31,15 +31,16 @@ export function scenery(place) {
 
 export function plots(place, n) {
   const { style } = place
+  const { lawn, pad } = terrace(place)
   // Draw from back to front. Keep these keys tied to the map's districts.
   const land = [
-    [18, 'terraces', style, 623, 274, 224],
-    [24, 'towers', style, 1054, 273, 232, true],
-    [12, 'spires', style, 836, 295, 291],
-    n < 3 ? [1, 'cottages', style, 445, 387, 178] : [3, 'wards', style === 5 ? 1 : style, 445, 391, 318],
+    [18, 'terraces', style, 634, lawn - 14, 201],
+    [24, 'towers', style, 1038, lawn - 13, 199, true],
+    [12, 'spires', style, 836, lawn, 265],
+    n < 3 ? [1, 'cottages', style, 442, pad, 178] : [3, 'wards', style === 5 ? 1 : style, 442, pad, 287],
     n < 6
-      ? [4, 'cottages', style, 1226, 387, 178, true]
-      : [6, 'wards', style === 4 ? 4 : 3, 1226, 391, 318, true],
+      ? [4, 'cottages', style, 1230, pad, 178, true]
+      : [6, 'wards', style === 4 ? 4 : 3, 1230, pad, 287, true],
   ]
   const names = new Map(milestones(place))
   // The great landmark goes up over the town years, as it does on the map.
@@ -120,16 +121,11 @@ function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
     512,
     512 - inset - bottom,
     -w / 2,
-    -h * 0.94,
+    -h * foot(sheet, cell),
     w,
     h,
   )
   ctx.restore()
-}
-
-function shadow(ctx, x, y, size) {
-  oval(ctx, x + size * 0.035, y - size * 0.04, size * 0.44, size * 0.082, '#33253732')
-  oval(ctx, x + size * 0.04, y - size * 0.04, size * 0.39, size * 0.062, '#3b243f36')
 }
 
 // The roof stays above the masons' platform. Reveal courses of the building
@@ -138,7 +134,7 @@ function build(ctx, images, plot, progress, time) {
   const { x, y, size, sheet, tile, mirror } = plot
   const h = sheet === 'spires' ? size * 0.98 : size * 0.9
   const amount = Math.min(1, progress * 1.14)
-  shadow(ctx, x, y - (sheet === 'wards' ? size * 0.07 : 0), size * 0.93)
+  shadow(ctx, x, y, size * (sheet === 'spires' ? 0.75 : 0.91))
   ctx.save()
   if (amount < 1) {
     ctx.beginPath()
@@ -521,8 +517,8 @@ function drawHoverHalo(ctx, hovered, time) {
   let r = Math.max(18, Math.min(54, (hovered.r || 28) * 0.82))
   if (hovered.kind === 'plot' && hovered.plot) {
     cx = hovered.plot.x
-    cy = hovered.plot.y - hovered.plot.size * 0.42
-    r = hovered.plot.size * 0.32
+    cy = hovered.y
+    r = Math.min(hovered.h, hovered.plot.size * 0.32)
   }
   if (typeof cx !== 'number' || typeof cy !== 'number') return
   const pulse = 0.72 + 0.28 * sin(time * 4.5)
@@ -590,7 +586,8 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   const img = images[bg] || images[scenery(place)]
   if (img) ctx.drawImage(img, 0, 0, width, height)
 
-  drawHorizonWonders(ctx, activeEnv, time, mood === 'night' || mood === 'dusk')
+  const hits = []
+  if (n >= 12) drawSkyline(ctx, images, activeEnv.regionWonders || [], hits, mood === 'night' || mood === 'dusk')
 
   for (let i = 0; i < 140; i++) {
     const x = 80 + ((i * 563) % 1510) + 6 * sin(i + time * 2)
@@ -605,7 +602,6 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   // Unified 2.5D depth-sorted pass: every standing building, market stall, prop,
   // villager, advisor, crane, banner arch, swan, and ship sorts by ground/waterline y.
   const scene = []
-  const hits = []
   const emotes = []
   let order = 0
   const push = (z, kind, draw) => scene.push({ z, kind, order: order++, draw })
@@ -616,7 +612,9 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     const amt = (b.at === plot?.at ? progress : 1) * b.raised
     push(b.y, 'plot', () => {
       build(ctx, images, b, amt, time)
-      drawPlotLife(ctx, b, place, n, time, mood)
+      if (amt >= 1) drawPlotLife(ctx, b, place, n, time, mood)
+      const height = b.size * (b.sheet === 'spires' ? 0.98 : 0.9) * Math.min(1, amt * 1.14)
+      hits.push({ kind: 'plot', plot: b, x: b.x, y: b.y - height / 2, w: b.size * 0.4, h: height / 2 })
     })
   }
 
@@ -667,9 +665,9 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   }
 
   if (activeEnv.festival && n >= 12 && images.props) {
-    push(624, 'festival-arch', () => {
-      shadow(ctx, 706, 624, 140)
-      sprite(ctx, images, 'props', 4, 706, 624, 152)
+    push(605, 'festival-arch', () => {
+      shadow(ctx, 706, 605, 140)
+      sprite(ctx, images, 'props', 4, 706, 605, 152)
     })
   }
 
