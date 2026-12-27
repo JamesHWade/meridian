@@ -17,7 +17,7 @@ const typeOf = (index) => index % kinds
 
 // Each painted cell is [centre, width, bottom] of its stone plinth. Matching
 // them keeps a wonder on the same footprint from the first stone to the last.
-const plinths = {
+export const plinths = {
   wonders: [[0.478, 0.712, 0.978], [0.497, 0.902, 0.981], [0.499, 0.664, 0.979]],
   'wonders-reach': [[0.4985, 0.691, 0.948], [0.4985, 0.881, 0.948], [0.4995, 0.645, 0.948]],
   'wonders-coast': [[0.4715, 0.703, 0.948], [0.498, 0.896, 0.95], [0.499, 0.67, 0.948]],
@@ -55,8 +55,17 @@ const outline = (...shapes) =>
   `polygon(evenodd,${shapes.flatMap((s) => [...s, s[0]]).map(([x, y]) => pct(x) + ' ' + pct(y)).join(',')})`
 const cell = [[0, 0], [1, 0], [1, 1], [0, 1]]
 
-// Things further up the map stand further away.
-export const span = ([, y]) => +(5.3 + y * 0.026).toFixed(2)
+// The farther shore looks smaller. On a narrow ledge the actual width of
+// the stone base (a different fraction of each cell) is the tighter limit.
+export function span({ at, footprint }, type) {
+  const width = 5.3 + at[1] * 0.026
+  return +Math.min(width, (footprint ?? Infinity) / plinths.wonders[type][1]).toFixed(2)
+}
+
+function placement(ground, index) {
+  const [x, y] = ground.at
+  return `left:${x}%;top:${y}%;--span:${span(ground, typeOf(index))}%`
+}
 
 // A wonder as the player last saw it. Work they have not watched yet stays
 // under its canvas until the map can show it.
@@ -104,7 +113,7 @@ export function landmarks(game, region) {
         `wonder kind${typeOf(index)} ${view.rising ? 'rising' : ''}`,
         view.rising ? '' : index,
         name + ' at ' + ground.name + ' · ' + state,
-        `data-key="wonder-${index}" style="left:${ground.at[0]}%;top:${ground.at[1]}%;--span:${span(ground.at)}%;z-index:${Math.round(ground.at[1] * 10)}"`,
+        `data-key="wonder-${index}" style="${placement(ground, index)};z-index:${Math.round(ground.at[1] * 10)}"`,
       )
     })
     .join('')
@@ -204,24 +213,27 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     return el
   }
   const landmark = (index) => stage.querySelector(`[data-key="wonder-${index}"]`)
-  const spot = (index) => G.standing(state(), regionOf(index)).get(index).at
-  const unit = (at) => (span(at) / 100) * stage.offsetWidth
+  const spot = (index) => G.standing(state(), regionOf(index)).get(index)
+  const unit = (ground, index) => (span(ground, typeOf(index)) / 100) * stage.offsetWidth
   // Look at the middle of a wonder rather than at its feet.
-  const focus = ([x, y], options) =>
-    glide([x, y - ((unit([x, y]) * 0.42) / stage.offsetHeight) * 100], options)
+  const focus = (ground, index, options) => {
+    const [x, y] = ground.at
+    glide([x, y - ((unit(ground, index) * 0.42) / stage.offsetHeight) * 100], options)
+  }
 
   // Without motion there is no flight to the site, so step to it if need be.
   function reveal(index) {
     const box = landmark(index).getBoundingClientRect()
     const frame = world.getBoundingClientRect()
-    if (box.left < frame.left || box.right > frame.right) focus(spot(index), { ms: 0 })
+    if (box.left < frame.left || box.right > frame.right) focus(spot(index), index, { ms: 0 })
   }
 
   // One ceremony at a time. Everything it adds is gone when it ends, however
   // it ends.
   function perform(index, { from = view(), after, mood = 'rising' } = {}) {
     skip()
-    const at = spot(index)
+    const ground = spot(index)
+    const { at } = ground
     const region = regionOf(index)
     const layer = stage.querySelector('#fx')
     const timers = [],
@@ -231,12 +243,12 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
       nodes.push(el)
       return el
     }
-    const plot = `left:${at[0]}%;top:${at[1]}%;--span:${span(at)}%`
+    const plot = placement(ground, index)
     const actor = put(`wonder actor kind${typeOf(index)}`, '<i class="shade"></i>')
     actor.style.cssText = plot
     const stand = landmark(index)
     stand?.setAttribute('data-fx-away', '')
-    const play = theatre(layer, at, unit(at))
+    const play = theatre(layer, at, unit(ground, index))
     document.body.classList.add('ceremony', mood)
     let moved = false
     show = {
@@ -250,7 +262,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
       cue: (ms, run) => timers.push(setTimeout(run, ms)),
       watch(options) {
         moved = true
-        focus(at, options)
+        focus(ground, index, options)
       },
       // A drag or a pinch means the player wants to look around.
       release() {
@@ -426,7 +438,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
   }
   function proclaim(index) {
     // Take the half of the screen that the wonder leaves free.
-    const el = node('proclaim still' + (spot(index)[1] < 45 ? ' low' : ''), banner(index))
+    const el = node('proclaim still' + (spot(index).at[1] < 45 ? ' low' : ''), banner(index))
     el.dataset.wonder = index
     setTimeout(() => el.remove(), 6000)
   }
@@ -573,7 +585,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     stakes.innerHTML = grounds
       .map((g, k) =>
         k === siting.at
-          ? `<div class="wonder ghost kind${typeOf(index)}" style="left:${g.at[0]}%;top:${g.at[1]}%;--span:${span(g.at)}%"><i class="ring"></i>${standing ? '' : `<i class="shade"></i>${portrait(index, { rank: 1 })}`}</div>`
+          ? `<div class="wonder ghost kind${typeOf(index)}" style="${placement(g, index)}"><i class="ring"></i>${standing ? '' : `<i class="shade"></i>${portrait(index, { rank: 1 })}`}</div>`
           : button('ground', `${i('flag', 17)}<span>${esc(g.name)}</span>`, 'stake', k, g.name + ' · ' + g.why, `style="left:${g.at[0]}%;top:${g.at[1]}%"`),
       )
       .join('')
@@ -586,7 +598,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     plaque.querySelector('.spot').innerHTML = `<strong>${esc(name)} at ${esc(spot.name)}</strong><span>${standing ? 'Rises to rank ' + G.numeral(standing + 1) + ' where it stands' : esc(spot.why)}</span>`
     // A wide window already shows every ground. A narrow one follows along.
     const ms = reducedMotion() ? 0 : 650
-    if (stage.offsetWidth > world.clientWidth * 1.15) focus(spot.at, { ms })
+    if (stage.offsetWidth > world.clientWidth * 1.15) focus(spot, index, { ms })
     else glide([50, 50], { ms })
   }
   const rejoin = () => onMap() && document.querySelector('#hud .craft')?.focus({ preventScroll: true })

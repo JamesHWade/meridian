@@ -414,7 +414,7 @@ test('2.5D city painter depth-sorts characters, advisors, stalls, gazebo roof, s
   const frontStallIdx = idxOf((h) => h.kind === 'person' && h.person.id === 'front-stall', 'in front of stall')
   assert.ok(behindStallIdx < leftStallIdx && leftStallIdx < frontStallIdx, 'stall must occlude walkers behind it and yield to walkers in front')
 
-  // Foreground seawall props (bell y=632, cat y=638) paint AFTER mid-plaza walkers (y=580).
+  // Foreground seawall props (bell y=596, cat y=604) paint AFTER mid-plaza walkers (y=580).
   const bellIdx = idxOf((h) => h.kind === 'bell', 'bell')
   const catIdx = idxOf((h) => h.kind === 'cat', 'cat')
   assert.ok(frontStallIdx < bellIdx && bellIdx < catIdx, 'foreground seawall bell & cat must paint in front of plaza walkers')

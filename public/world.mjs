@@ -6,7 +6,8 @@ import manifest from './world.json' with { type: 'json' }
 const pct = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100
 const unit = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
 const point = (p) => Array.isArray(p) && p.length === 2 && pct(p[0]) && pct(p[1])
-const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isInteger(g.suits)
+const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isInteger(g.suits) &&
+  (g.footprint === undefined || (pct(g.footprint) && g.footprint > 0))
 const box = (b) => Array.isArray(b) && b.length === 3 && pct(b[0]) && pct(b[1]) && b[2] > 0 && b[2] <= 100
 
 export function validateWorld(data) {

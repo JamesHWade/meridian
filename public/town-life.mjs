@@ -204,7 +204,7 @@ export function createTownLife() {
     if (props.includes('benches')) {
       const spot = propSpot(env.profile, 'benches')
       goals.push({ x: spot.x, y: spot.y, kind: 'bench', action: 'sit', emote: '' })
-      if (spot.id === 'west-promenade') goals.push({ x: 1152, y: 622, kind: 'bench', action: 'sit', emote: '' })
+      if (spot.id === 'west-promenade') goals.push({ x: 1152, y: 600, kind: 'bench', action: 'sit', emote: '' })
     }
     if (props.includes('gazebo')) {
       const spot = propSpot(env.profile, 'gazebo')
@@ -558,75 +558,6 @@ export function createTownLife() {
   }
 }
 
-// Draw distant silhouettes of Wonders built in this city's region on the far hills.
-export function drawHorizonWonders(ctx, env, time, night) {
-  const built = env.regionWonders || []
-  if (!built.length || env.n < 12) return
-  ctx.save()
-  const spots = [
-    [470, 146],
-    [836, 126],
-    [1202, 144],
-  ]
-  for (const type of built) {
-    const [x, y] = spots[type % 3]
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.globalAlpha = night ? 0.52 : 0.32
-    ctx.fillStyle = night ? '#1c3154' : '#3d6684'
-    if (type === 0) {
-      // Observatory dome silhouette.
-      ctx.beginPath()
-      ctx.arc(0, -14, 13, PI, 0)
-      ctx.lineTo(13, 0)
-      ctx.lineTo(-13, 0)
-      ctx.closePath()
-      ctx.fill()
-      line(ctx, 4, -18, 17, -28, night ? '#ffd98a' : '#4a738f', 2.4)
-    } else if (type === 1) {
-      // Guildhall stepped gables.
-      ctx.fillRect(-19, -14, 38, 14)
-      ctx.beginPath()
-      ctx.moveTo(-21, -14)
-      ctx.lineTo(0, -28)
-      ctx.lineTo(21, -14)
-      ctx.closePath()
-      ctx.fill()
-    } else {
-      // Sunspire tall beacon with a gentle sweeping light ray!
-      ctx.beginPath()
-      ctx.moveTo(-7, 0)
-      ctx.lineTo(-3, -34)
-      ctx.lineTo(3, -34)
-      ctx.lineTo(7, 0)
-      ctx.closePath()
-      ctx.fill()
-      const sweep = sin(time * 0.45) * 0.45
-      ctx.save()
-      ctx.translate(0, -35)
-      ctx.rotate(sweep)
-      ctx.globalAlpha = night ? 0.34 : 0.16
-      ctx.fillStyle = '#ffe58d'
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(-140, -28)
-      ctx.lineTo(-140, 22)
-      ctx.closePath()
-      ctx.fill()
-      ctx.beginPath()
-      ctx.moveTo(0, 0)
-      ctx.lineTo(140, -28)
-      ctx.lineTo(140, 22)
-      ctx.closePath()
-      ctx.fill()
-      ctx.restore()
-      oval(ctx, 0, -35, 3.8, 3.8, '#fff2b0')
-    }
-    ctx.restore()
-  }
-  ctx.restore()
-}
-
 // Flat ground decals painted beneath all standing architecture, props, and actors.
 export function drawGroundDecals(ctx, env, time) {
   if ((env.n || 0) === 0) {
@@ -847,7 +778,7 @@ export function collectStageDrawables(env, life, time, mood) {
   // Harbor Bell post on the right seawall (Village+).
   if (n >= 3) {
     const hx = 1228,
-      hy = 632
+      hy = 596
     addGround(hy, 'bell', (ctx, _images, hits) => {
       const ring = life ? life.isBellRinging(time) : 0
       const swing = ring ? sin(time * 28) * 0.42 * ring : sin(time * 1.4) * 0.03
@@ -891,7 +822,7 @@ export function collectStageDrawables(env, life, time, mood) {
       primary.id === 'west-promenade'
         ? [
             [primary.x, primary.y],
-            [1152, 622],
+            [1152, 600],
           ]
         : [[primary.x, primary.y]]
     for (const [bx, by] of spots) {
@@ -1030,7 +961,7 @@ export function collectStageDrawables(env, life, time, mood) {
       ? [316, 614, 1076, 1356]
       : [468, 1204]
     for (const lx of posts) {
-      const ly = 636
+      const ly = 603
       addGround(ly, 'lamp', (ctx) => {
         line(ctx, lx, ly, lx, ly - 58, '#293545', 4.2)
         line(ctx, lx - 1, ly, lx - 1, ly - 58, '#6a7f91', 1.2)
@@ -1046,7 +977,7 @@ export function collectStageDrawables(env, life, time, mood) {
   // Emberhold Souvenir: Warm Harbor Braziers flanking the central quay steps.
   if (env.souvenirs?.includes('hearth') && n >= 3) {
     for (const bx of [796, 876]) {
-      const by = 638
+      const by = 604
       addGround(by, 'brazier', (ctx) => {
         ctx.fillStyle = '#3c3c44'
         ctx.strokeStyle = '#1b1d26'
@@ -1115,11 +1046,11 @@ export function collectStageDrawables(env, life, time, mood) {
 
   // Physical Git Errand props on the quay (spaced clear of arch, crane, bell, and benches).
   const errandSlots = {
-    loose: [576, 626],
+    loose: [576, 601],
     unsent: [624, 608],
     idle: [1174, 578],
-    beacon: [452, 636],
-    behind: [1268, 632],
+    beacon: [452, 604],
+    behind: [1268, 602],
   }
   for (const err of errands) {
     const pos = errandSlots[err.kind]
@@ -1324,7 +1255,7 @@ export function collectStageDrawables(env, life, time, mood) {
   const stand = env.standing
   if (n >= 3 && stand && (stand.stars > 0 || stand.packages?.length > 0 || stand.contributors > 0)) {
     const sx = 1312,
-      sy = 634
+      sy = 606
     addGround(sy, 'harbor-star', (ctx, _images, hits) => {
       oval(ctx, sx, sy + 2, 16, 4.2, '#13253844')
       line(ctx, sx, sy, sx, sy - 76, '#5a361e', 4)
