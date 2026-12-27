@@ -246,6 +246,24 @@ def _parse_leagues(raw: Any) -> tuple[dict[str, Any], ...]:
     return tuple(leagues)
 
 
+def merge_leagues(
+    configured: Iterable[Mapping[str, Any]] | None = None,
+    saved: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge portfolio-configured leagues with saved ``game.leagues`` (save wins by id)."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for source in (configured, saved):
+        if not isinstance(source, (list, tuple)):
+            continue
+        for entry in _parse_leagues(list(source)):
+            by_id[entry["id"]] = {
+                "id": entry["id"],
+                "name": entry["name"],
+                "members": list(entry["members"]),
+            }
+    return sorted(by_id.values(), key=lambda item: item["name"].lower())
+
+
 def _parse_watchports(raw: Any) -> tuple[dict[str, Any], ...]:
     if not isinstance(raw, list):
         return ()
@@ -415,6 +433,7 @@ def scan(
         "tasks": tasks,
         "efforts": _efforts(ticket_catalog, specs),
         "closed": _closed(ticket_catalog),
+        "inquiries": _inquiries(ticket_catalog),
         "sources": sources,
         "supplyLines": supply_lines,
         "supplyUnread": supply_unread,
@@ -973,6 +992,8 @@ def _tasks_for_project(
             "feature": feature,
             "number": number,
             "title": ticket["title"],
+            "notes": ticket["notes"],
+            "type": ticket["type"],
             "state": ticket["state"],
             "dropped": ticket["role"] in _DROPPED,
         }
@@ -1019,6 +1040,31 @@ def _closed(
         }
         for record in catalog.values()
         if record["state"] == "completed" and not record["dropped"]
+    ]
+
+
+def _inquiries(
+    catalog: dict[tuple[str, str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Surface read-only `.scratch` research/prototype/grilling tickets for The Athenaeum."""
+
+    return [
+        {
+            "id": f"scratch:{record['id']}",
+            "estate": "athenaeum:inquiries",
+            "project": record["project"],
+            "projects": [record["project"]],
+            "leagues": [],
+            "title": record["title"],
+            "notes": record.get("notes", ""),
+            "kind": record.get("type") or "research",
+            "status": "open",
+            "ref": record["ref"],
+            "links": [record["project"]],
+            "source": "scratch",
+        }
+        for record in catalog.values()
+        if record["state"] == "unknown"
     ]
 
 
@@ -1120,6 +1166,7 @@ def _read_ticket(path: Path, text: str) -> dict[str, Any] | None:
         "title": title,
         "notes": notes,
         "role": role,
+        "type": fields.get("type", "").strip().strip("\"'").lower(),
         "requires": fields.get("requires", ""),
         "blocked_tokens": _dependency_tokens(fields.get("blocked by", "")),
         "checklist": checklist,

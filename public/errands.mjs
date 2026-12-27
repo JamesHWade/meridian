@@ -310,6 +310,42 @@ export const kinds = {
     advice:
       'Read the maintainer’s feedback carefully, keep the change small and respectful of upstream conventions, update your branch, and reply warmly.',
   },
+  cooling_draft: {
+    icon: 'scroll',
+    tier: 0,
+    base: 10,
+    cap: 10,
+    title: (e) => 'Tend ' + count(e.left, 'cooling draft', 'cooling drafts'),
+    story: () => 'Draft notes in The Athenaeum have sat untouched for three weeks.',
+    reason: (e) => count(e.left, 'cooling draft'),
+    done: (e) => 'Tended ' + count(e.cleared ?? e.n, 'draft', 'drafts'),
+    clears: () => 'Each draft is updated, promoted, archived, or kept.',
+    advice: 'Revisit the draft in your notes, decide whether to finish, publish, or archive it.',
+  },
+  open_followups: {
+    icon: 'book',
+    tier: 0,
+    base: 10,
+    cap: 10,
+    title: (e) => 'Review ' + count(e.left, 'aging follow-up', 'aging follow-ups'),
+    story: () => 'Unchecked items remain in older notes across this Estate.',
+    reason: (e) => count(e.left, 'open follow-up'),
+    done: (e) => 'Resolved ' + count(e.cleared ?? e.n, 'follow-up', 'follow-ups'),
+    clears: () => 'Open checkboxes in older notes are checked off, moved, or kept.',
+    advice: 'Open the note, check off finished items, or promote important ones into a city task.',
+  },
+  loose_inbox: {
+    icon: 'letter',
+    tier: 0,
+    base: 10,
+    cap: 10,
+    title: (e) => 'Sort ' + count(e.left, 'inbox note', 'inbox notes'),
+    story: () => 'Notes have lingered in your vault inbox for more than a week.',
+    reason: (e) => count(e.left, 'inbox note'),
+    done: (e) => 'Sorted ' + count(e.cleared ?? e.n, 'inbox note', 'inbox notes'),
+    clears: () => 'Inbox notes are filed into an Estate or intentionally kept.',
+    advice: 'Move each note to its home folder, archive scratch thoughts, or charter actionable ideas into a city.',
+  },
 }
 
 export const errandId = (project, kind) => 'errand:' + project + '/' + kind

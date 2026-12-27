@@ -24,8 +24,10 @@ from urllib.parse import unquote, urlsplit
 if __package__:
     from . import (
         activity,
+        correspondents,
         github_issues,
         inventory,
+        notes,
         reviews,
         sessions,
         signals,
@@ -34,8 +36,10 @@ if __package__:
     )
 else:
     import activity
+    import correspondents
     import github_issues
     import inventory
+    import notes
     import reviews
     import sessions
     import signals
@@ -137,6 +141,7 @@ class MeridianState:
             "efforts": efforts,
             "synced": synced,
             "closed": list(self._inventory.get("closed", [])),
+            "inquiries": list(self._inventory.get("inquiries", [])),
             "sources": dict(self._inventory.get("sources", {})),
             "supplyLines": list(self._inventory.get("supplyLines", [])),
             "supplyUnread": list(self._inventory.get("supplyUnread", [])),
@@ -245,6 +250,12 @@ class MeridianServer(ThreadingHTTPServer):
         )
         self.watch = activity.Watch(self.state)
         self.signals = signals.SignalMonitor(self.state)
+        self.correspondents = correspondents.CorrespondentHub(
+            self.state.data,
+            lambda: [
+                notes.ObsidianVaultProvider(inventory.portfolio(self.state.data).get("notes"))
+            ],
+        )
         self.surveyor = survey.Surveyor(self.state.root)
         self.sessions = sessions.Sessions(self.state.root)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
@@ -474,6 +485,10 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(
                     HTTPStatus.OK, self.app.signals.status(), head_only=head_only
                 )
+            elif path == "/api/correspondents":
+                self._json(
+                    HTTPStatus.OK, self._correspondents(), head_only=head_only
+                )
             elif path == "/api/inventory":
                 self._json(
                     HTTPStatus.OK,
@@ -495,6 +510,27 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         projects = self.app.state.inventory_response()["projects"]
         return self.app.surveyor.survey(projects, ids)
 
+    def _effective_leagues(self, inv: Mapping[str, Any]) -> list[dict[str, Any]]:
+        configured = (inv.get("portfolio") or {}).get("leagues") or ()
+        saved_leagues: Any = ()
+        try:
+            saved = self.app.state.load_save()
+            saved_game = saved.get("game") if isinstance(saved, Mapping) else None
+            if isinstance(saved_game, Mapping):
+                saved_leagues = saved_game.get("leagues") or ()
+        except RuntimeError:
+            saved_leagues = ()
+        return inventory.merge_leagues(configured, saved_leagues)
+
+    def _correspondents(self, *, force: bool = False) -> dict[str, Any]:
+        inv = self.app.state.inventory_response()
+        return self.app.correspondents.read(
+            projects=inv.get("projects") or (),
+            leagues=self._effective_leagues(inv),
+            scratch_inquiries=inv.get("inquiries") or (),
+            force=force,
+        )
+
     def _ids(self, body: Mapping[str, Any]) -> list[str] | None:
         ids = body.get("ids")
         if isinstance(ids, list) and all(isinstance(item, str) for item in ids):
@@ -508,6 +544,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/save",
             "/api/activity",
             "/api/signals",
+            "/api/correspondents",
             "/api/survey",
             "/api/sessions",
             "/api/review",
@@ -554,6 +591,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     self.app.signals.configure(body.get("action"), raw_ids),
                 )
+            elif path == "/api/correspondents":
+                self._json(HTTPStatus.OK, self._correspondents(force=True))
             elif path == "/api/refresh":
                 if (ids := self._ids(body)) is not None:
                     self._json(HTTPStatus.OK, self.app.state.refresh(ids))
