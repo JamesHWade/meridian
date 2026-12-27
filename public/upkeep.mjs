@@ -1,8 +1,10 @@
 import * as G from './game.mjs'
 import {
+  BRANCHES,
   DAY,
   DEFENSE_KINDS,
   ITEM_KINDS,
+  branchTarget,
   days,
   detritusEntries,
   itemName,
@@ -499,11 +501,11 @@ function findingFor(kind, city, light, view, now) {
   if (kind === 'idle') {
     // A long list is easier to face five branches at a time.
     if (view.count) {
-      const target = Math.min(5, view.count)
+      const target = Math.min(BRANCHES, view.count)
       return {
         n: view.count,
         since: ms(view.since),
-        goal: Math.max(0, view.count - 5),
+        goal: Math.max(0, view.count - BRANCHES),
         target,
         seen: view.items,
         raw: view.rawCount,
@@ -545,6 +547,13 @@ function findingFor(kind, city, light, view, now) {
   return undefined
 }
 
+// Errands from before targets were saved lost their count as branches grew old.
+// Fix what they ask for, and measure from the most branches they ever saw.
+function settleTarget(e) {
+  e.target = branchTarget(e)
+  e.n = Math.max(e.n, e.left || 0)
+}
+
 // Measure real progress proven by Git/signals since this errand was posted.
 // Keeping an item never counts as removing it on disk.
 function removedCount(e, view) {
@@ -580,7 +589,7 @@ function finished(e, city, light, view, removed) {
     return !city.unsent.count || (view.count === 0 && removed > 0) || ms(city.unsent.since) > e.at
   if (e.kind === 'beacon') return !!city.remote
   if (e.kind === 'idle') {
-    const target = e.target ?? Math.max(1, e.n - e.goal)
+    const target = branchTarget(e)
     return !city.idle.count || removed >= target || (view.count === 0 && removed > 0)
   }
   if (e.kind === 'behind') return city.behind < 5
@@ -701,12 +710,16 @@ export function applySurvey(
       const view = errandView(kind, city, kept, signal, now, ctx)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
       if (e) {
+        if (kind === 'idle' && e.target == null) {
+          settleTarget(e)
+          changed = true
+        }
         const removed = removedCount(e, view)
         if (awake && finished(e, city, light, view, removed)) {
           let amount = null
           if (kind === 'idle') {
-            const target = e.target ?? Math.max(1, e.n - e.goal)
-            if (removed > 0 && removed < target) amount = removed
+            // Say how many really went, whether fewer or more than were asked for.
+            if (removed > 0) amount = removed
           } else if (ITEM_KINDS.has(kind) && view.count === 0 && view.rawCount > 0 && removed > 0) {
             amount = removed
           }
@@ -718,9 +731,14 @@ export function applySurvey(
           drop(id)
         } else if (kind !== 'quiet') {
           if (kind === 'idle') {
-            const target = e.target ?? Math.max(1, e.n - e.goal)
+            const target = branchTarget(e)
             const need = Math.max(1, target - removed)
             const nextGoal = Math.max(0, view.count - need)
+            // Names tell a branch that went from another that grew old.
+            if (!e.seen?.length && view.items.length) {
+              e.seen = view.items
+              changed = true
+            }
             if (e.left !== view.count || e.removed !== removed || e.goal !== nextGoal) {
               e.left = view.count
               e.removed = removed
@@ -866,8 +884,7 @@ export function keepItems(
   if (all && !view.complete) {
     const removed = removedCount(e, view)
     if (removed > 0) {
-      const target = e.kind === 'idle' ? e.target ?? Math.max(1, e.n - e.goal) : e.n
-      const entry = clearErrand(game, id, e, now, removed < target ? removed : null, supplyLines)
+      const entry = clearErrand(game, id, e, now, e.kind === 'idle' || removed < e.n ? removed : null, supplyLines)
       waived[id] = true
       return { cleared: [entry], waived: false, kept: view.count, changed: true }
     }
@@ -889,7 +906,7 @@ export function keepItems(
     if (e.raw == null) e.raw = e.n
     e.n = Math.max(after.count + removed, after.count)
     if (e.kind === 'idle') {
-      const target = Math.min(e.target ?? 5, e.n)
+      const target = Math.min(e.target ?? BRANCHES, e.n)
       e.target = target
       e.goal = Math.max(0, after.count - Math.max(1, target - removed))
     }
