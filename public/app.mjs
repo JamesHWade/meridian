@@ -11,7 +11,7 @@ import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from '.
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { destination, statusReady } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
-import { buildFrom, dispatchable, openSessions, request, sessionBrief } from './sessions.mjs'
+import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
 import { firstSight, homecoming, opening as grewLink, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
@@ -940,7 +940,7 @@ async function patrol() {
     pollSignals()
     reckon()
     hail()
-    morning.recover()
+    morning.recover(true)
     freshen()
   }
   nextScout = setTimeout(patrol, 120000)
@@ -4057,6 +4057,17 @@ async function playPrologue(first = false) {
   speak(D.firstStep(id && { id, name: projectName(id), built: deeds(id) }, next && { id: next.id, title: short(next) }), 26000)
   fx.cheerFox()
 }
+async function openLinkedBrief() {
+  const hash = location.hash
+  const page = state.page
+  const id = state.id
+  const pending = await request('pending').catch(() => null)
+  if (location.hash !== hash || state.page !== page || state.id !== id) return
+  const task = pending && linkedBrief(hash, { projects, tasks, game }, pending.tasks)
+  if (task) go('dispatch', task.id, true)
+  else notify(pending ? 'This quest is no longer available. Refresh the quest board.'
+    : 'Could not check assignments. Reopen the quest when Meridian is running.')
+}
 function linkedCity() {
   if (!location.hash.startsWith('#city/')) return
   return [...projects.keys()].find((key) => location.hash === '#city/' + encodeURIComponent(key))
@@ -4104,10 +4115,12 @@ async function start() {
     }
     state.sea = location.hash === '#explore'
     const city = linkedCity()
-    renderWorld(!city && location.hash !== '#sessions')
+    const briefLink = location.hash.startsWith('#brief/')
+    renderWorld(!city && !briefLink && location.hash !== '#sessions')
     if (location.hash === '#prologue') playPrologue()
     else if (!location.hash && unseen()) playPrologue(true)
     if (city) go('town', city)
+    else if (briefLink) openLinkedBrief()
     else if (location.hash === '#sessions') go('sessions')
     // Let other news finish first, but don't leave the open land unexplained.
     const opened = Date.now()
@@ -4146,6 +4159,7 @@ async function start() {
       const id = linkedCity()
       if (id) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()
+      else if (location.hash.startsWith('#brief/')) openLinkedBrief()
       else if (location.hash === '#sessions') go('sessions', '', true)
       else switchSea(location.hash === '#explore')
     })

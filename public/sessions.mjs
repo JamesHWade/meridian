@@ -39,6 +39,22 @@ export function dispatchable(task, projects) {
   )
 }
 
+// The URL identifies a saved task. Never take draft text or an action from it.
+export function linkedBrief(hash, { projects, tasks, game }, pending = []) {
+  const match = /^#brief\/([^/]+)\/([^/]+)$/.exec(hash)
+  if (!match) return
+  let id, project
+  try {
+    project = decodeURIComponent(match[1])
+    id = decodeURIComponent(match[2])
+  } catch {
+    return
+  }
+  const task = tasks.get(id)
+  if (task?.project === project && dispatchable(task, projects) && !task.awaiting &&
+      !game.envoys?.[id] && !pending.includes(id)) return task
+}
+
 // Private notes are useful in a copied brief, but stay out of dispatch drafts.
 export function sessionBrief(task, projects, tasks, survey, options) {
   return brief({ ...task, memo: '' }, projects, tasks, survey, options)
@@ -246,7 +262,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       ? `<span>Local T3 Code</span>${link()}`
       : '<span>T3 Code</span>'
     $('.sessionActions').classList.toggle('manual', manual())
-    $('[data-session="new"]').disabled = !current || !linked()
+    $('[data-session="new"]').disabled = !current || !linked() || backend === 'desktop'
   }
 
   function list(threads) {
@@ -306,6 +322,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       )
       actions = { envoy, report, checks, thread: t }
     }
+    if (backend === 'desktop' && t.status === 'running') box.innerHTML = '<p>Waiting for a report from the desktop app…</p>'
     if (handingOff()) {
       if (routed() && job.worktree === false && t.worktree)
         box.innerHTML += '<p class="warning">This worktree may not contain the changes in the surveyed checkout. Choose New session to work there.</p>'
@@ -522,12 +539,13 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       )
     $('.threadList').innerHTML = manual() ? '<p>Review your brief, then paste it into the app of your choice.</p>' : '<p>Looking for sessions…</p>'
     if (selected) box.innerHTML = '<p>Loading session…</p>'
+    else if (backend === 'desktop') return intro('Desktop reports', 'Choose a report or switch destinations to draft new work.')
     else {
       $('.threadHead').innerHTML =
         `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
       box.replaceChildren()
     }
-    compose()
+    if (backend !== 'desktop') compose()
   }
 
   async function refresh() {
@@ -620,6 +638,12 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           : handoff.review(actions.envoy.id, actions.thread)
       drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
       selected = ''
+      if (backend === 'desktop') {
+        catalog = catalog.filter((b) => b.id !== 'desktop')
+        backend = chooseBackend(catalog, preferredBackend())
+        host = undefined
+        return act('switch')
+      }
       return change()
     }
     if (action === 'new' || action === 'view') {
@@ -703,6 +727,8 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           const response = await request('backends')
           catalog = response.backends
           warning = response.warning
+          if ((selected && destination(selected) === 'desktop') || (!selected && backend === 'desktop'))
+            catalog.push({ id: 'desktop', name: 'Desktop reports', state: 'ready' })
           backend = chooseBackend(catalog, backend || preferredBackend(), selected)
         }
         host = await connect(request, backend, choices, action === 'launch' ? 'launch' : 'status')
@@ -746,6 +772,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     event.stopPropagation()
     if (event.target.matches('[data-backend]')) {
       backend = event.target.value
+      catalog = catalog.filter((b) => b.id !== 'desktop')
       rememberBackend(backend)
       selected = lastThread = ''
       if (current && direct()) {

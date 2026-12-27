@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian · Quest board</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#f5eddb; background:#102332; font:15px/1.4 system-ui,sans-serif }
+  main { border:1px solid #bca06b; border-radius:12px; overflow:hidden; background:radial-gradient(ellipse at 90% 0%,#204657,transparent 65%) }
+  header, nav, button.quest { display:flex; gap:12px; align-items:center; padding:14px 18px }
+  header { border-bottom:1px solid #f4d99442 }
+  h1 { font:600 24px/1.2 Georgia,serif; margin:2px 0 }
+  small, #count { font-size:12px; color:#c1d6dd }
+  header small { font-weight:700; color:#ffda90; letter-spacing:2.4px }
+  #count { margin-left:auto }
+  nav { gap:6px; flex-wrap:wrap; padding:10px 14px }
+  button { color:inherit; background:none; font:inherit; cursor:pointer; border:none }
+  button:hover { background:#ffffff0c }
+  button:focus-visible { outline:2px solid #ffda90; outline-offset:-3px }
+  nav button { padding:6px 10px; font-size:13px; border-radius:8px; color:#c1d6dd }
+  button[aria-pressed=true] { color:#0c2230; background:#a0e5cd; font-weight:600 }
+  button.quest { width:100%; text-align:left; border-top:1px solid #ffffff14 }
+  .quest span { flex:1; overflow-wrap:anywhere }
+  .quest small { display:block; margin-top:3px }
+  .quest b { font-size:12px; color:#9ee4cf }
+  .quest b[data-kind=scout] { color:#ffda90 }
+  .quest b[data-kind=self] { color:#d9caff }
+  #rows { max-height:370px; overflow:auto }
+  #rows p { margin:14px 18px }
+  .details { padding:14px 18px; background:#081a28; border-left:3px solid #a0e5cd }
+  #rows .details p { margin:0 0 9px; overflow-wrap:anywhere }
+  .details button { border:1px solid #699594; border-radius:7px; padding:6px 10px; font-size:13px; margin:0 6px 8px 0 }
+  .details button:first-of-type { background:#a0e5cd; color:#102332; font-weight:600 }
+  .details button:disabled { opacity:.65 }
+  .details label { display:block; font-size:12px; color:#c1d6dd }
+  .details input { display:block; width:100%; font:12px/1.6 monospace; color:#ffda90; background:none; border:0; padding:2px 0 }
+  pre:empty { display:none }
+  pre { margin:10px 0 0; font:13px/1.55 system-ui; white-space:pre-wrap; overflow-wrap:anywhere; color:#d4e3e6 }
+  footer { padding:10px 18px; border-top:1px solid #ffffff1f; font-size:12px; color:#bfd3dc }
+</style>
+<main>
+  <header>
+    <svg width="44" height="50" viewBox="0 0 44 50" fill="none" aria-hidden="true">
+      <path d="M2 8 22 2 42 8 39 32 22 48 5 32Z" fill="#204963" stroke="#f0c878" stroke-width="2"/>
+      <path d="m22 7 3 12 10 4-10 3-3 14-3-14-10-3 10-4Z" fill="#ffda90"/>
+      <path d="m22 7 3 12-3 4-3 3 3 14Z" fill="#fff7db"/>
+    </svg>
+    <div><small>MERIDIAN</small><h1>Quest board</h1></div><span id="count"></span>
+  </header>
+  <nav aria-label="Filter quests"></nav>
+  <div id="rows"><p>Waiting for your realm…</p></div>
+  <footer>Select a quest to review its next step. Opening a draft starts no work.</footer>
+</main>
+<script>
+  const post = (message) => parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  const rows = document.querySelector('#rows')
+  const labels = { all: 'All', send: 'Build', scout: 'Scout', self: 'Yours' }
+  let page, ticket = 1, pending, filter = 'all', capabilities = {}
+  const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text })
+  function unpack(result) {
+    if (result?.isError) return
+    if (result?.structuredContent) return result.structuredContent
+    try {
+      return JSON.parse(result?.content?.find(c => c.type === 'text')?.text)
+    } catch {
+      return
+    }
+  }
+  function clearPreview() {
+    if (pending) clearTimeout(pending.timer)
+    pending = null
+  }
+  function details(quest) {
+    const box = element('section', '')
+    box.className = 'details'
+    const progress = quest.checks ? ` · ${quest.done || 0} of ${quest.checks} checks complete` : ''
+    box.append(element('p', (quest.why || labels[quest.lane]) + progress))
+    // Only this bridge's loopback origin can be opened. Task data can
+    // supply identifiers in the fragment, never a URL or a prompt.
+    const url = 'http://127.0.0.1:7842/#brief/' + encodeURIComponent(quest.project) + '/' + encodeURIComponent(quest.id)
+    const label = element('label', 'Copy this link to edit the draft in Meridian')
+    const link = element('input', '')
+    link.readOnly = true
+    link.value = url
+    link.onfocus = link.onclick = () => link.select()
+    label.append(link)
+    if (capabilities.openLinks) {
+      const open = element('button', 'Open draft in Meridian ↗')
+      open.onclick = () => post({ id: ++ticket, method: 'ui/open-link', params: { url } })
+      box.append(open)
+    }
+    const preview = element('pre', '')
+    preview.setAttribute('role', 'status')
+    if (capabilities.serverTools) {
+      const read = element('button', 'Preview brief')
+      read.onclick = () => {
+        read.disabled = true
+        preview.textContent = 'Reading the brief…'
+        const finish = result => {
+          preview.textContent = unpack(result)?.draft || 'Preview unavailable. Use the local draft link above.'
+          read.disabled = false
+          clearPreview()
+        }
+        pending = { id: ++ticket, finish, timer: setTimeout(finish, 10000) }
+        post({ id: ticket, method: 'tools/call', params: { name: 'get_brief', arguments: { task: quest.id } } })
+      }
+      box.append(read)
+    }
+    box.append(label, preview)
+    return box
+  }
+  function draw() {
+    clearPreview()
+    const nav = document.querySelector('nav')
+    nav.replaceChildren()
+    rows.replaceChildren()
+    for (const [id, label] of Object.entries(labels)) {
+      const button = element('button', label)
+      button.setAttribute('aria-pressed', filter === id)
+      button.onclick = () => { filter = id; draw() }
+      nav.append(button)
+    }
+    const visible = page.quests.filter(q => filter === 'all' || q.lane === filter)
+    document.querySelector('#count').textContent = visible.length + ' of ' + page.total
+    for (const quest of visible) {
+      const button = element('button', '')
+      button.className = 'quest'
+      const title = element('span', quest.title)
+      title.append(element('small', [quest.project, quest.planned && 'This turn', quest.checks && quest.checks + (quest.checks === 1 ? ' check' : ' checks')].filter(Boolean).join(' · ')))
+      const lane = element('b', labels[quest.lane])
+      lane.dataset.kind = quest.lane
+      button.append(lane, title, element('span', '›'))
+      button.lastChild.style.flex = 'none'
+      button.setAttribute('aria-expanded', false)
+      button.onclick = () => {
+        const expanded = button.getAttribute('aria-expanded') === 'true'
+        clearPreview()
+        rows.querySelector('.details')?.remove()
+        rows.querySelectorAll('.quest').forEach(el => el.setAttribute('aria-expanded', false))
+        if (expanded) return
+        button.setAttribute('aria-expanded', true)
+        button.after(details(quest))
+      }
+      rows.append(button)
+    }
+    if (!visible.length) rows.append(element('p', 'No matching quests on this page.'))
+  }
+  addEventListener('message', ({ source, data }) => {
+    if (source !== parent || data?.jsonrpc !== '2.0') return
+    if (data.id === 1 && data.result) {
+      capabilities = data.result.hostCapabilities || {}
+      post({ method: 'ui/notifications/initialized', params: {} })
+    }
+    if (data.method === 'ui/notifications/tool-result') {
+      const result = unpack(data.params)
+      if (Array.isArray(result?.quests)) {
+        page = result
+        draw()
+      } else rows.textContent = 'No board received. Check that Meridian is running and list quests again.'
+    }
+    if (pending && data.id === pending.id && !data.method) pending.finish(data.result)
+    if (data.method === 'ui/resource-teardown') {
+      clearPreview()
+      post({ id: data.id, result: {} })
+    }
+  })
+  new ResizeObserver(() => post({ method: 'ui/notifications/size-changed', params: { height: document.body.scrollHeight } })).observe(document.body)
+  post({ id: 1, method: 'ui/initialize', params: {
+    protocolVersion: '2026-01-26', appInfo: { name: 'Meridian', version: '1.0.0' }, appCapabilities: {},
+  } })
+</script>
+</html>

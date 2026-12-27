@@ -179,6 +179,15 @@ class Starts:
         known = isinstance(since, (int, float)) and since > 0
         return _reply((find(float(since)) or "") if known else "", _ABSENT)
 
+    def pending(self) -> list[str]:
+        """Read the board without asking agents to search their conversations."""
+        with self._lock:
+            return [
+                task
+                for task, row in self._rows.items()
+                if row.thread or row.unsure or not row.done.is_set()
+            ]
+
     def waiting(self) -> list[dict]:
         """Starts the save may not have yet."""
         now = self._clock()

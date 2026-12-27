@@ -34,6 +34,7 @@ if __package__:
         survey,
         tailnet,
     )
+    from .desktop_inbox import desktop_claim
 else:
     import activity
     import correspondents
@@ -45,6 +46,7 @@ else:
     import signals
     import survey
     import tailnet
+    from desktop_inbox import desktop_claim
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7842
@@ -569,8 +571,17 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             return
         try:
             if path == "/api/sessions":
-                projects = self.app.state.inventory_response()["projects"]
-                self._json(HTTPStatus.OK, self.app.sessions.request(body, projects))
+                inventory_data = self.app.state.inventory_response()
+                if body.get("action") in ("claim", "report") and self._proxied():
+                    raise ValueError("Desktop claims require a local connection.")
+                if body.get("action") == "claim":
+                    body = desktop_claim(
+                        body, inventory_data, self.app.state.load_save()
+                    )
+                self._json(
+                    HTTPStatus.OK,
+                    self.app.sessions.request(body, inventory_data["projects"]),
+                )
             elif path == "/api/review":
                 projects = self.app.state.inventory_response()["projects"]
                 self._json(
