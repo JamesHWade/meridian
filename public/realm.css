@@ -1076,6 +1076,21 @@
 .setupSection code { color: var(--bright); font-size: .9em; }
 .setupSection select { max-width: 100%; }
 .setupSection .extras { overflow-x: auto; }
+.setupSection p + .row, .setupSection p + button { margin-top: 8px; }
+.connectionIntro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  line-height: 1.4;
+}
+.connectionIntro img { flex: none; width: 72px; }
+.connections form .subtle { margin-top: 6px; }
+.connections form button, .connections form select, .connections form input:not([type=hidden]) { min-height: 44px; }
+.connections .connectionStatus { color: var(--bright); }
+.connections .connectionStatus:empty { margin: 0; }
+.connections .connectedSource { margin-top: 0; border-bottom: 1px solid var(--line); }
+.connections summary { padding: 12px 0; }
+.connections details > form { margin: 0 0 14px; }
 
 /* The inset maps share no slots or camera transforms with the coding regions. */
 .realmMap {
