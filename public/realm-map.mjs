@@ -24,9 +24,12 @@ export function realmMap(key, entries) {
     `<i class="sunFleck" style="left:${100*x}%;top:${100*y}%;animation-delay:-${n * 0.7}s"></i>`).join('')
   const pins = entries.slice(0, sites.length).map((entry, n) => {
     const [x, y] = sites[n]
+    // Like Wonders, nearer buildings have a larger footprint. The inset
+    // maps are about twice as close to the ground as the coding regions.
+    const span = (10 + y * 0.05).toFixed(1)
     const title = `${n + 1}. ${entry.name} · ${entry.watchport ? 'Watchport · ' : ''}${entry.stage}`
     return button('realm-site', marker(key, entry, true) + `<b>${n + 1}</b><span>${esc(entry.name)}</span>`,
-      'realmMarker', n, title, `style="left:${x}%;top:${y}%"`)
+      'realmMarker', n, title, `style="left:${x}%;top:${y}%;--span:${span}%"`)
   }).join('')
   return `<div class="realmMap">${landscape(key)}${water}${stars}${pins}</div>`
 }

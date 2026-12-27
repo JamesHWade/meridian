@@ -191,6 +191,10 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
     const entries = stages.map(({ name, tier }) => ({ name: '<port>', stage: name, tier }))
     const map = realmMap(key, [...entries, ...entries])
     assert.equal(map.match(/data-act="realm-site"/g).length, stages.length)
+    const widths = [...map.matchAll(/--span:([\d.]+)%/g)].map((m) => Number(m[1]))
+    assert.equal(widths.length, realm.sites.length)
+    const depths = realm.sites.map(([, y]) => y)
+    assert.ok(widths[depths.indexOf(Math.min(...depths))] < widths[depths.indexOf(Math.max(...depths))])
     assert.ok(map.includes('&lt;port&gt;') && !map.includes('<port>'))
     assert.ok(realmMap(key, []).includes(realm.art + '.webp'))
     entries.forEach((site, n) => {

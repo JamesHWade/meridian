@@ -1116,7 +1116,7 @@
 }
 .realmMarker {
   position: absolute;
-  width: 15%;
+  width: var(--span);
   min-width: 44px;
   min-height: 44px;
   aspect-ratio: 1;
@@ -1125,7 +1125,18 @@
   border: none;
   background: transparent;
 }
-.realmMarker img { width: 100%; filter: drop-shadow(0 3px 3px #15262999); }
+.realmMarker::before {
+  content: '';
+  position: absolute;
+  left: 7%;
+  bottom: 0;
+  width: 104%;
+  height: 25%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #0b1c12aa 45%, #0b1c1266 72%, transparent);
+  mix-blend-mode: multiply;
+}
+.realmMarker img { width: 100%; filter: saturate(.95) drop-shadow(1px 2px 1px #15262966); }
 .realmMarker b, .realmBadge b {
   position: absolute;
   right: 0;

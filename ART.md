@@ -309,7 +309,7 @@ The built-in OpenAI image generator made two original daylight maps and one tran
 | ![Unvisited Shore](public/art/realms/shore.webp) | ![Camp](public/art/realms/camp.webp) | ![Consulate](public/art/realms/consulate.webp) | ![Embassy](public/art/realms/embassy.webp) | ![Honored Envoy](public/art/realms/envoy.webp) |
 | ![Watchport](public/art/realms/lighthouse.webp) | ![Port Seal](public/art/realms/seal.webp) | | | |
 
-The striped lighthouse marks a Watchport on the map. Its card still shows its embassy tier. The gold anchor in red wax marks a ratified treaty on the Sea Chart. Coordinates in `world.json` use percentages from the upper left for sites, with each sprite anchored 77% down its height. Water rectangles use fractions for left, top, width and height. Sun flecks use fractional points. The five numbered sites link to the first five cards. Additional cards retain their stage art. The maps stay still with reduced motion enabled.
+The striped lighthouse marks a Watchport on the map. Its card still shows its embassy tier. The gold anchor in red wax marks a ratified treaty on the Sea Chart. Coordinates in `world.json` use percentages from the upper left for sites, with each sprite anchored 77% down its height. The estate bases cover the round paving stones where the paths meet the lawns. As with the Wonders, the figures grow toward the foreground and cast a short shadow to the lower right. The inset scale keeps each marker at least 44 pixels wide for touch. Water rectangles use fractions for left, top, width and height. Sun flecks use fractional points. The five numbered sites link to the first five cards. Additional cards retain their stage art. The maps stay still with reduced motion enabled.
 
 ### Painting prompts
 
