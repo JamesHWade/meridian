@@ -43,13 +43,15 @@ export function site(game, id) {
   }
 }
 
+export const marketTown = [12, 'Market town']
+
 export function milestones({ style, ship }) {
   return [
     [1, 'First camp'],
     [3, 'Village'],
     [6, 'Village green'],
     [9, vehicles[ship]],
-    [12, 'Market town'],
+    marketTown,
     [18, styles[style].borough],
     [24, styles[style].tower],
     [36, 'Festival of lights'],

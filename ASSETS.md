@@ -21,7 +21,8 @@ Most of the art, and all of the voices, were made with AI.
 | Voices | `public/audio/voices/`, `prologue/voices/`, `trailer/fox/`, `trailer/mostly-grass/voice/` | ElevenLabs, on a paid plan. See [VOICES.md](VOICES.md) |
 | Region, sea and town music | `public/audio/` | Lyria, in the Gemini app. See [MUSIC.md](MUSIC.md) |
 | `overture.mp3`, `anthem.mp3` and the first trailer's score | `public/audio/`, `trailer/stems/` | Written in code and played with the GeneralUser GS sound bank, which is not included |
-| Sound effects | Made as the game runs, and in `trailer/` | Synthesized in code |
+| Study, Port Seal and landfall effects | `public/audio/effects/` | Generated with OpenAI Sound for Meridian. The original page turn, stamp and ship’s bell were trimmed, balanced and encoded locally. |
+| Other sound effects and fallbacks | Made as the game runs, and in `trailer/` | Synthesized in code |
 | Films | `trailer/` | All of the above |
 
 ## Fonts
