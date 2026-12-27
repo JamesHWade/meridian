@@ -1188,3 +1188,8 @@
 .realmSite h3 { margin: 0 0 6px; }
 .realmSite small, .realmSite .courtItem { display: block; }
 .realmSite .row { margin-top: 10px; }
+
+.studyNext { display: flex; align-items: center; gap: 12px; }
+.studyNext strong { color: var(--gold); }
+.studyNext span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row + .realmMap { margin-top: 16px; }

@@ -10,7 +10,7 @@ import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
-import { linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
+import { knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
 import { connectionPanel, connectionRequest } from './connections.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
@@ -82,6 +82,7 @@ const tabs = [
   ['explore', 'compass', 'Explore'],
   ['projects', 'cities', 'Projects'],
   ['tasks', 'tasks', 'Tasks'],
+  ['athenaeum', 'quill', 'Knowledge'],
   ['sessions', 'sessions', 'Sessions'],
   ['chronicle', 'book', 'Chronicle'],
 ]
@@ -2348,21 +2349,11 @@ function athenaeumPage() {
     .map((est, index) => {
       const s = standings[index]
       const estUpkeep = upkeepList.filter((u) => u.estate === est.id)
-      const tasksHtml = s.openTasks.length
-        ? `<ul class="waivedList">${s.openTasks
-            .slice(0, 8)
-            .map(
-              (t) =>
-                `<li><span>${esc(t.title)}${t.due ? ' · due ' + esc(t.due) : ''}</span>${
-                  t.uri
-                    ? `<a class="btn text" href="${esc(t.uri)}">Open note</a>`
-                    : t.taskId
-                      ? button('task', 'Open', 'text', t.taskId)
-                      : ''
-                }</li>`,
-            )
-            .join('')}</ul>`
-        : ''
+      const itemList = (items) => `<ul class="waivedList">${items.map((t) =>
+        `<li><span>${esc(t.title)}${t.due ? ' · due ' + esc(t.due) : ''}</span>${studyAction(t)}</li>`,
+      ).join('')}</ul>`
+      const tasksHtml = s.openTasks.length ? itemList(s.openTasks.slice(0, 8)) +
+        (s.openTasks.length > 8 ? `<details><summary>Show ${s.openTasks.length - 8} more</summary>${itemList(s.openTasks.slice(8))}</details>` : '') : ''
       const upkeepHtml = estUpkeep.length
         ? `<ul class="waivedList">${estUpkeep
             .slice(0, 6)
@@ -2382,6 +2373,7 @@ function athenaeumPage() {
         <div>
           <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
           <span>${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}</span>
+          ${est.source === 'personal' ? row(button('new', i('plus', 15) + 'Add task', 'secondary', est.id)) : ''}
           ${tasksHtml}${upkeepHtml}
         </div>
       </article>`
@@ -2400,14 +2392,15 @@ function athenaeumPage() {
     : ''
   return page(
     'The Athenaeum',
-    realmMap('athenaeum', sites) +
-      advisorBar('hartley', D.pages.athenaeum(estates.length)) +
+    studyDesk(standings, correspondents) +
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
-        button('new-project', i('plus', 16) + 'New personal study', 'gold', 'study'),
+        button('new-project', i('plus', 16) + (estates.length ? 'New personal study' : 'Start a personal study'), 'gold', 'study'),
         button('connections', correspondents?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault', 'secondary', 'vault'),
       ) +
-      (estateCards ? `<div class="realmList">${estateCards}</div>` : empty('No knowledge estates yet. Connect a vault or add a personal study.')) +
+      realmMap('athenaeum', sites) +
+      (estates.length ? advisorBar('hartley', D.pages.athenaeum(estates.length)) : '') +
+      (estateCards ? `<div class="realmList">${estateCards}</div>` : '') +
       inquiryHtml,
     'wide',
     `${count(estates.length, 'estate')} · ${count(upkeepList.length, 'upkeep note')}`,
@@ -2649,14 +2642,14 @@ function results() {
   const result = $('#result')
   if (!result) return
   if (['projects', 'choose'].includes(state.page)) {
-    result.innerHTML = projectCards()
+    result.innerHTML = (state.page === 'projects' ? knowledgeMatch(state.query) : '') + projectCards()
     return
   }
   const list = sorted.filter(matches)
   const term = state.query.trim().toLowerCase()
   const cities =
     state.page === 'tasks' && !state.project && term
-      ? [...projects.values()]
+      ? knowledgeMatch(term) + [...projects.values()]
           .filter((p) => found([p.name, p.group]))
           .sort((a, b) => Number(b.name.toLowerCase() === term) - Number(a.name.toLowerCase() === term))
           .slice(0, 4)
@@ -2903,7 +2896,7 @@ function taskForm(t, id) {
         'required maxlength="320" autofocus placeholder="What needs doing?"',
       ) +
         (manual ? field('Project', `<select required name="project">${options(pid)}</select>`) : '') +
-        (t ? '' : button('cleanup-template', 'Repo cleanup', 'secondary')) +
+        (t || state.stack.at(-1)?.page === 'athenaeum' ? '' : button('cleanup-template', 'Repo cleanup', 'secondary')) +
         (t ? '' : '<details class="extras"><summary>Priority, due date, notes and more</summary>') +
         row(
           field(
@@ -4119,9 +4112,9 @@ dialog.addEventListener('submit', (e) => {
     save()
     renderWorld()
     if (id === 'study') {
-      if (state.stack.at(-1)?.page === 'athenaeum') return back()
       back()
-      return go('athenaeum')
+      if (state.page !== 'athenaeum') go('athenaeum')
+      return go('new', key)
     }
     // The opening lets a new player choose the ground before there is a project.
     if (id !== '' && !slots()[+id]) move(key, +id)
@@ -4183,7 +4176,7 @@ document.addEventListener('keydown', (e) => {
       return
     }
     e.preventDefault()
-    return $('#result :is([data-act="city"],[data-act="settle"],[data-act="task"])')?.click()
+    return $('#result :is([data-act="athenaeum"],[data-act="city"],[data-act="settle"],[data-act="task"])')?.click()
   }
   if (game && !dialog.open && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
