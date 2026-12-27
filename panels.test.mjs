@@ -94,6 +94,6 @@ test('extracted modal panels render expected content, escaping, and audio contro
     taskList: [tasks.get('t1')],
     short: (t) => t.title,
   })
-  assert.equal(turnTitle, 'End turn 1?')
+  assert.equal(turnTitle, 'Today so far')
   assert.ok(turnBody.includes('Build &lt;Observatory&gt;'))
 })

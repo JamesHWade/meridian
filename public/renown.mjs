@@ -339,9 +339,9 @@ export function logDispatch(game, { title, url = '', channel = 'blog', project =
   if (!cleanTitle) return null
   const cleanUrl = /^https?:\/\//i.test(String(url || '').trim()) ? String(url).trim().slice(0, 300) : ''
   const cleanChannel = channels[channel] ? channel : 'blog'
-  const day = G.dayOf(now)
+  const day = G.dayOn(game, now)
   const paidToday = (game.history || []).some(
-    (e) => e.kind === 'dispatch' && G.dayOf(e.time) === day && e.gold > 0,
+    (e) => e.kind === 'dispatch' && G.dayFor(game, e) === day && e.gold > 0,
   )
   const baseGold = paidToday ? 0 : DISPATCH_PAY
   const gatesBonus = !paidToday && decree(game)?.id === 'gates' ? rules.gates : 0

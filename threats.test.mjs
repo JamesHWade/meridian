@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -16,6 +16,8 @@ import { rank } from './public/dispatch.mjs'
 import { button, esc } from './public/dom.mjs'
 
 const NOW = Date.parse('2026-09-15T12:00:00Z')
+// These tests play out around one fixed moment.
+mock.timers.enable({ apis: ['Date'], now: NOW })
 const sec = (daysAgo) => Math.floor((NOW - daysAgo * DAY) / 1000)
 
 function baseCity(more = {}) {
@@ -90,13 +92,13 @@ test('critical CVEs besiege a city, pause tribute in standard mode, and pay a si
 
   // In standard peril mode, besieged alpha sends 0 tribute while beta sends full tribute.
   G.record(r.game, 'complete', 'Done', { project: 'beta', time: NOW, gold: 10 })
-  const tribStd = G.tribute(r.game, lm, NOW, pm)
+  const tribStd = G.tribute(r.game, lm, pm)
   assert.equal(tribStd.cities.find((c) => c.id === 'alpha').gold, 0)
   assert.ok(tribStd.cities.find((c) => c.id === 'beta').gold > 0)
 
   // In cozy peril mode, tribute is untouched even during a siege.
   r.game.peril = 'cozy'
-  const tribCozy = G.tribute(r.game, lm, NOW, pm)
+  const tribCozy = G.tribute(r.game, lm, pm)
   assert.ok(tribCozy.cities.find((c) => c.id === 'alpha').gold > 0)
   r.game.peril = 'standard'
 

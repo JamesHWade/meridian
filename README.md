@@ -1,6 +1,6 @@
 # Meridian
 
-A single-player strategy game for managing a real portfolio of projects. Your projects are cities. Your working session is a turn.
+A single-player strategy game for managing a real portfolio of projects. Your projects are cities. Each day you work is a turn.
 
 ## Play on Windows, Linux or macOS
 
@@ -166,8 +166,9 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 
 - **Mist shows neglect.** Every city has a rhythm: weekly, monthly, quarterly or resting. A commit in the checkout, a merged PR, a closed issue or a finished task counts as a visit. A city stays lit within its rhythm, fades after it and goes under mist at twice its length. Nothing you earned is lost. A misted city sends no tribute, and the bounty for returning grows with time. Projects start monthly. Repositories owned by someone else start at rest unless you committed there in the last 90 days. The lantern in the top bar counts lit cities and opens the projects that need you.
 - **Errands are real chores.** The round badges on the map mark uncommitted changes left for two days, commits unpushed for a day, branches untouched for a month, a missing remote and a branch at least five commits behind. An errand has no checkbox. It pays when a later survey finds the work done. Old branches come five at a time. **Copy brief** hands an errand to a coding agent with the evidence and a finish line. Use **Keep** on individual branches, files or unpushed branches—or **Leave these be** / **Keep remaining & complete**—so items you mean to preserve stay quiet while new ones still appear. When Git proves real items were removed and you keep the rest, the errand clears and pays; leaving items without removing any waives them with no reward. Review or restore kept items under **Left alone** in the city's panel.
-- **Decrees give each turn a theme.** The council offers three of six, chosen from the state of your portfolio. A decree changes what pays best for one turn. You can swap it until your first completion.
-- **Tribute rewards breadth.** End a turn with at least one completion and each lit city sends 2 gold plus its level, up to 12. The caravans come once a day, however many turns you end. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
+- **A turn is one real day.** It runs from 4 a.m. to 4 a.m. by your computer's clock and settles itself the next time Meridian opens. Days without work cost nothing. If GitHub reports work after its day has settled, it still counts for that day and you get any difference.
+- **Decrees give each turn a theme.** The council offers three of six, chosen from the state of your portfolio. A decree lasts one day and counts from the moment you choose it. You can swap it until you finish something.
+- **Tribute rewards breadth.** Finish at least one thing in a day and each lit city sends 2 gold plus its level, up to 12, when the day ends. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
 - **The map follows your attention.** When a project off the map is busy and a city has been quiet for 60 days, **Projects** offers to swap them. The displaced project keeps its progress.
 
 | Errand | Bounty | Clears when |
@@ -310,7 +311,7 @@ Six advisors keep the realm running while you work. Two of them open each turn w
 | Dabney, an otter | Harbormaster | With errands, cargo and the morning dispatch |
 | Ashlar, a badger | Master builder | At **Build wonders**, and behind every building in a square |
 | Wren, a falcon | Courier | On project routes, and back with whatever your agents send |
-| Hartley, a stag | Chronicler | In **Chronicle**, and at the end of a turn, where he will write your note if you ask |
+| Hartley, a stag | Chronicler | In **Chronicle** and under **Today**, where he will write the day's entry if you ask |
 
 They speak up when something happens that is their business, and each then keeps quiet for ten minutes. Ordinary completions pass without comment. Tolliver says hello once a day. Errors and save problems are always plain. **Settings → Chatter** stops them speaking unasked.
 
@@ -359,7 +360,7 @@ The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others.
 3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
 5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
-6. **End the turn** whenever you choose. Review gains by project and optionally record a note, or let Hartley write one. Completing all three planned tasks for the first time in one turn earns a 15-gold bonus. Lit cities send tribute, and the next turn opens with a new choice of decrees. Unfinished eligible tasks carry over and the season changes. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
+6. **Stop whenever you like.** The day settles itself after 4 a.m. Completing all three planned tasks in one day earns a 15-gold bonus, lit cities send tribute and unfinished tasks carry over. The next turn brings a new season and a new choice of decrees. **Today** shows what you have earned so far. Add a note for the Chronicle there, or let Hartley write one. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
 
 Open a region name and choose **Suggest layout** to preview nearby towns for linked projects. Pin favorites, then choose **Apply layout** to save the arrangement and locks. **Consider off-map projects** can suggest replacing an unconnected town with a neighbor. Confirm any departures first. **Projects → Off the map** keeps displaced projects available. **Undo layout** restores the previous sites and locks until you place another town manually.
 

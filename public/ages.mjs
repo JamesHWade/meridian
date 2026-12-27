@@ -1,4 +1,4 @@
-import { record, earned, days, dayOf, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+import { record, earned, days, dayFor, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
 
 // An age asks for attention over time, which no burst of agent work can buy.
 // Everything here is read from the chronicle, so older saves start with credit.
@@ -14,16 +14,16 @@ export const ageName = (n) =>
   n <= names.length ? names[n - 1] : names.at(-1) + ' ' + numeral(n - names.length + 1)
 
 const upkeep = (game) => earned(game).filter((e) => e.origin === 'errand')
-// Turns can be ended at any time, so a day counts once however many it holds.
+// Turns could once end several times a day, so a day counts once.
 const evenings = (game, test) =>
-  new Set(game.history.filter((e) => e.kind === 'turn' && test(e)).map((e) => dayOf(e.time))).size
+  new Set(game.history.filter((e) => e.kind === 'turn' && test(e)).map((e) => dayFor(game, e))).size
 
 export const deeds = [
   {
     id: 'plans',
     icon: 'flag',
     step: 5,
-    rule: (n) => `Finish a full turn plan on ${n} days`,
+    rule: (n) => `Finish a full plan on ${n} days`,
     // Turns from before ages only kept the count in their title.
     count: (game) => evenings(game, (e) => e.full ?? / · 3 of 3 planned/.test(e.title)),
   },
@@ -45,7 +45,7 @@ export const deeds = [
     id: 'radiant',
     icon: 'lantern',
     step: 3,
-    rule: (n) => `End a turn with every waking city lit on ${n} days`,
+    rule: (n) => `Finish ${n} days with every waking city lit`,
     count: (game) => evenings(game, (e) => e.radiant),
   },
   {

@@ -55,20 +55,6 @@ test('a city pays less for its fourth and seventh task of the day, and recovers 
   assert.equal(G.reward(game, { id: 'e', project: 'a', bounty: 40 }, at(0)), 40)
 })
 
-test('caravans travel once a day, however many turns you end', () => {
-  const { game, win } = realm()
-  const lights = lit(['a', 'b'])
-  game.pins = [['a', 'b'], [], []]
-  const now = Date.now()
-  win('a', now)
-  assert.ok(G.tribute(game, lights, now).gold > 0)
-  G.endTurn(game, new Map(), '', lights)
-  win('b', now)
-  const again = G.tribute(game, lights, now)
-  assert.deepEqual([again.worked, again.came, again.gold], [true, true, 0])
-  assert.ok(G.tribute(game, lights, now + DAY).gold > 0)
-})
-
 test('all nine wonders are only the first part of the way', () => {
   const { game, win } = realm()
   game.gold = 1e6

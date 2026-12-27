@@ -30,7 +30,8 @@ import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
-import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, postures, realmLight, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
+import { weekday } from './calendar.mjs'
+import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
@@ -135,8 +136,7 @@ let survey,
   roads = new Map(),
   scouting,
   signalTimer,
-  surveyNote = '',
-  dawn = null
+  surveyNote = ''
 const mistDrawn = new Map()
 const siegeDrawn = new Map()
 const isErrand = (t) => t?.source === 'errand'
@@ -199,25 +199,37 @@ function recalculate() {
     ]),
   )
 }
-function save() {
+function save(yields = false) {
   if (G.settle(game).length) marvels.herald()
   dismissNotice()
   recalculate()
   C.conclude(game, tasks, inventory)
   if (campaign && !game.campaign) recalculate()
-  store()
+  store(yields)
 }
 const saved = () => saving.then(() => !$('#save-error').textContent)
-function store() {
+// Two open windows settle the same day. A save that only does the game's own
+// bookkeeping yields to the other window, unless the player has acted since.
+let stores = 0
+function store(yields = false) {
   const copy = structuredClone(game)
+  const turn = ++stores
   saving = saving
     .then(async () => {
       if (saveBlock) return
       version = (await api('save', { version, game: copy })).version
       $('#save-error').replaceChildren()
     })
-    .catch((err) => {
-      saveBlock = err.message.includes('Another window')
+    .catch(async (err) => {
+      const stale = err.message.includes('Another window')
+      if (stale && yields) {
+        const latest = await api('save').catch(() => null)
+        if (latest?.game && turn === stores && !undoGame) {
+          adopt(latest)
+          return renderWorld()
+        }
+      }
+      saveBlock = stale
       $('#save-error').innerHTML =
         `Unsaved changes. ${esc(err.message)} ${button('export', 'Download copy', 'small')} ${button(saveBlock ? 'reload' : 'retry', saveBlock ? 'Reload' : 'Retry', 'small')}`
     })
@@ -528,10 +540,37 @@ function announceCleared(cleared, landed, prior = null) {
   )
 }
 
+// Pay every day that has ended. It takes a survey to know which lights were on.
+function settleNights() {
+  if (!survey) return []
+  const around = { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture }
+  const nights = G.settleDays(game, (day) => standingOn(game, day, around))
+  // Anything finished elsewhere, blocked or shelved has no reason to carry over.
+  if (nights.length) {
+    const { done } = G.due(game)
+    game.plan = game.plan.filter((id) => done.includes(id) || ['todo', 'doing'].includes(tasks.get(id)?.status))
+  }
+  return nights
+}
+
+function announceNights(nights) {
+  const gold = nights.reduce((sum, n) => sum + n.bonus + n.caravans, 0)
+  const fresh = nights.filter((n) => !n.late)
+  const [only] = fresh.length ? fresh : nights
+  sound.play('turnEnd', { gold })
+  if (!state.sea) sendCaravans(stage, game.region, nights.at(-1).cities.filter((c) => c.gold > 0).map((c) => c.id), game.pins)
+  notify(
+    (fresh.length > 1 ? fresh.length + ' days settled' : (fresh.length ? '' : 'Late news from ') + weekday(only.rec.day) + (fresh.length ? ' settled' : '')) +
+      ' · +' + gold + ' gold',
+    button('chronicle', 'View', 'small'),
+  )
+}
+
 // Turn a survey and signals into errands, defenses, renown and mist.
 function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
     return announce ? [] : { cleared: [], landed: [] }
+  const turned = G.roll(game)
   const { posted, cleared, changed } = applySurvey(
     game,
     survey,
@@ -557,12 +596,15 @@ function reckon(force = false, { announce = true } = {}) {
     if (e.errand === 'quiet' && !mistDrawn.has(e.project)) mistDrawn.set(e.project, 'misted')
     if ((e.errand === 'cve' || e.errand === 'secret') && !siegeDrawn.has(e.project)) siegeDrawn.set(e.project, 'besieged')
   }
-  if (changed || renownEarned.length) save()
-  else recalculate()
+  recalculate()
+  const nights = settleNights()
+  const seen = !!survey && noteStanding(game, light, posture)
+  if (turned || nights.length || seen || changed || renownEarned.length) save(!force)
   renderWorld()
   town?.refresh(tasks, projects)
   if (announce) {
-    if (cleared.length) announceCleared(cleared, landed)
+    if (nights.some((n) => n.bonus + n.caravans)) announceNights(nights)
+    else if (cleared.length) announceCleared(cleared, landed)
     else if (renownEarned.length) {
       const gold = renownEarned.reduce((sum, e) => sum + (e.gold || 0), 0)
       if (!marked && !renownEarned.every((e) => e.treaty)) sound.play('milestone', { gold })
@@ -645,6 +687,9 @@ async function catchUp() {
   await saving
   const latest = await api('save').catch(() => null)
   if (!latest?.game || latest.version <= version || dialog.open) return
+  adopt(latest)
+}
+function adopt(latest) {
   version = latest.version
   game = G.migrate(latest.game, inventory)
   syncAudio()
@@ -831,7 +876,7 @@ function deskPage() {
   const e = envoyOf(state.id) || queue[0]
   state.id = e?.id || ''
   if (!e) {
-    const finished = G.earned(game).filter((x) => G.dayOf(x.time) === G.today()).length
+    const finished = G.earned(game).filter((x) => G.dayFor(game, x) === G.today()).length
     const ready = sorted.some((t) => active(t) && canDispatch(t) && !game.envoys?.[t.id] && handoff(t).lane === 'send')
     return page('Review desk', clearDesk({ out: team().length, finished, ready }), 'desk cleared')
   }
@@ -1351,7 +1396,7 @@ function turnPanel(plan, next) {
     <div class="orders">${rows}
     ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
-    ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Review turn' + i('right', 15), 'victory') : ''}
+    ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · See today' + i('right', 15), 'victory') : ''}
     </div>
   </aside>`
 }
@@ -1406,10 +1451,10 @@ function dock() {
   const income = gold + (survey ? tribute.gold : 0)
   return button(
     'review',
-    medal + 'End turn ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
+    medal + 'Today ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
     'endturn',
     '',
-    income ? 'End turn · collect ' + income + ' gold' : '',
+    income ? 'Today · ' + income + ' gold arrives when the day ends' : '',
   )
 }
 
@@ -1435,7 +1480,7 @@ function offers() {
 
 function councilPage() {
   if (game.chatter !== false && D.stage(game, projectName)) store()
-  page(...P.councilPanel({ game, dawn, survey, offers: offers(), crest, projectName }))
+  page(...P.councilPanel({ game, offers: offers() }))
 }
 
 function drawCities() {
@@ -1998,7 +2043,6 @@ function show() {
     syncAudio()
     return
   }
-  if (key !== 'council') dawn = null
   if (key === 'world') {
     if (location.hash === '#sessions')
       history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
@@ -3710,7 +3754,7 @@ async function handle(a, id) {
       dismissModal()
       return renderWorld()
     case 'proclaim':
-      if (!proclaim(game, id, G.earned(game).length)) return
+      if (!proclaim(game, id, G.winsOf(game, G.slotFor(game)).length)) return
       sound.play('decree')
       update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
@@ -4160,18 +4204,15 @@ dialog.addEventListener('submit', (e) => {
     id = el.dataset.id
   const data = Object.fromEntries(new FormData(el))
   if (el.dataset.form === 'connection') return editConnection(el, data)
-  if (el.dataset.form === 'end') {
-    dawn = G.endTurn(game, tasks, data.note.trim(), survey && light, posture)
-    sound.play('turnEnd', { gold: dawn.gold + dawn.tribute.gold })
-    if (dawn.tribute.gold > 0) {
-      const litIds = dawn.tribute.cities.filter((c) => c.gold > 0).map((c) => c.id)
-      sendCaravans(stage, game.region, litIds, game.pins)
-    }
-    state.folded = window.innerWidth <= 680 || window.innerHeight <= 560
-    if (game.chatter !== false) D.stage(game, projectName)
+  if (el.dataset.form === 'entry') {
+    const { day } = G.book(game)
+    const text = data.note.trim()
+    if (text) game.entry = { day, text }
+    else delete game.entry
     save()
+    dismissModal()
     renderWorld()
-    return go('council', '', true)
+    return notify(text ? 'Saved for tonight’s Chronicle' : 'Entry cleared')
   }
   if (el.dataset.form === 'dispatch') {
     const logged = logDispatch(game, data)
@@ -4418,6 +4459,7 @@ async function start() {
     syncAudio()
     visits = homecoming(game, watch.viewer)
     collect(true)
+    G.roll(game)
     recalculate()
     camera(stage)
     bindWorldToys({

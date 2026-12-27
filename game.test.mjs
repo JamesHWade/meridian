@@ -1,6 +1,10 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import { nightfall } from './fixtures.mjs'
+
+mock.timers.enable({ apis: ['Date'], now: new Date(2026, 5, 15, 12) })
+const tomorrow = () => mock.timers.setTime(Date.now() + 24 * 60 * 60 * 1000)
 
 function setup() {
   const projects = ['tidepool', 'lanternfish', 'moth'].map((id) => ({ id, name: id }))
@@ -40,10 +44,11 @@ test('the three-task plan pays a single bonus, with no gold for reopening', () =
   assert.equal(G.complete(game, task('alpha')), false)
   assert.ok(G.build(game, 0))
   for (const id of ['beta', 'gamma']) G.complete(game, task(id))
-  G.endTurn(game, list(), 'Progress')
+  nightfall(game)
   assert.deepEqual(game.plan, [])
   assert.equal(game.turn, 2)
   assert.equal(game.gold, 45)
+  tomorrow()
   assert.equal(G.build(game, 0), false)
   G.change(game, task('alpha'), { status: 'todo' })
   G.complete(game, task('alpha'))
@@ -62,7 +67,7 @@ test('turns carry only unfinished actionable tasks through a season change', () 
   G.plan(game, task('alpha'))
   G.plan(game, task('beta'))
   G.change(game, task('beta'), { status: 'blocked' })
-  G.endTurn(game, list(), '')
+  nightfall(game)
   assert.deepEqual(game.plan, ['alpha'])
   assert.equal(G.date(game), 'Spring, Year 2')
   assert.equal(game.gold, 25)
@@ -262,10 +267,10 @@ test('fresh unlocks last through the next turn, including personal cross-project
   G.change(game, task('beta'), { dependency: 'alpha' })
   assert.ok(!G.suggest(game, list(), 10).some((t) => t.id === 'beta'))
   G.complete(game, task('alpha'))
-  G.endTurn(game, list())
+  nightfall(game)
   assert.equal(G.suggest(game, list(), 1)[0].id, 'beta')
   assert.equal(G.reason(task('beta'), game), 'Newly unlocked')
-  G.endTurn(game, list())
+  nightfall(game)
   assert.equal(G.reason(task('beta'), game), 'No finish line yet')
 })
 
