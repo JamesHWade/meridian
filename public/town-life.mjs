@@ -8,6 +8,7 @@ import { cat, swan, pigeon, campfire, person } from './townsfolk.mjs'
 import { cast } from './cast.mjs'
 import { PLAZA_SPOTS, propSpot } from './delight.mjs'
 import { errandSlots, streets, streetsKey, benches } from './streets.mjs'
+import { population, companion, household, doorstep, outing, stallOpening } from './town-day.mjs'
 
 const { sin, cos, PI } = Math
 const TAU = PI * 2
@@ -138,8 +139,9 @@ export function resolveMood(env) {
   const pref = env.mood || 'auto'
   if (pref !== 'auto') return pref
   if (env.focusing) return 'golden'
-  if (env.festival) return 'night'
   if (env.upkeepStage === 'misted') return 'dusk'
+  if (env.day) return env.day.hour.mood
+  if (env.festival) return 'night'
   return 'day'
 }
 
@@ -208,6 +210,9 @@ export function createTownLife() {
       { x: hasTrade ? 568 : 720, y: 604, kind: 'quay', action: 'idle', emote: '' },
       { x: hasTrade ? 1100 : 954, y: 604, kind: 'quay', action: 'idle', emote: '' },
     )
+    for (const [x, y] of [[446, 420], [498, 526], [598, 452], [1084, 442], [1186, 523], [1232, 414]]) {
+      goals.push({ x, y, kind: 'stroll', action: 'idle', emote: '' })
+    }
     if (n >= 12) {
       goals.push(
         { x: 1296, y: 560, kind: 'stall', action: 'idle', emote: 'sparkle' },
@@ -251,82 +256,116 @@ export function createTownLife() {
     return goals
   }
 
-  let plan, layout
+  let plan, layout, visit, stage
 
-  function occupy(a, point) {
-    const cell = plan.nearest(point)
+  function occupy(a, point, gather) {
+    const cell = plan.nearest(point, true, gather)
     cell.owner = a
     Object.assign(a, { cell, x: cell.x, y: cell.y, state: 'pause', target: null, next: null, path: [] })
   }
 
+  function retire(a) {
+    if (a.target) a.target.guest = null
+    a.cell.owner = null
+    a.cell = null
+    a.next = null
+    a.target = null
+    a.path = []
+    a.state = 'inside'
+  }
+
+  let attendance
   function ensureAgents(n, time, env, trip, hasTrade, buildingPlot) {
     const key = streetsKey(env, hasTrade)
-    if (key !== layout) {
+    const jump = visit !== env.day?.visit || stage !== eraFor(n)
+    const count = population(env)
+    const fresh = layout !== key || jump
+    if (!fresh && attendance === count) return
+    if (fresh) {
       plan = streets(env, hasTrade)
       layout = key
-      for (const a of agents) {
-        occupy(a, a)
-        a.goal = null
-        a.stateUntil = time + rand() * 1.5
+      visit = env.day?.visit
+      stage = eraFor(n)
+      // A new work site or a moved prop only displaces people standing
+      // in the way. Changing the time or era explicitly sets a new scene.
+      if (jump) agents.length = 0
+      else {
+        if (agents.length > count) agents.length = count
+        for (const a of agents) {
+          if (!a.cell) continue
+          occupy(a, a, false)
+          a.stateUntil = time + rand()
+          a.goal = null
+        }
       }
     }
-
-    const ordinary = n === 0 ? 1 : n < 3 ? 3 : n < 12 ? 7 : Math.min(14, 8 + Math.floor((n - 12) / 4))
-    const desired = env?.scenes?.some((s) => s.kind === 'watch') ? Math.ceil(ordinary / 2) : ordinary
-    if (agents.length === desired) return
+    attendance = count
     const pool = goalPool(env, trip, hasTrade, buildingPlot)
-    while (agents.length < desired) {
-      const idx = agents.length
-      const g = pool[idx % pool.length] || { x: 836, y: 510, kind: 'plaza', action: 'idle', emote: '' }
-      const jitterX = (rand() - 0.5) * 70
-      const jitterY = (rand() - 0.5) * 28
-      const a = {
-        id: idx,
-        speed: 38 + (idx % 4) * 7,
-        facing: idx % 2 ? 1 : -1,
-        variant: idx % 6,
-        stateUntil: time + 0.8 + rand() * 3.5,
-        goal: g.seat ? null : g,
-        carry: idx % 5 === 2,
-        emote: g.emote || '',
-        emoteUntil: g.emote ? time + 2.4 : 0,
+    for (let id = 0; id < Math.max(count, agents.length); id++) {
+      const a = agents[id]
+      if (id >= count) {
+        if (a.cell) a.goHome = true
+        continue
       }
-      occupy(a, { x: g.x + jitterX, y: g.y + jitterY })
-      agents.push(a)
-    }
-    while (agents.length > desired) {
-      const a = agents.pop()
-      if (a.target) a.target.guest = null
-      if (a.next) {
-        plan.release(a.cell, a.next)
-        a.next.owner = null
-      } else a.cell.owner = null
+      if (a?.cell) {
+        a.goHome = false
+        continue
+      }
+      const house = household(id)
+      const home = doorstep(id)
+      const friend = companion(id)
+      const pair = n >= 3 && friend != null
+      const leader = pair && friend < id ? agents[friend] : null
+      const opening = env.day?.hour.mood === 'morning'
+      const start = !fresh || (n >= 3 && opening && house % 3 === 0) ? home
+        : pool[(house + Math.floor(house / pool.length) * 3) % pool.length]
+      const g = leader?.cell || start
+      const spread = start === home ? 0 : 1
+      const walker = {
+        id, home, friend: pair ? friend : null, outing: 0,
+        speed: 40 + (house % 4) * 6,
+        facing: g.x < 836 ? 1 : -1, variant: id % 6,
+        stateUntil: leader?.stateUntil ?? time + (start === home ? 0.18 : 0.6 + rand() * 4.4),
+        goal: start.seat ? null : start,
+        carry: house % 5 === 0,
+        emote: id % 9 === 0 ? start.emote || '' : '',
+        emoteUntil: time + 1.6,
+      }
+      occupy(walker, {
+        x: g.x + (leader ? 22 : (rand() - 0.5) * 144 * spread),
+        y: g.y + (leader ? 0 : (rand() - 0.5) * 68 * spread),
+      }, !leader && start !== home)
+      agents[id] = walker
     }
   }
 
   function rest(a, time, goal) {
     if (a.target) a.target.guest = null
     a.target = null
+    if (goal?.kind === 'home' && a.goHome) return retire(a)
     a.goal = goal
     a.state = 'pause'
     a.stateUntil = time + (goal?.action === 'sit' ? 6.5 : 2.8) + rand() * 3.8
-    if (goal?.emote && rand() < 0.72) {
+    if (goal?.emote && rand() < 0.28) {
       a.emote = goal.emote
       a.emoteUntil = time + 2.6
     }
   }
 
-  function leave(a, next, time) {
-    const target = next.seat || plan.nearest(next)
-    if (!target || target.owner || target.guest) return
+  function leave(a, next, time, together = false) {
+    const target = next.seat || plan.nearest(next, true, !together && next.kind !== 'home')
+    if (!target || target.owner || target.guest) return false
     const path = plan.path(a.cell, target)
-    if (!path.length) return
+    if (!path.length) return false
     target.guest = a
     Object.assign(a, { target, goal: next, path, state: 'walk', emote: '', emoteUntil: 0, waiting: time })
+    return true
   }
 
   function walk(a, dt, time) {
-    let remaining = a.speed * dt
+    const friend = agents[a.friend]
+    const ahead = friend?.target && a.path.length + 2 < friend.path.length
+    let remaining = a.speed * dt * (ahead ? 0.68 : 1)
     while (remaining > 0) {
       if (!a.next) {
         const next = a.path[0]
@@ -366,30 +405,53 @@ export function createTownLife() {
     ensureAgents(env.n ?? 12, time, env, trip, hasTrade, buildingPlot)
     let pool
     for (const a of agents) {
-      if (a.state === 'walk') walk(a, dt, time)
-      else if (time >= a.stateUntil) {
-        pool ||= goalPool(env, trip, hasTrade, buildingPlot)
-        a.stateUntil = time + 0.5
-        leave(a, pool[Math.floor(rand() * pool.length)], time)
+      if (!a.cell) continue
+      if (a.state === 'walk') {
+        walk(a, dt, time)
+        continue
+      }
+      if (a.goHome) {
+        if (Math.hypot(a.x - a.home.x, a.y - a.home.y) < 48) retire(a)
+        else if (time >= (a.retry || 0)) {
+          a.retry = time + 0.6
+          if (!leave(a, a.home, time)) {
+            // The other gate may be closer if the crowd has filled the lane.
+            const local = { ...a.home, x: a.x < 836 ? 458 : 1214 }
+            if (Math.hypot(a.x - local.x, a.y - local.y) < 54) retire(a)
+            else leave(a, local, time)
+          }
+        }
+        continue
+      }
+      const friend = agents[a.friend]
+      if (time < a.stateUntil || (friend && (a.id > friend.id || friend.state !== 'pause' || time < friend.stateUntil))) continue
+      pool ||= goalPool(env, trip, hasTrade, buildingPlot)
+      a.stateUntil = time + 0.5
+      const next = env.n < 3 ? pool[Math.floor(rand() * pool.length)] : outing(a, pool, env, trip)
+      a.outing++
+      if (!leave(a, next, time) || !friend) continue
+      // Book the neighboring place before the pair sets off. If one side
+      // is blocked, wait together and try a different stop.
+      if (!leave(friend, { ...next, x: a.target.x + 22, y: a.target.y }, time, true)) {
+        rest(a, time, null)
+        a.path = []
       }
     }
-    // Pairwise gentle chat between two nearby pausing strollers.
-    for (let i = 0; i < agents.length; i++) {
-      const a = agents[i]
-      if (a.state !== 'pause' || a.goal?.action === 'sit') continue
-      for (let j = i + 1; j < agents.length; j++) {
-        const b = agents[j]
-        if (b.state !== 'pause' || b.goal?.action === 'sit') continue
-        const d = Math.hypot(a.x - b.x, a.y - b.y)
-        if (d > 14 && d < 66) {
-          a.facing = b.x >= a.x ? 1 : -1
-          b.facing = a.x >= b.x ? 1 : -1
-          if (a.emoteUntil < time && b.emoteUntil < time) {
-            a.emote = 'chat'
-            a.emoteUntil = time + 2.4
-          }
-          break
+    // Pausing neighbors can chat. Only check adjacent paving stones,
+    // and give each conversation time to end before the next starts.
+    for (const a of agents) {
+      if (a.state !== 'pause' || a.goal?.seat || time < (a.chatUntil || 0)) continue
+      for (const link of a.cell.links) {
+        const b = link.owner
+        if (!b || b.state !== 'pause' || b.goal?.seat || time < (b.chatUntil || 0)) continue
+        a.facing = b.x >= a.x ? 1 : -1
+        b.facing = -a.facing
+        a.chatUntil = b.chatUntil = time + 9 + rand() * 7
+        if (rand() < 0.25) {
+          a.emote = 'chat'
+          a.emoteUntil = time + 1.7
         }
+        break
       }
     }
   }
@@ -464,14 +526,18 @@ export function createTownLife() {
     }
     // Grounded shopkeepers & artisans anchor the square.
     const quiet = env?.scenes?.some((s) => s.kind === 'watch')
-    if (!quiet && n >= 3) push({ waveId: 'west', x: 399, y: 543, facing: -1, action: 'sell', variant: 3, time, umbrella: false })
-    if (!quiet && n >= 12) {
-      push({ waveId: 'east', x: 1268, y: 545, facing: 1, action: 'sell', variant: 1, time: time + 0.73, umbrella: false })
+    const morning = env.day?.hour.mood === 'morning'
+    const west = stallOpening(env, 'left'), east = stallOpening(env, 'right')
+    if (!quiet && n >= 3 && (morning || west)) push({ waveId: 'west', x: 399, y: 543, facing: -1,
+      action: west < 1 ? 'hammer' : 'sell', variant: 3, time, umbrella: false })
+    if (!quiet && n >= 12 && (morning || east)) {
+      push({ waveId: 'east', x: 1268, y: 545, facing: 1, action: east < 1 ? 'hammer' : 'sell', variant: 1, time: time + 0.73, umbrella: false })
       push({ waveId: 'dock', x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
     }
     for (const a of agents) {
-      let action = a.next ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk')
-        : a.state === 'pause' ? a.goal?.action || 'idle' : 'idle'
+      if (!a.cell) continue
+      let action = a.state === 'pause' ? a.goal?.action || 'idle' : 'idle'
+      if (a.next) action = a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk'
       let facing = a.facing
       let emote = a.emoteUntil > time ? a.emote : ''
       let emoteAlpha = a.emoteUntil > time ? Math.min(1, (a.emoteUntil - time) * 0.9) : 0
@@ -485,7 +551,7 @@ export function createTownLife() {
       } else if (shipNear && a.y > 570 && Math.abs(a.x - trip.x) < 300 && action === 'idle') {
         facing = trip.x >= a.x ? 1 : -1
         action = 'wave'
-      } else if (night && action === 'walk' && a.id % 3 === 0) {
+      } else if (night && (action === 'walk' || action === 'idle') && a.id % 3 === 0) {
         action = 'lantern'
       }
       if (speak && action === 'idle' && Math.hypot(a.x - speak.x, a.y - speak.y) < 250) {
@@ -493,13 +559,17 @@ export function createTownLife() {
       }
       push({
         waveId: a.id,
-        x: a.x,
-        y: a.y,
+        walking: !!a.next,
+        friend: a.friend,
+        destination: a.goal?.kind,
+        x: a.x + (a.goal?.seat ? 0 : sin(a.id * 14) * 3),
+        y: a.y + (a.goal?.seat ? 0 : sin(a.id * 8) * 2),
         facing,
         action,
         variant: a.variant,
         time: time + a.id * 0.37,
-        umbrella: rain && ['walk', 'idle', 'lantern', 'sit'].includes(action),
+        umbrella: rain && !(a.state === 'pause' && a.goal?.seat?.shelter) &&
+          ['walk', 'idle', 'lantern', 'sit'].includes(action),
         emote,
         emoteAlpha,
       })
@@ -1546,49 +1616,62 @@ export function drawReleasedLanterns(ctx, life, time) {
 
 // Lighting grade + seasonal/souvenir weather particles across the whole square.
 export function drawAtmosphere(ctx, width, height, env, time, mood, weather) {
-  // Lighting tint.
-  ctx.save()
-  if (mood === 'night') {
-    const g = ctx.createLinearGradient(0, 0, 0, height)
-    g.addColorStop(0, 'rgba(11, 20, 56, 0.62)')
-    g.addColorStop(0.65, 'rgba(20, 26, 68, 0.42)')
-    g.addColorStop(1, 'rgba(9, 24, 52, 0.56)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, width, height)
-    // Twinkling stars in upper sky & subtle reflections in bay.
-    for (let k = 0; k < 28; k++) {
-      const sx = ((k * 313 + 97) % (width - 80)) + 40
-      const sy = 14 + ((k * 71) % 108)
-      const twinkle = 0.35 + 0.65 * ((sin(time * 2.1 + k * 1.9) + 1) / 2)
-      ctx.globalAlpha = twinkle * 0.85
-      oval(ctx, sx, sy, 1.8, 1.8, '#fff7cf')
-      // Mirror a soft glint in the bay water.
-      ctx.globalAlpha = twinkle * 0.25
-      oval(ctx, sx, 720 + ((k * 43) % 180), 2.8, 1.2, '#e3f7ff')
-    }
-    // Warm pools around the edge shopfronts when night falls.
-    if (env.n >= 12) {
-      glowPool(ctx, 118, 430, 125, 'rgba(255, 198, 96, 0.72)', 0.34)
-      glowPool(ctx, 1554, 430, 125, 'rgba(255, 198, 96, 0.72)', 0.34)
-    }
-  } else if (mood === 'dusk') {
-    ctx.fillStyle = 'rgba(26, 38, 66, 0.26)'
-    ctx.fillRect(0, 0, width, height)
-  } else if (mood === 'golden') {
-    const g = ctx.createLinearGradient(0, 0, width, height)
-    g.addColorStop(0, 'rgba(255, 196, 88, 0.24)')
-    g.addColorStop(0.55, 'rgba(255, 148, 64, 0.12)')
-    g.addColorStop(1, 'rgba(62, 34, 78, 0.14)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, width, height)
-  } else if (mood === 'morning') {
-    const g = ctx.createLinearGradient(0, 0, width, height * 0.7)
-    g.addColorStop(0, 'rgba(255, 224, 186, 0.18)')
-    g.addColorStop(1, 'rgba(182, 232, 255, 0.08)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, width, height)
+  // Crossfade the sky wash as the square moves from one hour to the next.
+  // A selected lighting mood and the mist or focus overrides stay steady.
+  const blend = env.day && (!env.mood || env.mood === 'auto') && !env.focusing && env.upkeepStage !== 'misted'
+    ? Math.min(1, env.day.phase / 4) : 1
+  if (blend < 1) {
+    const previous = { morning: 'night', day: 'morning', dusk: 'day', night: 'dusk' }
+    tint(previous[mood], 1 - blend)
   }
-  ctx.restore()
+  tint(mood, blend)
+
+  function tint(light, amount) {
+    if (light === 'day' || amount === 0) return
+    ctx.save()
+    ctx.globalAlpha = amount
+    if (light === 'night') {
+      const g = ctx.createLinearGradient(0, 0, 0, height)
+      g.addColorStop(0, 'rgba(11, 20, 56, 0.62)')
+      g.addColorStop(0.65, 'rgba(20, 26, 68, 0.42)')
+      g.addColorStop(1, 'rgba(9, 24, 52, 0.56)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, width, height)
+      // Twinkling stars in upper sky & subtle reflections in bay.
+      for (let k = 0; k < 28; k++) {
+        const sx = ((k * 313 + 97) % (width - 80)) + 40
+        const sy = 14 + ((k * 71) % 108)
+        const twinkle = 0.35 + 0.65 * ((sin(time * 2.1 + k * 1.9) + 1) / 2)
+        ctx.globalAlpha = amount * twinkle * 0.85
+        oval(ctx, sx, sy, 1.8, 1.8, '#fff7cf')
+        // Mirror a soft glint in the bay water.
+        ctx.globalAlpha = amount * twinkle * 0.25
+        oval(ctx, sx, 720 + ((k * 43) % 180), 2.8, 1.2, '#e3f7ff')
+      }
+      // Warm pools around the edge shopfronts when night falls.
+      if (env.n >= 12 && !env.scenes?.some((s) => s.kind === 'watch')) {
+        glowPool(ctx, 118, 430, 125, 'rgba(255, 198, 96, 0.72)', amount * 0.34)
+        glowPool(ctx, 1554, 430, 125, 'rgba(255, 198, 96, 0.72)', amount * 0.34)
+      }
+    } else if (light === 'dusk') {
+      ctx.fillStyle = 'rgba(26, 38, 66, 0.26)'
+      ctx.fillRect(0, 0, width, height)
+    } else if (light === 'golden') {
+      const g = ctx.createLinearGradient(0, 0, width, height)
+      g.addColorStop(0, 'rgba(255, 196, 88, 0.24)')
+      g.addColorStop(0.55, 'rgba(255, 148, 64, 0.12)')
+      g.addColorStop(1, 'rgba(62, 34, 78, 0.14)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, width, height)
+    } else if (light === 'morning') {
+      const g = ctx.createLinearGradient(0, 0, width, height * 0.7)
+      g.addColorStop(0, 'rgba(255, 224, 186, 0.18)')
+      g.addColorStop(1, 'rgba(182, 232, 255, 0.08)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, width, height)
+    }
+    ctx.restore()
+  }
 
   // Defense posture atmosphere: rising watchfire embers under siege/raid, or storm wisps when strained.
   const pState = env.posture?.state

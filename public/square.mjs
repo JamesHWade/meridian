@@ -3,6 +3,7 @@ import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { workParty } from './town-work.mjs'
 import { marketSites } from './streets.mjs'
+import { stallOpening } from './town-day.mjs'
 import { contact as shadow, foot, terrace, drawSkyline } from './town-sites.mjs'
 import { sceneryFor } from './world.mjs'
 import {
@@ -226,7 +227,8 @@ function build(ctx, images, plot, progress, time) {
   ctx.restore()
 }
 
-function marketDrawables(time, n, place, life, color) {
+function marketDrawables(time, n, place, life, env) {
+  const color = env.profile?.color
   const items = []
   if (n < 3) {
     // Frontier camp has modest supply crates rather than permanent market stalls.
@@ -266,9 +268,22 @@ function marketDrawables(time, n, place, life, color) {
       draw(ctx, images, hits) {
         const [sheet, tile, size, flip] = spec(!!images.props)
         const bounce = side && life ? sin(life.stallBounceAt(side, time) * PI) * 8 : 0
-        shadow(ctx, x, y, size)
-        sprite(ctx, images, sheet, tile, x, y - bounce, size, size, flip)
-        if (side) hits.push({ kind: 'stall', side, x, y: y - size * 0.45, r: size * 0.44 })
+        const open = side ? stallOpening(env, side) : 1
+        const span = size * (0.56 + open * 0.44)
+        shadow(ctx, x, y, span)
+        if (open < 1) {
+          ctx.save()
+          ctx.globalAlpha = 1 - open
+          sprite(ctx, images, 'cargo', 2, x, y - bounce, size * 0.56)
+          ctx.restore()
+        }
+        if (open > 0) {
+          ctx.save()
+          ctx.globalAlpha = open
+          sprite(ctx, images, sheet, tile, x, y - bounce, size, size, flip)
+          ctx.restore()
+        }
+        if (side) hits.push({ kind: 'stall', side, x, y: y - span * 0.45, r: span * 0.44 })
       },
     })
   }
@@ -644,7 +659,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     })
   }
 
-  for (const item of marketDrawables(time, n, place, life, activeEnv.profile?.color)) {
+  for (const item of marketDrawables(time, n, place, life, activeEnv)) {
     push(item.z, item.kind, () => item.draw(ctx, images, hits))
   }
 
@@ -664,7 +679,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   }
   for (const resident of [...crowd, ...people]) {
     push(resident.y, 'person', () => {
-      if (resident.work?.kind === 'watch') lanternLight(ctx, resident)
+      if (resident.action === 'lantern') lanternLight(ctx, resident)
       // Bystanders turn to watch nearby work, leaving passersby on course.
       const nearby = resident.action === 'idle' && !resident.work &&
         people.find((p) => Math.hypot(p.x - resident.x, p.y - resident.y) < 125)
