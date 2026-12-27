@@ -2,6 +2,7 @@ import { collectMarket, marketFrame, pulley, voyageLength } from './quay.mjs'
 import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { workParty } from './town-work.mjs'
+import { marketSites } from './streets.mjs'
 import { contact as shadow, foot, terrace, drawSkyline } from './town-sites.mjs'
 import { sceneryFor } from './world.mjs'
 import {
@@ -255,20 +256,10 @@ function marketDrawables(time, n, place, life, color) {
         ? ['props', 1, 154, true]
         : ['cargo', 1, 154, false]
   // Villages open with a single wooden fruit cart; Market Towns (12+) open both stalls.
-  const entries =
-    n < 12
-      ? [
-          { x: 342, y: 558, spec: () => ['cargo', 0, 134, false], side: 'left' },
-          { x: 1087, y: 591, spec: () => ['cargo', 2, 76, false], side: '' },
-        ]
-      : [
-          { x: 316, y: 556, spec: left, side: 'left' },
-          { x: 1355, y: 556, spec: right, side: 'right' },
-          { x: 1087, y: 591, spec: () => ['cargo', 2, 83, false], side: '' },
-          { x: 602, y: 583, spec: () => ['cargo', 2, 57, false], side: '' },
-        ]
-  for (const entry of entries) {
-    const { x, y, spec, side } = entry
+  for (const entry of marketSites(n)) {
+    const { x, y, size: span, side = '' } = entry
+    const spec = !side ? () => ['cargo', 2, span, false]
+      : n < 12 ? () => ['cargo', 0, span, false] : side === 'left' ? left : right
     items.push({
       z: y,
       kind: side ? 'stall' : 'crate',
