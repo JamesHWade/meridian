@@ -92,6 +92,39 @@ export function edits(task, fields) {
 export const SCHEMA_VERSION = 1
 export const FOCUS_PRESETS = [15, 25, 45]
 export const focusMinutes = (game) => (FOCUS_PRESETS.includes(game?.focusMin) ? game.focusMin : 25)
+const VALID_STANCES = new Set(['sovereign', 'allied', 'foreign'])
+
+function tidyStances(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const clean = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof key !== 'string' || typeof value !== 'string') continue
+    const target = key.trim().toLowerCase()
+    const stance = value.trim().toLowerCase()
+    if (target && VALID_STANCES.has(stance)) clean[target] = stance
+  }
+  return clean
+}
+
+function tidyLeagues(raw) {
+  if (!Array.isArray(raw)) return []
+  const leagues = []
+  const seen = new Set()
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const name = typeof entry.name === 'string' ? entry.name.trim() : ''
+    const rawId = typeof entry.id === 'string' && entry.id.trim() ? entry.id : name
+    const id = rawId.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+    if (!id || !name || seen.has(id)) continue
+    const members = Array.isArray(entry.members)
+      ? [...new Set(entry.members.filter((m) => typeof m === 'string' && m.trim()).map((m) => m.trim()))]
+      : []
+    if (!members.length) continue
+    seen.add(id)
+    leagues.push({ id, name, members })
+  }
+  return leagues
+}
 
 export function initial(inventory) {
   const ids = inventory.projects.map((p) => p.id)
@@ -108,6 +141,8 @@ export function initial(inventory) {
     history: [],
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
+    stances: {},
+    leagues: [],
     sound: false,
     ambience: true,
     music: true,
@@ -143,6 +178,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     const row = Array.isArray(game.pins?.[r]) ? game.pins[r] : fallbackPins[r]
     return Array.from({ length: 6 }, (_, s) => (typeof row[s] === 'string' && row[s] ? row[s] : null))
   })
+  game.stances = tidyStances(game.stances)
+  game.leagues = tidyLeagues(game.leagues)
   game.sound = !!game.sound
   game.ambience = game.ambience !== false
   game.music = game.music !== false

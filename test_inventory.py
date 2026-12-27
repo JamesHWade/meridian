@@ -483,3 +483,114 @@ def test_scan_counts_open_tickets_in_any_words_and_reports_the_rest(
         {"id": "local:brook/loop/05", "title": "Copy", "dropped": True},
         {"id": "local:brook/loop/06", "title": "Done"},
     ]
+
+
+def test_portfolio_parses_and_validates_relationship_and_notes_keys(
+    tmp_path: Path,
+) -> None:
+    stored = {
+        "groups": ["work"],
+        "names": {"my-api": "My API"},
+        "stances": {
+            "Org/Shared-App": "ALLIED",
+            "upstream/lib": "foreign",
+            "mine": "sovereign",
+            "bad-stance": "enemy",
+            "": "allied",
+            "non-str": 123,
+        },
+        "links": [
+            {"from": "core-lib", "to": "web-app"},
+            {"from": "core-lib", "to": "web-app", "kind": "dependency"},
+            {"from": "athenaeum:strategy", "to": "web-app", "kind": "charter"},
+            {"from": "same", "to": "same"},
+            {"from": "core-lib", "to": "web-app", "kind": "unknown"},
+            "not-a-dict",
+        ],
+        "leagues": [
+            {"id": "Verse Suite", "name": "Verse Suite", "members": ["core-lib", "web-app", "core-lib", ""]},
+            {"id": "verse-suite", "name": "Duplicate", "members": ["other"]},
+            {"name": "Empty Members", "members": []},
+            {"name": "   ", "members": ["a"]},
+        ],
+        "watchports": [
+            {"repo": "Owner/Pkg.git", "name": "Pkg", "usedBy": ["web-app", "web-app", ""]},
+            {"repo": "owner/pkg", "usedBy": ["ignored-dupe"]},
+            {"repo": "not-a-repo"},
+            {"repo": "too/many/parts"},
+        ],
+        "notes": {
+            "vaults": [
+                {
+                    "id": "Obsidian",
+                    "path": "~/Documents/Notes",
+                    "estates": [
+                        {"id": "Strategy", "name": "Strategy", "folder": "Strategy/Plans"},
+                        {"name": "Traversal", "folder": "../secret"},
+                        {"name": "Absolute", "folder": "/etc"},
+                        {"id": "strategy", "name": "Dup", "folder": "Dup"},
+                    ],
+                    "inbox": "Inbox",
+                    "ignore": [".obsidian", ".trash", "../bad", ".obsidian"],
+                },
+                {"id": "obsidian", "path": "~/Duplicate"},
+                {"path": ""},
+            ]
+        },
+    }
+    (tmp_path / "portfolio.json").write_text(json.dumps(stored), encoding="utf-8")
+
+    parsed = portfolio(tmp_path)
+
+    assert parsed["groups"] == ("work",)
+    assert parsed["names"] == {"my-api": "My API"}
+    assert parsed["stances"] == {
+        "org/shared-app": "allied",
+        "upstream/lib": "foreign",
+        "mine": "sovereign",
+    }
+    assert parsed["links"] == (
+        {"from": "core-lib", "to": "web-app", "kind": "dependency"},
+        {"from": "athenaeum:strategy", "to": "web-app", "kind": "charter"},
+    )
+    assert parsed["leagues"] == (
+        {"id": "verse-suite", "name": "Verse Suite", "members": ("core-lib", "web-app")},
+    )
+    assert parsed["watchports"] == (
+        {"repo": "owner/pkg", "name": "Pkg", "usedBy": ("web-app",)},
+    )
+    assert parsed["notes"] == {
+        "vaults": (
+            {
+                "id": "obsidian",
+                "path": "~/Documents/Notes",
+                "estates": (
+                    {"id": "strategy", "name": "Strategy", "folder": "Strategy/Plans"},
+                ),
+                "inbox": "Inbox",
+                "ignore": (".obsidian", ".trash"),
+            },
+        )
+    }
+
+    # scan() accepts **portfolio(data) and keeps local note vault paths out of the client payload.
+    _git_project(tmp_path, "web-app")
+    result = scan(tmp_path, **parsed)
+    assert result["portfolio"] == {
+        "stances": {
+            "org/shared-app": "allied",
+            "upstream/lib": "foreign",
+            "mine": "sovereign",
+        },
+        "links": [
+            {"from": "core-lib", "to": "web-app", "kind": "dependency"},
+            {"from": "athenaeum:strategy", "to": "web-app", "kind": "charter"},
+        ],
+        "leagues": [
+            {"id": "verse-suite", "name": "Verse Suite", "members": ["core-lib", "web-app"]},
+        ],
+        "watchports": [
+            {"repo": "owner/pkg", "name": "Pkg", "usedBy": ["web-app"]},
+        ],
+    }
+    assert "notes" not in result["portfolio"]

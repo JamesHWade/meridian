@@ -161,7 +161,7 @@ async function api(path, body) {
 }
 function recalculate() {
   ;({ tasks, projects, campaign } = G.catalog(inventory, game))
-  light = lights(game, survey, projects, watch.viewer)
+  light = lights(game, survey, projects, watch.viewer, Date.now(), inventory?.portfolio)
   posture = postures(game, light)
   const scores = new Map([...tasks].map(([id, t]) => [id, G.urgency(t, game)]))
   sorted = [...tasks.values()].sort(
@@ -501,7 +501,7 @@ function announceCleared(cleared, landed, prior = null) {
 function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
     return announce ? [] : { cleared: [], landed: [] }
-  const { posted, cleared, changed } = applySurvey(game, survey, projects, watch.viewer, Date.now(), signals)
+  const { posted, cleared, changed } = applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
   const renownEarned = applyRenown(game, projects, survey, signals)
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -693,7 +693,7 @@ async function hail() {
 
 // The tie between a T3 session and the task it was given.
 function handoffFor(task) {
-  const options = (t) => ({ guest: !!light.get(t.project)?.guest, kept: keptOf(game, t.id), signals })
+  const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals })
   const jobOf = (t, mode, briefs) => {
     const { lane, why } = handoff(t)
     // Conflict markers and a half-done merge exist only in the surveyed checkout.
@@ -775,7 +775,7 @@ function deskPage() {
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
     reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
-    check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer, Date.now(), signals) : null),
+    check: () => (isErrand(e.task) ? errandCheck(game, e.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio) : null),
     resurvey: isErrand(e.task)
       ? (manual) => verifying.get(e.project) ||
           refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
@@ -2172,9 +2172,10 @@ function upkeep(p) {
   const city = survey?.cities[p.id]
   const pos = posture.get(p.id)
   if (!survey) return surveyNote ? `<p class="subtle">${esc(surveyNote)}</p>` : ''
-  const standing = `<div class="standing ${l.stage} ${pos?.state && pos.state !== 'calm' ? pos.state : ''}"><div><strong>${R.mood(l)}${pos?.label ? ' · ' + esc(pos.label) : ''}</strong>${
-    l.guest && l.stage === 'resting' ? '<span class="subtle">Someone else’s repository</span>' : ''
-  }</div>${R.spark(city?.weeks)}${R.rhythmPicker(p.id, l, option)}</div>`
+  const stanceNote = !l.owned
+    ? `<span class="subtle">${l.stance === 'allied' ? 'Allied repository' : 'Foreign repository'}</span>`
+    : ''
+  const standing = `<div class="standing ${l.stage} ${pos?.state && pos.state !== 'calm' ? pos.state : ''}"><div><strong>${R.mood(l)}${pos?.label ? ' · ' + esc(pos.label) : ''}</strong>${stanceNote}</div>${R.spark(city?.weeks)}${R.stancePicker(p.id, l, option)}${R.rhythmPicker(p.id, l, option)}</div>`
   if (city?.error) return standing + `<p class="subtle">${esc(city.error)}. Its errands are on hold.</p>`
   const list = sorted.filter((t) => isErrand(t) && t.project === p.id)
   const kept = waivedList(game, p.id)
@@ -2351,7 +2352,7 @@ function errandPage(t) {
   const done = t.status === 'done'
   const planned = game.plan.includes(t.id)
   const kept = keptOf(game, t.id)
-  const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals) : null
+  const check = !done ? errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio) : null
   const { items, extra } = evidenceItems(t.kind, survey?.cities[t.project], Date.now(), kept, signals?.cities?.[t.project])
   const parts = G.payout(game, t)
   const ideas = sorted
@@ -2670,7 +2671,7 @@ async function inspect(t) {
   const { cleared, landed } = reckon(true, { announce: false })
   if (dialog.open) state.page === 'task' ? (cleared.some((e) => e.task === t.receipt) ? back() : show()) : show()
   if (cleared.length) return announceCleared(cleared, landed)
-  const check = errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals)
+  const check = errandCheck(game, t.id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
   notify(
     surveyNote ||
       survey?.cities[t.project]?.error ||
@@ -2695,7 +2696,7 @@ async function verifyErrand(id) {
     announceCleared(cleared, landed)
   } else {
     if (dialog.open) show()
-    const check = errandCheck(game, id, survey, projects, watch.viewer, Date.now(), signals)
+    const check = errandCheck(game, id, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
     notify(
       surveyNote ||
         survey?.cities[t.project]?.error ||
@@ -2712,7 +2713,7 @@ function keepErrand(id, keys = null) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const { cleared, waived, kept, changed } = keepItems(game, id, keys, survey, projects, watch.viewer, Date.now(), signals)
+  const { cleared, waived, kept, changed } = keepItems(game, id, keys, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -2965,7 +2966,7 @@ async function handle(a, id) {
       const key = cut < 0 ? '' : id.slice(cut + 1)
       const prior = structuredClone(game)
       if (!unwaive(game, eid, key)) return
-      applySurvey(game, survey, projects, watch.viewer)
+      applySurvey(game, survey, projects, watch.viewer, Date.now(), signals, inventory?.portfolio)
       save()
       renderWorld()
       show()
@@ -3269,10 +3270,10 @@ async function handle(a, id) {
     case 'copy-plan': {
       const content =
         a === 'copy'
-          ? brief(t, projects, tasks, survey, { guest: !!light.get(t.project)?.guest, kept: keptOf(game, t.id), signals })
+          ? brief(t, projects, tasks, survey, { stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals })
           : a === 'copy-roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
-            : turnBrief(game, projects, tasks, survey, (id) => !!light.get(id)?.guest, signals)
+            : turnBrief(game, projects, tasks, survey, (id) => light.get(id)?.stance || 'sovereign', signals)
       const name = { copy: 'Task brief', 'copy-roadmap': 'Roadmap brief', 'copy-plan': 'Turn brief' }[a]
       try {
         await navigator.clipboard.writeText(content)
@@ -3380,6 +3381,14 @@ dialog.addEventListener('change', (e) => {
     reckon(true)
     save()
     show()
+  } else if (el.dataset.stance) {
+    if (['sovereign', 'allied', 'foreign'].includes(el.value)) {
+      ;(game.stances ||= {})[el.dataset.stance.toLowerCase()] = el.value
+      recalculate()
+      reckon(true)
+      save()
+      show()
+    }
   } else if (el.tagName === 'SELECT' && !el.form) {
     state[el.name] = el.value
     results()

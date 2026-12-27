@@ -234,3 +234,19 @@ test('turn guidance deduplicates mixed project checks and skips blocked stacks',
   for (const phrase of ['Agent policy', 'Repository checks', 'jarl check', 'ty check', 'packageManager'])
     assert.equal(text.split(phrase).length, 2, phrase)
 })
+
+test('brief and turnBrief branch on diplomatic stance while keeping non-sovereign delivery safe', () => {
+  const { projects, tasks, prerequisite } = catalog()
+  projects.get(prerequisite.project).repo = 'me/inkwell'
+  const sovereign = brief(prerequisite, projects, tasks, null, { stance: 'sovereign' })
+  assert.match(sovereign, /open one draft pull request/)
+
+  const foreign = brief(prerequisite, projects, tasks, null, { stance: 'foreign' })
+  assert.match(foreign, /do not push or open a pull request/)
+
+  const allied = brief(prerequisite, projects, tasks, null, { stance: 'allied' })
+  assert.match(allied, /do not push or open a pull request/)
+
+  const turn = turnBrief({ plan: [prerequisite.id] }, projects, tasks, null, () => 'foreign')
+  assert.match(turn, /do not push or open a pull request/)
+})

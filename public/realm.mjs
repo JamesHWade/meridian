@@ -2,7 +2,7 @@ import { icon as i, coin } from './icons.mjs'
 import { site } from './cities.mjs'
 import { count, kinds } from './errands.mjs'
 import { decree } from './decrees.mjs'
-import { rhythms } from './upkeep.mjs'
+import { rhythms, stanceLabels } from './upkeep.mjs'
 import { DEEDS_NEEDED } from './ages.mjs'
 import { byline, whoIs } from './cast.mjs'
 
@@ -131,6 +131,13 @@ export function errandCard(t, planned, gold, button, esc) {
 export function rhythmPicker(id, light, option) {
   return `<label class="rhythm">Rhythm <select name="rhythm" data-rhythm="${id}">${Object.entries(rhythms)
     .map(([key, r]) => option(key, key === 'resting' ? 'Let it rest' : r.name, light.rhythm))
+    .join('')}</select></label>`
+}
+
+export function stancePicker(id, light, option) {
+  if (!light || light.owned) return ''
+  return `<label class="rhythm stancePicker">Stance <select name="stance" data-stance="${id}">${['allied', 'foreign']
+    .map((key) => option(key, stanceLabels[key], light.stance === 'allied' ? 'allied' : 'foreign'))
     .join('')}</select></label>`
 }
 

@@ -91,13 +91,18 @@ _DESCRIPTION_PACKAGE_RE = re.compile(
     r"^\s*Package\s*:\s*\S+", re.MULTILINE
 )
 _MAX_STACK_MARKER_BYTES = 64 * 1024
+_STANCES = frozenset({"sovereign", "allied", "foreign"})
+_LINK_KINDS = frozenset({"dependency", "service", "charter"})
+_REPO_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
 
 def portfolio(data: Path) -> dict[str, Any]:
     """What the player has told us about their own projects, from the save folder.
 
     ``groups`` are folders of projects inside the root.  ``names`` are what to call
-    a project, by folder, where its folder name won't do.  Both are optional.
+    a project, by folder, where its folder name won't do.  Optional relationship
+    keys (``stances``, ``links``, ``leagues``, ``watchports``, ``notes``) are
+    validated and included when present.
     """
     try:
         stored = json.loads((Path(data) / PORTFOLIO).read_text(encoding="utf-8"))
@@ -106,7 +111,7 @@ def portfolio(data: Path) -> dict[str, Any]:
     if not isinstance(stored, dict):
         return {}
     groups, names = stored.get("groups"), stored.get("names")
-    return {
+    result: dict[str, Any] = {
         "groups": tuple(g for g in groups if _is_group(g))
         if isinstance(groups, list)
         else (),
@@ -118,6 +123,22 @@ def portfolio(data: Path) -> dict[str, Any]:
         if isinstance(names, dict)
         else {},
     }
+    stances = _parse_stances(stored.get("stances"))
+    if stances:
+        result["stances"] = stances
+    links = _parse_links(stored.get("links"))
+    if links:
+        result["links"] = links
+    leagues = _parse_leagues(stored.get("leagues"))
+    if leagues:
+        result["leagues"] = leagues
+    watchports = _parse_watchports(stored.get("watchports"))
+    if watchports:
+        result["watchports"] = watchports
+    notes = _parse_notes(stored.get("notes"))
+    if notes:
+        result["notes"] = notes
+    return result
 
 
 def _is_group(name: Any) -> bool:
@@ -129,9 +150,219 @@ def _is_group(name: Any) -> bool:
     )
 
 
+def _clean_slug(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    slug = re.sub(r"[^a-z0-9._-]+", "-", value.strip().lower()).strip("-")
+    return slug
+
+
+def _safe_rel_folder(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    raw = value.strip()
+    if not raw or raw.startswith(("/", "\\")) or "\x00" in raw or "\\" in raw:
+        return ""
+    parts = [part for part in raw.split("/") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        return ""
+    return "/".join(parts)
+
+
+def _dedupe_strings(values: Any) -> tuple[str, ...]:
+    if not isinstance(values, (list, tuple)):
+        return ()
+    seen: list[str] = []
+    for item in values:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()
+        if text and text not in seen:
+            seen.append(text)
+    return tuple(seen)
+
+
+def _parse_stances(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    result: dict[str, str] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            continue
+        target = key.strip().lower()
+        stance = value.strip().lower()
+        if target and stance in _STANCES:
+            result[target] = stance
+    return result
+
+
+def _parse_links(raw: Any) -> tuple[dict[str, str], ...]:
+    if not isinstance(raw, list):
+        return ()
+    links: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            continue
+        src = entry.get("from")
+        dst = entry.get("to")
+        kind = entry.get("kind", "dependency")
+        if not (isinstance(src, str) and isinstance(dst, str) and isinstance(kind, str)):
+            continue
+        src_clean = src.strip()
+        dst_clean = dst.strip()
+        kind_clean = kind.strip().lower() or "dependency"
+        if not src_clean or not dst_clean or src_clean == dst_clean:
+            continue
+        if kind_clean not in _LINK_KINDS:
+            continue
+        key = (src_clean, dst_clean, kind_clean)
+        if key in seen:
+            continue
+        seen.add(key)
+        links.append({"from": src_clean, "to": dst_clean, "kind": kind_clean})
+    return tuple(links)
+
+
+def _parse_leagues(raw: Any) -> tuple[dict[str, Any], ...]:
+    if not isinstance(raw, list):
+        return ()
+    leagues: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        name_clean = name.strip()
+        league_id = _clean_slug(entry.get("id") or name_clean)
+        members = _dedupe_strings(entry.get("members"))
+        if not league_id or not members or league_id in seen:
+            continue
+        seen.add(league_id)
+        leagues.append({"id": league_id, "name": name_clean, "members": members})
+    return tuple(leagues)
+
+
+def _parse_watchports(raw: Any) -> tuple[dict[str, Any], ...]:
+    if not isinstance(raw, list):
+        return ()
+    ports: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            continue
+        repo_raw = entry.get("repo")
+        if not isinstance(repo_raw, str):
+            continue
+        repo = _normalise_repo(repo_raw)
+        if not repo or not _REPO_SLUG_RE.fullmatch(repo) or repo in seen:
+            continue
+        seen.add(repo)
+        port: dict[str, Any] = {"repo": repo}
+        name = entry.get("name")
+        if isinstance(name, str) and name.strip():
+            port["name"] = name.strip()
+        used_by = _dedupe_strings(entry.get("usedBy"))
+        if used_by:
+            port["usedBy"] = used_by
+        ports.append(port)
+    return tuple(ports)
+
+
+def _parse_notes(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        return {}
+    raw_vaults = raw.get("vaults")
+    if not isinstance(raw_vaults, list):
+        return {}
+    vaults: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in raw_vaults:
+        if not isinstance(entry, Mapping):
+            continue
+        path = entry.get("path")
+        if not isinstance(path, str) or not path.strip() or "\x00" in path:
+            continue
+        vault_id = _clean_slug(entry.get("id") or Path(path.strip()).name)
+        if not vault_id or vault_id in seen:
+            continue
+        seen.add(vault_id)
+        vault: dict[str, Any] = {"id": vault_id, "path": path.strip()}
+        raw_estates = entry.get("estates")
+        if isinstance(raw_estates, list):
+            estates: list[dict[str, str]] = []
+            seen_estates: set[str] = set()
+            for item in raw_estates:
+                if not isinstance(item, Mapping):
+                    continue
+                name = item.get("name")
+                folder = _safe_rel_folder(item.get("folder"))
+                if not isinstance(name, str) or not name.strip() or not folder:
+                    continue
+                estate_id = _clean_slug(item.get("id") or name)
+                if not estate_id or estate_id in seen_estates:
+                    continue
+                seen_estates.add(estate_id)
+                estates.append(
+                    {"id": estate_id, "name": name.strip(), "folder": folder}
+                )
+            if estates:
+                vault["estates"] = tuple(estates)
+        inbox = _safe_rel_folder(entry.get("inbox"))
+        if inbox:
+            vault["inbox"] = inbox
+        ignore = tuple(
+            part
+            for part in _dedupe_strings(entry.get("ignore"))
+            if part not in (".", "..") and not any(c in part for c in "/\\\x00")
+        )
+        if ignore:
+            vault["ignore"] = ignore
+        vaults.append(vault)
+    return {"vaults": tuple(vaults)} if vaults else {}
+
+
+def _public_portfolio(
+    stances: Mapping[str, str] | None = None,
+    links: Iterable[Mapping[str, str]] = (),
+    leagues: Iterable[Mapping[str, Any]] = (),
+    watchports: Iterable[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Client-safe relationship configuration (never includes local vault paths)."""
+    return {
+        "stances": dict(stances or {}),
+        "links": [dict(item) for item in links],
+        "leagues": [
+            {
+                "id": item["id"],
+                "name": item["name"],
+                "members": list(item.get("members", ())),
+            }
+            for item in leagues
+        ],
+        "watchports": [
+            {
+                "repo": item["repo"],
+                **({"name": item["name"]} if "name" in item else {}),
+                **({"usedBy": list(item["usedBy"])} if "usedBy" in item else {}),
+            }
+            for item in watchports
+        ],
+    }
+
+
 def scan(
-    root: Path, groups: tuple[str, ...] = (), names: Mapping[str, str] | None = None
-) -> dict[str, list[dict[str, Any]]]:
+    root: Path,
+    groups: tuple[str, ...] = (),
+    names: Mapping[str, str] | None = None,
+    stances: Mapping[str, str] | None = None,
+    links: Iterable[Mapping[str, str]] = (),
+    leagues: Iterable[Mapping[str, Any]] = (),
+    watchports: Iterable[Mapping[str, Any]] = (),
+    notes: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Discover local Git projects and active Markdown tickets below ``root``.
 
     Only directories directly below ``root`` and directly below its ``groups``
@@ -140,13 +371,15 @@ def scan(
     outside the requested tree.
     """
 
+    del notes  # Vault scanning runs server-side in a dedicated reader.
+    public_portfolio = _public_portfolio(stances, links, leagues, watchports)
     base = Path(root).expanduser()
     try:
         base = base.resolve(strict=True)
     except (OSError, RuntimeError):
-        return {"projects": [], "tasks": []}
+        return {"projects": [], "tasks": [], "portfolio": public_portfolio}
     if not base.is_dir():
-        return {"projects": [], "tasks": []}
+        return {"projects": [], "tasks": [], "portfolio": public_portfolio}
 
     candidates = _project_candidates(base, groups)
     projects = _select_projects(candidates, base, names or {})
@@ -181,6 +414,7 @@ def scan(
         "efforts": _efforts(ticket_catalog, specs),
         "closed": _closed(ticket_catalog),
         "sources": sources,
+        "portfolio": public_portfolio,
     }
 
 

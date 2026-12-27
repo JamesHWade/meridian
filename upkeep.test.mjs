@@ -10,10 +10,12 @@ import {
   keptOf,
   lights,
   realmLight,
+  stanceOf,
   unwaive,
   waive,
   waivedList,
 } from './public/upkeep.mjs'
+import { stancePicker } from './public/realm.mjs'
 import { DAY, evidence, evidenceItems, kinds } from './public/errands.mjs'
 import { counsel, decree, proclaim } from './public/decrees.mjs'
 
@@ -523,4 +525,69 @@ test('5-at-a-time batch cleared with remaining kept never returns on the next tu
   assert.equal(settled.cleared[0].title, 'Cleared 5 old branches')
   G.endTurn(r.game, r.tasks(), '', r.lights())
   assert.deepEqual(r.look(NOW + 2000).posted, [])
+})
+
+test('diplomatic stances infer sovereign, allied, and foreign and honor portfolio and save overrides', () => {
+  const projects = new Map([
+    ['bramble', { id: 'bramble', repo: 'tidyverse/bramble' }],
+    ['thistle', { id: 'thistle', repo: 'tidyverse/thistle' }],
+    ['mine', { id: 'mine', repo: 'player/mine' }],
+    ['lighthouse', { id: 'lighthouse', repo: 'upstream/lighthouse', watchport: true }],
+    ['idea', { id: 'idea', founded: NOW - 3 * DAY }],
+  ])
+  const survey = {
+    cities: {
+      bramble: tidy({ mine: 0 }),
+      thistle: tidy({ mine: sec(12) }),
+      mine: tidy({ mine: 0 }),
+    },
+  }
+
+  const inferred = lights({ history: [] }, survey, projects, 'Player', NOW)
+  assert.deepEqual(
+    [...inferred].map(([id, l]) => [id, l.stance, l.owned, l.guest, l.rhythm]),
+    [
+      ['bramble', 'foreign', false, true, 'resting'],
+      ['thistle', 'allied', false, true, 'monthly'],
+      ['mine', 'sovereign', true, false, 'monthly'],
+      ['lighthouse', 'foreign', false, true, 'resting'],
+      ['idea', 'sovereign', true, false, 'monthly'],
+    ],
+  )
+
+  const portfolio = {
+    stances: {
+      'tidyverse/bramble': 'allied',
+      thistle: 'foreign',
+    },
+  }
+  const fromPortfolio = lights({ history: [], stances: {} }, survey, projects, 'Player', NOW, portfolio)
+  assert.equal(fromPortfolio.get('bramble').stance, 'allied')
+  assert.equal(fromPortfolio.get('bramble').rhythm, 'monthly')
+  assert.equal(fromPortfolio.get('thistle').stance, 'foreign')
+  assert.equal(fromPortfolio.get('thistle').rhythm, 'resting')
+
+  const fromSave = lights(
+    { history: [], stances: { bramble: 'foreign', thistle: 'allied' } },
+    survey,
+    projects,
+    'Player',
+    NOW,
+    portfolio,
+  )
+  assert.equal(fromSave.get('bramble').stance, 'foreign')
+  assert.equal(fromSave.get('thistle').stance, 'allied')
+  assert.equal(
+    stanceOf(projects.get('bramble'), survey.cities.bramble, 'player', { stances: { bramble: 'allied' } }, portfolio, NOW)
+      .stance,
+    'allied',
+  )
+
+  const option = (v, label, cur) => `<option value="${v}"${v === cur ? ' selected' : ''}>${label}</option>`
+  assert.equal(stancePicker('mine', inferred.get('mine'), option), '')
+  const alliedHtml = stancePicker('thistle', inferred.get('thistle'), option)
+  assert.match(alliedHtml, /data-stance="thistle"/)
+  assert.match(alliedHtml, /value="allied" selected/)
+  const foreignHtml = stancePicker('bramble', inferred.get('bramble'), option)
+  assert.match(foreignHtml, /value="foreign" selected/)
 })
