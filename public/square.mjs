@@ -1,6 +1,7 @@
 import { collectMarket, marketFrame, pulley, voyageLength } from './quay.mjs'
 import { person, emoteBubble } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
+import { workParty } from './town-work.mjs'
 import { contact as shadow, foot, terrace, drawSkyline } from './town-sites.mjs'
 import { sceneryFor } from './world.mjs'
 import {
@@ -14,6 +15,7 @@ import {
   drawPlotLife,
   drawReleasedLanterns,
   drawWaterEffects,
+  lanternLight,
   resolveMood,
   resolveWeather,
 } from './town-life.mjs'
@@ -128,6 +130,34 @@ function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
   ctx.restore()
 }
 
+function timber(ctx) {
+  return (a, b, c, d, r = 4) => {
+    line(ctx, a, b, c, d, '#4b291b', r + 2)
+    line(ctx, a, b - 1, c, d - 1, '#b77938', r)
+    line(ctx, a, b - 2, c, d - 2, '#e1b270', 1.4)
+  }
+}
+
+// Reuse the masons' timbers. People stand on the staging or either side of
+// the supplies, so the platform paints just before the worker on the deck.
+function station(ctx, images, { work, x, y }, hits) {
+  shadow(ctx, x, y, 68)
+  if (work.kind === 'build') {
+    const beam = timber(ctx)
+    for (const side of [-1, 1]) {
+      beam(x + side * 28, y, x + side * 28, y - 36)
+      beam(x + side * 28, y, x - side * 28, y - 34, 2.4)
+    }
+    beam(x - 36, y - 34, x + 36, y - 34, 5)
+    for (const side of [-1, 1]) beam(x + side * 28, y - 34, x + side * 28, y - 57, 3)
+    beam(x - 32, y - 56, x + 32, y - 56, 3)
+    sprite(ctx, images, 'cargo', 2, x, y, 44)
+  } else {
+    sprite(ctx, images, 'cargo', 2, x, y, 76)
+  }
+  hits.push({ kind: 'work', work, x, y: y - 18, r: 30 })
+}
+
 // The roof stays above the masons' platform. Reveal courses of the building
 // upwards from its foundation, without changing the shape of the finished art.
 function build(ctx, images, plot, progress, time) {
@@ -149,11 +179,7 @@ function build(ctx, images, plot, progress, time) {
   const deck = y - Math.max(0.12, amount * 0.81) * h
   ctx.save()
   ctx.globalAlpha = 1 - fade((progress - 0.86) / 0.14)
-  const beam = (a, b, c, d, r = 4) => {
-    line(ctx, a, b, c, d, '#4b291b', r + 2)
-    line(ctx, a, b - 1, c, d - 1, '#b77938', r)
-    line(ctx, a, b - 2, c, d - 2, '#e1b270', 1.4)
-  }
+  const beam = timber(ctx)
   for (let j = -1; j <= 1; j++) beam(x + j * reach, y - 1, x + j * reach, deck - 17)
   for (let v = deck; v < y; v += step) {
     for (let k = -1; k < 1; k++) {
@@ -389,9 +415,9 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
   const cheering = life?.isCheering(time)
   const speak = life?.speakAt(time)
   const shipNear = freight && trip.t > 5.5 && trip.t < 15.5
-  const out = list.map((p) => {
+  const out = list.map((p, waveId) => {
     let { action, facing } = p
-    if (life?.isWaving(p.variant, time)) {
+    if (life?.isWaving(waveId, time)) {
       action = 'wave'
     } else if (cheering && action === 'walk' && p.x > 420 && p.x < 1250) {
       action = 'cheer'
@@ -404,7 +430,7 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
     if (speak && action === 'idle' && Math.hypot(p.x - speak.x, p.y - speak.y) < 260) {
       facing = speak.x >= p.x ? 1 : -1
     }
-    return { ...p, action, facing }
+    return { ...p, waveId, action, facing }
   })
   // Add seated residents when Promenade Benches are commissioned!
   if (env?.profile?.props?.includes('benches')) {
@@ -608,11 +634,13 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
 
   // Terrace structures appear from Village (n >= 3). Open land & Camp use clearing/camp props.
   const shownPlots = n >= 3 ? land : []
+  const quiet = activeEnv.scenes?.some((s) => s.kind === 'watch')
   for (const b of shownPlots) {
     const amt = (b.at === plot?.at ? progress : 1) * b.raised
     push(b.y, 'plot', () => {
       build(ctx, images, b, amt, time)
-      if (amt >= 1) drawPlotLife(ctx, b, place, n, time, mood)
+      // On the quiet watch the workshops go dark, but the beacon stays lit.
+      if (amt >= 1 && (!quiet || b.sheet === 'spires')) drawPlotLife(ctx, b, place, n, time, mood)
       const height = b.size * (b.sheet === 'spires' ? 0.98 : 0.9) * Math.min(1, amt * 1.14)
       hits.push({ kind: 'plot', plot: b, x: b.x, y: b.y - height / 2, w: b.size * 0.4, h: height / 2 })
     })
@@ -638,11 +666,24 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   const crowd = life?.getCrowd
     ? life.getCrowd(activeEnv, time, trip, hasTrade, mood, weather, plot && progress < 1 ? plot : null)
     : liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
-  for (const resident of crowd) {
+  const { people, stations } = workParty(activeEnv.scenes || [], shownPlots, terrace(place).pad, time, activeEnv.profile)
+  for (const site of stations) {
+    const z = site.y - (site.work.kind === 'build' ? 35 : 0)
+    push(z, 'work', () => station(ctx, images, site, hits))
+  }
+  for (const resident of [...crowd, ...people]) {
     push(resident.y, 'person', () => {
-      person(ctx, resident)
+      if (resident.work?.kind === 'watch') lanternLight(ctx, resident)
+      // Bystanders turn to watch nearby work, leaving passersby on course.
+      const nearby = resident.action === 'idle' && !resident.work &&
+        people.find((p) => Math.hypot(p.x - resident.x, p.y - resident.y) < 125)
+      if (nearby) {
+        person(ctx, { ...resident, facing: nearby.x > resident.x ? 1 : -1,
+          action: nearby.work.kind === 'parade' ? 'wave' : 'idle' })
+      } else person(ctx, resident)
       hits.push({
         kind: 'person',
+        work: resident.work,
         person: resident,
         x: resident.x,
         y: resident.y - resident.height * 0.5,

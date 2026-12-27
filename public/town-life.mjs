@@ -120,6 +120,19 @@ function glowPool(ctx, x, y, r, color, alpha = 0.45) {
   ctx.restore()
 }
 
+// Light falls just ahead of the keeper. The flame and its reflection
+// share a clock, even when the player pauses on a particular step.
+export function lanternLight(ctx, keeper) {
+  const x = keeper.x + keeper.facing * 10
+  const flicker = 0.9 + sin(keeper.time * 5.2) * 0.1
+  ctx.save()
+  ctx.translate(x, keeper.y)
+  ctx.scale(1, 0.34)
+  glowPool(ctx, 0, 0, 48, '#ffd36a', 0.78 * flicker)
+  ctx.restore()
+  glowPool(ctx, x, keeper.y - 19, 30, '#ffaf36', 0.62 * flicker)
+}
+
 export function resolveMood(env) {
   const pref = env.mood || 'auto'
   if (pref !== 'auto') return pref
@@ -142,7 +155,7 @@ export function createTownLife() {
   const lanterns = [] // { x, y, born, color, drift }
   const petals = [] // { x, y, vx, vy, born, color }
   const fish = [] // { x, y, born, dir }
-  const waves = new Map() // variant -> until time
+  const waves = new Map() // individual resident -> until time
   const pigeons = [
     { x: 742, y: 506, homeX: 742, homeY: 506, facing: 1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0, coolUntil: 0 },
     { x: 786, y: 526, homeX: 786, homeY: 526, facing: -1, flying: false, lift: 0, vx: 0, vy: 0, timer: 0, coolUntil: 0 },
@@ -246,7 +259,8 @@ export function createTownLife() {
   }
 
   function ensureAgents(n, time, env, trip, hasTrade, buildingPlot) {
-    const desired = n === 0 ? 1 : n < 3 ? 3 : n < 12 ? 7 : Math.min(14, 8 + Math.floor((n - 12) / 4))
+    const ordinary = n === 0 ? 1 : n < 3 ? 3 : n < 12 ? 7 : Math.min(14, 8 + Math.floor((n - 12) / 4))
+    const desired = env?.scenes?.some((s) => s.kind === 'watch') ? Math.ceil(ordinary / 2) : ordinary
     const pool = goalPool(env || { n, profile: { props: [] } }, trip, hasTrade, buildingPlot)
     while (agents.length < desired) {
       const idx = agents.length
@@ -419,22 +433,23 @@ export function createTownLife() {
     const push = (entry) => {
       list.push({
         ...entry,
+        action: (waves.get(entry.waveId) || 0) > time ? 'wave' : entry.action,
         height: entry.height || 38 + (entry.y - 340) * 0.084 + (entry.variant % 3) * 1.35,
       })
     }
     // Grounded shopkeepers & artisans anchor the square.
-    if (n >= 3) push({ x: 399, y: 543, facing: -1, action: 'sell', variant: 3, time, umbrella: false })
-    if (n >= 12) {
-      push({ x: 1268, y: 545, facing: 1, action: 'sell', variant: 1, time: time + 0.73, umbrella: false })
-      push({ x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
+    const quiet = env?.scenes?.some((s) => s.kind === 'watch')
+    if (!quiet && n >= 3) push({ waveId: 'west', x: 399, y: 543, facing: -1, action: 'sell', variant: 3, time, umbrella: false })
+    if (!quiet && n >= 12) {
+      push({ waveId: 'east', x: 1268, y: 545, facing: 1, action: 'sell', variant: 1, time: time + 0.73, umbrella: false })
+      push({ waveId: 'dock', x: 1130, y: 603, facing: -1, action: 'hammer', variant: 0, time, umbrella: false })
     }
     for (const a of agents) {
       let action = a.state === 'walk' ? (a.carry && a.goal?.kind === 'stall' ? 'carry' : 'walk') : a.goal?.action || 'idle'
       let facing = a.facing
       let emote = a.emoteUntil > time ? a.emote : ''
       let emoteAlpha = a.emoteUntil > time ? Math.min(1, (a.emoteUntil - time) * 0.9) : 0
-      if ((waves.get(a.variant) || 0) > time) {
-        action = 'wave'
+      if ((waves.get(a.id) || 0) > time) {
         emote = 'heart'
         emoteAlpha = 0.9
       } else if (cheering && action !== 'sit' && a.x > 360 && a.x < 1300) {
@@ -451,6 +466,7 @@ export function createTownLife() {
         facing = speak.x >= a.x ? 1 : -1
       }
       push({
+        waveId: a.id,
         x: a.x,
         y: a.y,
         facing,
@@ -483,7 +499,7 @@ export function createTownLife() {
     isFountainSplashing: (time) => Math.max(0, (fountainUntil - time) / 1.6),
     isSundialChiming: (time) => Math.max(0, (sundialUntil - time) / 1.8),
     isCheering: (time) => cheerUntil > time,
-    isWaving: (variant, time) => (waves.get(variant) || 0) > time,
+    isWaving: (id, time) => (waves.get(id) || 0) > time,
     stallBounceAt: (side, time) => Math.max(0, (stallBounce[side] - time) / 0.55),
     speakAt: (time) => (speakFocus && speakFocus.until > time ? speakFocus : null),
     petCat(time) {
@@ -535,8 +551,8 @@ export function createTownLife() {
     bounceStall(side, time) {
       stallBounce[side] = time + 0.55
     },
-    wavePerson(variant, x, y, time) {
-      waves.set(variant, time + 2.6)
+    wavePerson(id, x, y, time) {
+      waves.set(id, time + 2.6)
       speakFocus = { x, y, until: time + 3.2 }
     },
     celebrate(time) {

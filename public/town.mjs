@@ -251,6 +251,7 @@ export function visitTown({
   standing = () => null,
   gossip = () => [],
   errands = () => [],
+  work = () => [],
   envoys = () => [],
   openTasks = () => [],
   onComplete = null,
@@ -265,6 +266,7 @@ export function visitTown({
 }) {
   const name = esc(projectName(id))
   let model = townModel(game, tasks, projects, id, supplyLines)
+  let scenes = work()
   const local = (key, content, title, cls = '', extra = '') =>
     `<button type="button" data-town="${key}" class="${cls}" title="${esc(title)}" aria-label="${esc(title)}" ${extra}>${content}</button>`
   const head = `
@@ -385,6 +387,7 @@ export function visitTown({
       weather: profile.weather,
       profile,
       errands: eraPreview === null ? errands() : [],
+      scenes: eraPreview === null ? scenes : [],
       envoys: eraPreview === null ? envoys() : [],
       pennants: eraPreview === null ? cityPennants() : [],
       openTasks: openTasks(),
@@ -475,6 +478,7 @@ export function visitTown({
     const haze = $('.townMist')
     haze.hidden = !['misted', 'fading'].includes(stage())
     haze.classList.toggle('fading', stage() === 'fading')
+    haze.classList.toggle('watch', scenes.some((s) => s.kind === 'watch'))
     const siegeEl = $('.townSiege')
     const pos = posture()
     if (siegeEl) {
@@ -516,27 +520,58 @@ export function visitTown({
     drawer.replaceChildren()
   }
 
+  function workRows() {
+    const remaining = errands().filter((e) => !scenes.some((s) => s.act === 'task' && s.id === e.id))
+    const crews = scenes.map((s) =>
+      `<div class="boardRow"><button type="button" class="boardTitle" data-work="${s.kind}">
+        <strong>${esc(s.label)}</strong><small>${esc(s.detail)}${s.href ? ' ↗' : ''}</small>
+      </button></div>`).join('')
+    const other = remaining.map((e) => `<div class="boardRow">
+      <button type="button" class="boardTitle" data-nav="task" data-id="${esc(e.id)}">
+        <strong>${esc(e.title)}</strong><small>${esc(e.hint)}</small>
+      </button></div>`).join('')
+    return (crews ? `<h4>At work in town</h4><div class="drawerList">${crews}</div>` : '') +
+      (other ? `<h4>Harbor errands</h4><div class="drawerList">${other}</div>` : '')
+  }
+
+  // Session reports may change between surveys, including while paused.
+  function refreshWork() {
+    const next = work()
+    if (JSON.stringify(next) === JSON.stringify(scenes)) return
+    scenes = next
+    $('.townMist').classList.toggle('watch', scenes.some((s) => s.kind === 'watch'))
+    canvas.title = ''
+    const rows = drawer.querySelector('.liveWork')
+    if (rows) {
+      const focused = rows.contains(document.activeElement) && document.activeElement.dataset
+      rows.innerHTML = workRows()
+      if (focused) {
+        const nextButton = [...rows.querySelectorAll('button')].find(({ dataset }) =>
+          focused.work ? dataset.work === focused.work : dataset.id === focused.id)
+        ;(nextButton || control('closeDrawer')).focus()
+      }
+    }
+    draw()
+  }
+
+  function visitWork(scene) {
+    // Never follow the previous session or PR after a change of shift.
+    if (!scene || !work().some((s) => s.kind === scene.kind && s.id === scene.id &&
+        s.thread === scene.thread && s.href === scene.href)) return refreshWork()
+    if (scene.href) window.open(scene.href, '_blank', 'noopener,noreferrer')
+    else onNavigate?.(scene.act, scene.id)
+  }
+
   function renderDrawer() {
     if (!openDrawer) return closeDrawer()
     manifest.hidden = true
     const profile = cityProfile(game, id)
     if (openDrawer === 'board') {
       const list = openTasks().slice(0, 6)
-      const errs = errands()
       drawer.innerHTML = `
         <div class="drawerHead">${icon('board', 18)}<strong>Town notice board</strong>${local('closeDrawer', icon('cross', 18), 'Close board')}</div>
         <p class="drawerSub">Work directly from ${name}. Finishing a task here raises the city live.</p>
-        ${
-          errs.length
-            ? `<h4>Harbor errands</h4><div class="drawerList">${errs
-                .map(
-                  (e) => `<div class="boardRow">
-                  <button type="button" class="boardTitle" data-nav="task" data-id="${esc(e.id)}"><strong>${esc(e.title)}</strong><small>${esc(e.hint)}</small></button>
-                </div>`,
-                )
-                .join('')}</div>`
-            : ''
-        }
+        <div class="liveWork">${workRows()}</div>
         <h4>Ready work</h4>
         <div class="drawerList">${
           list.length
@@ -937,6 +972,7 @@ export function visitTown({
       }
       return
     }
+    if (hit?.work) return visitWork(hit.work)
     if (hit?.kind === 'ship' || hit?.kind === 'freight') {
       sound?.play('townShip')
       if (hit.kind === 'ship') ping(hit.trip.x, hit.trip.y - 54, 42)
@@ -1072,7 +1108,7 @@ export function visitTown({
     }
     if (hit?.kind === 'person') {
       const { person } = hit
-      life.wavePerson(person.variant, person.x, person.y, time)
+      life.wavePerson(person.waveId, person.x, person.y, time)
       sound?.play('townTap', { variant: person.variant })
       ping(person.x, person.y - person.height * 0.72, 22)
       const rumors = gossip()
@@ -1127,6 +1163,8 @@ export function visitTown({
       const hit = hitTest(sx, sy)
       const nextHover = hit && !['water', 'sky'].includes(hit.kind) ? hit : null
       const changed = hoveredHit?.kind !== nextHover?.kind || hoveredHit?.x !== nextHover?.x || hoveredHit?.y !== nextHover?.y
+      const title = hit?.work ? hit.work.label + ' · ' + hit.work.detail : hit?.kind === 'wonder' ? hit.label : ''
+      if (canvas.title !== title) canvas.title = title
       hoveredHit = nextHover
       canvas.style.cursor = nextHover ? 'pointer' : ''
       if (paused && changed) draw()
@@ -1137,6 +1175,7 @@ export function visitTown({
     'pointerleave',
     () => {
       if (hoveredHit) {
+        canvas.title = ''
         hoveredHit = null
         if (paused) draw()
       }
@@ -1263,6 +1302,8 @@ export function visitTown({
         }
         return
       }
+      const workBtn = e.target.closest('[data-work]')
+      if (workBtn) return visitWork(scenes.find((s) => s.kind === workBtn.dataset.work))
       const navBtn = e.target.closest('[data-nav]')
       if (navBtn && onNavigate) return onNavigate(navBtn.dataset.nav, navBtn.dataset.id)
       const compBtn = e.target.closest('[data-board-complete]')
@@ -1428,7 +1469,9 @@ export function visitTown({
   )
   motion.addEventListener('change', () => play(!motion.matches), { signal })
   timerInterval = setInterval(() => {
-    if (sanctuary && !signal.aborted) renderSanctuaryBar()
+    if (signal.aborted || document.hidden) return
+    refreshWork()
+    if (sanctuary) renderSanctuaryBar()
   }, 1000)
   labels()
   if (!paused && model.n >= 3) buildSequence(false)
@@ -1491,6 +1534,8 @@ export function visitTown({
       supplyLines = nextSupplyLines
       const before = model
       model = townModel(game, tasks, projects, id, supplyLines)
+      scenes = work()
+      canvas.title = ''
       visible = model
       if (images) loadSkyline()
       const keep = model.routes.findIndex(
