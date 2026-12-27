@@ -12,6 +12,7 @@ import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErra
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
+import { connectionPanel, connectionRequest } from './connections.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBrief } from './sessions.mjs'
@@ -1124,7 +1125,8 @@ function seaWorld() {
 function renderTop() {
   const current = state.sea && state.page === 'world' ? 'explore' : state.page
   const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow'].includes(current) ? 'sessions' : current)) || tabs[0]
-  const title = realmTitles[current] || (current === 'settings' ? 'Settings' : tab[2])
+  const title = current === 'connections' ? connectionTitle(state.id)
+    : realmTitles[current] || (current === 'settings' ? 'Settings' : tab[2])
   if (!game.timer || realmTitles[current]) document.title = 'Meridian · ' + title
   morphChildren(
     $('#top'),
@@ -1812,6 +1814,7 @@ const POPUP_PAGES = new Set([
   'council',
   'age',
   'new-project',
+  'connections',
   'copy',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
@@ -2130,6 +2133,7 @@ function show() {
   if (key === 'build') return buildPage()
   if (key === 'age') return agePage()
   if (key === 'review') return turnPage()
+  if (key === 'connections') return connectionsPage(id)
   if (key === 'settings' || key === 'guide') return settings(key)
   if (key === 'edit-plan' || key === 'swap') return planPage(key, id)
   if (key === 'compare') return page(...comparison(comparisonWorld()))
@@ -2325,10 +2329,10 @@ function foreignPage() {
     'Foreign Shores',
     realmMap('foreign', sites) +
       advisorBar('wren', D.pages.foreign(ports.length)) +
-      row(button('settings', 'Follow a repository', 'secondary', 'projects')) +
+      row(button('connections', inventory.portfolio?.watchports?.length ? 'Manage watchports' : 'Follow a repository', 'secondary', 'watchport')) +
       (cards ? `<div class="realmList">${cards}</div>` :
         empty(
-          'Follow a public repository in Settings to add a Watchport. These ports leave all 18 home city slots free.',
+          'Follow a public repository to add a watchport. These ports leave all 18 home city slots free.',
         )),
     'wide',
     `${count(ports.length, 'port')} · ${count(courtTotal, 'PR')} at court${repliesTotal ? ' · ' + repliesTotal + ' needing reply' : ''}`,
@@ -2401,9 +2405,9 @@ function athenaeumPage() {
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
         button('new-project', i('plus', 16) + 'New personal study', 'gold', 'study'),
-        button('settings', 'Connect a vault', 'secondary', 'projects'),
+        button('connections', correspondents?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault', 'secondary', 'vault'),
       ) +
-      (estateCards ? `<div class="realmList">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
+      (estateCards ? `<div class="realmList">${estateCards}</div>` : empty('No knowledge estates yet. Connect a vault or add a personal study.')) +
       inquiryHtml,
     'wide',
     `${count(estates.length, 'estate')} · ${count(upkeepList.length, 'upkeep note')}`,
@@ -3025,6 +3029,88 @@ async function loadDestinations() {
   if (target.isConnected) target.innerHTML = agentOptions(response?.backends, preferredBackend())
 }
 
+const connectionTitle = (source) => source === 'vault' ? 'Obsidian vaults' : 'Watchports'
+async function connectionsPage(source) {
+  const vault = source === 'vault'
+  page(connectionTitle(source), '<p role="status">Reading connections…</p>',
+    'connections', vault ? 'The Athenaeum' : 'Foreign Shores')
+  const box = dialog.querySelector('.content')
+  try {
+    const model = await connectionRequest(source, 'list')
+    if (!box.isConnected) return
+    box.innerHTML = connectionPanel(source, model)
+    if (matchMedia('(pointer: fine)').matches)
+      box.querySelector('form input:not([type=hidden]), form select')?.focus()
+  } catch (err) {
+    box.innerHTML = `<p role="alert">${esc(err.message)}</p>${button('connections', 'Retry', 'secondary', source)}`
+  }
+}
+
+let noteScan = 0
+async function rescanNotes() {
+  const ticket = ++noteScan
+  const feed = await api('correspondents', {}).catch(() => null)
+  if (ticket !== noteScan) return
+  if (!feed) {
+    correspondents = { ...correspondents, errors: ['unavailable'] }
+    return 'Could not rescan notes.'
+  }
+  correspondents = feed
+  if (applyAthenaeum(game, feed).length) save()
+  return feed.errors?.length ? 'Vault scan incomplete.' : ''
+}
+
+async function editConnection(el, fields) {
+  const source = state.id
+  const action = el.dataset.action
+  const vault = source === 'vault'
+  const status = el.querySelector('[role=status]')
+  if (busy) {
+    status.textContent = 'A refresh is in progress. Try again in a moment.'
+    return
+  }
+  busy = true
+  const controls = el.closest('.content').querySelectorAll('form button, input, select')
+  for (const control of controls) control.disabled = true
+  status.textContent = 'Saving…'
+  let committed = false
+  try {
+    await connectionRequest(source, action, fields)
+    committed = true
+    let message = vault
+      ? action === 'add' ? 'Vault connected.' : 'Vault disconnected.'
+      : action === 'add' ? 'Watchport added.' : 'Watchport removed.'
+    if (vault) {
+      status.textContent = 'Scanning notes…'
+      // A failed rescan must not keep a disconnected vault on screen.
+      correspondents = null
+      const warning = await rescanNotes()
+      if (warning) message += ' ' + warning
+    } else {
+      status.textContent = 'Refreshing Foreign Shores…'
+      arrived = null
+      inventory = await api('inventory')
+      scanFailed = false
+      recalculate()
+    }
+    renderWorld()
+    busy = false
+    if (el.isConnected) {
+      back()
+      dialog.querySelector(`[data-act="connections"][data-id="${source}"]`)?.focus({ preventScroll: true })
+    } else if (['settings', 'athenaeum', 'foreign'].includes(state.page)) show()
+    notify(message)
+  } catch (err) {
+    const message = committed ? 'Connection saved. Reload Meridian to refresh the realm.' : err.message
+    if (el.isConnected) status.textContent = message
+    else notify(message)
+  } finally {
+    busy = false
+    for (const control of controls) control.disabled = false
+    if (el.isConnected && !committed) el.querySelector('input:not([type=hidden]), select, button')?.focus()
+  }
+}
+
 function settings(key) {
   const focus = dialog.contains(document.activeElement) ? document.activeElement.dataset.act : ''
   page(...P.settingsPanel({
@@ -3499,19 +3585,10 @@ async function handle(a, id) {
     case 'check-agents':
       return loadDestinations()
     case 'rescan-notes': {
-      api('correspondents', {})
-        .then((feed) => {
-          correspondents = feed
-          if (applyAthenaeum(game, correspondents).length) save()
-          if (['athenaeum', 'settings'].includes(state.page)) show()
-          notify(feed.errors?.length ? 'Vault scan incomplete.' : feed.providers?.includes('obsidian') ? 'Notes rescanned' : 'No vault configured.')
-        })
-        .catch(() => {
-          correspondents = { ...correspondents, errors: ['unavailable'] }
-          if (state.page === 'settings') show()
-          notify('Could not rescan notes.')
-        })
-      return
+      const warning = await rescanNotes()
+      if (warning === undefined) return
+      if (['athenaeum', 'settings'].includes(state.page)) show()
+      return notify(warning || (correspondents.providers.includes('obsidian') ? 'Notes rescanned' : 'No vault configured.'))
     }
     case 'keep-note': {
       const [estId, kind, ...rest] = id.split('|')
@@ -3997,6 +4074,7 @@ dialog.addEventListener('submit', (e) => {
   const el = e.target,
     id = el.dataset.id
   const data = Object.fromEntries(new FormData(el))
+  if (el.dataset.form === 'connection') return editConnection(el, data)
   if (el.dataset.form === 'end') {
     dawn = G.endTurn(game, tasks, data.note.trim(), survey && light, posture)
     sound.play('turnEnd', { gold: dawn.gold + dawn.tribute.gold })

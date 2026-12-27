@@ -32,8 +32,7 @@ export function projectsSetup(game, inventory, { ports = [], feed, failed, busy,
     : feed.estates.length ? 'Vault connected' : 'Vault scanned · No estates found'
   const scanned = lastRefresh(inventory.scannedAt, 5 * 60000)
   const scan = busy ? 'Refreshing projects…' : button('rescan', 'Rescan local', 'secondary')
-  return `<p>The host reads local projects and <code>portfolio.json</code> from its save folder (normally <code>.private</code>). Keep paths on that computer.</p>
-    <h3>Local projects · ${count(inventory.projects.length, 'project')}</h3>
+  return `<h3>Local projects · ${count(inventory.projects.length, 'project')}</h3>
     <p>${failed || inventory.scanUnavailable ? 'Scan unavailable · Check the host projects folder, then retry' : inventory.projects.length ? 'Portfolio connected' : 'Scan complete · No projects found'}</p>
     <p class="subtle">${scanned}</p>
     <div class="row">${scan}${button('projects', 'Open Projects', 'secondary')}</div>
@@ -41,12 +40,12 @@ export function projectsSetup(game, inventory, { ports = [], feed, failed, busy,
     <p>${count(suggestions, 'suggestion')} · Review related projects or select Form a league to choose members. Leagues you form stay in this save.</p>
     ${button('leagues', 'Leagues', 'secondary')}
     <h3>Foreign Shores · ${count(ports.length, 'port')}</h3>
-    <p>${followed ? count(followed, 'watchport') + ' configured' : 'No watchports configured'}. To follow a public repository without a checkout, add <code>"watchports": [{"repo": "owner/repo"}]</code> to the host portfolio. Choose Rescan local above.</p>
-    ${button('foreign', 'Foreign Shores', 'secondary')}
+    <p>${followed ? count(followed, 'watchport') + ' configured' : 'No watchports configured'}. Follow a public GitHub repository without a local copy.</p>
+    <div class="row">${button('connections', followed ? 'Manage watchports' : 'Add watchport', 'gold', 'watchport')}${button('foreign', 'Foreign Shores', 'secondary')}</div>
     <h3>The Athenaeum · ${count(estates.length, 'estate')}</h3>
     <p>${notes}</p><p class="subtle">${lastRefresh(feed?.lastSuccess * 1000, 3600000)}</p>
-    <p>Start a personal study in this save. For read-only Obsidian access, add <code>"notes": {"vaults": [{"id": "study", "path": "VAULT_FOLDER"}]}</code> to the host portfolio. Replace VAULT_FOLDER with the local vault path, then rescan notes.</p>
-    <div class="row">${button('athenaeum', 'The Athenaeum', 'secondary')}${button('new-project', 'New personal study', 'secondary', 'study')}${button('rescan-notes', 'Rescan notes', 'secondary')}</div>`
+    <p>Read an Obsidian vault or start a personal study in this save.</p>
+    <div class="row">${button('connections', feed?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault', 'gold', 'vault')}${button('athenaeum', 'The Athenaeum', 'secondary')}${button('new-project', 'New personal study', 'secondary', 'study')}${button('rescan-notes', 'Rescan notes', 'secondary')}</div>`
 }
 
 export function issueStatus(inventory, imported) {

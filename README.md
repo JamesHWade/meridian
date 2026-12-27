@@ -387,7 +387,13 @@ If the same work is written down in both places, it appears twice. Close one of 
 
 **Explore** and the **World atlas** both open **Foreign Shores** (`#foreign`) and **The Athenaeum** (`#athenaeum`). These destinations leave the 18 city sites and your voyage alone.
 
-In **Settings → Projects and realms**, check which sources are connected, review suggested leagues and open the two realms even with a fresh save. A personal study needs no vault. Use **Rescan local** after changing watchports and **Rescan notes** after changing vaults. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
+In **Settings → Projects and realms**, choose **Add watchport** or **Connect a vault**. You can also open these controls directly from **Foreign Shores** and **The Athenaeum**. Meridian saves each change in the host’s private portfolio and refreshes the realm automatically.
+
+- **Watchports** take a public GitHub repository name like `owner/repository` or its GitHub URL. The port appears immediately. The regular GitHub watch picks it up on its next check. Adding a watchport leaves the repository and your GitHub account unchanged.
+- **Obsidian vaults** appear by name if Obsidian knows about them on the host. Select one from the list, even on your phone. To connect another Markdown folder, open Meridian locally on the host and paste the folder’s full path or a path like `~/Documents/Notes`. Meridian reads notes without editing them. A personal study needs no vault.
+- To stop following a repository or disconnect a vault, open **Manage watchports** or **Manage vaults**, expand its name and confirm. This removes that connection and any custom settings for it. Your files stay where they are.
+
+The same Settings section lets you review suggested leagues. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
 
 Every checkout directly under `~/Projects` is a project, and a new game settles the first 18 on the maps. An optional `.private/portfolio.json` changes how they appear. Git ignores it, so nothing about your own projects belongs in the game's code.
 
@@ -432,7 +438,7 @@ Every checkout directly under `~/Projects` is a project, and a new game settles 
 - **`watchports`** tracks upstream public repositories on **Foreign Shores** without requiring a local clone.
 - **`notes`** powers **The Athenaeum** (Knowledge Land) through a read-only Correspondent Feed (`notes.py` / `correspondents.py`, cached locally in `.private/correspondents.json`). Meridian never mutates your vault and never writes raw note prose into `save.json` or `activity.json`.
 
-Restart Meridian or refresh a project's issues to see a change.
+If you edit the file by hand, use **Rescan local** for projects and watchports or **Rescan notes** for vaults.
 
 ## Sources and privacy
 

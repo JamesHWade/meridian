@@ -25,6 +25,7 @@ from urllib.parse import unquote, urlsplit
 if __package__:
     from . import (
         activity,
+        connections,
         correspondents,
         github_issues,
         inventory,
@@ -38,6 +39,7 @@ if __package__:
     from .desktop_inbox import desktop_claim
 else:
     import activity
+    import connections
     import correspondents
     import github_issues
     import inventory
@@ -122,7 +124,11 @@ class MeridianState:
         )
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
+                if path.name == inventory.PORTFOLIO:
+                    json.dump(payload, stream, ensure_ascii=False, indent=2)
+                    stream.write("\n")
+                else:
+                    json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
@@ -177,6 +183,17 @@ class MeridianState:
     def inventory_response(self) -> dict[str, Any]:
         with self._lock:
             return self._merged()
+
+    def connections(self, body: Mapping[str, Any], *, local: bool) -> dict:
+        # Serialize read-modify-write with scans and other windows. The next
+        # inventory read (including the background watch) sees the new sources.
+        with self._lock:
+            result, updated = connections.edit(self.data, body, local=local)
+            if updated is not None:
+                self._write_json_atomic(self.data / inventory.PORTFOLIO, updated)
+                if body["source"] == "watchport":
+                    self._inventory = None
+            return result
 
     def refresh(self, ids: list[str]) -> dict[str, Any]:
         # Serialize imports separately from saves so GitHub can't delay a save.
@@ -575,6 +592,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/activity",
             "/api/signals",
             "/api/correspondents",
+            "/api/connections",
             "/api/survey",
             "/api/sessions",
             "/api/review",
@@ -582,6 +600,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
         if not self._same_origin() or (
+            path == "/api/connections"
+            and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
+        ) or (
             path in ("/api/sessions", "/api/review")
             and (
                 not self.headers.get("Origin")
@@ -594,7 +615,17 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         if body is None:
             return
         try:
-            if path == "/api/sessions":
+            if path == "/api/connections":
+                try:
+                    result = self.app.state.connections(body, local=not self._proxied())
+                except connections.SetupError as exc:
+                    self._error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                except Exception:
+                    self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Could not update the host portfolio.")
+                    return
+                self._json(HTTPStatus.OK, result)
+            elif path == "/api/sessions":
                 inventory_data = self.app.state.inventory_response()
                 if body.get("action") in ("claim", "report") and self._proxied():
                     raise ValueError("Desktop claims require a local connection.")
