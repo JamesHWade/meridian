@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import mimetypes
 import threading
 from pathlib import Path
 
 import pytest
 
 from desktop_inbox import desktop_claim
-from server import MeridianRequestHandler, MeridianServer
+from server import MeridianRequestHandler, MeridianServer, main
 
 
 class FakeInventory:
@@ -230,6 +231,42 @@ def test_static_root_has_no_directory_listing_or_traversal(
     assert status == 404
     status, _, _ = request(server, "GET", "/%2e%2e/secret.txt")
     assert status == 404
+    for path in ("/C%3A/secret.txt", "/%5C%5Cserver%5Cshare", "/index.html%3Astream"):
+        assert request(server, "GET", path)[0] == 404
+
+
+def test_a_busy_port_cannot_start_a_second_game(running_server, tmp_path, capsys):
+    server, _, _ = running_server
+    with pytest.raises(SystemExit) as stopped:
+        main(
+            [
+                "--port",
+                str(server.server_port),
+                "--root",
+                str(tmp_path / "projects"),
+                "--data",
+                str(tmp_path / "separate"),
+            ]
+        )
+    assert stopped.value.code == 1
+    assert f"Port {server.server_port} is in use" in capsys.readouterr().err
+    assert request(server, "GET", "/")[0] == 200
+
+
+def test_static_web_types_ignore_local_file_associations(running_server, monkeypatch):
+    server, _, _ = running_server
+    monkeypatch.setattr(mimetypes, "guess_type", lambda name: ("text/plain", None))
+    for name, mime in [
+        ("index.html", "text/html"),
+        ("app.mjs", "text/javascript"),
+        ("style.css", "text/css"),
+        ("art.webp", "image/webp"),
+    ]:
+        (server.static_root / name).touch()
+        status, _, headers = request(server, "GET", "/" + name)
+        assert status == 200
+        assert headers.get_content_type() == mime
+        assert headers["X-Content-Type-Options"] == "nosniff"
 
 
 def test_survey_reads_checkouts_by_project_and_checks_the_origin(running_server):

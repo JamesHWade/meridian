@@ -17,6 +17,15 @@ from xml.parsers.expat import ExpatError
 _MAC_FOLDERS = (Path("/Applications"), Path.home() / "Applications")
 
 
+def cli_path(key: str) -> Path:
+    """Use native programs on Windows. Batch shims can reinterpret arguments."""
+    name = key + ".exe" if os.name == "nt" else key
+    found = shutil.which(name)
+    if found and Path(found).is_absolute() and Path(found).name.lower() == name:
+        return Path(found)
+    return Path.home() / ".local/bin" / name
+
+
 def _mac_app(names: tuple[str, ...], identifier: str) -> str:
     """An older ChatGPT app can share the name without handling Codex workspaces."""
     for folder in _MAC_FOLDERS:
@@ -233,13 +242,7 @@ class Command:
 def discover(config: Path | None = None) -> tuple[dict[str, Command], str]:
     commands = {}
     for key, name in (("claude", "Claude Code"), ("codex", "Codex")):
-        found = shutil.which(key)
-        path = (
-            Path(found)
-            if found and Path(found).is_absolute()
-            else Path.home() / ".local/bin" / key
-        )
-        commands[key] = Command(name, path, key)
+        commands[key] = Command(name, cli_path(key), key)
     config = config or Path.home() / ".config/meridian/agents.json"
     try:
         settings = json.loads(config.read_text(encoding="utf-8"))
@@ -259,6 +262,7 @@ def discover(config: Path | None = None) -> tuple[dict[str, Command], str]:
                 or not name.strip()
                 or len(name) > 50
                 or not path.is_absolute()
+                or (os.name == "nt" and path.suffix.lower() != ".exe")
                 or protocol not in ("text", "meridian-v1")
                 or not isinstance(args, list)
                 or not all(isinstance(a, str) and "\0" not in a for a in args)

@@ -543,11 +543,12 @@ def tree(city: Path) -> Path:
 def test_a_branch_shows_its_commits_and_what_was_never_committed(
     city: Path, tree: Path
 ) -> None:
-    git(tree, "mv", "old name.py", "new\tname.py")
+    renamed = "new name.py" if os.name == "nt" else "new\tname.py"
+    git(tree, "mv", "old name.py", renamed)
     (tree / "gone.md").unlink()
     commit(tree, {"src/login.py": "def login():\n    return 1\n"})
     (tree / "keep.py").write_text("a = 2\n", encoding="utf-8")
-    (tree / "fresh é.py").write_text("one\ntwo\n", encoding="utf-8")
+    (tree / "fresh é.py").write_bytes(b"one\r\ntwo\r\n")
     (tree / ".DS_Store").write_text("x", encoding="utf-8")
     # Work on main since then belongs to someone else.
     commit(city, {"later.py": "z = 1\n"})
@@ -556,7 +557,7 @@ def test_a_branch_shows_its_commits_and_what_was_never_committed(
     files = {f["path"]: f for f in result["files"]}
     assert set(files) == {
         "src/login.py",
-        "new\tname.py",
+        renamed,
         "gone.md",
         "keep.py",
         "fresh é.py",
@@ -565,8 +566,8 @@ def test_a_branch_shows_its_commits_and_what_was_never_committed(
     assert result["loose"] == 2 and result["shared"] is False
     assert (result["added"], result["deleted"], result["changed"]) == (5, 2, 5)
     assert result["files"][0]["path"] == "src/login.py"
-    assert files["new\tname.py"]["was"] == "old name.py"
-    assert files["new\tname.py"]["reasons"] == ["Moved, nothing else"]
+    assert files[renamed]["was"] == "old name.py"
+    assert files[renamed]["reasons"] == ["Moved, nothing else"]
     assert files["gone.md"]["kind"] == "deleted"
     assert files["keep.py"]["patch"] == "@@ -1 +1 @@\n-a = 1\n+a = 2\n"
     assert files["fresh é.py"]["patch"] == "@@ -0,0 +1,2 @@\n+one\n+two"

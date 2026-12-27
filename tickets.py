@@ -144,12 +144,14 @@ def _entries(folder: Path) -> list[Path]:
     """List a real folder. A link could lead outside the project."""
 
     try:
-        if folder.is_symlink() or not folder.is_dir():
+        if folder.is_symlink() or folder.is_junction() or not folder.is_dir():
             return []
         entries = sorted(folder.iterdir(), key=lambda item: item.name.casefold())
     except OSError:
         return []
-    return [entry for entry in entries if not entry.is_symlink()]
+    return [
+        entry for entry in entries if not entry.is_symlink() and not entry.is_junction()
+    ]
 
 
 def _shared_branch(project: Path) -> str:

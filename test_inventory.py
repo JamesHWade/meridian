@@ -91,6 +91,17 @@ def test_scan_leaves_folders_of_projects_alone_until_they_are_named(
     assert [p["id"] for p in scan(tmp_path)["projects"]] == ["tidepool"]
 
 
+def test_windows_junctions_are_treated_like_directory_links(tmp_path, monkeypatch):
+    _git_project(tmp_path, "keep")
+    linked = _git_project(tmp_path, "linked")
+    marker = _git_project(tmp_path, "marker") / ".git"
+    _git_project(tmp_path, "group/hidden")
+    junctions = {linked, marker, tmp_path / "group"}
+    monkeypatch.setattr(Path, "is_junction", lambda path: path in junctions)
+    result = scan(tmp_path, groups=("group",))
+    assert [p["id"] for p in result["projects"]] == ["keep"]
+
+
 @pytest.mark.parametrize(
     ("stored", "expected"),
     [
@@ -100,7 +111,7 @@ def test_scan_leaves_folders_of_projects_alone_until_they_are_named(
         ),
         (
             {
-                "groups": ["", ".", "..", "../up", "a/b", "a\\b", "Projects", 3, None],
+                "groups": ["", ".", "..", "../up", "a/b", "a\\b", "D:", "Projects", 3, None],
                 "names": {"moth": "", "kite": 4},
             },
             {"groups": (), "names": {}},

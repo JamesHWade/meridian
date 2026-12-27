@@ -147,7 +147,7 @@ def _is_group(name: Any) -> bool:
     return (
         isinstance(name, str)
         and name.strip() not in ("", ".", "..", _TOP)
-        and not any(c in name for c in "/\\\x00")
+        and not any(c in name for c in "/\\:\x00")
     )
 
 
@@ -637,7 +637,9 @@ def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, A
     seen_real: set[str] = set()
 
     for group, parent in ((_TOP, base), *((name, base / name) for name in groups)):
-        if parent != base and (not parent.exists() or parent.is_symlink()):
+        if parent != base and (
+            not parent.exists() or parent.is_symlink() or parent.is_junction()
+        ):
             continue
         try:
             entries = sorted(parent.iterdir(), key=lambda item: item.name.casefold())
@@ -647,7 +649,7 @@ def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, A
             if entry.name in groups and parent == base:
                 # A group's children are handled in their own pass below.
                 continue
-            if entry.is_symlink() or not entry.is_dir():
+            if entry.is_symlink() or entry.is_junction() or not entry.is_dir():
                 continue
             try:
                 real = str(entry.resolve(strict=True))
@@ -681,6 +683,7 @@ def _has_git_marker(project: Path) -> bool:
         return (
             marker.exists()
             and not marker.is_symlink()
+            and not marker.is_junction()
             and (marker.is_dir() or marker.is_file())
         )
     except OSError:

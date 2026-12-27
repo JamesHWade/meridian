@@ -10,6 +10,8 @@ On the machine running Meridian, create `~/.config/meridian/agents.json`
 and restart the server. Give each entry a unique lowercase ID. Use an
 absolute path to an executable you trust.
 
+On Windows, `~` is your user profile. Use a native `.exe` and forward slashes in JSON paths, for example `"C:/Tools/Python/python.exe"`. For a script, put the interpreter in `executable` and the script path first in `args`. Meridian skips batch launchers to keep shell parsing out of agent commands.
+
 ```json
 {
   "my-agent": {
@@ -80,6 +82,15 @@ works without Node.
 Start Meridian. From the stable checkout you intend to keep, use the
 command for your client. These commands register tools in your personal
 configuration. Use a client and account you trust with your portfolio.
+
+On Windows, run one of these commands in PowerShell.
+
+```powershell
+claude mcp add --scope user --transport stdio meridian -- (Get-Command node.exe).Source "$PWD/integrations/meridian-mcp.mjs"
+codex mcp add meridian -- (Get-Command node.exe).Source "$PWD/integrations/meridian-mcp.mjs"
+```
+
+On macOS or Linux, use the corresponding shell command.
 
 ```sh
 claude mcp add --scope user --transport stdio meridian -- "$(command -v node)" "$PWD/integrations/meridian-mcp.mjs"

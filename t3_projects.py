@@ -31,7 +31,8 @@ def _project_paths(root: Path, projects: list[dict]) -> dict[str, Path]:
         if len(parts) != 1 and not (len(parts) == 2 and parts[0] == group):
             continue
         if any(
-            part in ("", ".", "..") or "\x00" in part or "\\" in part for part in parts
+            part in ("", ".", "..") or any(c in part for c in "\x00\\:")
+            for part in parts
         ):
             continue
         result[key] = base / relative
@@ -43,9 +44,12 @@ def _available(path: Path) -> bool:
     marker = path / ".git"
     return (
         not path.parent.is_symlink()
+        and not path.parent.is_junction()
         and not path.is_symlink()
+        and not path.is_junction()
         and path.is_dir()
         and not marker.is_symlink()
+        and not marker.is_junction()
         and (marker.is_dir() or marker.is_file())
     )
 

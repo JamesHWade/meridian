@@ -255,6 +255,7 @@ class ObsidianVaultProvider:
                     if d not in ignore
                     and not d.startswith(".")
                     and not (Path(dirpath) / d).is_symlink()
+                    and not (Path(dirpath) / d).is_junction()
                 )
                 for fname in sorted(filenames):
                     if note_count >= MAX_NOTES_PER_VAULT:

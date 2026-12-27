@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _datetime
+import errno
 import json
 import mimetypes
 import os
@@ -56,6 +57,19 @@ MAX_JSON_BYTES = 4 * 1024 * 1024
 SAVE_NAME = "save.json"
 SAVE_BACKUP_NAME = "save.json.bak"
 GITHUB_CACHE_NAME = "github.json"
+
+# Browsers enforce the MIME type of modules and stylesheets. Local file
+# associations (particularly the Windows registry) can override these.
+WEB_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+    ".mp3": "audio/mpeg",
+}
 
 
 def _now() -> str:
@@ -229,7 +243,8 @@ class MeridianState:
 class MeridianServer(ThreadingHTTPServer):
     """HTTP server carrying a :class:`MeridianState` instance."""
 
-    allow_reuse_address = True
+    # Windows SO_REUSEADDR can bind a second server to a live game's port.
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
 
     def __init__(
@@ -300,7 +315,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         """Clear a body nobody read, or it would be taken for the next request.
 
         A web page or another account could otherwise hide a request in one that
-        is refused, and the hidden one would look as if it came from this Mac.
+        is refused, and the hidden one would look like a local request.
         """
         if self._body_settled:
             return
@@ -373,7 +388,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         return hostname.lower(), port
 
     def _proxied(self) -> bool:
-        """Tell requests carried by Tailscale Serve from ones made on this Mac.
+        """Tell requests carried by Tailscale Serve from local requests.
 
         Serve passes on whatever Host the visitor sent, even 127.0.0.1. It always
         sets the forwarding headers itself, so those decide.
@@ -398,7 +413,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
     def _refuse(self, *, head_only: bool = False) -> None:
         self._error(
             HTTPStatus.FORBIDDEN,
-            "Meridian opens only for the Tailscale account signed in on its Mac.",
+            "Meridian opens only for the Tailscale account signed in on this computer.",
             head_only=head_only,
         )
 
@@ -420,7 +435,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             return False
         origin = self.headers.get("Origin")
         if not origin:
-            # Non-browser clients on this Mac have no Origin; Host is still checked.
+            # Local non-browser clients have no Origin. Host is still checked.
             return not self._proxied()
         scheme, default_port = ("https", 443) if self._proxied() else ("http", 80)
         try:
@@ -637,6 +652,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         if path == "/":
             path = "/index.html"
         try:
+            # Reject Windows drive, stream and network paths before resolving.
+            if "\\" in path or ":" in path:
+                raise ValueError
             relative = Path(path.lstrip("/"))
             if any(part in ("", ".", "..") for part in relative.parts):
                 self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
@@ -654,9 +672,11 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         except OSError:
             self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
             return
-        content_type = (
-            mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        )
+        content_type = WEB_TYPES.get(target.suffix.lower())
+        if not content_type:
+            content_type = (
+                mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            )
         self._send_bytes(HTTPStatus.OK, body, content_type, head_only=head_only)
 
     def do_GET(self) -> None:
@@ -727,12 +747,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument(
-        "--open", action="store_true", help="Open the game in your browser"
+        "--open",
+        action=argparse.BooleanOptionalAction,
+        help="Open the game in your browser",
     )
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument(
         "--watch",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         help="Check personal GitHub progress every five minutes",
     )
     parser.add_argument(
@@ -741,17 +763,26 @@ def main(argv: list[str] | None = None) -> None:
         help="Let your own Tailscale account in through Tailscale Serve",
     )
     args = parser.parse_args(argv)
-    server = create_server(
-        port=args.port,
-        root=args.root,
-        data=args.data,
-        gate=tailnet.Gate() if args.tailscale else None,
-    )
+    try:
+        server = create_server(
+            port=args.port,
+            root=args.root,
+            data=args.data,
+            gate=tailnet.Gate() if args.tailscale else None,
+        )
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        parser.exit(
+            1,
+            f"Port {args.port} is in use. If Meridian is already running, "
+            f"open http://127.0.0.1:{args.port}/ in your browser.\n",
+        )
     if args.watch:
         server.watch.start()
         server.signals.start()
     url = f"http://127.0.0.1:{server.server_port}/"
-    print(f"Meridian is running at {url}", flush=True)
+    print(f"Meridian is running at {url}  Press Ctrl+C to stop.", flush=True)
     if args.open:
         import webbrowser
 

@@ -236,7 +236,8 @@ def _run_gh(query: str, variables: dict[str, str]) -> subprocess.CompletedProces
     return subprocess.run(
         ["gh", "api", "graphql", "--method", "POST", "--input", "-"],
         input=request,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         check=False,
         shell=False,

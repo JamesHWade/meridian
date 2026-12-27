@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -50,19 +49,41 @@ _MAX_WATCHED = 40
 
 
 def executable() -> Path | None:
-    """The Finder launcher has a narrower PATH than a login shell."""
-    cached = Path(__file__).parent / ".cache" / "t3" / "0.1.17" / "t3"
-    for candidate in (shutil.which("t3"), Path.home() / ".local/bin/t3", cached):
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return Path(candidate).resolve()
+    """Also check Meridian's optional cached T3 runtime."""
+    cli = agent_commands.cli_path("t3")
+    cached = Path(__file__).parent / ".cache" / "t3" / "0.1.17" / cli.name
+    for candidate in (cli, cached):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate.resolve()
     return None
+
+
+def _running(pid: int) -> bool:
+    if os.name != "nt":
+        os.kill(pid, 0)
+        return True
+
+    # On Windows os.kill(pid, 0) can terminate the process. Request only
+    # permission to wait, and check whether the handle is already signaled.
+    import _winapi
+
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+    except OSError as exc:
+        if exc.winerror == 87:  # ERROR_INVALID_PARAMETER for a missing PID
+            return False
+        raise
+    try:
+        return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def _runtime(home: Path) -> dict | None:
     # Do not forward browser-supplied URLs, tokens or arbitrary runtime values.
     data = home / "userdata"
     try:
-        info = json.loads((data / "server-runtime.json").read_text())
+        info = json.loads((data / "server-runtime.json").read_text(encoding="utf-8"))
         pid, port = info["pid"], info["port"]
         if (
             type(pid) is not int
@@ -71,11 +92,14 @@ def _runtime(home: Path) -> dict | None:
             or not 0 < port < 65536
         ):
             raise ValueError
-        os.kill(pid, 0)
+        if not _running(pid):
+            return None
         origin = f"http://127.0.0.1:{port}"
         if info["origin"] != origin:
             raise T3Error("Use a local T3 Code server bound to 127.0.0.1.")
-        environment = UUID((data / "environment-id").read_text().strip())
+        environment = UUID(
+            (data / "environment-id").read_text(encoding="utf-8").strip()
+        )
         return {"url": origin, "environment": str(environment)}
     except (FileNotFoundError, ProcessLookupError):
         return None
@@ -85,7 +109,7 @@ def _runtime(home: Path) -> dict | None:
 
 def _read_json(path: Path) -> object | None:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError, TypeError):
         return None
 
@@ -409,7 +433,10 @@ class Sessions:
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        start_new_session=True,
+                        start_new_session=os.name != "nt",
+                        creationflags=subprocess.DETACHED_PROCESS
+                        if os.name == "nt"
+                        else 0,
                     )
                 except OSError as exc:
                     raise T3Error(

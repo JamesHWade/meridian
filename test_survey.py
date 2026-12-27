@@ -361,7 +361,10 @@ def test_committing_conflict_markers_does_not_resolve_them(city: Path) -> None:
     assert conflicts() == 2
     (city / "c.txt").unlink()
     assert conflicts() == 1
-    (city / "b.txt").write_bytes((city / "b.txt").read_bytes().replace(b"\n", b"\r\n"))
+    conflicted = city / "b.txt"
+    conflicted.write_text(
+        conflicted.read_text(encoding="utf-8"), encoding="utf-8", newline="\r\n"
+    )
     assert conflicts() == 1
     (city / "b.txt").write_text("2\n", encoding="utf-8")
     assert conflicts() == 0

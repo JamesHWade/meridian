@@ -146,15 +146,15 @@ def test_links_work_only_inside_the_skill_folders(player: Path, project: Path):
     secret = write(player / "private" / "secret")
     mine = player / ".claude" / "skills"
     mine.mkdir(parents=True)
-    (mine / "shared").symlink_to(shared)
-    (mine / "secret").symlink_to(secret)
-    (mine / "loop").symlink_to(mine / "loop")
+    (mine / "shared").symlink_to(shared, target_is_directory=True)
+    (mine / "secret").symlink_to(secret, target_is_directory=True)
+    (mine / "loop").symlink_to(mine / "loop", target_is_directory=True)
     (mine / "file").mkdir()
     (mine / "file" / "SKILL.md").symlink_to(secret / "SKILL.md")
     # A cloned project must not reach the rest of the disk either.
     theirs = project / ".claude" / "skills"
     theirs.mkdir(parents=True)
-    (theirs / "reach").symlink_to(secret)
+    (theirs / "reach").symlink_to(secret, target_is_directory=True)
     assert names("claudeAgent", project) == ["shared"]
 
 
@@ -217,7 +217,7 @@ def test_codex_rules_and_plugins(player: Path, project: Path):
 [plugins."kit@shop"]
 enabled = true
 [[skills.config]]
-path = "{player}/.agents/skills/twice/SKILL.md"
+path = "{player.as_posix()}/.agents/skills/twice/SKILL.md"
 enabled = false
 [[skills.config]]
 name = "named-off"
