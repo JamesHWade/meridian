@@ -158,6 +158,59 @@ test('old branches come five at a time, and only again after the turn ends', () 
   assert.equal(r.game.errands[id].goal, 35)
 })
 
+test('branches that grow old later never shrink the errand or its count', () => {
+  const b = (name, daysAgo = 60) => ({ name, at: sec(daysAgo), subject: name, merged: false })
+  const old = (...names) => ({ count: names.length, since: sec(60), branches: names.map((name) => b(name)) })
+  const first = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8']
+  const later = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6']
+  const r = realm({ inkwell: tidy({ idle: old(...first) }) })
+  const id = 'errand:inkwell/idle'
+  r.look()
+  assert.equal(r.tasks().get(id).title, 'Finish or delete 5 old branches')
+
+  // Six more pass the month mark while the errand is open.
+  r.survey.cities.inkwell.idle = old(...first, ...later)
+  assert.equal(r.look(NOW + 1000).cleared.length, 0)
+  assert.equal(r.tasks().get(id).title, 'Finish or delete 5 old branches')
+  assert.equal(r.tasks().get(id).notes, 'Scaffolding from 14 old projects still stands. Clearing 5 will do for now.')
+  assert.match(r.tasks().get(id).clears, /^No more than 9 branches have/)
+
+  // One branch gone is one of five, not the whole errand.
+  r.survey.cities.inkwell.idle = old(...first.slice(1), ...later)
+  assert.equal(r.look(NOW + 2000).cleared.length, 0)
+  assert.equal(r.tasks().get(id).hint, '4 of 5 to go')
+  assert.equal(r.game.gold, 25)
+
+  // The Chronicle counts the branches that went, even past the five asked for.
+  r.survey.cities.inkwell.idle = old(...first.slice(6), ...later)
+  const { cleared } = r.look(NOW + 3000)
+  assert.deepEqual(cleared.map((e) => e.title), ['Cleared 6 old branches'])
+  assert.equal(r.game.gold, 25 + cleared[0].gold)
+  assert.equal(r.tasks().get(id).title, 'Cleared 6 old branches')
+  assert.deepEqual(r.look(NOW + 4000).cleared, [])
+})
+
+test('a branch errand saved with a runaway goal recovers and pays once', () => {
+  // Older saves kept neither a target nor branch names, so each branch that
+  // grew old raised the goal. This one asked for eight minus nine.
+  const names = Array.from({ length: 10 }, (_, n) => 'wip/' + n)
+  const old = (list) => ({ count: list.length, since: sec(60), branches: list.map((name) => ({ name, at: sec(60), subject: name, merged: false })) })
+  const r = realm({ inkwell: tidy({ idle: old(names) }) })
+  const id = 'errand:inkwell/idle'
+  r.game.errands = { [id]: { kind: 'idle', project: 'inkwell', at: NOW - DAY, since: NOW - 60 * DAY, n: 8, goal: 9, left: 10, removed: 0 } }
+  assert.equal(r.tasks().get(id).title, 'Finish or delete 5 old branches')
+
+  r.survey.cities.inkwell.idle = old(names.slice(3))
+  assert.deepEqual(r.look().cleared, [])
+  assert.equal(r.tasks().get(id).hint, '2 of 5 to go')
+
+  // Three had already gone since the last look, and two more finish it.
+  r.survey.cities.inkwell.idle = old(names.slice(5))
+  const { cleared } = r.look(NOW + 1000)
+  assert.deepEqual(cleared.map((e) => e.title), ['Cleared 5 old branches'])
+  assert.deepEqual(r.look(NOW + 2000).cleared, [])
+})
+
 test('an unreadable checkout neither pays nor posts', () => {
   const r = realm({ a: tidy({ remote: false }) })
   r.look()

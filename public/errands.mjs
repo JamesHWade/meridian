@@ -6,6 +6,12 @@ import { gitCleanup } from './cleanup.mjs'
 export const DAY = 24 * 60 * 60 * 1000
 export const MAX_SHOWN = 12
 export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve', 'resupply'])
+
+// How many old branches an errand asks for, five at most. The goal can't say,
+// because it rises whenever another branch grows old.
+export const BRANCHES = 5
+export const branchTarget = (e) => e.target ?? Math.min(BRANCHES, e.n)
+
 export const DEFENSE_KINDS = new Set(['cve', 'secret', 'ci', 'cran', 'conflicts'])
 export const THREAT_KINDS = new Set([
   'cve',
@@ -82,20 +88,20 @@ export const kinds = {
     tier: 1,
     base: 20,
     cap: 10,
-    title: (e) => 'Finish or delete ' + count(e.n - e.goal, 'old branch', 'old branches'),
+    title: (e) => 'Finish or delete ' + count(branchTarget(e), 'old branch', 'old branches'),
     story: (e) =>
       e.goal
-        ? `Scaffolding from ${e.n} old projects still stands. Five will do for now.`
+        ? `Scaffolding from ${count(e.left, 'old project')} still stands. Clearing ${branchTarget(e)} will do for now.`
         : 'Scaffolding from old projects still stands.',
     reason: (e) => {
-      const target = e.target ?? e.n - e.goal
+      const target = branchTarget(e)
       const gone = e.removed ?? Math.max(0, e.n - e.left)
       const need = Math.max(0, Math.min(e.left, target - gone))
       return gone > 0
         ? `${need} of ${target} to go`
         : count(e.n, 'old branch', 'old branches')
     },
-    done: (e) => 'Cleared ' + count(e.cleared ?? e.n - e.goal, 'old branch', 'old branches'),
+    done: (e) => 'Cleared ' + count(e.cleared ?? branchTarget(e), 'old branch', 'old branches'),
     clears: (e) =>
       (e.goal ? `No more than ${count(e.goal, 'branch has', 'branches have')}` : 'No branch has') +
       ' gone a month without a commit.',
