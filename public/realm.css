@@ -1061,3 +1061,18 @@
 }
 .memberList .checkRow[hidden] { display: none; }
 .memberList input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+
+.setupNav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.setupNav [aria-current] { color: var(--bright); border-color: var(--gold); background: #bd94561a; }
+.setupSection { overflow-wrap: anywhere; }
+.setupSection h2 { margin: 18px 0 8px; }
+.setupSection h3 { margin-top: 18px; }
+.setupSection code { color: var(--bright); font-size: .9em; }
+.setupSection select { max-width: 100%; }
+.setupSection .extras { overflow-x: auto; }

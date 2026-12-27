@@ -395,12 +395,9 @@ def scan(
     base = Path(root).expanduser()
     try:
         base = base.resolve(strict=True)
+        candidates = _project_candidates(base, groups)
     except (OSError, RuntimeError):
-        return {"projects": [], "tasks": [], "portfolio": public_portfolio}
-    if not base.is_dir():
-        return {"projects": [], "tasks": [], "portfolio": public_portfolio}
-
-    candidates = _project_candidates(base, groups)
+        return {"projects": [], "tasks": [], "portfolio": public_portfolio, "scanUnavailable": True}
     projects = _select_projects(candidates, base, names or {})
     with ThreadPoolExecutor(_WORKERS) as pool:
         boards = list(
@@ -644,6 +641,8 @@ def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, A
         try:
             entries = sorted(parent.iterdir(), key=lambda item: item.name.casefold())
         except OSError:
+            if parent == base:
+                raise
             continue
         for entry in entries:
             if entry.name in groups and parent == base:

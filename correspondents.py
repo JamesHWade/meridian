@@ -247,6 +247,9 @@ class CorrespondentHub:
                 )
         merged = merge_feeds(fragments, scratch_inquiries=scratch_inquiries, now=ts)
         with self._lock:
+            if merged["providers"]:
+                previous = (self._cache or {}).get("lastSuccess")
+                merged["lastSuccess"] = previous if merged["errors"] else merged["checkedAt"]
             self._cache = merged
             self._cache_key = key
             self._hydrated = True

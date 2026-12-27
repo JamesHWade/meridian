@@ -103,6 +103,7 @@ class MeridianState:
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
         self._inventory: dict[str, Any] | None = None
+        self._scanned_at: str | None = None
         self._github: dict[str, dict[str, Any]] = {}
         self._errors: dict[str, str] = {}
         try:
@@ -132,9 +133,14 @@ class MeridianState:
                 pass
             raise
 
+    def _scan(self) -> None:
+        self._inventory = self._scanner(self.root)
+        if not self._inventory.get("scanUnavailable"):
+            self._scanned_at = _now()
+
     def _merged(self) -> dict[str, Any]:
         if self._inventory is None:
-            self._inventory = self._scanner(self.root)
+            self._scan()
         projects = self._inventory["projects"]
         tasks = list(self._inventory["tasks"])
         efforts = list(self._inventory.get("efforts", []))
@@ -156,6 +162,8 @@ class MeridianState:
             "tasks": tasks,
             "efforts": efforts,
             "synced": synced,
+            "scannedAt": self._scanned_at,
+            "scanUnavailable": bool(self._inventory.get("scanUnavailable")),
             "closed": list(self._inventory.get("closed", [])),
             "inquiries": list(self._inventory.get("inquiries", [])),
             "sources": dict(self._inventory.get("sources", {})),
@@ -173,7 +181,7 @@ class MeridianState:
     def refresh(self, ids: list[str]) -> dict[str, Any]:
         # Serialize imports separately from saves so GitHub can't delay a save.
         with self._lock:
-            self._inventory = self._scanner(self.root)
+            self._scan()
             selected = [
                 p for p in self._inventory["projects"] if p["id"] in ids and p["repo"]
             ]
@@ -267,12 +275,13 @@ class MeridianServer(ThreadingHTTPServer):
         )
         self.watch = activity.Watch(self.state)
         self.signals = signals.SignalMonitor(self.state)
-        self.correspondents = correspondents.CorrespondentHub(
-            self.state.data,
-            lambda: [
-                notes.ObsidianVaultProvider(inventory.portfolio(self.state.data).get("notes"))
-            ],
-        )
+
+        def note_providers():
+            config = inventory.portfolio(self.state.data).get("notes")
+            provider = notes.ObsidianVaultProvider(config)
+            return [provider] if provider.vaults else []
+
+        self.correspondents = correspondents.CorrespondentHub(self.state.data, note_providers)
         self.surveyor = survey.Surveyor(self.state.root)
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"

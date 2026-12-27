@@ -432,3 +432,20 @@ def test_desktop_claim_resolves_prerequisites_and_clearance_like_the_board():
     changes["first"] = {"status": "todo"}
     with pytest.raises(ValueError):
         desktop_claim(body, inventory, save)
+
+
+def test_project_status_distinguishes_unavailable_from_empty(tmp_path):
+    from server import MeridianState
+
+    root = tmp_path / "projects"
+    state = MeridianState(root=root, data=tmp_path / "data")
+    missing = state.inventory_response()
+    assert missing["scanUnavailable"] and missing["scannedAt"] is None
+    root.mkdir()
+    empty = state.refresh([])
+    assert not empty["scanUnavailable"] and not empty["projects"]
+    assert empty["scannedAt"]
+    root.rmdir()
+    failed = state.refresh([])
+    assert failed["scanUnavailable"]
+    assert failed["scannedAt"] == empty["scannedAt"]

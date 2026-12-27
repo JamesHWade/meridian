@@ -331,3 +331,31 @@ def test_correspondent_hub_revalidates_persisted_cache_on_startup_and_expiry(
     assert cached["tasks"][0]["status"] == "done"
     refreshed = hub2.read(projects=[], leagues=[], now=NOW + 70)
     assert refreshed["tasks"][0]["status"] == "todo"
+
+
+def test_vault_setup_distinguishes_empty_unconfigured_and_failed_scans(tmp_path):
+    data = tmp_path / "data"
+    srv = meridian_server.MeridianServer(
+        ("127.0.0.1", 0), meridian_server.MeridianRequestHandler, root=tmp_path, data=data
+    )
+    try:
+        def scan(now):
+            return srv.correspondents.read(projects=[], leagues=[], force=True, now=now)
+
+        assert scan(10)["providers"] == []
+        vault = tmp_path / "empty"
+        vault.mkdir()
+        (data / "portfolio.json").write_text(
+            json.dumps({"notes": {"vaults": [{"id": "study", "path": str(vault)}]}})
+        )
+        feed = scan(20)
+        assert feed["providers"] == ["obsidian"]
+        assert not feed["estates"] and not feed["errors"]
+        assert feed["lastSuccess"] == 20
+        vault.rmdir()
+        failed = scan(30)
+        assert failed["errors"]
+        assert failed["lastSuccess"] == 20
+        assert str(vault) not in json.dumps(failed)
+    finally:
+        srv.server_close()

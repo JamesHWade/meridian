@@ -370,7 +370,7 @@ Change either selection to try another task. **Add A** or **Add B** fills the la
 
 ## Where the backlog comes from
 
-Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → Open work by project** lists them all, with notes on where they were read and what was left out.
+Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → GitHub and refresh → Open work by project** lists them all, with notes on where they were read and what was left out.
 
 **`.scratch` tickets** are the files at `.scratch/<feature>/issues/NN-name.md`. Meridian reads them again every two minutes while it is in view.
 
@@ -384,6 +384,8 @@ Every project can keep open work in two places, and Meridian counts both. A city
 If the same work is written down in both places, it appears twice. Close one of them.
 
 ## Your portfolio
+
+In **Settings → Projects and realms**, check which sources are connected, review suggested leagues and open the two realms even with a fresh save. A personal study needs no vault. Use **Rescan local** after changing watchports and **Rescan notes** after changing vaults. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
 
 Every checkout directly under `~/Projects` is a project, and a new game settles the first 18 on the maps. An optional `.private/portfolio.json` changes how they appear. Git ignores it, so nothing about your own projects belongs in the game's code.
 

@@ -9,7 +9,8 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
-import { destination, statusReady } from './backends.mjs'
+import { agentOptions, lastRefresh } from './setup.mjs'
+import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
@@ -400,7 +401,8 @@ function watchControls() {
   const cleared = new Set(automatic.flatMap((e) => e.links || [])).size
   return `<div class="watchBox"><h3>${i('branch', 17)} GitHub ${watch.viewer ? '· ' + esc(watch.viewer) : ''}</h3>
  <div class="subtle">${esc(activityText())} · ${merges} merged · ${automatic.length - merges} closed${cleared ? ' · ' + cleared + ' tickets cleared' : ''}</div>
- ${watch.errors.length ? `<p class="due">${esc(watch.errors[0].slice(0, 200))}</p>` : ''}
+ <div class="subtle">${lastRefresh(watch.lastSuccess || (!watch.errors.length && watch.checked), 600000)}</div>
+ ${watch.errors.length ? '<p class="due">GitHub unavailable. Check the host connection and sign-in.</p>' : ''}
  ${watch.enabled ? row(watch.paused ? '' : button('watch', 'Check now', 'small', 'check', '', watch.running ? 'disabled' : ''), button('watch', watch.paused ? 'Resume' : 'Pause', 'small', watch.paused ? 'resume' : 'pause')) : ''}</div>`
 }
 
@@ -597,10 +599,16 @@ async function pollSignals(action = '', ids = null) {
     const wasChecked = signals.checked
     signals = data
     if (signals.checked && signals.checked !== wasChecked) reckon()
-    else if (dialog.open && ['chronicle', 'settings', 'city', 'task'].includes(state.page)) show()
+    if (dialog.open && state.page === 'settings' && state.id === 'refresh') {
+      const pos = $('.content').scrollTop
+      show()
+      $('.content').scrollTop = pos
+    } else if (signals.checked === wasChecked && dialog.open && ['chronicle', 'city', 'task'].includes(state.page)) show()
     if (signals.running) signalTimer = setTimeout(() => pollSignals(), 3000)
   } catch {
-    // Offline or older server: leave cached signals alone.
+    // Keep the cached values while marking the failed read.
+    signals = { ...signals, running: false, errors: ['Unavailable'] }
+    if (state.page === 'settings' && state.id === 'refresh') show()
   }
 }
 
@@ -922,8 +930,14 @@ async function freshen() {
     const before = inventory
     const latest = await api('refresh', { ids }).catch(() => null)
     // A refresh the player asked for in the meantime is newer than this one.
-    if (latest && inventory === before)
-      arrived = JSON.stringify(latest) === JSON.stringify(inventory) ? null : latest
+    if (inventory === before && !busy) {
+      scanFailed = !latest
+      if (latest) {
+        // The scan time advances even when the projects are unchanged.
+        inventory.scannedAt = latest.scannedAt
+        arrived = JSON.stringify(latest) === JSON.stringify(inventory) ? null : latest
+      }
+    }
   }
   if (!arrived || !settled()) return
   applyImports()
@@ -2071,13 +2085,14 @@ function show() {
   if (key === 'regions' || key === 'pin') return regionPage(key, id)
   if (key === 'new-project')
     return page(
-      'Found a city',
+      id === 'study' ? 'New personal study' : 'Found a city',
       form(
         key,
         entry('Project name', 'name', '', 'required autofocus maxlength="65"') +
           entry('What would success look like?', 'goal', '', 'maxlength="240"') +
-          `<p>Create a personal project in Meridian. ${id === '' ? 'You can place it on any map.' : 'It will go up on the spot you picked.'}</p>` +
-          submit('Create project'),
+          (id === 'study' ? '<p>Your study will appear in The Athenaeum without using a city slot.</p>' :
+          `<p>Create a personal project in Meridian. ${id === '' ? 'You can place it on any map.' : 'It will go up on the spot you picked.'}</p>`) +
+          submit(id === 'study' ? 'Create study' : 'Create project'),
         id,
       ),
     )
@@ -2349,7 +2364,7 @@ function athenaeumPage() {
     advisorBar('hartley', D.pages.athenaeum(estates.length)) +
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
-        button('new-project', i('plus', 16) + 'New personal study', 'gold'),
+        button('new-project', i('plus', 16) + 'New personal study', 'gold', 'study'),
       ) +
       (estateCards ? `<div class="cards">${estateCards}</div>` : empty('No knowledge estates yet. Configure a vault under "notes" in .private/portfolio.json or add a personal study.')) +
       inquiryHtml,
@@ -2894,7 +2909,8 @@ function regionPage(key, id) {
   page(...P.regionPanel({ key, id, game, projectName }))
 }
 function stageControls() {
-  return R.worldStageBox(realmStanding(projects, survey, signals, game), signals, button, esc)
+  return R.worldStageBox(realmStanding(projects, survey, signals, game), signals, button, esc) +
+    `<div class="subtle">${lastRefresh(signals.lastSuccess, 3600000)}</div>`
 }
 function dispatchFormPage(projectId = '') {
   page(
@@ -2960,7 +2976,16 @@ function sourcesView(p) {
   return `<details class="extras"><summary>${summary(b, p)}</summary>
     <div class="subtle projectpath">${[p.path, p.branch].filter(Boolean).map(esc).join(' · ')} ${projectLink(p)}</div>${notesView(b)}</details>`
 }
+let scanFailed = false
+async function loadDestinations() {
+  const target = $('#agentOptions')
+  if (!target) return
+  const response = await request('backends').catch(() => null)
+  if (target.isConnected) target.innerHTML = agentOptions(response?.backends, preferredBackend())
+}
+
 function settings(key) {
+  const focus = dialog.contains(document.activeElement) ? document.activeElement.dataset.act : ''
   page(...P.settingsPanel({
       key,
       game,
@@ -2970,7 +2995,17 @@ function settings(key) {
       watchHtml: watchControls(),
       stageHtml: stageControls(),
       sources: backlogTable({ projects, tasks, inventory, viewer: watch.viewer, mapped: slots().filter(Boolean) }),
+      setup: {
+        section: state.id, feed: correspondents, failed: scanFailed,
+        ports: foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
+        suggestions: suggestLeagues(game, inventory, projects, tasks).length,
+      },
     }))
+  if (key !== 'settings') return
+  if (!game.timer) document.title = 'Meridian · Settings'
+  if (state.id === 'agents') loadDestinations()
+  if (focus === 'settings-section') $('.setupNav [aria-current]')?.focus()
+  else if (focus) dialog.querySelector(`[data-act="${focus}"]`)?.focus({ preventScroll: true })
 }
 
 function update(what = 'show') {
@@ -3254,12 +3289,14 @@ async function sync(ids) {
   show()
   try {
     inventory = await api('refresh', { ids })
+    scanFailed = false
     collect()
     recalculate()
     renderWorld()
     const errors = ids.filter((id) => inventory.errors[id])
     busy = false
     if (['city', 'settings'].includes(state.page)) show()
+    if (inventory.scanUnavailable) return notify('Could not read the projects folder on the host.')
     notify(
       errors.length
         ? errors.length + ' refreshes failed. Saved issues retained.'
@@ -3267,10 +3304,11 @@ async function sync(ids) {
           ? 'Refreshed ' + ids.length + ' repositories'
           : 'Local projects rescanned',
     )
-  } catch (error) {
+  } catch {
     busy = false
+    scanFailed = true
     if (['city', 'settings'].includes(state.page)) show()
-    notify('Refresh failed. ' + error.message)
+    notify('Refresh failed. Check the host and try again.')
   }
 }
 function download(csv) {
@@ -3409,15 +3447,25 @@ async function handle(a, id) {
       renderWorld()
       return go('leagues', '', true)
     }
+    case 'settings-section':
+      state.id = id
+      show()
+      return $('.setupNav [aria-current]')?.focus()
+    case 'check-agents':
+      return loadDestinations()
     case 'rescan-notes': {
       api('correspondents', {})
         .then((feed) => {
           correspondents = feed
           if (applyAthenaeum(game, correspondents).length) save()
-          show()
-          notify('Notes rescanned')
+          if (['athenaeum', 'settings'].includes(state.page)) show()
+          notify(feed.errors?.length ? 'Vault scan incomplete.' : feed.providers?.includes('obsidian') ? 'Notes rescanned' : 'No vault configured.')
         })
-        .catch(() => notify('Could not rescan notes.'))
+        .catch(() => {
+          correspondents = { ...correspondents, errors: ['unavailable'] }
+          if (state.page === 'settings') show()
+          notify('Could not rescan notes.')
+        })
       return
     }
     case 'keep-note': {
@@ -3859,6 +3907,10 @@ dialog.addEventListener('input', (e) => {
 })
 dialog.addEventListener('change', (e) => {
   const el = e.target
+  if (el.matches('#agentOptions [data-backend]')) {
+    rememberBackend(el.value)
+    return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
+  }
   if (el.hasAttribute('data-choice')) return switchChoice(dialog, el, comparisonWorld())
   if (el.dataset.task) {
     const t = tasks.get(el.dataset.task)
@@ -3943,6 +3995,11 @@ dialog.addEventListener('submit', (e) => {
     })
     save()
     renderWorld()
+    if (id === 'study') {
+      if (state.stack.at(-1)?.page === 'athenaeum') return back()
+      back()
+      return go('athenaeum')
+    }
     // The opening lets a new player choose the ground before there is a project.
     if (id !== '' && !slots()[+id]) move(key, +id)
     return go('city', key, true)
@@ -4143,7 +4200,9 @@ async function start() {
     game = saved.game ? G.migrate(saved.game, data) : G.initial(data)
     version = saved.version
     if (activity) watch = activity
+    else watch.errors = ['Unavailable']
     if (sigs) signals = sigs
+    else signals.errors = ['Unavailable']
     if (corr) {
       correspondents = corr
       applyAthenaeum(game, correspondents)
