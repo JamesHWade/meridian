@@ -1,5 +1,19 @@
+import json
+from types import SimpleNamespace
+
 from activity import Watch
+from identity import on_github
 from server import MeridianState
+
+
+def github(merged, tickets):
+    return SimpleNamespace(
+        kind="github",
+        name="GitHub",
+        owns=on_github,
+        merged=merged,
+        finished_tickets=tickets,
+    )
 
 
 def event(number=1, personal=True, kind="pr"):
@@ -29,7 +43,7 @@ def prepare(tmp_path, events):
         snapshots.extend(new)
         return [], []
 
-    watch = Watch(state, lambda *_: feed, read)
+    watch = Watch(state, [github(lambda *_: feed, read)])
     watch.enabled = True
     return watch, feed, snapshots
 
@@ -65,7 +79,7 @@ def test_watch_retries_without_losing_partial_results_or_mixing_accounts(tmp_pat
     w.check()
     assert "account" in w.status()["errors"][0]
     assert w.status()["events"] == [event()]
-    w.fetch = lambda *_: 1 / 0
+    w.hosts[0].merged = lambda *_: 1 / 0
     w.check()
     assert w.status()["errors"]
     assert w.status()["since"] == cursor
@@ -74,7 +88,7 @@ def test_watch_retries_without_losing_partial_results_or_mixing_accounts(tmp_pat
 
 def test_incomplete_ticket_check_retries_same_merge(tmp_path):
     w, feed, _ = prepare(tmp_path, [event()])
-    w.tickets = lambda *_: ([], ["could not fetch"])
+    w.hosts[0].finished_tickets = lambda *_: ([], ["could not fetch"])
     cursor = w.status()["since"]
     w.check()
     assert not w.status()["inspected"]
@@ -87,7 +101,7 @@ def test_incomplete_ticket_check_retries_same_merge(tmp_path):
         assert pending == [event()]
         return [snapshot], []
 
-    w.tickets = retry
+    w.hosts[0].finished_tickets = retry
     w.check()
     assert w.status()["tickets"] == [snapshot]
     assert len(w.status()["inspected"]) == 1
@@ -121,7 +135,7 @@ def test_watch_offers_closed_tickets_so_a_merge_can_claim_them(tmp_path):
         return [], []
 
     feed = {"viewer": "Me", "events": [event()], "errors": []}
-    watch = Watch(state, lambda *_: feed, read)
+    watch = Watch(state, [github(lambda *_: feed, read)])
     watch.check()
     assert offered == [ticket]
 
@@ -159,7 +173,7 @@ def test_watch_includes_cloneless_watchports_in_activity_targets(tmp_path):
             "errors": [],
         }
 
-    watch = Watch(state, fake_fetch, lambda *_: ([], []))
+    watch = Watch(state, [github(fake_fetch, lambda *_: ([], []))])
     watch.check()
     assert len(seen_targets) == 1
     assert seen_targets[0]["id"] == "watchport:org/lighthouse"
@@ -176,3 +190,118 @@ def test_watch_keeps_last_success_when_a_later_refresh_is_partial(tmp_path):
     feed["errors"] = ["partial"]
     watch.check()
     assert watch.status()["lastSuccess"] == successful
+
+
+def two_hosts(tmp_path):
+    projects = [
+        {"id": "tidepool", "repo": "me/tidepool"},
+        {"id": "quay", "repo": "", "host": {"kind": "azure", "key": "a/b/c/quay"}},
+    ]
+    state = MeridianState(
+        data=tmp_path, scanner=lambda _: {"projects": projects, "tasks": []}
+    )
+
+    def feed(viewer, *events):
+        return {"viewer": viewer, "events": list(events), "errors": []}
+
+    def host(kind, name, owned, answer):
+        def merged(projects, since):
+            assert [p["id"] for p in projects] == [owned]
+            made.asked.append(since)
+            return made.answer()
+
+        made = SimpleNamespace(
+            kind=kind,
+            name=name,
+            owns=lambda p: p["id"] == owned,
+            merged=merged,
+            finished_tickets=lambda *_: ([], []),
+            answer=lambda: answer,
+            asked=[],
+        )
+        return made
+
+    # The same name and number, to show that neither hides the other.
+    twin = {**event(), "project": "quay"}
+    gh = host("github", "GitHub", "tidepool", feed("Me", event()))
+    azure = host("azure", "Azure DevOps", "quay", feed("me@example.com", twin))
+    return state, gh, azure
+
+
+def test_each_host_keeps_its_own_account_and_place(tmp_path):
+    state, gh, azure = two_hosts(tmp_path)
+    w = Watch(state, [gh, azure])
+    w.check()
+    status = w.status()
+    assert not status["errors"]
+    assert [(e["project"], e.get("host")) for e in status["events"]] == [
+        ("tidepool", None),
+        ("quay", "azure"),
+    ]
+    assert [(h["name"], h["viewer"]) for h in status["hosts"]] == [
+        ("GitHub", "Me"),
+        ("Azure DevOps", "me@example.com"),
+    ]
+    assert w.data["viewer"] == "Me"
+    assert w.data["accounts"]["azure"]["viewer"] == "me@example.com"
+
+    # A restart picks up both, and each starts from where it stopped.
+    w = Watch(state, [gh, azure])
+    w.check()
+    assert len(w.status()["events"]) == 2
+    assert azure.asked[1] > azure.asked[0]
+
+
+def test_a_failing_host_does_not_hold_up_or_hide_another(tmp_path):
+    state, gh, azure = two_hosts(tmp_path)
+    gh.answer = lambda: 1 / 0
+    w = Watch(state, [gh, azure])
+    before = w.status()["checked"]
+    w.check()
+    status = w.status()
+    assert [e["project"] for e in status["events"]] == ["quay"]
+    assert [(h["name"], h["failing"]) for h in status["hosts"]] == [
+        ("GitHub", True),
+        ("Azure DevOps", False),
+    ]
+    assert len(status["errors"]) == 1 and not status["running"]
+    # The browser only looks for new work when this changes.
+    assert before is None and status["checked"]
+
+    # A new sign-in on one host pauses that host and no other.
+    gh.answer = lambda: {"viewer": "Me", "events": [event()], "errors": []}
+    azure.answer = lambda: {"viewer": "other@example.com", "events": [], "errors": []}
+    w.check()
+    assert w.status()["errors"] == [
+        "Azure DevOps account changed. Sign in as me@example.com to resume."
+    ]
+    assert len(w.status()["events"]) == 2
+
+
+def test_a_host_that_has_never_answered_keeps_its_first_window(tmp_path):
+    state, gh, azure = two_hosts(tmp_path)
+    azure.answer = lambda: {"viewer": "", "events": [], "errors": []}
+    w = Watch(state, [gh, azure])
+    w.check()
+    w.check()
+    assert azure.asked[0] == azure.asked[1]
+
+
+def test_a_journal_from_before_other_hosts_is_read_as_it_is(tmp_path):
+    state, gh, azure = two_hosts(tmp_path)
+    old = {
+        "events": [event(3)],
+        "tickets": [],
+        "viewer": "Me",
+        "checked": "2026-12-20T03:00:00Z",
+        "since": "2026-12-20T02:30:00Z",
+        "paused": False,
+        "inspected": ["gh:me/tidepool#3"],
+    }
+    (tmp_path / "activity.json").write_text(json.dumps(old))
+    w = Watch(state, [gh])
+    w.check()
+    assert gh.asked == [old["since"]]
+    # With only GitHub, the file keeps the shape older versions wrote.
+    assert set(w.data) == {*old, "lastSuccess"}
+    assert w.data["events"][0] == event(3)
