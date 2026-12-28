@@ -28,6 +28,9 @@ export function agentSelection(models, hasDefault, saved = {}) {
 export const effortLevels = (efforts, provider, model) =>
   efforts?.[provider]?.[model] ?? efforts?.[provider]?.[''] ?? []
 
+export const sessionMode = (project, jobMode = '') =>
+  project?.estate && project?.vault ? 'scout' : jobMode || 'build'
+
 export function dispatchable(task, projects) {
   if (
     !task ||
@@ -210,15 +213,19 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     reading = false,
     revision = 0
   const isVault = () => !!(current?.estate && current?.vault)
+  const effectiveMode = (forTask = handingOff()) =>
+    sessionMode(current, forTask && routed() ? job.mode : '')
   const handingOff = () => drafts.get(current.id, selected).task
   const readOnly = () => isVault() || (routed() && job.mode !== 'build')
   const agentKey = () => JSON.stringify([host.environment, current.path || current.id])
   const routed = () => !!job && job.project === current.id
   const route = () => routed() && job.mode !== 'review'
     ? JSON.stringify([host.environment, current.path, job.id]) : null
-  if (job && current?.id === job.project)
-    drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
-  else if (draft && current?.id === project)
+  if (job && current?.id === job.project) {
+    if (isVault() && job.mode === 'build') job = { ...job, mode: 'scout' }
+    const briefText = job.briefs[job.mode] ?? job.briefs.scout ?? job.briefs.build ?? ''
+    drafts.save(job.project, '', { task: true, message: briefText, worktree: job.worktree })
+  } else if (draft && current?.id === project)
     drafts.save(project, '', { task: true, message: draft })
   const button = (name, label, cls = 'secondary') =>
     `<button type="button" class="${cls}" data-session="${name}">${label}</button>`
@@ -379,7 +386,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     }
     const fresh = !selected
     const task = handingOff()
-    const mode = task && routed() ? job.mode : ''
+    const mode = task && routed() ? effectiveMode(true) : ''
     const subject = mode ? job.task : null
     const previous = !direct() && mode && mode !== 'review' && (deliveries.get(route())?.id || handoff.last(job.id))
     const crowd = fresh && mode === 'build' ? handoff.crowd() : 0
@@ -491,7 +498,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const unavailable = selected && direct() && target && (
       target.status === 'running' ? 'The agent is at work.'
       : !target.resumable ? 'This session cannot take replies. Start a new session.'
-      : handingOff() && (routed() ? job.mode : 'build') !== target.mode ? 'Start a new session for a different mode.'
+      : handingOff() && effectiveMode(true) !== target.mode ? 'Start a new session for a different mode.'
       : ''
     )
     const error = unavailable || (waiting
@@ -703,10 +710,10 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         try {
           // The task lets the server recognize a repeat. A second try after a
           // start with no clear answer looks for that session before it begins.
-          const effectiveMode = isVault() ? 'scout' : task && routed() ? job.mode : 'build'
-          const start = id && !destination && { task: job.id, mode: effectiveMode, again: !!previous?.unsure }
+          const sendMode = effectiveMode(task)
+          const start = id && !destination && { task: job.id, mode: sendMode, again: !!previous?.unsure }
           const options = direct() ? {
-            mode: effectiveMode,
+            mode: sendMode,
             model: !destination && host.capabilities.model ? directModels.get(agentKey()) || '' : '',
           } : {}
           result = await request(dispatch, { backend, project: current.id, thread: destination, ...payload, ...options, ...start })
@@ -725,7 +732,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           skillLine?.used(payload.skills)
         }
         if (id) {
-          handoff.sent(job.id, result.id, job.mode)
+          handoff.sent(job.id, result.id, effectiveMode(task))
           handoff.file(job.id, result.id)
         }
         if (task && routed()) job = null

@@ -9,6 +9,7 @@ import {
   effortLevels,
   SessionDrafts,
   sessionBrief,
+  sessionMode,
   sessionStatus,
   threadUrl,
   withRepoChecks,
@@ -204,4 +205,8 @@ test('dispatchable admits vault-backed knowledge tasks and errands while excludi
     dispatchable({ project: 'study:reading', source: 'manual', status: 'todo', title: 'Read book' }, projects),
     false,
   )
+  assert.equal(sessionMode(projects.get('athenaeum:v/essays'), 'build'), 'scout')
+  assert.equal(sessionMode(projects.get('athenaeum:v/essays'), ''), 'scout')
+  assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'build'), 'build')
+  assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'scout'), 'scout')
 })
