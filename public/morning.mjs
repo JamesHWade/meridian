@@ -166,11 +166,18 @@ export const dayName = (day, now) => {
 
 // The city that changed most gets the picture. A new stage counts for more
 // than another house, and a new house for more than a busy day.
+export function estateTotals(game, id, delta) {
+  const nonNote = G.earned(game).filter((e) => e.project === id && e.origin !== 'notes').length
+  const after = nonNote + (game.study?.[id]?.total || 0)
+  return { before: Math.max(0, after - delta), after }
+}
+
 export function ranked(game, grown) {
   const height = ({ project, before, after }) => {
     if (G.isEstate(game, project)) {
-      const was = estateStageFor(before).tier
-      const now = estateStageFor(after).tier
+      const counts = estateTotals(game, project, after - before)
+      const was = estateStageFor(counts.before).tier
+      const now = estateStageFor(counts.after).tier
       return [now !== was, false, after - before].map(Number)
     }
     const place = site(game, project)
@@ -203,9 +210,9 @@ function sight(game, story, { away, chosen, projectName, hour }) {
     return button('sight', i(glyph, 20), 'frame cityArrow ' + glyph, to, label + ' · ' + projectName(to))
   }
   if (G.isEstate(game, id)) {
-    const base = Math.max(0, (game.study?.[id]?.total || 0) - (n - from))
-    const wasStage = estateStageFor(base + from)
-    const nowStage = estateStageFor(base + n)
+    const counts = estateTotals(game, id, n - from)
+    const wasStage = estateStageFor(counts.before)
+    const nowStage = estateStageFor(counts.after)
     const rise = nowStage.tier !== wasStage.tier ? wasStage.name + ' → ' + nowStage.name : '+' + plural(n - from, 'study item')
     return `<div class="storyBanner hall news">
       ${button('estate', estateVista(nowStage.tier), 'sight', id, 'Open ' + name)}

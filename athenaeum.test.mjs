@@ -544,4 +544,56 @@ test('historical estateLights excludes personal studies and Estates founded afte
   assert.equal(pastLights.has('athenaeum:v/future'), false, 'Vault folder with no activity before cutoff must be excluded')
   assert.equal(pastLights.get('study:old')?.stage, 'lit')
   assert.equal(pastLights.get('athenaeum:v/existing')?.stage, 'lit')
+
+  // An existing Reading Bench that earns its first completion TODAY still settles at tier 0 (2 gold) for yesterday.
+  G.record(game, 'complete', 'Finished reading note', {
+    time: today,
+    project: 'study:old',
+    task: 'manual-1',
+    origin: 'manual',
+    gold: 10,
+  })
+  const pastAfterCompletion = estateLights(game, estates, feed, yesterdayEnd, null, true)
+  assert.equal(pastAfterCompletion.get('study:old')?.tier, 0)
+  assert.equal(pastAfterCompletion.get('study:old')?.stageName, 'Reading Bench')
+  const currentAfterCompletion = estateLights(game, estates, feed, today, null, false)
+  assert.equal(currentAfterCompletion.get('study:old')?.tier, 1)
+  assert.equal(currentAfterCompletion.get('study:old')?.stageName, 'Study')
+})
+
+test('morning report vista counts paid vault completions only once without inflating stage', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const estId = 'athenaeum:v/essays'
+  game.study = { [estId]: { total: 4, days: ['2026-06-15'], olderDays: 0, seen: '', last: NOW, baselined: true } }
+  for (let idx = 0; idx < 4; idx++) {
+    G.record(game, 'complete', 'Completed note item', {
+      time: NOW - (4 - idx) * 60_000,
+      project: estId,
+      task: `note:${idx}`,
+      origin: 'notes',
+      estate: true,
+      gold: 10,
+    })
+  }
+  const html = M.reportPage({
+    game,
+    story: {
+      since: '2026-06-14',
+      days: [['2026-06-15', []]],
+      cities: [],
+      bonus: [],
+      tribute: [],
+      others: [],
+      late: [],
+      total: 20,
+      grown: [{ project: estId, before: 2, after: 4, events: [] }],
+    },
+    chosen: estId,
+    crest: () => '<i></i>',
+    projectName: () => 'Essays',
+    light: new Map(),
+    now: '2026-06-16',
+  }).body
+  assert.match(html, /Study → Garden Cloister/)
+  assert.doesNotMatch(html, /Scriptorium/)
 })

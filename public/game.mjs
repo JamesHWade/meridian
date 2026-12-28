@@ -32,10 +32,15 @@ export function isEstate(game, id, correspondents = null) {
 export function estateTier(game, id, beforeDay = '') {
   const bucket = game?.study?.[id]
   const baseNotes = bucket?.total || 0
+  const afterNotes = beforeDay
+    ? earned(game).filter(
+        (e) => e.project === id && e.origin === 'notes' && dayFor(game, e) > beforeDay,
+      ).length
+    : 0
   const personal = earned(game).filter(
     (e) => e.project === id && e.origin !== 'notes' && (!beforeDay || dayFor(game, e) <= beforeDay),
   ).length
-  return estateStageFor(baseNotes + personal).tier
+  return estateStageFor(Math.max(0, baseNotes - afterNotes) + personal).tier
 }
 
 export function catalog(inventory, game, now = Date.now(), correspondents = null) {

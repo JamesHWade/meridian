@@ -299,14 +299,16 @@ export function estateLights(game, estates = [], correspondents = null, now = Da
             : ratio >= 1
               ? 'fading'
               : 'lit'
+    const tier = past ? G.estateTier(game, est.id, G.dayOn(game, now)) : s.stage.tier
+    const stageName = ESTATE_STAGES[tier]?.name || s.stage.name
     result.set(est.id, {
       stage,
       rhythm: s.rhythm,
       tended,
       days: quiet,
       estate: true,
-      tier: s.stage.tier,
-      stageName: s.stage.name,
+      tier,
+      stageName,
       completions: s.completions,
       studyDays: s.studyDays,
       openCount: s.openTasks.length,
