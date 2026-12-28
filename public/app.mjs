@@ -491,7 +491,9 @@ function collect(initial = false) {
 
 // Keep active editors, undo snapshots and review forms intact.
 function settled(allowReview = false) {
-  const editing = dialog.open && !['settings', 'chronicle', 'town', 'report', 'review'].includes(state.page)
+  const editing =
+    dialog.open &&
+    !['settings', 'chronicle', 'town', 'report', 'review', 'estate', 'estates', 'task'].includes(state.page)
   return !document.hidden && (!editing || allowReview) && !undoGame && !busy && !saveBlock
 }
 
@@ -3963,7 +3965,7 @@ async function connectionsPage(source) {
 }
 
 let noteScan = 0
-async function rescanNotes({ announce = false } = {}) {
+async function rescanNotes({ announce = false, refreshView = false } = {}) {
   const ticket = ++noteScan
   const feed = await api('correspondents', {}).catch(() => null)
   if (ticket !== noteScan) return
@@ -3971,6 +3973,9 @@ async function rescanNotes({ announce = false } = {}) {
     correspondents = { ...correspondents, errors: ['unavailable'] }
     return 'Could not rescan notes.'
   }
+  const feedKey = (data) =>
+    JSON.stringify([data?.estates, data?.tasks, data?.inquiries, data?.signals, data?.errors])
+  const feedChanged = feedKey(correspondents) !== feedKey(feed)
   const known = new Set(correspondents?.estates?.map((e) => e.id))
   correspondents = feed
   const studies = applyAthenaeum(game, feed)
@@ -3993,6 +3998,14 @@ async function rescanNotes({ announce = false } = {}) {
     save()
   }
   renderWorld()
+  if (
+    refreshView &&
+    (feedChanged || studies.length || cleared.length || errandsChanged) &&
+    dialog.open &&
+    ['estate', 'estates', 'task'].includes(state.page)
+  ) {
+    show()
+  }
   if (announce) {
     if (cleared.length) {
       announceCleared(cleared, landed)
@@ -5528,7 +5541,7 @@ async function start() {
       if (!dialog.open) visits.remember(game)
       poll()
       patrol()
-      if (settled()) rescanNotes({ announce: true })
+      if (settled()) rescanNotes({ announce: true, refreshView: true })
     }
     window.addEventListener('blur', leave)
     window.addEventListener('focus', returnToGame)
