@@ -395,3 +395,18 @@ def test_unreadable_note_populates_errors_without_leaking_path(
     assert frag["errors"], "An unreadable note must mark the vault scan incomplete"
     assert "secret-draft" not in json.dumps(frag["errors"])
 
+
+def test_inbox_estate_records_current_inbox_refs_even_when_recently_touched(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Inbox").mkdir(parents=True)
+    note = vault / "Inbox" / "clipping.md"
+    note.write_text("# Clipping\n\n- [ ] File me\n", encoding="utf-8")
+    os.utime(note, (NOW, NOW))
+    cfg = {"vaults": ({"id": "main", "path": str(vault), "inbox": "Inbox"},)}
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    assert frag["signals"] == []
+    assert frag["estates"][0]["inboxRefs"] == ["Inbox/clipping.md"]
+
+

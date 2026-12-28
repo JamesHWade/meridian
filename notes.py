@@ -445,24 +445,24 @@ class ObsidianVaultProvider:
                                 "source": "obsidian",
                             }
                         )
-                    if (
-                        inbox_folder
-                        and (rel == inbox_folder or rel.startswith(inbox_folder + "/"))
-                        and age_days >= INBOX_DAYS
+                    if inbox_folder and (
+                        rel == inbox_folder or rel.startswith(inbox_folder + "/")
                     ):
-                        signals.append(
-                            {
-                                "id": f"loose_inbox:{vault_id}/{rel}",
-                                "estate": estate["id"],
-                                "vault": vault_id,
-                                "kind": "loose_inbox",
-                                "title": title,
-                                "ref": rel,
-                                "uri": uri,
-                                "days": age_days,
-                                "source": "obsidian",
-                            }
-                        )
+                        estate.setdefault("inboxRefs", []).append(rel)
+                        if age_days >= INBOX_DAYS:
+                            signals.append(
+                                {
+                                    "id": f"loose_inbox:{vault_id}/{rel}",
+                                    "estate": estate["id"],
+                                    "vault": vault_id,
+                                    "kind": "loose_inbox",
+                                    "title": title,
+                                    "ref": rel,
+                                    "uri": uri,
+                                    "days": age_days,
+                                    "source": "obsidian",
+                                }
+                            )
 
             if unreadable_dirs:
                 errors.append(

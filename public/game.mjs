@@ -37,10 +37,26 @@ export function estateTier(game, id, beforeDay = '') {
         (e) => e.project === id && e.origin === 'notes' && dayFor(game, e) > beforeDay,
       ).length
     : 0
+  const afterBaseline = beforeDay
+    ? (game?.history || [])
+        .filter((e) => e.kind === 'study' && e.project === id)
+        .reduce((sum, e) => {
+          if (e.days && typeof e.days === 'object') {
+            return (
+              sum +
+              Object.entries(e.days).reduce(
+                (n, [d, count]) => (d > beforeDay ? n + (Number(count) || 0) : n),
+                0,
+              )
+            )
+          }
+          return dayFor(game, e) > beforeDay ? sum + (Number(e.count) || 1) : sum
+        }, 0)
+    : 0
   const personal = earned(game).filter(
     (e) => e.project === id && e.origin !== 'notes' && (!beforeDay || dayFor(game, e) <= beforeDay),
   ).length
-  return estateStageFor(Math.max(0, baseNotes - afterNotes) + personal).tier
+  return estateStageFor(Math.max(0, baseNotes - afterNotes - afterBaseline) + personal).tier
 }
 
 export function catalog(inventory, game, now = Date.now(), correspondents = null) {

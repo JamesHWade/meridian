@@ -597,3 +597,89 @@ test('morning report vista counts paid vault completions only once without infla
   assert.match(html, /Study → Garden Cloister/)
   assert.doesNotMatch(html, /Scriptorium/)
 })
+
+test('touching mtime on follow-up or inbox notes does not pay errands while checkboxes or inbox files remain', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const estId = 'athenaeum:v/inbox'
+  const feed = {
+    estates: [
+      {
+        id: estId,
+        name: 'Inbox',
+        source: 'obsidian',
+        vault: 'v',
+        configured: true,
+        noteCount: 1,
+        lastTouched: Math.floor((NOW - 15 * DAY) / 1000),
+        inboxRefs: ['Inbox/old.md'],
+      },
+    ],
+    tasks: [
+      {
+        id: 'note:v/Inbox/old.md#0',
+        estate: estId,
+        title: 'Still open',
+        status: 'todo',
+        ref: 'Inbox/old.md',
+        updatedAt: Math.floor((NOW - 15 * DAY) / 1000),
+      },
+    ],
+    inquiries: [],
+    signals: [
+      { id: 'open_followups:v/Inbox/old.md', estate: estId, kind: 'open_followups', title: 'Old', ref: 'Inbox/old.md', days: 15 },
+      { id: 'loose_inbox:v/Inbox/old.md', estate: estId, kind: 'loose_inbox', title: 'Old', ref: 'Inbox/old.md', days: 15 },
+    ],
+    activity: [],
+  }
+  const posted = applyKnowledgeErrands(game, feed, NOW)
+  assert.equal(posted.posted.length, 2)
+  const goldBefore = game.gold
+
+  // Merely touching mtime removes age-based signals, while open checkbox & inbox membership stay true.
+  feed.signals = []
+  feed.estates[0].lastTouched = Math.floor(NOW / 1000)
+  feed.tasks[0].updatedAt = Math.floor(NOW / 1000)
+  const touched = applyKnowledgeErrands(game, feed, NOW + 1000)
+  assert.equal(touched.cleared.length, 0)
+  assert.equal(game.gold, goldBefore, 'Touching mtime alone must pay 0 gold')
+  assert.ok(game.errands[errandId(estId, 'open_followups')] && !game.errands[errandId(estId, 'open_followups')].done)
+  assert.ok(game.errands[errandId(estId, 'loose_inbox')] && !game.errands[errandId(estId, 'loose_inbox')].done)
+
+  // Actually checking off the task and moving the note out of Inbox clears and pays both errands.
+  feed.tasks[0].status = 'done'
+  feed.estates[0].inboxRefs = []
+  const resolved = applyKnowledgeErrands(game, feed, NOW + 2000)
+  assert.equal(resolved.cleared.length, 2)
+  assert.ok(game.gold > goldBefore)
+})
+
+test('historical estateTier excludes post-cutoff baseline study imports', () => {
+  const today = Date.parse('2026-06-15T15:00:00Z')
+  const yesterdayEnd = Date.parse('2026-06-15T03:59:59Z')
+  const twoDaysAgo = Date.parse('2026-06-13T15:00:00Z')
+  const game = G.initial({ projects: [], tasks: [] })
+  const estId = 'athenaeum:v/field'
+  const feed = {
+    estates: [
+      { id: estId, name: 'Field Notes', source: 'obsidian', configured: true, noteCount: 2, lastTouched: Math.floor(today / 1000) },
+    ],
+    tasks: [
+      { id: 'note:v/Field/old.md#0', estate: estId, title: 'Older open', status: 'todo', updatedAt: Math.floor(twoDaysAgo / 1000) },
+      ...Array.from({ length: 6 }, (_, idx) => ({
+        id: `note:v/Field/new.md#${idx}`,
+        estate: estId,
+        title: `Checked today ${idx}`,
+        status: 'done',
+        updatedAt: Math.floor(today / 1000),
+      })),
+    ],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  applyAthenaeum(game, feed, today)
+  const past = estateLights(game, estatesOf(game, feed), feed, yesterdayEnd, null, true)
+  assert.equal(past.get(estId)?.tier, 0, 'Baseline completions dated today must not inflate yesterday tier to Scriptorium')
+  const current = estateLights(game, estatesOf(game, feed), feed, today, null, false)
+  assert.equal(current.get(estId)?.tier, 3)
+})

@@ -400,6 +400,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
 
     if (!alreadyBaselined) {
       const appended = []
+      const dayCounts = new Map()
       let delta = 0
       let latestAt = 0
       for (const task of list) {
@@ -413,6 +414,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
         const at = task.updatedAt ? task.updatedAt * 1000 : now
         if (at > latestAt) latestAt = at
         const day = G.dayOn(game, at)
+        dayCounts.set(day, (dayCounts.get(day) || 0) + 1)
         if (!bucket.cutoff || day >= bucket.cutoff) daySet.add(day)
       }
       bucket.baselined = true
@@ -423,6 +425,9 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
       bucket.seen = (typeof bucket.seen === 'string' ? bucket.seen : '') + appended.join('')
       if (latestAt > (bucket.last || 0)) bucket.last = latestAt
       updateStudyDays(bucket, daySet)
+      const recentDays = Object.fromEntries(
+        [...dayCounts.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-MAX_STUDY_DAYS_PER_ESTATE),
+      )
       G.record(
         game,
         'study',
@@ -433,6 +438,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
           origin: 'notes',
           estate: true,
           count: delta,
+          days: recentDays,
           gold: 0,
         },
       )
@@ -550,19 +556,40 @@ export function keepKnowledgeItem(game, estateId, kind, itemKey) {
   return true
 }
 
-function knowledgeSignalView(kind, estateId, correspondents, kept) {
+function activeNoteRefs(kind, estateId, correspondents) {
+  const refs = new Set()
+  if (kind === 'open_followups') {
+    for (const t of correspondents?.tasks || []) {
+      if (t && t.estate === estateId && t.status !== 'done' && t.ref) refs.add(t.ref)
+    }
+  } else if (kind === 'loose_inbox') {
+    const est = (correspondents?.estates || []).find((x) => x && x.id === estateId)
+    for (const ref of est?.inboxRefs || []) {
+      if (typeof ref === 'string' && ref) refs.add(ref)
+    }
+  }
+  return refs
+}
+
+function knowledgeSignalView(kind, estateId, correspondents, kept, tracked = []) {
   const raw = (correspondents?.signals || []).filter(
     (s) => s && s.estate === estateId && s.kind === kind,
   )
   const allNames = new Set(raw.map((s) => s.ref || s.id))
-  const open = kept ? raw.filter((s) => !kept.has(s.ref || s.id)) : raw
-  const items = open.map((s) => s.ref || s.id)
+  if (Array.isArray(tracked) && tracked.length && (kind === 'open_followups' || kind === 'loose_inbox')) {
+    const present = activeNoteRefs(kind, estateId, correspondents)
+    for (const key of tracked) {
+      if (key && present.has(key)) allNames.add(key)
+    }
+  }
+  const items = [...allNames].filter((key) => !kept || !kept.has(key))
+  const open = raw.filter((s) => !kept || !kept.has(s.ref || s.id))
   return {
     raw,
     open,
     items,
-    count: open.length,
-    rawCount: raw.length,
+    count: items.length,
+    rawCount: allNames.size,
     allNames,
     complete: true,
     oldestDays: open.length ? Math.max(...open.map((s) => s.days || 0)) : 0,
@@ -681,7 +708,11 @@ export function applyKnowledgeErrands(game, correspondents = null, now = Date.no
         continue
       }
 
-      const rawView = knowledgeSignalView(kind, estateId, correspondents, null)
+      const tracked = [
+        ...(Array.isArray(e?.seen) ? e.seen : []),
+        ...(Array.isArray(waived[id]) ? waived[id] : []),
+      ]
+      const rawView = knowledgeSignalView(kind, estateId, correspondents, null, tracked)
       if (Array.isArray(waived[id])) {
         const next = waived[id].filter((key) => rawView.allNames.has(key))
         if (next.length !== waived[id].length) {
@@ -691,7 +722,7 @@ export function applyKnowledgeErrands(game, correspondents = null, now = Date.no
         }
       }
       const kept = keptOf(game, id)
-      const view = knowledgeSignalView(kind, estateId, correspondents, kept)
+      const view = knowledgeSignalView(kind, estateId, correspondents, kept, tracked)
 
       if (e) {
         const removed = knowledgeRemovedCount(e, view)
@@ -787,13 +818,20 @@ export function knowledgeErrandCheck(game, id, correspondents = null, now = Date
     }
   }
   const kept = keptOf(game, id)
-  const view = knowledgeSignalView(e.kind, e.project, correspondents, kept)
+  const view = knowledgeSignalView(e.kind, e.project, correspondents, kept, e.seen || [])
   const removed = knowledgeRemovedCount(e, view)
   const ready = awake && (view.rawCount === 0 || (view.count === 0 && removed > 0))
-  const { items, extra } = evidenceItems(e.kind, null, now, kept, null, {
+  const { items: sigItems, extra } = evidenceItems(e.kind, null, now, kept, null, {
     project: e.project,
     correspondents,
   })
+  const seenKeys = new Set(sigItems.map((x) => x.key))
+  const items = [
+    ...sigItems,
+    ...view.items
+      .filter((key) => !seenKeys.has(key))
+      .map((key) => ({ key, text: key, uri: '' })),
+  ]
   const remaining = [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
   return {
     loading: false,
@@ -827,14 +865,14 @@ export function keepKnowledgeErrandItems(
   }
   const waived = (game.waived ||= {})
   const existing = keptOf(game, id)
-  const view = knowledgeSignalView(e.kind, e.project, correspondents, existing)
+  const view = knowledgeSignalView(e.kind, e.project, correspondents, existing, e.seen || [])
   const all = !keys || !keys.length
   const chosen = (all ? view.items : keys).filter((k) => k && view.allNames.has(k))
   if (!chosen.length) return { cleared: [], waived: false, kept: 0, changed: false }
   const merged = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...chosen])]
   waived[id] = merged
   if (Array.isArray(e.seen)) e.seen = e.seen.filter((k) => !chosen.includes(k))
-  const after = knowledgeSignalView(e.kind, e.project, correspondents, new Set(merged))
+  const after = knowledgeSignalView(e.kind, e.project, correspondents, new Set(merged), e.seen || [])
   const removed = knowledgeRemovedCount(e, after)
   if (after.count === 0 && removed === 0) {
     dropKnowledgeErrand(game, id)
@@ -853,7 +891,7 @@ export function waiveKnowledgeErrand(game, id, correspondents = null) {
   if (!e || e.done) return false
   const waived = (game.waived ||= {})
   if (KNOWLEDGE_ERRAND_KINDS.has(e.kind) && correspondents && !correspondents.errors?.length) {
-    const view = knowledgeSignalView(e.kind, e.project, correspondents, keptOf(game, id))
+    const view = knowledgeSignalView(e.kind, e.project, correspondents, keptOf(game, id), e.seen || [])
     if (view.items.length) {
       waived[id] = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...view.items])]
     } else {
