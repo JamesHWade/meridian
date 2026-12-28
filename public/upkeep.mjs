@@ -960,7 +960,7 @@ export function waive(game, id, city = null, signal = null, supply = null) {
   const waived = (game.waived ||= {})
   const supplyLines = supply?.supplyLines ?? null
   const supplyUnread = supply?.supplyUnread ?? null
-  const supplyCtx = { project: e.project, supplyUnread, errand: e, keptList: waived[id] }
+  const supplyCtx = { project: e.project, projects: supply?.projects, supplyUnread, errand: e, keptList: waived[id] }
   if (hasSource(e.kind, city, signal, supplyLines, supplyCtx) && ITEM_KINDS.has(e.kind)) {
     const ctx =
       e.kind === 'resupply'

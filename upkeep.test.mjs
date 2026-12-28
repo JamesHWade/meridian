@@ -770,6 +770,26 @@ test('resupply pays only when a scan shows the pin was dealt with', () => {
   assert.deepEqual(later(everyone, [line('tools', 'tools-lib')]), { paid: false, open: true, error: '' }, 'one still to do')
 })
 
+test('leaving a pin alone after another was removed keeps only that pin quiet', () => {
+  const upstream = (id) => ({ id, name: id, repo: 'player/' + id, path: id, packages: [{ ecosystem: 'npm', name: id + '-lib', version: '1.2.0' }] })
+  const app = { id: 'app', name: 'App', repo: 'player/app', path: 'app' }
+  const all = [upstream('core'), upstream('tools'), upstream('extra'), app]
+  const projects = new Map(all.map((p) => [p.id, p]))
+  const pin = (from) => ({
+    from, to: 'app', kind: 'dependency', ecosystem: 'npm', package: from + '-lib', declaredVersion: '1.0.0', upstreamVersion: '1.2.0', manifest: 'package.json', source: 'manifest',
+  })
+  const survey = { cities: Object.fromEntries(all.map((p) => [p.id, tidy()])) }
+  const game = G.initial({ projects: all, tasks: [] })
+  const id = 'errand:app/resupply'
+  const scan = (at, ...lines) => applySurvey(game, survey, projects, 'player', NOW + at, null, null, lines, [])
+  scan(0, pin('core'), pin('tools'))
+  assert.equal(game.errands[id].left, 2)
+  assert.ok(waive(game, id, survey.cities.app, null, { supplyLines: [pin('tools')], supplyUnread: [], lights: lights(game, survey, projects, 'player', NOW), projects }))
+  assert.deepEqual(game.waived[id], ['tools:tools-lib'])
+  assert.deepEqual(scan(1000, pin('tools')).posted, [], 'the pin left alone stays quiet')
+  assert.deepEqual(scan(2000, pin('tools'), pin('extra')).posted, [id], 'a new one still speaks up')
+})
+
 test('resupply respects constraint semantics regardless of clause order and drops without pay when upstream turns foreign', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],

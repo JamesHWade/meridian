@@ -3493,6 +3493,7 @@ function waiveErrand(id) {
       supplyLines: inventory?.supplyLines ?? null,
       supplyUnread: inventory?.supplyUnread ?? null,
       lights: light,
+      projects,
     })
   )
     return
