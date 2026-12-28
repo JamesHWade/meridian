@@ -345,10 +345,14 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
     (sum, b) => sum + (typeof b?.seen === 'string' ? Math.floor(b.seen.length / HASH_LEN) : 0),
     0,
   )
+  const estateById = new Map()
   const byEstate = new Map()
   const openByEstate = new Map()
   for (const est of correspondents.estates || []) {
-    if (est?.id && !byEstate.has(est.id)) byEstate.set(est.id, [])
+    if (est?.id) {
+      estateById.set(est.id, est)
+      if (!byEstate.has(est.id)) byEstate.set(est.id, [])
+    }
   }
   for (const task of correspondents.tasks || []) {
     if (!task.id || !task.estate) continue
@@ -383,6 +387,10 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
   }
   const credited = []
   for (const [estateId, list] of byEstate) {
+    const est = estateById.get(estateId)
+    if (est?.capped || (Array.isArray(est?.skippedRefs) && est.skippedRefs.length > 0)) {
+      continue
+    }
     const existed = !!study[estateId]
     const bucket = (study[estateId] ||= {
       total: 0,
@@ -720,7 +728,7 @@ export function applyKnowledgeErrands(game, correspondents = null, now = Date.no
         ...(Array.isArray(waived[id]) ? waived[id] : []),
       ]
       const rawView = knowledgeSignalView(kind, estateId, correspondents, null, tracked)
-      if (Array.isArray(waived[id])) {
+      if (rawView.complete && Array.isArray(waived[id])) {
         const next = waived[id].filter((key) => rawView.allNames.has(key))
         if (next.length !== waived[id].length) {
           if (next.length) waived[id] = next

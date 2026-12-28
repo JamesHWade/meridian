@@ -725,3 +725,85 @@ test('oversized skipped notes and capped vault scans never clear or pay knowledg
   assert.equal(chk.complete, false)
   assert.equal(chk.ready, false)
 })
+
+test('capped or oversized vault scans neither establish partial completion baselines nor pay on later complete scans', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const estId = 'athenaeum:v/essays'
+  const startGold = game.gold
+  const noteA = {
+    id: 'note:v/Essays/a.md#0',
+    estate: estId,
+    title: 'Historical item A',
+    status: 'done',
+    updatedAt: Math.floor((NOW - 10 * DAY) / 1000),
+  }
+  const noteB = {
+    id: 'note:v/Essays/b.md#0',
+    estate: estId,
+    title: 'Historical item B',
+    status: 'done',
+    updatedAt: Math.floor((NOW - 9 * DAY) / 1000),
+  }
+  const openC = {
+    id: 'note:v/Essays/c.md#0',
+    estate: estId,
+    title: 'Open item C',
+    status: 'todo',
+    updatedAt: Math.floor(NOW / 1000),
+  }
+
+  // First scan is capped at 1 note: must not establish a partial baseline or pay gold.
+  const cappedFeed = {
+    estates: [{ id: estId, name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 1, capped: true, lastTouched: Math.floor(NOW / 1000) }],
+    tasks: [noteA],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  assert.equal(applyAthenaeum(game, cappedFeed, NOW).length, 0)
+  assert.equal(game.gold, startGold)
+  assert.equal(game.study[estId], undefined)
+
+  // Oversized skipped note on first scan also defers baseline without paying.
+  const skippedFeed = {
+    estates: [{ id: estId, name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 1, skippedRefs: ['Essays/b.md'], lastTouched: Math.floor(NOW / 1000) }],
+    tasks: [noteA],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  assert.equal(applyAthenaeum(game, skippedFeed, NOW + 1000).length, 0)
+  assert.equal(game.gold, startGold)
+  assert.equal(game.study[estId], undefined)
+
+  // First complete scan baselines both historical checked notes at 0 gold.
+  const completeFeed = {
+    estates: [{ id: estId, name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 3, lastTouched: Math.floor(NOW / 1000) }],
+    tasks: [noteA, noteB, openC],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  const baselined = applyAthenaeum(game, completeFeed, NOW + 2000)
+  assert.equal(baselined.length, 1)
+  assert.equal(baselined[0].gold, 0)
+  assert.equal(game.gold, startGold)
+  assert.equal(game.study[estId].total, 2)
+  assert.equal(game.study[estId].lastDone, 2)
+
+  // Later temporary capped scan must not drop lastDone or pay on subsequent complete scan.
+  assert.equal(applyAthenaeum(game, cappedFeed, NOW + 3000).length, 0)
+  assert.equal(game.study[estId].lastDone, 2)
+  assert.equal(applyAthenaeum(game, completeFeed, NOW + 4000).length, 0)
+  assert.equal(game.gold, startGold)
+
+  // Genuinely checking off the observed open item still pays once on a complete scan.
+  const doneFeed = {
+    ...completeFeed,
+    tasks: [noteA, noteB, { ...openC, status: 'done', updatedAt: Math.floor((NOW + 5000) / 1000) }],
+  }
+  const paid = applyAthenaeum(game, doneFeed, NOW + 5000)
+  assert.equal(paid.length, 1)
+  assert.equal(paid[0].gold, 10)
+  assert.equal(game.gold, startGold + 10)
+})
