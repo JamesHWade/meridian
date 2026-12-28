@@ -478,3 +478,168 @@ test('the days before and after ignore clocks and month ends', () => {
     assert.equal(dayBefore(b), a)
   }
 })
+
+// Close the day the way the page does, with how the cities stand right now.
+const close = (r, { posture = new Map() } = {}) => {
+  const known = new Map(r.inventory.projects.map((p) => [p.id, p]))
+  G.roll(r.game)
+  return G.closeDay(r.game, (day) => standingOn(r.game, day, { survey: null, projects: known, viewer: 'player', posture }))
+}
+const settled = (r) => r.inventory.projects.forEach((p) => { p.founded = at(1, 12, 0, 1) })
+
+test('closing the day pays it at once, and the season turns', () => {
+  go(9, 18)
+  const r = realm()
+  settled(r)
+  for (const n of [1, 2]) assert.ok(G.plan(r.game, r.task('tidepool', n)))
+  assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+  const { gold } = r.game
+  const season = G.season(r.game)
+  G.jot(r.game, '2026-03-09', 'A good day.')
+  const rec = close(r)
+  assert.ok(rec.tribute > 0)
+  assert.equal(r.game.gold, gold + rec.tribute)
+  assert.equal(rec.note, 'A good day.')
+  assert.deepEqual([r.game.turn, r.game.day, G.season(r.game)], [2, '', season + 1])
+  assert.deepEqual(r.game.plan, [r.task('tidepool', 2).id], 'the rest carries over')
+  assert.equal(G.closedDay(r.game), rec)
+  assert.equal(close(r), null, 'it closes only once')
+  assert.deepEqual(r.open(), [], 'and pays only once')
+  G.jot(r.game, '2026-03-09', 'A very good day.')
+  assert.equal(rec.note, 'A very good day.')
+  reload(r)
+  assert.equal(G.closedDay(r.game).note, 'A very good day.')
+  go(10, 3, 59)
+  assert.ok(G.closedDay(r.game), 'the evening lasts until 4 a.m.')
+  go(10, 4)
+  assert.equal(G.closedDay(r.game), null)
+  assert.equal(G.slotFor(r.game).turn, 2)
+  assert.equal(close(r), null, 'a day that hasn’t started can’t be closed')
+})
+
+test('work after closing still counts for the day, and only the difference is paid', () => {
+  const play = (closing) => {
+    go(9, 17)
+    const r = realm()
+    settled(r)
+    r.game.rhythms = { tidepool: 'weekly', moth: 'weekly' }
+    for (const n of [1, 2, 3]) assert.ok(G.plan(r.game, r.task('tidepool', n)))
+    for (const n of [1, 2]) assert.ok(G.complete(r.game, r.task('tidepool', n)))
+    if (closing) assert.ok(close(r))
+    const before = r.game.gold
+    go(9, 22)
+    assert.ok(G.complete(r.game, r.task('tidepool', 3)))
+    assert.ok(G.complete(r.game, r.task('moth', 1)))
+    assert.deepEqual(r.game.history.filter((e) => e.kind === 'complete').map((e) => [e.day, e.turn]), Array(4).fill(['2026-03-09', 1]))
+    const late = r.game.gold
+    assert.ok(late > before)
+    assert.deepEqual(r.open(), [], 'nothing more until the day is over')
+    assert.equal(r.game.gold, late)
+    go(10, 9)
+    r.open()
+    const total = r.game.gold
+    r.open()
+    reload(r)
+    r.open()
+    assert.equal(r.game.gold, total)
+    const [monday] = r.records()
+    assert.ok(monday.full)
+    assert.equal(r.game.gold, 25 + r.earned())
+    return { total, plan: r.game.plan, turn: r.game.turn, bonus: monday.bonus, tribute: monday.tribute }
+  }
+  const closed = play(true)
+  assert.deepEqual(closed, play(false))
+  assert.equal(closed.bonus, rules.fullPlan)
+})
+
+test('two weeks pay the same whether each day is closed or left open', () => {
+  const play = (closing) => {
+    go(2, 9)
+    const r = realm(['tidepool', 'moth', 'foxglove'])
+    settled(r)
+    r.game.rhythms = { moth: 'weekly' }
+    let n = 10
+    // The clock changes on March 8. The 5th is quiet and the 11th to 13th are away.
+    for (let day = 2; day <= 15; day++) {
+      if ([5, 11, 12, 13].includes(day)) continue
+      go(day, 9)
+      r.open()
+      const id = ['tidepool', 'moth', 'foxglove'][day % 3]
+      if (day % 2) proclaim(r.game, 'tour', 0)
+      for (const k of [1, 2, 3]) G.plan(r.game, r.task(id, k))
+      r.land(id, day < 9 ? 1 + Math.floor(day / 3) : n++, at(day, 11))
+      go(day, 12 + (day % 10))
+      if (closing) assert.ok(close(r))
+      // Some nights go on after that, past midnight.
+      if (day % 3 === 0) {
+        go(day + 1, 1)
+        r.land('foxglove', n++, at(day, 23))
+        r.open()
+      }
+    }
+    go(16, 9)
+    r.open()
+    return { gold: r.game.gold, turn: r.game.turn, days: r.records().map((e) => [e.day, e.turn, e.bonus, e.tribute, e.full, e.radiant]) }
+  }
+  const open = play(false)
+  assert.equal(open.days.length, 10)
+  assert.deepEqual(play(true), open)
+})
+
+test('a raid after closing takes nothing back, and a city lit later adds its share', () => {
+  const evening = (later) => {
+    go(9, 18)
+    const r = realm()
+    settled(r)
+    r.game.rhythms = { moth: 'weekly' }
+    assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+    const { tribute } = close(r)
+    go(10, 9)
+    later(r)
+    return [tribute, r.records()[0].tribute, r.game.history.filter((e) => e.kind === 'late').length]
+  }
+  const [paid, kept, none] = evening((r) => r.open({ posture: new Map([['tidepool', { state: 'raided' }]]) }))
+  assert.deepEqual([kept, none], [paid, 0])
+  const [first, after, one] = evening((r) => { r.land('moth', 9, at(9, 21)); r.open() })
+  assert.ok(after > first)
+  assert.equal(one, 1)
+})
+
+test('a day closed before the survey gets its tribute that evening', () => {
+  go(9, 18)
+  const r = realm()
+  settled(r)
+  assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+  const rec = G.closeDay(r.game, () => null)
+  assert.deepEqual([rec.tribute, !!rec.settled], [0, false])
+  const [seen] = r.open()
+  assert.ok(seen.caravans > 0)
+  assert.deepEqual([seen.late, rec.gold], [false, seen.caravans])
+  assert.deepEqual(r.open(), [])
+})
+
+test('flying west after closing keeps the evening closed', () => {
+  const zone = process.env.TZ
+  try {
+    process.env.TZ = 'Asia/Tokyo'
+    mock.timers.setTime(Date.parse('2026-03-10T10:00:00Z')) // Tuesday evening in Tokyo.
+    const r = realm()
+    settled(r)
+    assert.ok(G.complete(r.game, r.task('tidepool', 1)))
+    const rec = close(r)
+    process.env.TZ = 'America/Los_Angeles' // Still early on Tuesday there, before 4 a.m.
+    assert.equal(G.closedDay(r.game), rec)
+    assert.ok(G.complete(r.game, r.task('tidepool', 2)))
+    assert.equal(r.game.history[0].day, '2026-03-10')
+    r.open()
+    assert.equal(r.records().length, 1)
+    mock.timers.setTime(Date.parse('2026-03-11T16:00:00Z'))
+    r.open()
+    assert.equal(G.closedDay(r.game), null)
+    assert.ok(G.complete(r.game, r.task('tidepool', 3)))
+    assert.deepEqual([r.game.history[0].day, r.game.history[0].turn], ['2026-03-11', 2])
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})

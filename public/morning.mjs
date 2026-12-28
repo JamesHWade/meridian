@@ -60,8 +60,13 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
 
   // A settled day pays a bonus and tribute.
   const settled = fresh.filter((e) => e.kind === 'turn' || e.kind === 'late')
-  const tribute = settled.map((e) => ({ day: on(e), gold: e.tribute || 0, sent: e.sent })).filter((t) => t.gold > 0)
-  const bonus = settled.map((e) => ({ day: on(e), gold: (e.gold || 0) - (e.tribute || 0) })).filter((b) => b.gold > 0)
+  const daily = (part) =>
+    [...by(settled, on)].map(([day, list]) => ({ day, gold: list.reduce((n, e) => n + part(e), 0), list })).filter((d) => d.gold > 0)
+  const tribute = daily((e) => e.tribute || 0).map(({ day, gold, list }) => {
+    const more = list.filter((e) => e.kind === 'late').reduce((n, e) => n + (e.tribute || 0), 0)
+    return { day, gold, more, sent: list.find((e) => e.sent)?.sent }
+  })
+  const bonus = daily((e) => (e.gold || 0) - (e.tribute || 0))
 
   const plans = new Map(history.filter(G.isRecord).map((r) => [r.day, r.plan || []]))
   const cities = [...by(wins, (e) => e.project)]
@@ -105,6 +110,7 @@ export const firstDay = (game) => game.turn === 1 && !game.history.some((e) => e
 
 const steps = (game) => (game.rise.day === today(game) ? game.rise : {})
 export function stepOf(game) {
+  if (G.closedDay(game)) return 'closed'
   if (firstDay(game)) return 'first'
   if (game.rise.on !== today(game) && worthTelling(news(game))) return 'report'
   if (!decree(game) && !steps(game).council) return 'council'
@@ -234,7 +240,8 @@ function ledger(game, story, { crest, projectName, light, now }) {
   const tribute = paid
     ? line(seal('crate'), 'Tribute', [came, mist].filter(Boolean).join('. '), paid,
         senders.length
-          ? [...senders.map(([id, gold]) => item(esc(projectName(id)), gold)), ...(paid > senders.reduce((n, [, gold]) => n + gold, 0) ? [item('Every waking city was lit, so the caravans carried half as much again')] : [])]
+          ? [...senders.map(([id, gold]) => item(esc(projectName(id)), gold)), ...(paid - story.tribute[0].more > senders.reduce((n, [, gold]) => n + gold, 0) ? [item('Every waking city was lit, so the caravans carried half as much again')] : []),
+            ...(story.tribute[0].more ? [item('More tribute, once the day was over', story.tribute[0].more)] : [])]
           : story.tribute.length > 1 ? story.tribute.map((t) => item(weekday(t.day), t.gold)) : [])
     : story.waiting ? line(seal('crate'), 'Tribute', 'Arrives once Meridian has looked at your projects', 0) : ''
 

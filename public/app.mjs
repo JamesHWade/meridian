@@ -4,7 +4,7 @@ import { icon as i, coin, gem, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
 import { createMoments, milestones } from './moments.mjs'
-import { createFx } from './fx.mjs'
+import { createFx, reducedMotion } from './fx.mjs'
 import { suggestLayout, applyLayout, undoLayout } from './layout.mjs'
 import { layoutPanel } from './layout-panel.mjs'
 import * as P from './panels.mjs'
@@ -46,11 +46,11 @@ import * as J from './journey.mjs'
 import * as D from './dialogue.mjs'
 import { advisorBar, aside, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
+import * as E from './evening.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
-import { DAWN } from './calendar.mjs'
-import { admireWonderFX, bindWorldToys, goldArc, siegeLiftFX, unlockSparks } from './world-toys.mjs'
+import { admireWonderFX, bindWorldToys, goldArc, seasonDrift, sendCaravans, siegeLiftFX, unlockSparks } from './world-toys.mjs'
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
@@ -462,7 +462,7 @@ function collect(initial = false) {
 
 // Keep active editors, undo snapshots and review forms intact.
 function settled(allowReview = false) {
-  const editing = dialog.open && !['settings', 'chronicle', 'town', 'report'].includes(state.page)
+  const editing = dialog.open && !['settings', 'chronicle', 'town', 'report', 'review'].includes(state.page)
   return !document.hidden && (!editing || allowReview) && !undoGame && !busy && !saveBlock
 }
 
@@ -543,14 +543,18 @@ function announceCleared(cleared, landed, prior = null) {
 // Pay every day that has ended. It takes a survey to know which lights were on.
 function settleNights() {
   if (!survey) return []
-  const around = { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture }
-  const nights = G.settleDays(game, (day) => standingOn(game, day, around))
-  // Anything finished elsewhere, blocked or shelved has no reason to carry over.
-  if (nights.length) {
-    const { done } = G.due(game)
-    game.plan = game.plan.filter((id) => done.includes(id) || ['todo', 'doing'].includes(tasks.get(id)?.status))
-  }
+  const nights = G.settleDays(game, stood)
+  if (nights.length) trimPlan()
   return nights
+}
+const stood = (day) =>
+  survey ? standingOn(game, day, { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture }) : null
+// How the cities would count if the day ended now.
+const tonight = () => stood(G.slotFor(game).day)
+// Anything finished elsewhere, blocked or shelved has no reason to carry over.
+function trimPlan() {
+  const { done } = G.due(game)
+  game.plan = game.plan.filter((id) => done.includes(id) || ['todo', 'doing'].includes(tasks.get(id)?.status))
 }
 
 // Turn a survey and signals into errands, defenses, renown and mist.
@@ -1378,11 +1382,11 @@ function turnPanel(plan, next) {
     ${bubble(state.says)}
     <div class="planhead">
       ${button('ask', face('tolliver', ''), 'fox', '', 'Ask Tolliver what to do next')}
-      ${button('fold', '<strong>This turn</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
+      ${button('fold', '<strong>' + (G.closedDay(game) ? 'Next turn' : 'This turn') + '</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
       ${full || state.folded ? dispatch : ''}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
-      ${G.winsOf(game, G.slotFor(game)).length ? ib('review', 'sun', 'Today so far', '', 'bare', 16) : ''}
+      ${G.closable(game) ? ib('review', 'moon', 'Close the day', '', 'bare', 16) : ''}
     </div>
     ${full || state.folded ? '' : dispatch}
     ${state.folded ? '' : R.edict(game, button, esc)}
@@ -1390,7 +1394,7 @@ function turnPanel(plan, next) {
     <div class="orders">${rows}
     ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
-    ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · See today' + i('right', 15), 'victory') : ''}
+    ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
     </div>
   </aside>`
 }
@@ -1446,22 +1450,21 @@ function dock() {
   if (step === 'council') return lead('council', 'Choose a decree')
   if (step === 'plan') return lead('day', 'Plan the day')
   const back = team().filter((e) => phases[e.phase].yours)
-  if (back.length) return lead('desk', 'Review ' + back.length, back[0].id, count(back.length, 'session') + ' to review')
   const next = G.nextMove(game, tasks)
-  if (next) return lead('task', esc(short(next)), next.id, 'Next · ' + projectName(next.project) + ' · ' + next.title)
-  const worked = G.winsOf(game, G.slotFor(game)).length > 0
-  const hour = new Date().getHours()
-  const evening = hour >= 17 || hour < DAWN
-  if (!taskList().length && !(worked && evening))
-    return lead('pick', G.earned(game).length ? 'Pick a task' : 'Pick a first task')
-  const { gold, tribute } = G.report(game, tasks, light, posture)
+  const offer = E.offer(game, { next, reviews: back.length, done: taskList().filter((t) => t.status === 'done').length })
+  if (offer === 'reviews') return lead('desk', 'Review ' + back.length, back[0].id, count(back.length, 'session') + ' to review')
+  if (offer === 'next') return lead('task', esc(short(next)), next.id, 'Next · ' + projectName(next.project) + ' · ' + next.title)
+  if (offer === 'pick') return lead('pick', G.earned(game).length ? 'Pick a task' : 'Pick a first task')
+  if (offer === 'closed')
+    return button('review', medal + '<span class="next">Day closed</span>' + i('check', 20), 'endturn closed', '', 'Day closed · Open today’s entry')
+  const { gold, tribute } = G.due(game, G.slotFor(game), tonight() || {})
   const income = gold + (survey ? tribute.gold : 0)
   return button(
     'review',
-    medal + 'Today ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
+    medal + 'Close the day ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
     'endturn',
     '',
-    income ? 'Today · ' + income + ' gold arrives when the day ends' : '',
+    income ? 'Close the day · ' + income + ' gold arrives' : '',
   )
 }
 
@@ -1602,11 +1605,19 @@ function drawSieges() {
     aura.firstElementChild.addEventListener('animationend', () => aura.remove(), { once: true })
 }
 
+// The map keeps the evening light once the day is closed.
+function sundown() {
+  $('#world').classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
+}
 function renderWorld(remember = true) {
   renderTop()
   if (remember && !dialog.open) visits.remember(game)
   marvels.refresh()
   $('#world').classList.toggle('atSea', !!state.sea)
+  sundown()
+  // News can land while the player writes. Bring the numbers up to date and leave the entry alone.
+  const tally = $('#reckoning')
+  if (tally && evening === G.slotFor(game).day) morphChildren(tally, E.reckoning({ game, crest, projectName, standing: tonight() }))
   if (state.sea) return seaWorld()
   const region = game.region,
     map = G.maps[region],
@@ -1614,7 +1625,7 @@ function renderWorld(remember = true) {
   const key = region + ':' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `<img draggable="false" src="art/${land(region)}.webp" alt=""><div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `<img draggable="false" src="art/${land(region)}.webp" alt=""><div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
     if (scene?.[0] !== key[0]) home()
     scene = key
@@ -2137,6 +2148,7 @@ function show() {
       history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
+    sundown()
     moments.restore()
     // The notice that opened a page may be gone. Keep the keyboard on the map.
     if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
@@ -2295,7 +2307,7 @@ function show() {
   if (key === 'council') return councilPage()
   if (key === 'build') return buildPage()
   if (key === 'age') return agePage()
-  if (key === 'review') return turnPage()
+  if (key === 'review') return eveningPage()
   if (key === 'connections') return connectionsPage(id)
   if (key === 'settings' || key === 'guide') return settings(key)
   if (key === 'edit-plan' || key === 'swap') return planPage(key, id)
@@ -3152,37 +3164,114 @@ function buildPage() {
 function agePage() {
   page(...P.agePanel({ game }))
 }
-// Hartley's draft can be drawn again until it reads well. Whatever the player
-// wrote stays above it.
+// Hartley has a draft ready, and can try again until it reads well. Whatever the
+// player wrote stays above it.
 let ghost = { text: '', n: 0 }
-function draft() {
-  const note = dialog.querySelector('[name="note"]')
-  const own = (ghost.text && note.value.endsWith(ghost.text) ? note.value.slice(0, -ghost.text.length) : note.value).trim()
-  const plan = taskList()
-  const full = plan.length === 3 && plan.every((t) => t.status === 'done')
-  ghost.text = D.entry(G.date(game), { ...D.turnOf(game, game.turn, projectName), full }, ghost.n++)
-  note.value = (own ? own + '\n\n' : '') + ghost.text
-  note.rows = own ? 6 : 4
-  const pen = dialog.querySelector('.ghostwriter')
-  pen.querySelector('button').textContent = 'Have another go'
-  fx.nod(pen.querySelector('img'))
-  sound.play('voice', { who: 'hartley' })
+function hartley() {
+  const slot = G.slotFor(game)
+  const { turn } = G.closedDay(game) || game
+  return D.entry(G.date({ turn }), { ...D.turnOf(game, turn, projectName), full: G.due(game, slot).full }, ghost.n)
 }
-function turnPage() {
-  ghost = { text: '', n: 0 }
-  page(
-    ...P.turnPanelView({
-      game,
-      tasks,
-      light,
-      survey,
-      crest,
-      projectName,
-      taskList: taskList(),
-      short,
-      posture,
-    }),
-  )
+function draft() {
+  const note = $('#note')
+  const own = (ghost.text && note.value.endsWith(ghost.text) ? note.value.slice(0, -ghost.text.length) : note.value).trim()
+  ghost.n++
+  ghost.text = hartley()
+  note.value = (own ? own + '\n\n' : '') + ghost.text
+  note.rows = own ? 6 : 3
+  dialog.querySelector('[data-act="draft"]').textContent = 'Have another go'
+  fx.nod(dialog.querySelector('.nightfall .player'))
+  sound.play('voice', { who: 'hartley' })
+  keepNote()
+}
+// Keep what the player writes, whether or not they close the day.
+let noting, evening = ''
+function keepNote() {
+  const day = evening
+  const text = $('#note').value.trim()
+  clearTimeout(noting)
+  noting = setTimeout(() => {
+    G.jot(game, day, text)
+    store()
+    if (state.page === 'review') $('#noted').textContent = 'Saved'
+  }, 500)
+}
+
+// The light drops and the caravans come in, once an evening. Any key or press
+// goes straight to the page.
+let nightfall = false, fell = ''
+function openEvening() {
+  if (!G.closedDay(game) && !G.closable(game)) return
+  const { day } = G.slotFor(game)
+  if (dialog.open || state.sea || nightfall || fell === day || G.closedDay(game) || reducedMotion()) return go('review')
+  fell = day
+  nightfall = true
+  renderWorld()
+  const { tribute } = G.due(game, G.slotFor(game), tonight() || {})
+  sendCaravans(stage, game.region, tribute.gold ? tribute.cities.filter((c) => c.gold).map((c) => c.id) : [], game.pins)
+  const skip = (e) => {
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    arrive()
+  }
+  const arrive = () => {
+    clearTimeout(wait)
+    removeEventListener('keydown', skip, true)
+    removeEventListener('pointerdown', skip, true)
+    nightfall = false
+    go('review')
+  }
+  const wait = setTimeout(arrive, 1900)
+  addEventListener('keydown', skip, true)
+  addEventListener('pointerdown', skip, true)
+}
+function eveningPage() {
+  const slot = G.slotFor(game)
+  const rec = G.closedDay(game)
+  if (!rec && !G.closable(game)) return go('world')
+  if (evening !== slot.day) ghost = { text: '', n: 0 }
+  evening = slot.day
+  const own = E.written(game)
+  // An untouched draft keeps up with the day.
+  if (own === null) ghost.text = hartley()
+  const { eyebrow, title, body, foot } = E.closePage({
+    game, crest, projectName, standing: tonight(),
+    text: own ?? ghost.text,
+    ghost: !!ghost.text && (own ?? ghost.text) === ghost.text,
+    carry: rec ? [] : taskList().filter((t) => ['todo', 'doing'].includes(t.status)).map(short),
+  })
+  page(title, body, 'wide dawn', eyebrow)
+  dialog.querySelector('.content').insertAdjacentHTML('afterend', `<div class="foot">${foot}</div>`)
+  sundown()
+}
+function closeDay() {
+  const day = evening
+  const text = $('#note').value.trim()
+  clearTimeout(noting)
+  G.jot(game, day, text)
+  const name = new Date(day + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' })
+  // The page can stay open past 4 a.m., when the day settles by itself.
+  if (G.slotFor(game).day !== day || !G.closable(game)) {
+    G.roll(game)
+    settleNights()
+    save()
+    go('world')
+    renderWorld()
+    return notify(name + ' settled itself at 4 a.m.' + (text ? ' Your entry is in the Chronicle.' : ''))
+  }
+  const rec = G.closeDay(game, stood)
+  trimPlan()
+  save()
+  go('world')
+  renderWorld()
+  const pins = game.pins[game.region]
+  for (const id of Object.keys(rec.sent || {}))
+    if (pins.includes(id)) goldArc(stage, G.maps[game.region].sites[pins.indexOf(id)], $('#hud [data-key="res-gold"]'), 3)
+  sound.play('turnEnd', { gold: rec.gold })
+  seasonDrift(stage, G.season(game))
+  fx.cheerFox()
+  notify(name + ' is closed' + (rec.gold ? ` · +${rec.gold} gold` : '') + (rec.settled ? '' : '. Tribute arrives once Meridian has looked at your projects.'))
 }
 function sourcesView(p) {
   const b = backlog(p, tasks, inventory, watch.viewer)
@@ -3922,6 +4011,10 @@ async function handle(a, id) {
     }
     case 'day':
       return openDay()
+    case 'review':
+      return openEvening()
+    case 'close-day':
+      return closeDay()
     case 'begin-day':
       M.finish(game, 'planned')
       sound.play('plan')
@@ -4250,6 +4343,7 @@ dialog.addEventListener('close', () => {
   if (!dialog.open && state.page !== 'world') go('world')
 })
 dialog.addEventListener('input', (e) => {
+  if (e.target.id === 'note' && state.page === 'review') keepNote()
   if (e.target.id === 'findMember') {
     const query = e.target.value.trim().toLowerCase()
     for (const label of dialog.querySelectorAll('.memberList label')) {
@@ -4313,16 +4407,6 @@ dialog.addEventListener('submit', (e) => {
     id = el.dataset.id
   const data = Object.fromEntries(new FormData(el))
   if (el.dataset.form === 'connection') return editConnection(el, data)
-  if (el.dataset.form === 'entry') {
-    const { day } = G.book(game)
-    const text = data.note.trim()
-    if (text) game.entry = { day, text }
-    else delete game.entry
-    save()
-    dismissModal()
-    renderWorld()
-    return notify(text ? 'Saved for tonight’s Chronicle' : 'Entry cleared')
-  }
   if (el.dataset.form === 'dispatch') {
     const logged = logDispatch(game, data)
     if (!logged) return notify('Please enter a title or summary.')

@@ -166,7 +166,7 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 
 - **Mist shows neglect.** Every city has a rhythm: weekly, monthly, quarterly or resting. A commit in the checkout, a merged PR, a closed issue or a finished task counts as a visit. A city stays lit within its rhythm, fades after it and goes under mist at twice its length. Nothing you earned is lost. A misted city sends no tribute, and the bounty for returning grows with time. Projects start monthly. Repositories owned by someone else start at rest unless you committed there in the last 90 days. The lantern in the top bar counts lit cities and opens the projects that need you.
 - **Errands are real chores.** The round badges on the map mark uncommitted changes left for two days, commits unpushed for a day, branches untouched for a month, a missing remote and a branch at least five commits behind. An errand has no checkbox. It pays when a later survey finds the work done. Old branches come five at a time. **Copy brief** hands an errand to a coding agent with the evidence and a finish line. Use **Keep** on individual branches, files or unpushed branches—or **Leave these be** / **Keep remaining & complete**—so items you mean to preserve stay quiet while new ones still appear. When Git proves real items were removed and you keep the rest, the errand clears and pays; leaving items without removing any waives them with no reward. Review or restore kept items under **Left alone** in the city's panel.
-- **A turn is one real day.** It runs from 4 a.m. to 4 a.m. by your computer's clock and settles itself the next time Meridian opens. Days without work cost nothing. If GitHub reports work after its day has settled, it still counts for that day and you get any difference.
+- **A turn is one real day.** It runs from 4 a.m. to 4 a.m. by your computer's clock and settles itself the next time Meridian opens. You can [close it yourself](#close-the-day) for the same gold. Days without work cost nothing. If GitHub reports work after its day has settled, it still counts for that day and you get any difference.
 - **Decrees give each turn a theme.** The council offers three of six, chosen from the state of your portfolio. A decree lasts one day and counts from the moment you choose it. You can swap it until you finish something.
 - **Tribute rewards breadth.** Finish at least one thing in a day and each lit city sends 2 gold plus its level, up to 12, when the day ends. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
 - **The map follows your attention.** When a project off the map is busy and a city has been quiet for 60 days, **Projects** offers to swap them. The displaced project keeps its progress.
@@ -311,7 +311,7 @@ Six advisors keep the realm running while you work. Two of them open each turn w
 | Dabney, an otter | Harbormaster | With errands, cargo and the morning dispatch |
 | Ashlar, a badger | Master builder | At **Build wonders**, and behind every building in a square |
 | Wren, a falcon | Courier | On project routes, and back with whatever your agents send |
-| Hartley, a stag | Chronicler | In **Chronicle** and under **Today**, where he will write the day's entry if you ask |
+| Hartley, a stag | Chronicler | In **Chronicle** and at **Close the day**, with the day's entry already written |
 
 They speak up when something happens that is their business, and each then keeps quiet for ten minutes. Ordinary completions pass without comment. Tolliver opens the morning report. On a day with nothing to report, he says hello from the map. Errors and save problems are always plain. **Settings → Chatter** stops them speaking unasked.
 
@@ -360,7 +360,7 @@ The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others.
 3. **Pick a first task.** The gold button takes you there. The council and its decrees arrive on your second morning. You can plan up to three tasks a day. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
 5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
-6. **Stop whenever you like.** The day settles itself after 4 a.m. Completing all three planned tasks in one day earns a 15-gold bonus, lit cities send tribute and unfinished tasks carry over. Once you have finished something, the sun beside **This turn** shows the day so far. Add a note for the Chronicle there, or let Hartley write one. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
+6. **Stop whenever you like.** The day settles itself after 4 a.m., or you can [close it](#close-the-day). Completing all three planned tasks in one day earns a 15-gold bonus, lit cities send tribute and unfinished tasks carry over. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
 
 Open a region name and choose **Suggest layout** to preview nearby towns for linked projects. Pin favorites, then choose **Apply layout** to save the arrangement and locks. **Consider off-map projects** can suggest replacing an unconnected town with a neighbor. Confirm any departures first. **Projects → Off the map** keeps displaced projects available. **Undo layout** restores the previous sites and locks until you place another town manually.
 
@@ -377,6 +377,18 @@ The gold button names the next step, and **Enter** on the map presses it. A usua
 3. **Plan the day** shows three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
 
 After that, the button names work waiting for your review, then your next planned task.
+
+### Close the day
+
+The gold button offers **Close the day** when your plan is finished, or after 5 p.m. once you have finished something. The moon beside **This turn** opens the same page at any hour.
+
+The light drops, and caravans come in from your lit cities. The page shows what the day earned and which tasks carry over. Hartley has already written an entry for the Chronicle. Edit it, clear it or ask for another. Your changes save as you type.
+
+**Close the day** pays the tribute and any bonus, and the next turn begins. **Keep working** returns you to the map with nothing changed. Closing is optional and pays the same as leaving the day open.
+
+Work that lands before 4 a.m. still counts for the day you closed. The next morning report includes it, along with any extra tribute or bonus. Nothing already paid is taken back. Until then the button says **Day closed**, and opens the page again if you want to change the entry.
+
+Press any key or click to skip the scene. With reduced motion, the page opens without it.
 
 ### Compare the last slot
 

@@ -525,17 +525,6 @@ export function build(game, index, ground = '') {
   return true
 }
 
-// What today has brought so far, and what it's due when it settles.
-export function report(game, tasks, lights, postures = null) {
-  const { gold, tribute } = due(game, slotFor(game), { lights, postures })
-  return {
-    done: game.plan.filter((id) => tasks.get(id)?.status === 'done'),
-    carry: game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status)),
-    gold,
-    tribute,
-  }
-}
-
 export function urgency(t, game) {
   const index = game.plan.indexOf(t.id)
   if (t.status === 'done') return 1000
