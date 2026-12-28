@@ -211,6 +211,9 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | Answer aging issues | 20 to 35 | External issues have a reply and aging bugs are triaged |
 | Patch security advisories (CVEs) | 50 to 115 | No unwaived Dependabot or OSV.dev lockfile alerts remain |
 | Seal exposed secret | 75 | No open secret-scanning alerts or tracked `.env`/key files remain |
+| Tend cooling drafts *(Athenaeum)* | 10 to 20 | The draft is updated, promoted, archived, or kept |
+| Review aging follow-ups *(Athenaeum)* | 10 to 20 | Open checkboxes in older notes are checked off, moved, or kept |
+| Sort inbox notes *(Athenaeum)* | 10 to 20 | Inbox notes are filed into an Estate or kept |
 
 Bounties grow by 1 gold every three days, up to the maximum shown. Decrees (including **Hold the Walls** for defenses and **Open the Gates** for diplomacy), the turn plan and wonders add to them.
 
@@ -436,9 +439,13 @@ If the same work is written down in both places, it appears twice. Close one of 
 
 ## Your portfolio
 
-Open **Knowledge** on the map to resume a task or start a personal study. Create your study, then add a first task or close the form to come back later. Finish personal tasks in Meridian. For vault tasks, select **Open note**, check the item in its source and choose **Rescan notes**. Search for “notes” or “study” to get back here.
+Open **Knowledge** in the top bar, step past The Azure Coast with the region arrows, or visit `#athenaeum` to enter **The Athenaeum** as a fourth full-screen region on the world map. Up to five Estates sit on its garden pads without using any of the 18 coding city slots or changing your sea voyage.
 
-**Explore** and the **World atlas** both open **Foreign Shores** (`#foreign`) and **The Athenaeum** (`#athenaeum`). These destinations leave the 18 city sites and your voyage alone.
+- **Estates and personal studies.** Connect an Obsidian vault (or start a personal study without a vault) to seat up to five Estates on the grounds. Click an Estate to open its desk, plan vault checkboxes or personal tasks into today's three turn slots, run Focus timers, or change its rhythm. Auto-discovered vault folders with no open tasks start at rest so inactive folders stay quiet.
+- **Proven rewards and errands.** First-time vault scans establish a zero-gold baseline for old checked boxes. After that, checking off a vault task in Obsidian and pressing **Rescan notes** (or returning to the window) pays tapered gold (`10 / 5 / 2` per Estate per day), `+5` if planned, and a study-day that grows the Estate from Study to Grand Archive. Pinned awake Estates also post playable knowledge errands (cooling drafts, aging follow-ups, loose inbox notes, and returning to a quiet Estate) with **Open note** links and **Keep** waivers, and send evening tribute (`2` plus Estate tier). Study-days stay separate from coding city-days for Ages.
+- **Read-only vault agents and charters.** From an Estate desk or knowledge errand, run **Critique draft** or **Triage notes** in **Sessions**. Vault sessions lock to read-only mode so agents never edit your Obsidian files, and their reports return to the **Review desk**. Select **Charter** on a linked note or review report to open a coding city session with the charter brief ready to send.
+
+**Explore** and the **World atlas** also open **Foreign Shores** (`#foreign`) and **The Athenaeum** (`#athenaeum`). Search for “notes”, “study”, or an Estate name to jump straight there.
 
 In **Settings → Projects and realms**, choose **Add watchport** or **Connect a vault**. You can also open these controls directly from **Foreign Shores** and **The Athenaeum**. Meridian saves each change in the host’s private portfolio and refreshes the realm automatically.
 
