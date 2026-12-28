@@ -8,6 +8,7 @@ import pytest
 
 import github_activity
 import github_issues
+import github_signals
 import hosts
 import inventory
 import reviews
@@ -224,7 +225,7 @@ def test_azure_names_reach_no_public_service(
         monkeypatch.setattr(module, "_run_gh", gh)
     monitor = signals.SignalMonitor(
         state,
-        github_fetcher=lambda targets, **_: signals.fetch_github_signals(
+        health_fetcher=lambda targets, **_: github_signals.fetch_github_signals(
             targets, run_gh=gh, run_rest=gh
         ),
         osv_fetcher=lambda path, **k: signals.fetch_osv_for_checkout(
@@ -297,3 +298,46 @@ def test_a_second_host_needs_only_the_interface(
     pull = {"number": 7, "url": "https://azure/7"}
     result = reviews.pull_request(pull, reviews.own_repos(quay, project))
     assert result["pull"]["title"] == "Moor the ferry" and not result["problems"]
+
+
+def test_each_host_reports_on_its_own_projects_without_making_them_public(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Host:
+        def __init__(self, kind: str) -> None:
+            self.kind = kind
+
+        def owns(self, project):
+            return (project.get("host") or {}).get("kind") == self.kind
+
+        def health(self, projects, *, previous=None, now=None):
+            # Even a host that calls a project public can't have it looked up.
+            answer = {"isPrivate": False, "ci": {"state": self.kind}, "checkedAt": now}
+            return {p["id"]: answer for p in projects}, [self.kind + " was slow"]
+
+    monkeypatch.setattr(hosts, "HOSTS", (Host("github"), Host("azure")))
+    root, data = realm(tmp_path)
+    for name, url in (("quay", QUAY), ("port", "https://github.com/me/port.git")):
+        folder = _git_project(root, name, remote=url)
+        (folder / "package.json").write_text(
+            json.dumps({"name": name, "version": "1.0.0"}), encoding="utf-8"
+        )
+    _git_project(root, "cove")
+    looked_up: list[str] = []
+    outreach: list[str] = []
+    monitor = signals.SignalMonitor(
+        MeridianState(root=root, data=data),
+        osv_fetcher=lambda *a, **k: {},
+        package_fetcher=lambda pkg: looked_up.append(pkg["name"]),
+        outreach_fetcher=lambda config, projects, public: (
+            outreach.extend(p["id"] for p in public) or {}
+        ),
+    )
+    result = monitor.check(force=True)
+    states = {
+        name: (city.get("github") or {}).get("ci", {}).get("state")
+        for name, city in result["cities"].items()
+    }
+    assert states == {"quay": "azure", "port": "github", "cove": None}
+    assert result["errors"] == ["github was slow", "azure was slow"]
+    assert looked_up == outreach == ["port"]
