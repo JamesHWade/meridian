@@ -16,13 +16,14 @@ import json
 import os
 import re
 from typing import Any, Iterable, Mapping
-from urllib.parse import urlsplit
 
 if __package__:
     from . import lockfiles, tickets
+    from .identity import host_of, identify
 else:
     import lockfiles
     import tickets
+    from identity import host_of, identify
 
 
 _TRIAGE_ROLES = {
@@ -381,6 +382,7 @@ def scan(
     leagues: Iterable[Mapping[str, Any]] = (),
     watchports: Iterable[Mapping[str, Any]] = (),
     notes: Mapping[str, Any] | None = None,
+    known: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Discover local Git projects and active Markdown tickets below ``root``.
 
@@ -398,7 +400,7 @@ def scan(
         candidates = _project_candidates(base, groups)
     except (OSError, RuntimeError):
         return {"projects": [], "tasks": [], "portfolio": public_portfolio, "scanUnavailable": True}
-    projects = _select_projects(candidates, base, names or {})
+    projects = _select_projects(candidates, base, names or {}, known or {})
     with ThreadPoolExecutor(_WORKERS) as pool:
         boards = list(
             pool.map(lambda p: tickets.read(base / p["path"], _finished), projects)
@@ -665,8 +667,7 @@ def _project_candidates(base: Path, groups: tuple[str, ...]) -> list[dict[str, A
                     "path": entry,
                     "real": real,
                     "group": group,
-                    "repo_key": metadata["repo_key"],
-                    "repo": metadata["repo"],
+                    "identity": metadata["identity"],
                     "branch": metadata["branch"],
                     "updated": metadata["updated"],
                 }
@@ -690,12 +691,15 @@ def _has_git_marker(project: Path) -> bool:
 
 
 def _select_projects(
-    candidates: list[dict[str, Any]], base: Path, names: Mapping[str, str]
+    candidates: list[dict[str, Any]],
+    base: Path,
+    names: Mapping[str, str],
+    known: Mapping[str, Mapping[str, str]],
 ) -> list[dict[str, Any]]:
     selected: list[dict[str, Any]] = []
     by_remote: dict[str, dict[str, Any]] = {}
     for candidate in candidates:
-        remote = candidate["repo_key"]
+        remote = candidate["identity"] and candidate["identity"].key
         if remote and remote in by_remote:
             previous = by_remote[remote]
             # A grouped checkout is the canonical copy when a top-level checkout
@@ -708,24 +712,21 @@ def _select_projects(
             by_remote[remote] = candidate
 
     selected.sort(key=lambda item: item["path"].relative_to(base).as_posix().casefold())
-    used_ids: set[str] = set()
+    _name_projects(selected, base, known)
     projects: list[dict[str, Any]] = []
     for candidate in selected:
         base_id = candidate["path"].name.lower()
-        project_id = base_id or "project"
-        suffix = 2
-        while project_id in used_ids:
-            project_id = f"{base_id}-{suffix}"
-            suffix += 1
-        used_ids.add(project_id)
-        candidate["id"] = project_id
+        project_id, identity = candidate["id"], candidate["identity"]
         relative = candidate["path"].relative_to(base).as_posix()
         project = {
             "id": project_id,
             "name": names.get(base_id) or _display_name(candidate["path"].name),
             "path": relative,
             "group": candidate["group"],
-            "repo": candidate["repo"],
+            # GitHub's owner/name. Older saves and links use it, so it stays
+            # empty for every other host.
+            "repo": identity.repo if identity else "",
+            "host": identity.public() if identity else None,
             "branch": candidate["branch"],
             "updated": candidate["updated"],
         }
@@ -734,6 +735,101 @@ def _select_projects(
             project["stacks"] = stacks
         projects.append(project)
     return projects
+
+
+def _name_projects(
+    selected: list[dict[str, Any]],
+    base: Path,
+    known: Mapping[str, Mapping[str, str]],
+) -> None:
+    """Give each checkout an id, and keep the one it had before.
+
+    Progress is saved under the id, which is the folder's name. Two folders can
+    share a name, so ``known`` says which project each id already belongs to.
+    Without it, a new checkout could sort first and take another one's progress.
+    """
+    taken: set[str] = set()
+
+    def fits(candidate: Mapping[str, Any], project_id: str) -> bool:
+        name = candidate["path"].name.lower() or "project"
+        return project_id not in taken and (
+            project_id == name
+            or re.fullmatch(re.escape(name) + r"-[0-9]+", project_id) is not None
+        )
+
+    def key(candidate: Mapping[str, Any]) -> str:
+        return candidate["identity"].key if candidate["identity"] else ""
+
+    def same_project(candidate: Mapping[str, Any], was: Mapping[str, str]) -> bool:
+        return bool(key(candidate)) and was["key"] == key(candidate)
+
+    def same_place(candidate: Mapping[str, Any], was: Mapping[str, str]) -> bool:
+        path = candidate["path"].relative_to(base).as_posix()
+        return was["path"] == path and _same_host(was["key"], key(candidate))
+
+    # The same repository wins, then the same folder. A renamed repository or a
+    # first push keeps its folder, and so its progress.
+    for matches in (same_project, same_place):
+        for candidate in selected:
+            if "id" in candidate:
+                continue
+            for project_id, was in known.items():
+                if fits(candidate, project_id) and matches(candidate, was):
+                    candidate["id"] = project_id
+                    taken.add(project_id)
+                    break
+
+    for candidate in selected:
+        if "id" in candidate:
+            continue
+        name = candidate["path"].name.lower() or "project"
+        project_id, suffix = name, 2
+        while project_id in taken or not _same_host(
+            known.get(project_id, {}).get("key", ""), key(candidate)
+        ):
+            project_id = f"{name}-{suffix}"
+            suffix += 1
+        candidate["id"] = project_id
+        taken.add(project_id)
+
+
+def _same_host(one: str, other: str) -> bool:
+    """Whether two identities could be one project. An unknown one could be."""
+    return not one or not other or host_of(one) == host_of(other)
+
+
+def known_projects(stored: Any) -> dict[str, dict[str, str]]:
+    """Read which project each id belongs to, leaving out anything malformed."""
+    rows = stored.get("projects") if isinstance(stored, Mapping) else None
+    return {
+        project_id: {"key": row["key"], "path": row["path"]}
+        for project_id, row in (rows.items() if isinstance(rows, Mapping) else ())
+        if isinstance(row, Mapping)
+        and isinstance(row.get("key"), str)
+        and isinstance(row.get("path"), str)
+    }
+
+
+def remember(
+    known: Mapping[str, Mapping[str, str]], projects: Iterable[Mapping[str, Any]]
+) -> dict[str, dict[str, str]]:
+    """Add this scan to what each id belongs to. A missing checkout keeps its id."""
+    result = {project_id: dict(row) for project_id, row in known.items()}
+    for project in projects:
+        if not isinstance(project.get("path"), str):
+            continue
+        key = (project.get("host") or {}).get("key", "")
+        was = result.get(project["id"], {})
+        # A remote that is missing today says nothing about where it was.
+        if not key and was.get("path") == project["path"]:
+            key = was["key"]
+        # A folder belongs to one id at a time, or a project that has left it
+        # could claim it again once the remote is missing.
+        for row in result.values():
+            if row["path"] == project["path"]:
+                row["path"] = ""
+        result[project["id"]] = {"key": key, "path": project["path"]}
+    return result
 
 
 def _display_name(name: str) -> str:
@@ -791,26 +887,20 @@ def _has_r_package_field(path: Path) -> bool:
     return _DESCRIPTION_PACKAGE_RE.search(text) is not None
 
 
-def _git_metadata(project: Path) -> dict[str, str]:
+def _git_metadata(project: Path) -> dict[str, Any]:
     git_dir, common_dir = _git_directories(project)
     if git_dir is None:
-        return {"repo_key": "", "repo": "", "branch": "", "updated": ""}
+        return {"identity": None, "branch": "", "updated": ""}
 
     config = common_dir / "config"
     if not config.is_file():
         config = git_dir / "config"
-    remote_url = _origin_url(config)
-    repo = _repo_from_url(remote_url)
     branch = _branch(git_dir / "HEAD")
     updated = _reflog_date(git_dir / "logs" / "HEAD")
     if not updated and common_dir != git_dir:
         updated = _reflog_date(common_dir / "logs" / "HEAD")
     return {
-        # ``repo`` is intentionally restricted to GitHub below.  The full
-        # remote still gives us a private, normalized deduplication key for a
-        # non-GitHub checkout without exposing its owner or path.
-        "repo_key": _normalise_repo(repo) or _remote_key(remote_url),
-        "repo": repo,
+        "identity": identify(_origin_url(config)),
         "branch": branch,
         "updated": updated,
     }
@@ -884,51 +974,8 @@ def _origin_url(config: Path) -> str:
     return urls.get("origin", next(iter(urls.values()), ""))
 
 
-def _repo_from_url(url: str) -> str:
-    value = url.strip().strip("\"'")
-    if not value or value.startswith(("file:", "/", "./", "../")):
-        return ""
-    if re.match(r"^[^/@]+@[^/:]+:.+", value):
-        # SCP-like SSH URL: git@github.com:owner/repo.git
-        host, value = value.split("@", 1)[1].split(":", 1)
-    else:
-        parsed = urlsplit(value)
-        host = parsed.hostname or ""
-        value = parsed.path if parsed.scheme and parsed.path else ""
-    if host.lower() not in {"github.com", "www.github.com"}:
-        return ""
-    value = value.split("?", 1)[0].split("#", 1)[0].strip("/")
-    parts = [part for part in value.split("/") if part and part != "."]
-    if len(parts) < 2:
-        return ""
-    owner, name = parts[-2:]
-    if name.lower().endswith(".git"):
-        name = name[:-4]
-    if not owner or not name:
-        return ""
-    return f"{owner}/{name}".lower()
-
-
 def _normalise_repo(repo: str) -> str:
     return repo.strip().lower().removesuffix(".git")
-
-
-def _remote_key(url: str) -> str:
-    """Return a stable internal key for deduplicating a non-GitHub remote."""
-
-    value = url.strip().strip("\"'")
-    if not value or value.startswith(("file:", "/", "./", "../")):
-        return ""
-    if re.match(r"^[^/@]+@[^/:]+:.+", value):
-        host, path = value.split("@", 1)[1].split(":", 1)
-    else:
-        parsed = urlsplit(value)
-        host = parsed.hostname or ""
-        path = parsed.path
-    path = path.split("?", 1)[0].split("#", 1)[0].strip("/").lower()
-    if path.endswith(".git"):
-        path = path[:-4]
-    return f"{host.lower()}/{path}" if host and path else ""
 
 
 def _branch(head: Path) -> str:

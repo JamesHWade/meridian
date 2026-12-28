@@ -8,10 +8,9 @@ import threading
 from pathlib import Path
 
 if __package__:
-    from . import github_activity, github_tickets
+    from . import hosts
 else:
-    import github_activity
-    import github_tickets
+    import hosts
 
 
 def stamp(when: dt.datetime) -> str:
@@ -20,12 +19,14 @@ def stamp(when: dt.datetime) -> str:
 
 class Watch:
     def __init__(
-        self, state, fetch=github_activity.fetch, tickets=github_tickets.fetch
+        self, state, fetch=None, tickets=None, host: hosts.CodeHost = hosts.HOSTS[0]
     ):
+        # One journal follows one account, so each watch reads one host.
+        self.host = host
         self.state = state
         self.path = Path(state.data) / "activity.json"
-        self.fetch = fetch
-        self.tickets = tickets
+        self.fetch = fetch or host.merged
+        self.tickets = tickets or host.finished_tickets
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.running = False
@@ -104,7 +105,7 @@ class Watch:
         began = dt.datetime.now(dt.UTC)
         try:
             portfolio = self.state.inventory_response()
-            projects = [p for p in portfolio["projects"] if p.get("repo")]
+            projects = [p for p in portfolio["projects"] if self.host.owns(p)]
             seen_repos = {p["repo"].lower() for p in projects}
             for wp in (portfolio.get("portfolio") or {}).get("watchports") or []:
                 repo = str(wp.get("repo") or "").strip().lower()

@@ -11,11 +11,12 @@ from typing import Any
 import pytest
 
 import github_issues
+import github_pulls
 import reviews
 import server
 import sessions
 
-REPOS = {"team/port"}
+REPOS = {"github.com/team/port"}
 PULL = {"number": 7, "url": "https://github.com/team/port/pull/7", "state": "open"}
 
 
@@ -220,7 +221,7 @@ def run(name: str, conclusion: str | None, status: str = "COMPLETED") -> dict:
 
 def test_only_a_finished_good_check_counts_as_passed() -> None:
     def state(*nodes: dict) -> str:
-        return reviews.checks({"nodes": list(nodes)})["state"]
+        return github_pulls.checks({"nodes": list(nodes)})["state"]
 
     good = run("ubuntu", "SUCCESS")
     assert state(good) == "passed"
@@ -230,12 +231,12 @@ def test_only_a_finished_good_check_counts_as_passed() -> None:
     assert state(good, run("mac", "SOMETHING_NEW")) == "running"
     assert state(good, run("mac", None, "QUEUED"), run("win", "CANCELLED")) == "failed"
     assert state(run("mac", "SKIPPED")) == "none"
-    assert state() == reviews.checks(None)["state"] == "none"
-    assert reviews.checks({"nodes": "?"})["state"] == "none"
+    assert state() == github_pulls.checks(None)["state"] == "none"
+    assert github_pulls.checks({"nodes": "?"})["state"] == "none"
 
 
 def test_failures_are_named_and_only_github_links_survive() -> None:
-    result = reviews.checks(
+    result = github_pulls.checks(
         {
             "nodes": [
                 run("ubuntu", "FAILURE"),
@@ -268,7 +269,7 @@ def test_failures_are_named_and_only_github_links_survive() -> None:
 
 
 def test_a_link_must_be_plain_https_github() -> None:
-    assert reviews.github_url("https://github.com/a/b/pull/1")
+    assert github_pulls.github_url("https://github.com/a/b/pull/1")
     for url in (
         "http://github.com/a/b",
         "https://github.com@evil.example/a",
@@ -278,7 +279,7 @@ def test_a_link_must_be_plain_https_github() -> None:
         "javascript:alert(1)//https://github.com/",
         None,
     ):
-        assert reviews.github_url(url) == "", url
+        assert github_pulls.github_url(url) == "", url
 
 
 # -------------------------------------------------------------- pull requests
@@ -348,7 +349,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return fake["files"](int(path.rpartition("=")[2]))
 
     monkeypatch.setattr(github_issues, "_run_gh", graph)
-    monkeypatch.setattr(reviews, "_get", get)
+    monkeypatch.setattr(github_pulls, "_get", get)
     return fake
 
 
@@ -449,7 +450,7 @@ def test_long_file_lists_are_read_in_pages_and_then_cut(
 ) -> None:
     github["facts"] = lambda: answer(about(changedFiles=950))
     github["files"] = lambda page: answer(
-        [{**ROW, "filename": f"src/p{page}/f{n}.py"} for n in range(reviews.PAGE)]
+        [{**ROW, "filename": f"src/p{page}/f{n}.py"} for n in range(github_pulls.PAGE)]
     )
     result = reviews.pull_request(PULL, REPOS)
     assert len(result["files"]) == reviews.MAX_FILES
@@ -459,7 +460,7 @@ def test_long_file_lists_are_read_in_pages_and_then_cut(
 
 
 def test_odd_rows_from_github_do_not_break_the_page(github: dict[str, Any]) -> None:
-    empty = {"filename": "pkg/__init__.py", "status": "added", "sha": reviews._EMPTY}
+    empty = {"filename": "pkg/__init__.py", "status": "added", "sha": github_pulls._EMPTY}
     github["files"] = lambda page: answer(
         [
             None,
@@ -490,7 +491,7 @@ def test_gh_is_only_ever_asked_to_get(monkeypatch: pytest.MonkeyPatch) -> None:
         return answer([])
 
     monkeypatch.setattr(subprocess, "run", fake)
-    reviews._get("repos/team/port/pulls/7/files")
+    github_pulls._get("repos/team/port/pulls/7/files")
     assert seen[0][:4] == ["gh", "api", "--method", "GET"]
 
 
@@ -753,7 +754,11 @@ def test_a_fork_may_open_its_pull_request_upstream(city: Path) -> None:
     git(city, "remote", "add", "origin", "git@github.com:me/port.git")
     git(city, "remote", "add", "upstream", "https://token@github.com/Team/Port.git")
     git(city, "remote", "add", "other", "https://gitlab.com/team/other.git")
-    assert reviews.own_repos(city, {"repo": "me/port"}) == {"me/port", "team/port"}
+    assert reviews.own_repos(city, {"repo": "me/port"}) == {
+        "github.com/me/port",
+        "github.com/team/port",
+        "gitlab.com/team/other",
+    }
 
 
 # ------------------------------------------------------------------- the route

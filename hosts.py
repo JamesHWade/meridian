@@ -1,0 +1,138 @@
+"""What Meridian reads from the places projects are hosted.
+
+:class:`CodeHost` is everything a host has to answer. GitHub is the first. To
+add another, write a class with the same methods and list it in ``HOSTS``.
+Every method only reads.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+if __package__:
+    from . import github_activity, github_issues, github_pulls, github_tickets
+    from .identity import GITHUB, on_github
+else:
+    import github_activity
+    import github_issues
+    import github_pulls
+    import github_tickets
+    from identity import GITHUB, on_github
+
+
+@dataclass(frozen=True)
+class Pull:
+    key: str  # The repository's identity, host included.
+    number: int
+
+
+class CodeHost(Protocol):
+    kind: str
+    name: str
+    page: int  # How many changed files one page holds.
+
+    def owns(self, project: Mapping[str, Any]) -> bool:
+        """Whether this host can be asked about a project."""
+
+    def pull(self, url: str) -> Pull | None:
+        """The pull request an address on this host names."""
+
+    def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
+        """Work that merged or closed since a time, and who is signed in."""
+
+    def finished_tickets(
+        self, projects: list[dict], tasks: list[dict], merges: list[dict]
+    ) -> tuple[list[dict], list[str]]:
+        """Local tickets those merges finished."""
+
+    def open_work(self, projects: list[dict]) -> dict[str, Any]:
+        """Open issues or work items, as tasks."""
+
+    def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What a pull request says about itself, and what its checks say."""
+
+    def changes(self, pull: Pull, page: int) -> list[dict[str, Any]]:
+        """One page of the files a pull request changes."""
+
+
+class GitHub:
+    kind = GITHUB
+    name = "GitHub"
+    page = github_pulls.PAGE
+
+    def owns(self, project: Mapping[str, Any]) -> bool:
+        return on_github(project)
+
+    def pull(self, url: str) -> Pull | None:
+        match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)", url)
+        if not match or not github_issues._REPO_PATTERN.fullmatch(match[1]):
+            return None
+        return Pull(f"github.com/{match[1].lower()}", int(match[2]))
+
+    def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
+        return github_activity.fetch(projects, since)
+
+    def finished_tickets(
+        self, projects: list[dict], tasks: list[dict], merges: list[dict]
+    ) -> tuple[list[dict], list[str]]:
+        return github_tickets.fetch(projects, tasks, merges)
+
+    def open_work(self, projects: list[dict]) -> dict[str, Any]:
+        return github_issues.fetch(projects)
+
+    def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
+        return github_pulls.facts(self._repo(pull), pull.number)
+
+    def changes(self, pull: Pull, page: int) -> list[dict[str, Any]]:
+        return github_pulls.files_page(self._repo(pull), pull.number, page)
+
+    @staticmethod
+    def _repo(pull: Pull) -> str:
+        return pull.key.partition("/")[2]
+
+
+HOSTS: tuple[CodeHost, ...] = (GitHub(),)
+
+
+def reader(project: Mapping[str, Any]) -> CodeHost | None:
+    """The host that can be read for this project, if Meridian supports it."""
+    return next((host for host in HOSTS if host.owns(project)), None)
+
+
+def key_of(project: Mapping[str, Any]) -> str:
+    """A project's identity, or nothing when it only exists on this computer."""
+    host = project.get("host")
+    if isinstance(host, Mapping):
+        return str(host.get("key") or "")
+    repo = str(project.get("repo") or "").lower()
+    return f"github.com/{repo}" if repo else ""
+
+
+def find_pull(url: str) -> tuple[CodeHost | None, Pull | None]:
+    for host in HOSTS:
+        if pull := host.pull(url):
+            return host, pull
+    return None, None
+
+
+def open_work(projects: list[dict]) -> dict[str, Any]:
+    """Ask each host about its own projects, and put the answers together."""
+    result: dict[str, Any] = {
+        "tasks": [],
+        "efforts": [],
+        "errors": {},
+        "fetched": [],
+        "truncated": [],
+    }
+    for host in HOSTS:
+        if mine := [p for p in projects if host.owns(p)]:
+            answer = host.open_work(mine)
+            for name, value in result.items():
+                if name == "errors":
+                    value.update(answer[name])
+                else:
+                    value.extend(answer[name])
+    return result

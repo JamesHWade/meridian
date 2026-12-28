@@ -6,6 +6,7 @@ user's existing ``gh`` CLI.
 
 Privacy guarantees:
 - Never sends private repository names to public package registries or HN.
+- Only GitHub projects are named to GitHub, a registry or HN.
 - Never stores secret values or file contents.
 - Respects per-source TTLs so external services are queried politely.
 """
@@ -28,9 +29,11 @@ from typing import Any
 
 if __package__:
     from . import github_issues, lockfiles
+    from .identity import on_github
 else:
     import github_issues
     import lockfiles
+    from identity import on_github
 
 
 SIGNALS_NAME = "signals.json"
@@ -1602,7 +1605,7 @@ class SignalMonitor:
             gh_targets = [
                 p
                 for p in wanted
-                if p.get("repo")
+                if on_github(p)
                 and (
                     force
                     or now - float(((cities.get(p["id"]) or {}).get("github") or {}).get("checkedAt") or 0)
@@ -1646,7 +1649,7 @@ class SignalMonitor:
                 gh_info = city_entry.get("github") or {}
                 override = pkg_overrides.get(pid)
                 is_public = (
-                    (bool(p.get("repo")) and gh_info.get("isPrivate") is False)
+                    (on_github(p) and gh_info.get("isPrivate") is False)
                     or isinstance(override, Mapping)
                 )
                 if not is_public:
@@ -1673,7 +1676,7 @@ class SignalMonitor:
             public_repos = [
                 p
                 for p in all_projects
-                if p.get("repo") and ((cities.get(p["id"]) or {}).get("github") or {}).get("isPrivate") is False
+                if on_github(p) and ((cities.get(p["id"]) or {}).get("github") or {}).get("isPrivate") is False
             ]
             has_outreach = bool(
                 config.get("feeds")
