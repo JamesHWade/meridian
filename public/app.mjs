@@ -20,7 +20,7 @@ import { destination, statusReady, preferredBackend, rememberBackend } from './b
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
-import { firstSight, homecoming, opening as grewLink, cityPortrait, replaySet, playback } from './homecoming.mjs'
+import { firstSight, homecoming, cityPortrait, replaySet, playback } from './homecoming.mjs'
 import { visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
@@ -30,7 +30,6 @@ import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
-import { weekday } from './calendar.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { count, evidenceItems, itemName, kinds } from './errands.mjs'
@@ -45,11 +44,13 @@ import * as W from './wonders.mjs'
 import * as C from './campaigns.mjs'
 import * as J from './journey.mjs'
 import * as D from './dialogue.mjs'
-import { advisorBar, bubble, cast, face } from './cast.mjs'
+import { advisorBar, aside, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
+import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
-import { admireWonderFX, bindWorldToys, goldArc, sendCaravans, siegeLiftFX, unlockSparks } from './world-toys.mjs'
+import { DAWN } from './calendar.mjs'
+import { admireWonderFX, bindWorldToys, goldArc, siegeLiftFX, unlockSparks } from './world-toys.mjs'
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
@@ -380,7 +381,7 @@ function matters() {
     next: next && { id: next.id, title: short(next), unlocks: next.unlocks.length },
   }
 }
-// Say good morning once a day, after any real news has had its turn.
+// Say hello once on a day with nothing to report, after any real news.
 function greet(since = Date.now()) {
   const key = 'meridian.hello.1'
   const day = G.today()
@@ -388,7 +389,7 @@ function greet(since = Date.now()) {
     greeted = localStorage.getItem(key) || greeted
   } catch {}
   // Someone who has already asked him something needs no greeting.
-  if (asks.land || greeted === day || game.chatter === false) return
+  if (asks.land || greeted === day || game.chatter === false || M.stepOf(game) === 'report') return
   const occupied =
     opening || dialog.open || state.sea || document.hidden || undoGame || $('#notice.visible, .ceremony, .siting') || document.body.classList.contains('ceremony')
   // Once the day's work has begun, a greeting would only interrupt it.
@@ -397,8 +398,7 @@ function greet(since = Date.now()) {
     try {
       localStorage.setItem(key, day)
     } catch {}
-    const grew = visits.recent(game).map((r) => projectName(r.project))
-    speak(D.hello(new Date().getHours(), grew, matters()), 16000)
+    speak(D.hello(new Date().getHours(), matters()), 16000)
     fx.cheerFox()
   } else if (Date.now() - since < 90000) setTimeout(greet, 2000, since)
 }
@@ -406,7 +406,7 @@ function greet(since = Date.now()) {
 let visits,
   stopFilm,
   town,
-  period = 'visit'
+  period = 'all'
 let pendingLandfalls = []
 let polling = false
 let nextPoll, appliedCheck
@@ -462,7 +462,7 @@ function collect(initial = false) {
 
 // Keep active editors, undo snapshots and review forms intact.
 function settled(allowReview = false) {
-  const editing = dialog.open && !['settings', 'chronicle', 'town'].includes(state.page)
+  const editing = dialog.open && !['settings', 'chronicle', 'town', 'report'].includes(state.page)
   return !document.hidden && (!editing || allowReview) && !undoGame && !busy && !saveBlock
 }
 
@@ -553,19 +553,6 @@ function settleNights() {
   return nights
 }
 
-function announceNights(nights) {
-  const gold = nights.reduce((sum, n) => sum + n.bonus + n.caravans, 0)
-  const fresh = nights.filter((n) => !n.late)
-  const [only] = fresh.length ? fresh : nights
-  sound.play('turnEnd', { gold })
-  if (!state.sea) sendCaravans(stage, game.region, nights.at(-1).cities.filter((c) => c.gold > 0).map((c) => c.id), game.pins)
-  notify(
-    (fresh.length > 1 ? fresh.length + ' days settled' : (fresh.length ? '' : 'Late news from ') + weekday(only.rec.day) + (fresh.length ? ' settled' : '')) +
-      ' · +' + gold + ' gold',
-    button('chronicle', 'View', 'small'),
-  )
-}
-
 // Turn a survey and signals into errands, defenses, renown and mist.
 function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
@@ -602,9 +589,14 @@ function reckon(force = false, { announce = true } = {}) {
   if (turned || nights.length || seen || changed || renownEarned.length) save(!force)
   renderWorld()
   town?.refresh(tasks, projects)
+  // The report can open before the first survey has counted the tribute.
+  if (nights.length && state.page === 'report') {
+    const pos = $('.content').scrollTop
+    show()
+    $('.content').scrollTop = pos
+  }
   if (announce) {
-    if (nights.some((n) => n.bonus + n.caravans)) announceNights(nights)
-    else if (cleared.length) announceCleared(cleared, landed)
+    if (cleared.length) announceCleared(cleared, landed)
     else if (renownEarned.length) {
       const gold = renownEarned.reduce((sum, e) => sum + (e.gold || 0), 0)
       if (!marked && !renownEarned.every((e) => e.treaty)) sound.play('milestone', { gold })
@@ -1173,7 +1165,7 @@ function seaWorld() {
       easing: 'ease-in-out',
     })
   }
-  morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)) + grewLink(visits.recent(game), button, 'atPort'))
+  morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)))
   fx.syncCounters($('#hud'))
   syncAudio()
   if (pendingLandfalls.length && !entering) center([islands[pendingLandfalls.at(-1)].x])
@@ -1306,7 +1298,8 @@ function turnPanel(plan, next) {
   const done = plan.filter((t) => t.status === 'done').length
   // The dispatch has suggestions of its own, so it takes the last one's place.
   const full = plan.length > 2 || (plan.length > 1 && !next)
-  const dispatch = morning.entry(state.folded ? 'dot' : full ? 'small' : 'line')
+  // Until the day has started, the morning steps lead there instead.
+  const dispatch = M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : full ? 'small' : 'line') : ''
   // Sessions take the room of the other suggestions.
   const out = team().length ? 2 : 0
   const spare = 3 - plan.length - (dispatch && !full ? 1 : 0)
@@ -1389,6 +1382,7 @@ function turnPanel(plan, next) {
       ${full || state.folded ? dispatch : ''}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
+      ${G.winsOf(game, G.slotFor(game)).length ? ib('review', 'sun', 'Today so far', '', 'bare', 16) : ''}
     </div>
     ${full || state.folded ? '' : dispatch}
     ${state.folded ? '' : R.edict(game, button, esc)}
@@ -1442,11 +1436,24 @@ function lanterns() {
   )
 }
 
-// As in Civ, the big button always names the next thing the turn needs.
+// As in Civ, the big button always names the next thing the day needs.
 function dock() {
   const medal = `<span class="medal">${sun()}</span>`
-  if (!decree(game) && state.undecided !== game.turn)
-    return button('council', medal + 'Choose decree ' + i('right', 20), 'endturn')
+  const lead = (act, label, id = '', title = '') =>
+    button(act, medal + `<span class="next">${label}</span>` + i('right', 20), 'endturn', id, title)
+  const step = M.stepOf(game)
+  if (step === 'report') return lead('report', 'Morning report')
+  if (step === 'council') return lead('council', 'Choose a decree')
+  if (step === 'plan') return lead('day', 'Plan the day')
+  const back = team().filter((e) => phases[e.phase].yours)
+  if (back.length) return lead('desk', 'Review ' + back.length, back[0].id, count(back.length, 'session') + ' to review')
+  const next = G.nextMove(game, tasks)
+  if (next) return lead('task', esc(short(next)), next.id, 'Next · ' + projectName(next.project) + ' · ' + next.title)
+  const worked = G.winsOf(game, G.slotFor(game)).length > 0
+  const hour = new Date().getHours()
+  const evening = hour >= 17 || hour < DAWN
+  if (!taskList().length && !(worked && evening))
+    return lead('pick', G.earned(game).length ? 'Pick a task' : 'Pick a first task')
   const { gold, tribute } = G.report(game, tasks, light, posture)
   const income = gold + (survey ? tribute.gold : 0)
   return button(
@@ -1481,6 +1488,86 @@ function offers() {
 function councilPage() {
   if (game.chatter !== false && D.stage(game, projectName)) store()
   page(...P.councilPanel({ game, offers: offers() }))
+  if (M.stepOf(game) === 'council') dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', M.trail('council'))
+}
+
+// A step of the morning. Its button stays in view however long the page is.
+function stepPage(step, { title, body, foot }) {
+  page(title, body, 'wide dawn', new Date(G.slotFor(game).day + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' }) + ' · ' + (step === 'plan' && decree(game)?.name || G.date(game)))
+  if (step) dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', M.trail(step))
+  dialog.querySelector('.content').insertAdjacentHTML('afterend', `<div class="foot">${foot}</div>`)
+}
+function openReport() {
+  if (M.stepOf(game) === 'report') {
+    G.roll(game)
+    settleNights()
+    M.read(game)
+    save()
+    renderWorld()
+    sound.play('turnEnd', { gold: M.lastReport(game).total })
+  }
+  go('report')
+}
+const reported = () => M.lastReport(game)?.grown || []
+function reportPage() {
+  if (M.catchUp(game)) save(true)
+  const story = M.lastReport(game)
+  if (!story) return go('world')
+  const next = M.stepOf(game)
+  const leads = ['council', 'plan'].includes(next) && !state.stack.length
+  const heard = watch.lastSuccess && new Date(watch.lastSuccess).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })
+  stepPage(leads ? 'report' : '', {
+    ...M.reportPage({
+      game, story, chosen: state.id, crest, projectName, light,
+      quiet: watch.enabled && watch.errors.length
+        ? `GitHub isn’t answering${heard ? '. It last did on ' + heard : ''}. Anything it reports later will arrive as late news.`
+        : '',
+    }),
+    foot: leads
+      ? M.nextButton(next, 'autofocus') + button('close', 'Skip to the map', 'text')
+      : button('close', 'Back to the map', 'gold', '', '', 'autofocus'),
+  })
+}
+
+// The council is done, with or without a decree. Move on to the plan.
+function pastCouncil(said = null) {
+  const leads = !state.stack.length
+  M.finish(game, 'council')
+  save()
+  renderWorld()
+  if (!leads || M.stepOf(game) !== 'plan') return dismissModal()
+  openDay(said)
+}
+
+// The cards keep their places while tasks come and go.
+let daySlots = [],
+  daySaid = null
+function openDay(said = null) {
+  daySlots = []
+  daySaid = said
+  dispatchNote = ''
+  go('day', '', true)
+  offerDispatch()
+}
+function dayPage() {
+  const plan = game.plan.filter((id) => tasks.get(id) && !tasks.get(id).archived)
+  const ideas = G.suggest(game, tasks, 3 - plan.length).map((t) => t.id)
+  daySlots = M.arrange(daySlots, [...plan, ...ideas])
+  stepPage('plan', M.dayPage({ game, tasks, slots: daySlots, crest, projectName, short, light, said: daySaid && aside(daySaid.who, daySaid.line), note: dispatchNote }))
+}
+// Dabney speaks up only when an agent answers and there is work to suggest.
+let dispatchNote = ''
+async function offerDispatch() {
+  const n = await morning.offer().catch(() => 0)
+  if (!n) return
+  dispatchNote = advisorBar('dabney', D.labels(n), button('morning', 'See the dispatch', 'secondary'))
+  if (state.page === 'day') $('#offer').innerHTML = dispatchNote
+}
+// Drawing the cards again must not drop the keyboard back on the page.
+function refocusDay(id) {
+  if (state.page !== 'day') return
+  const card = id && dialog.querySelector(`.slots button[data-id="${CSS.escape(id)}"]`)
+  ;(card || dialog.querySelector('.foot .gold'))?.focus()
 }
 
 function drawCities() {
@@ -1613,7 +1700,7 @@ function renderWorld(remember = true) {
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${grewLink(gains, button) || watchLink()}
+    ${watchLink()}
     ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
@@ -1857,6 +1944,8 @@ function restorePanel(leaving) {
   show()
   $('.content').scrollTop = prior.scroll || 0
   if (leaving) dialog.querySelector(`[data-act="${leaving}"]`)?.focus({ preventScroll: true })
+  // A step of the morning keeps its next button under the keyboard.
+  else if (['report', 'day'].includes(state.page)) dialog.querySelector('.foot .gold')?.focus()
 }
 const POPUP_PAGES = new Set([
   'task',
@@ -1892,7 +1981,7 @@ function dismissModal() {
       show()
       return
     }
-    if (state.stack.length && POPUP_PAGES.has(state.page)) {
+    if (state.stack.length && (POPUP_PAGES.has(state.page) || state.stack.at(-1).page === 'day')) {
       return back()
     }
   }
@@ -2066,8 +2155,10 @@ function show() {
     if (watch.checked !== appliedCheck && !polling) poll()
     return
   }
+  if (key === 'report') return reportPage()
+  if (key === 'day') return dayPage()
   if (key === 'growth') {
-    const rows = replaySet(game, period, visits.recent(game))
+    const rows = replaySet(game, period, reported())
     if (!rows.length) return go('world')
     if (!rows.some((r) => r.project === id)) state.id = rows[0].project
     stopFilm = playback({
@@ -2075,7 +2166,7 @@ function show() {
       rows,
       project: state.id,
       period,
-      recent: visits.recent(game),
+      reported: reported(),
       page,
       button,
       esc,
@@ -3563,9 +3654,11 @@ function addPlan(t) {
   if (game.plan.length >= 3) return go('swap', t.id)
   if (!G.plan(game, t)) return
   sound.play('plan')
+  const choosing = state.page === 'day'
   update(state.page === 'pick' ? 'back' : 'show')
   fx.cheerFox()
-  notify('Added to turn ' + game.turn)
+  if (choosing) refocusDay(t.id)
+  else notify('Added to turn ' + game.turn)
 }
 async function handle(a, id) {
   if (a !== 'ask') hush()
@@ -3749,13 +3842,15 @@ async function handle(a, id) {
       const [project, slot] = id.split('|')
       return move(project, +slot)
     }
+    case 'council':
+      // The steps of the morning follow each other. None waits behind the next.
+      return go('council', '', state.page === 'report')
     case 'undecided':
-      state.undecided = game.turn
-      dismissModal()
-      return renderWorld()
+      return pastCouncil()
     case 'proclaim':
       if (!proclaim(game, id, G.winsOf(game, G.slotFor(game)).length)) return
       sound.play('decree')
+      if (M.stepOf(game) === 'plan' && !state.stack.length) return pastCouncil(remark('decree:' + id, true))
       update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
       return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
@@ -3816,19 +3911,30 @@ async function handle(a, id) {
       state.bottleCount = (state.bottleCount || 0) + 1
       return state.page === 'bottle' ? show() : go('bottle')
     }
-    case 'growth':
-    case 'history-growth': {
-      if (!G.earned(game).length) return
-      period = id ? 'all' : a === 'growth' ? 'visit' : replaySet(game, 'day').length ? 'day' : 'all'
-      return go('growth', id)
+    case 'report':
+      return openReport()
+    case 'sight': {
+      const way = [...dialog.querySelectorAll('.cityArrow')].findIndex((x) => x === document.activeElement)
+      state.id = id
+      show()
+      return dialog.querySelectorAll('.cityArrow')[way]?.focus()
     }
+    case 'day':
+      return openDay()
+    case 'begin-day':
+      M.finish(game, 'planned')
+      sound.play('plan')
+      update('map')
+      return fx.cheerFox()
+    case 'grew':
+    case 'growth':
+    case 'history-growth':
+      if (!G.earned(game).length) return
+      period = a === 'grew' ? 'report' : a === 'growth' || !replaySet(game, 'day').length ? 'all' : 'day'
+      return go('growth', id)
     case 'period':
-      if (!replaySet(game, id, visits.recent(game)).length)
-        return notify(
-          id === 'day'
-            ? 'No completions in the last 24 hours.'
-            : 'No new completions since your last visit.',
-        )
+      if (!replaySet(game, id, reported()).length)
+        return notify(id === 'day' ? 'No completions in the last 24 hours.' : 'Nothing new in the last report.')
       period = id
       return show()
     case 'reel':
@@ -3994,7 +4100,8 @@ async function handle(a, id) {
     case 'unplan':
       game.plan = game.plan.filter((x) => x !== id)
       sound.play('unplan')
-      return update()
+      update()
+      return refocusDay(id)
     case 'raise': {
       const k = game.plan.indexOf(id)
       if (k > 0) game.plan.splice(k - 1, 0, ...game.plan.splice(k, 1))
@@ -4005,7 +4112,8 @@ async function handle(a, id) {
       if (!ideas.length) return notify('No ready suggestions. Choose a task from the backlog.')
       for (const idea of ideas) G.plan(game, idea)
       sound.play('plan')
-      return update()
+      update()
+      return refocusDay()
     }
     case 'undo':
       if (!undoGame) return

@@ -99,7 +99,7 @@ Every open task shows who should take it next, with the reason on its page. Use 
 
 ### Morning dispatch
 
-Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. It suggests up to three builds, two scouts and one task for you. Swap, remove or add tasks, read any brief, then start the whole list with one approval. **Not today** puts it away until tomorrow.
+Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. When an agent is connected, the morning plan offers it too. It suggests up to three builds, two scouts and one task for you, and leaves out tasks you have planned. Swap, remove or add tasks, read any brief, then start the whole list with one approval. **Not today** puts it away until tomorrow.
 
 - Builds go to different projects, because two agents in one repository can get in each other's way.
 - Sessions already out make the list shorter. With three waiting for you, it sends you to review instead.
@@ -313,13 +313,13 @@ Six advisors keep the realm running while you work. Two of them open each turn w
 | Wren, a falcon | Courier | On project routes, and back with whatever your agents send |
 | Hartley, a stag | Chronicler | In **Chronicle** and under **Today**, where he will write the day's entry if you ask |
 
-They speak up when something happens that is their business, and each then keeps quiet for ten minutes. Ordinary completions pass without comment. Tolliver says hello once a day. Errors and save problems are always plain. **Settings → Chatter** stops them speaking unasked.
+They speak up when something happens that is their business, and each then keeps quiet for ten minutes. Ordinary completions pass without comment. Tolliver opens the morning report. On a day with nothing to report, he says hello from the map. Errors and save problems are always plain. **Settings → Chatter** stops them speaking unasked.
 
 Names and roles live in [public/cast.mjs](public/cast.mjs) and every line in [public/dialogue.mjs](public/dialogue.mjs).
 
 ## Watch the cities grow
 
-Select **Cities grew** on either map to replay what changed since your last visit. Use the arrows to tour the projects, or drag the timeline between **Then** and **Now**. Each step shows the work behind that change. Select a source title to open the original PR, issue or local task. **Chronicle → Watch your cities grow** also offers the last 24 hours and the full history. A city’s illustrated panel opens its full history directly.
+Select the picture in the morning report to replay what changed. Use the arrows to tour the projects, or drag the timeline between **Then** and **Now**. Each step shows the work behind that change. Select a source title to open the original PR, issue or local task. **Chronicle → Watch your cities grow** also offers the last 24 hours and the full history. A city’s illustrated panel opens its full history directly.
 
 Every city starts as open land. Finished tasks pitch a camp, then raise a village, a town and a landmark. Something visible changes with every task.
 
@@ -357,16 +357,26 @@ The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others.
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
 2. **Read the gold path.** It leads from your next planned project to cities where finishing that task will open work. **Routes → Inspect project links** shows cross-project prerequisites across the whole portfolio. **Tasks → Unlocks work** also includes dependencies within a project.
-3. **Choose a decree and up to three tasks.** **Choose decree** opens the council. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, **Fill open slots** in the editor for the set, or choose your own.
+3. **Pick a first task.** The gold button takes you there. The council and its decrees arrive on your second morning. You can plan up to three tasks a day. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, or choose your own.
 4. **Work from the map.** Start a 25-minute session, or use **Copy brief** to take the task, sources, outstanding prerequisites, notes and acceptance checks into another tool. The copy icon in the header includes all open planned tasks. Paths start at your projects folder. Briefs stay on your clipboard until you share them.
 5. **Grow your realm.** Check off a task to earn 1 renown and up to 10 gold, plus 5 if you planned it. Inspect what you unlocked from the result message, or select **Undo** immediately to restore the previous state including the timer. Later, reopening a task keeps earned rewards and prevents a second payout. You begin with 25 gold, so the first planned completion pays to break ground for the Observatory. Each city gains a level every three first completions.
-6. **Stop whenever you like.** The day settles itself after 4 a.m. Completing all three planned tasks in one day earns a 15-gold bonus, lit cities send tribute and unfinished tasks carry over. The next turn brings a new season and a new choice of decrees. **Today** shows what you have earned so far. Add a note for the Chronicle there, or let Hartley write one. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
+6. **Stop whenever you like.** The day settles itself after 4 a.m. Completing all three planned tasks in one day earns a 15-gold bonus, lit cities send tribute and unfinished tasks carry over. Once you have finished something, the sun beside **This turn** shows the day so far. Add a note for the Chronicle there, or let Hartley write one. Build all nine wonders on the way to a golden age. Their benefits stack across regions.
 
 Open a region name and choose **Suggest layout** to preview nearby towns for linked projects. Pin favorites, then choose **Apply layout** to save the arrangement and locks. **Consider off-map projects** can suggest replacing an unconnected town with a neighbor. Confirm any departures first. **Projects → Off the map** keeps displaced projects available. **Undo layout** restores the previous sites and locks until you place another town manually.
 
 Choose a region name to replace a city. A displaced project remains in **Projects**. Use **New project** there for personal projects without repositories. To link work across projects, edit a task and set **Wait for another task**. Archive and restore items from their task details and the **Archived** filter.
 
 Press **N** on the map, type a task and press **Enter** to save. Expand the optional fields to set a due date, priority, notes, checklist or prerequisite. Use **/** or **⌘ K** to search tasks and projects together. **Enter** opens the first match. Press **Enter** on the map for the turn button. Use **M** for the morning dispatch, **B** to build, **?** for help, the arrow keys to travel, **+** and **−** to zoom, and **0** to recenter. **Escape** goes back. The speaker toggles musical feedback.
+
+### Every morning after
+
+The gold button names the next step, and **Enter** on the map presses it. A usual morning takes four presses. You can skip any step and come back to it that day.
+
+1. **Morning report** adds up what the last days brought: finished work by city, tribute and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. **Chronicle → Read the last report** opens it again.
+2. **Choose a decree** opens the council. **Decide later** moves on without one.
+3. **Plan the day** shows three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
+
+After that, the button names work waiting for your review, then your next planned task.
 
 ### Compare the last slot
 

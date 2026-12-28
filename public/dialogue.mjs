@@ -448,17 +448,39 @@ export function askFox(n, f) {
   return ideas[n % round] || { text: foxIdle[Math.floor(n / round) % foxIdle.length], act: '', label: '', id: '' }
 }
 
-// Once a day he says hello first.
-export function hello(hour, grew, f) {
-  const time = hour < 5 ? 'Still up?' : hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon!' : 'Evening!'
-  const news = !grew.length
-    ? ''
-    : grew.length === 1
-      ? ` ${grew[0]} grew while you were out.`
-      : ` ${Few(grew.length)} cities grew while you were out.`
+const greeting = (hour) =>
+  hour < 4 ? 'Still up?' : hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon!' : 'Evening!'
+
+// On a morning with nothing to report, he says hello from the map.
+export function hello(hour, f) {
   const [idea] = hints(f)
-  return { ...idea, text: `${time}${news} ${idea.text}` }
+  return { ...idea, text: `${greeting(hour)} ${idea.text}` }
 }
+
+// Otherwise he opens the morning report, with the city in the picture. `built`
+// is the milestone it passed, by the number of tasks that takes.
+const raising = {
+  1: (city) => `${city} has a camp. Two tents and a kettle, which is how they all start.`,
+  3: (city) => `${city} is a village now. It has a path. I’ve drawn it twice.`,
+  6: (city) => `${city} has a village green. I’ve marked the best spot for a nap.`,
+  9: (city) => `There’s new traffic in ${city}. I waved at all of it.`,
+  12: (city) => `${city} built a market while you were out. I’ve already bought a hat.`,
+  18: (city) => `${city} put up a whole new quarter. I’ve run out of that color ink.`,
+  24: (city) => `${city} has a tower. I went up for the view and stayed for the soup.`,
+}
+export function dawn({ hour, away = false, city = '', built = 0, more = 0 }) {
+  const hi = away ? 'There you are!' : greeting(hour)
+  if (!city) return `${hi} The caravans came in overnight. I counted them twice, for the practice.`
+  if (built >= 36) return `${hi} ${city} is hanging lanterns. I’m wearing the good cape.`
+  if (raising[built]) return `${hi} ${raising[built](city)}`
+  return more === 1
+    ? `${hi} There’s one more roof in ${city}. I’ve inked it in.`
+    : `${hi} ${Few(more)} more things went up in ${city}. The map needed a bigger sheet.`
+}
+
+// Dabney, on the morning plan.
+export const labels = (n) =>
+  `${n === 1 ? 'One more' : Few(n) + ' more'} could go to your agents. I’ve written the ${n === 1 ? 'label' : 'labels'}. Nothing sails until you’ve read ${n === 1 ? 'it' : 'them'}.`
 
 export function askAtSea(n, { target, missing, price, gold, lap }) {
   const { hint, id } = target || {}

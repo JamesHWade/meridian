@@ -194,15 +194,28 @@ test('the fox mentions the most useful thing first and only what is true', () =>
   }
 })
 
+test('Tolliver opens the morning report with the city in the picture', () => {
+  // Every milestone a city can pass, an ordinary day and one with only tribute.
+  for (const built of [0, 1, 3, 6, 9, 12, 18, 24, 36, 48]) {
+    const text = D.dawn({ hour: 9, city: 'Foxglove', built, more: 2 })
+    sound(text)
+    assert.match(text, /^Morning! .*Foxglove/)
+  }
+  assert.match(D.dawn({ hour: 9, city: 'Foxglove', more: 1 }), /one more roof in Foxglove/)
+  assert.match(D.dawn({ hour: 15 }), /^Afternoon! The caravans/)
+  assert.match(D.dawn({ hour: 9, away: true, city: 'Foxglove', more: 3 }), /^There you are!/)
+  for (const n of [1, 3]) sound(D.labels(n))
+})
+
 test('asking the fox runs through his ideas, then he is only a fox', () => {
   const facts = { ...f, planned: 0, mist: { city: 'Inkwell', id: 'inkwell' } }
   const acts = Array.from({ length: 6 }, (_, n) => D.askFox(n, facts))
   assert.deepEqual(acts.map((h) => h.act), ['city', 'pick', '', 'city', 'pick', ''])
   assert.notEqual(acts[2].text, acts[5].text)
 
-  assert.match(D.hello(9, [], facts).text, /^Morning! One small thing/)
-  assert.match(D.hello(2, ['Foxglove'], facts).text, /^Still up\? Foxglove grew while you were out\. /)
-  assert.match(D.hello(20, ['Foxglove', 'Tidepool'], facts).text, /^Evening! Two cities grew/)
+  assert.match(D.hello(9, facts).text, /^Morning! One small thing/)
+  assert.match(D.hello(2, facts).text, /^Still up\? One small thing/)
+  assert.match(D.hello(20, facts).text, /^Evening! One small thing/)
 
   const target = { id: 3, hint: 'The frozen signal' }
   const sea = (n, more) => D.askAtSea(n, { target, missing: 6, price: 60, gold: 100, lap: 1, ...more })

@@ -67,7 +67,7 @@ test('a parent and covered work stay visible without consuming a build or unlock
   assert.equal(world().tasks.get(child.id).pullsStale, true)
   inventory.errors = {}
   child.openPulls = []
-  assert.equal(ranked().send[0], child.id)
+  assert.deepEqual(ranked().send, [free.id], 'planned work is left out of the dispatch')
   assert.equal(G.nextMove(game, world().tasks).id, child.id)
   assert.equal(world().tasks.get(waiting.id).status, 'blocked')
   child.status = 'done'

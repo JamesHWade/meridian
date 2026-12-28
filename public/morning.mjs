@@ -1,0 +1,324 @@
+// The start of a day: read what the last ones brought, choose a decree, plan.
+//
+// `game.rise` remembers how far the last report read and which steps are done.
+// `read` is the last day it covered and `mark` is how long the history was, so
+// anything that turns up later for those days is late news. `was` holds the
+// same for the report before, which keeps the latest one readable. A report can
+// open before a survey has settled its days. `waiting` holds what it could say
+// of each, so the next report tells the rest.
+
+import { dayAfter, dayBefore, dayEnd, weekday } from './calendar.mjs'
+import { milestone, planned, site, stageName, vista } from './cities.mjs'
+import { decree } from './decrees.mjs'
+import { dawn, few } from './dialogue.mjs'
+import { button, esc } from './dom.mjs'
+import * as G from './game.mjs'
+import { icon as i } from './icons.mjs'
+import { rules } from './rules.mjs'
+import { changes, snapshot } from './visits.mjs'
+import { face } from './cast.mjs'
+
+const plural = (n, word, many = word + 's') => n + ' ' + (n === 1 ? word : many)
+const Few = (n) => few(n).charAt(0).toUpperCase() + few(n).slice(1)
+const list = (names) => (names.length < 2 ? names[0] || '' : names.slice(0, -1).join(', ') + ' and ' + names.at(-1))
+// The day in play. It can be ahead of the clock after a flight west.
+const today = (game) => G.slotFor(game).day
+
+const sum = (entries) => entries.reduce((total, e) => total + e.gold, 0)
+const by = (entries, key) => {
+  const groups = new Map()
+  for (const e of entries) groups.set(key(e), [...(groups.get(key(e)) || []), e])
+  return groups
+}
+
+// What each day had paid by now, for the ones no survey has settled yet.
+const unsettled = (game, day) =>
+  Object.fromEntries(game.history.filter((e) => G.isRecord(e) && e.day < day && e.owed && !e.settled).map((e) => [e.day, [e.gold, e.tribute]]))
+
+// Everything the report has to tell, already grouped. Pass an earlier window to
+// read an older report again, with `held` for the days it was still waiting on.
+export function news(game, { read, mark, waiting = {} } = game.rise, { day = today(game), end = game.history.length, held = {} } = {}) {
+  // Later differences have entries of their own, so leave them out of the day's.
+  const added = {}
+  for (const e of game.history) if (e.kind === 'late') added[e.day] = (added[e.day] || 0) + e.tribute
+  const history = game.history.map((e) => {
+    if (!G.isRecord(e)) return e
+    if (!held[e.day]) return added[e.day] ? { ...e, tribute: e.tribute - added[e.day] } : e
+    const [gold, tribute] = held[e.day]
+    return { ...e, gold, tribute, owed: true, settled: false }
+  })
+  const on = (e) => G.dayFor(game, e)
+  const known = history.slice(Math.max(0, history.length - end))
+  const entries = known.filter((e, n) => on(e) < day && (on(e) > read || n < end - mark))
+  const isLate = (e) => on(e) <= read
+  const fresh = entries.filter((e) => !isLate(e))
+  const caughtUp = history
+    .filter((e) => G.isRecord(e) && waiting[e.day])
+    .map((e) => ({ kind: 'late', after: true, day: e.day, gold: e.gold - waiting[e.day][0], tribute: e.tribute - waiting[e.day][1] }))
+  const late = [...entries.filter(isLate), ...caughtUp].filter((e) => e.kind === 'complete' || e.gold > 0)
+  const wins = fresh.filter((e) => e.kind === 'complete')
+
+  // A settled day pays a bonus and tribute.
+  const settled = fresh.filter((e) => e.kind === 'turn' || e.kind === 'late')
+  const tribute = settled.map((e) => ({ day: on(e), gold: e.tribute || 0, sent: e.sent })).filter((t) => t.gold > 0)
+  const bonus = settled.map((e) => ({ day: on(e), gold: (e.gold || 0) - (e.tribute || 0) })).filter((b) => b.gold > 0)
+
+  const plans = new Map(history.filter(G.isRecord).map((r) => [r.day, r.plan || []]))
+  const cities = [...by(wins, (e) => e.project)]
+    .map(([id, events]) => ({ id, events, gold: sum(events), planned: events.filter((e) => plans.get(on(e))?.includes(e.task)).length }))
+    .sort((a, b) => b.gold - a.gold || b.events.length - a.events.length)
+  const others = fresh.filter((e) => !['complete', 'turn', 'late'].includes(e.kind) && e.gold > 0)
+
+  // What the same cities looked like before any of this.
+  const seen = new Set(entries)
+  const past = known.filter((e) => on(e) < day)
+  const grown = changes({ history: past }, snapshot({ history: past.filter((e) => !seen.has(e)) }))
+  const first = fresh.reduce((d, e) => (on(e) < d ? on(e) : d), day)
+  return {
+    cities, tribute, bonus, others, late, grown,
+    since: read ? dayAfter(read) : first,
+    days: [...by(fresh.filter((e) => e.kind === 'complete' || e.gold > 0), on)].sort(([a], [b]) => (a < b ? -1 : 1)),
+    waiting: settled.some((e) => e.owed && !e.settled),
+    total: sum(wins) + sum(settled) + sum(others) + sum(late),
+  }
+}
+// A day that only held a plan has nothing to tell.
+const worthTelling = ({ cities, total }) => cities.length > 0 || total > 0
+
+// The report the player opened last, as it read then.
+export const lastReport = (game) =>
+  game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark, held: game.rise.waiting }) : null
+
+// A survey can settle a day after its report was opened. If that report is on
+// screen it can tell the rest itself, and then the next one won't.
+export function catchUp(game) {
+  const { waiting, ...rise } = game.rise
+  const now = unsettled(game, rise.on)
+  const left = Object.entries(waiting || {}).filter(([day]) => now[day]).map(([day]) => [day, now[day]])
+  if (JSON.stringify(left) === JSON.stringify(Object.entries(waiting || {}))) return false
+  game.rise = left.length ? { ...rise, waiting: Object.fromEntries(left) } : rise
+  return true
+}
+
+// Nobody holds council before there is anything to decide.
+export const firstDay = (game) => game.turn === 1 && !game.history.some((e) => e.kind === 'turn')
+
+const steps = (game) => (game.rise.day === today(game) ? game.rise : {})
+export function stepOf(game) {
+  if (firstDay(game)) return 'first'
+  if (game.rise.on !== today(game) && worthTelling(news(game))) return 'report'
+  if (!decree(game) && !steps(game).council) return 'council'
+  return steps(game).planned ? 'work' : 'plan'
+}
+
+// Opening the report is what reads it. Skipping the rest leaves it for later.
+export function read(game) {
+  const day = today(game)
+  const { waiting, ...rise } = game.rise
+  const { read, mark, on = '', day: stepped = '' } = rise
+  if (on === day) return
+  const left = unsettled(game, day)
+  game.rise = {
+    ...rise,
+    ...(Object.keys(left).length ? { waiting: left } : {}),
+    was: { read, mark, seen: on > stepped ? on : stepped, ...(waiting ? { waiting } : {}) },
+    read: dayBefore(day),
+    mark: game.history.length,
+    on: day,
+  }
+}
+export function finish(game, step) {
+  const day = today(game)
+  const { council, planned, ...rest } = game.rise
+  game.rise = { ...rest, day, ...(rest.day === day ? { council, planned } : {}), [step]: true }
+}
+
+// ---------------------------------------------------------------------------
+// The pages.
+
+const marks = [['report', 'Report'], ['council', 'Decree'], ['plan', 'Plan']]
+export const trail = (step) => {
+  const at = marks.findIndex(([key]) => key === step)
+  return `<ol class="steps" aria-label="This morning">${marks
+    .map(([, name], n) => `<li class="${n < at ? 'past' : n === at ? 'now' : ''}"${n === at ? ' aria-current="step"' : ''}>${name}</li>`)
+    .join('')}</ol>`
+}
+export const nextButton = (step, extra = '') =>
+  ({
+    report: button('report', 'Morning report ' + i('right', 18), 'gold', '', '', extra),
+    council: button('council', 'Choose a decree ' + i('right', 18), 'gold', '', '', extra),
+    plan: button('day', 'Plan the day ' + i('right', 18), 'gold', '', '', extra),
+  })[step] || button('close', 'Back to the map', 'gold', '', '', extra)
+
+const greeting = (hour) => (hour < 12 && hour >= 4 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening')
+// Name a day the way someone would say it.
+export const dayName = (day, now) => {
+  const gone = Math.round((dayEnd(now) - dayEnd(day)) / (24 * 60 * 60 * 1000))
+  return gone === 1 ? 'yesterday' : gone < 7 ? weekday(day) : new Date(day + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+}
+
+// The city that changed most gets the picture. A new stage counts for more
+// than another house, and a new house for more than a busy day.
+export function ranked(game, grown) {
+  const height = ({ project, before, after }) => {
+    const place = site(game, project)
+    const built = milestone(place, after)
+    return [stageName(after) !== stageName(before), built && built[0] > before, after - before].map(Number)
+  }
+  const placed = new Set(game.pins.flat())
+  return [...grown].sort((a, b) => {
+    const [x, y] = [height(a), height(b)]
+    return Number(placed.has(b.project)) - Number(placed.has(a.project)) || y[0] - x[0] || y[1] - x[1] || y[2] - x[2]
+  })
+}
+
+function sight(game, story, { away, chosen, projectName, hour }) {
+  const rows = ranked(game, story.grown)
+  const at = Math.max(0, rows.findIndex((r) => r.project === chosen))
+  const row = rows[at]
+  const says = (line) => `${face('tolliver', 'player')}<ol class="exchange high" role="list"><li style="--n:0"><b>Tolliver</b> ${esc(line)}</li></ol>`
+  if (!row)
+    return `<div class="storyBanner hall"><img class="view" src="art/council-hall.webp" alt="" draggable="false">${says(dawn({ hour, away }))}</div>`
+  const { project: id, before: from, after: n } = row
+  const place = site(game, id)
+  const name = projectName(id)
+  const built = milestone(place, n)
+  const was = stageName(from), is = stageName(n)
+  const rise = is !== was ? was + ' → ' + is : built?.[0] > from ? built[1] : '+' + plural(n - from, 'completion')
+  const turn = (step, label, glyph) => {
+    const to = rows[(at + step + rows.length) % rows.length].project
+    return button('sight', i(glyph, 20), 'frame cityArrow ' + glyph, to, label + ' · ' + projectName(to))
+  }
+  return `<div class="storyBanner hall news">
+    ${button('grew', vista(place, n, from), 'sight', id, 'Watch ' + name + ' grow')}
+    ${says(dawn({ hour, away, city: name, built: built?.[0] > from ? built[0] : 0, more: n - from }))}
+    ${rows.length > 1 ? turn(-1, 'Previous city', 'left') + turn(1, 'Next city', 'right') : ''}
+    <div class="grew"><strong>${esc(name)}</strong><small>${esc(rise)}</small></div></div>`
+}
+
+const link = (e) =>
+  /^https:\/\//i.test(e.url || '')
+    ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>`
+    : esc(e.title)
+const item = (text, gold) => `<li><span>${text}</span>${gold ? `<b>+${gold}</b>` : ''}</li>`
+const line = (mark, title, text, gold, items) => {
+  const row = `${mark}<span class="what"><strong>${title}</strong>${text ? `<small>${text}</small>` : ''}</span><b>${gold ? '+' + gold : ''}</b>`
+  return items?.length
+    ? `<details class="newsline"><summary>${row}${i('down', 16)}</summary><ul>${items.join('')}</ul></details>`
+    : `<div class="newsline"><div class="still">${row}</div></div>`
+}
+const seal = (name) => `<span class="mark">${i(name, 23)}</span>`
+
+const SHOWN = 5
+function ledger(game, story, { crest, projectName, light, now }) {
+  const names = (events) => [...new Set(events.map((e) => projectName(e.project)))]
+  const cities = story.cities.map(({ id, events, gold, planned }) => {
+    const done = events.length
+    const text = `${done} finished${planned ? (done === 1 ? ', and it was planned' : `, ${planned === done ? 'all' : planned} planned`) : ''}`
+    return line(crest(id), esc(projectName(id)), text, gold, events.map((e) => item(link(e), e.gold)))
+  })
+  // One more row is no longer than the row that would hide it.
+  const cut = cities.length > SHOWN + 1 ? SHOWN : cities.length
+  const rest = story.cities.slice(cut)
+  const folded = rest.length
+    ? `<details class="newsfold"><summary>${seal('cities')}<span class="what"><strong>${plural(rest.length, 'more city', 'more cities')}</strong><small>${sum(rest.flatMap((c) => c.events)) ? plural(rest.reduce((n, c) => n + c.events.length, 0), 'task') + ' finished' : ''}</small></span><b>+${rest.reduce((n, c) => n + c.gold, 0)}</b>${i('down', 16)}</summary>${cities.slice(cut).join('')}</details>`
+    : ''
+
+  const misted = game.pins.flat().filter((id) => light?.get(id)?.stage === 'misted')
+  const mist = misted.length === 1 ? `${esc(projectName(misted[0]))} is under mist` : misted.length ? misted.length + ' cities are under mist' : ''
+  const paid = story.tribute.reduce((n, t) => n + t.gold, 0)
+  const senders = story.tribute.length === 1 && story.tribute[0].sent ? Object.entries(story.tribute[0].sent) : []
+  const came = senders.length
+    ? `${Few(senders.length)} ${senders.length === 1 ? 'city' : 'cities'} sent caravans`
+    : story.tribute.length > 1 ? `Caravans came on ${few(story.tribute.length)} days` : 'The caravans came in'
+  const tribute = paid
+    ? line(seal('crate'), 'Tribute', [came, mist].filter(Boolean).join('. '), paid,
+        senders.length
+          ? [...senders.map(([id, gold]) => item(esc(projectName(id)), gold)), ...(paid > senders.reduce((n, [, gold]) => n + gold, 0) ? [item('Every waking city was lit, so the caravans carried half as much again')] : [])]
+          : story.tribute.length > 1 ? story.tribute.map((t) => item(weekday(t.day), t.gold)) : [])
+    : story.waiting ? line(seal('crate'), 'Tribute', 'Arrives once Meridian has looked at your projects', 0) : ''
+
+  const full = story.bonus.reduce((n, b) => n + b.gold, 0)
+  const bonus = full ? line(seal('flag'), story.bonus.length > 1 ? plural(story.bonus.length, 'full plan') : 'Full plan', 'All three planned tasks finished', full) : ''
+  const others = story.others.length > 1
+    ? line(seal('star'), 'Other rewards', plural(story.others.length, 'more reason') + ' to celebrate', sum(story.others), story.others.map((e) => item(link(e), e.gold)))
+    : story.others.map((e) => line(seal('star'), link(e), '', e.gold)).join('')
+
+  const lateDays = [...by(story.late, (e) => G.dayFor(game, e)).keys()].sort()
+  const lateWins = story.late.filter((e) => e.kind === 'complete')
+  const lateText = lateWins.length
+    ? `${esc(list(names(lateWins).slice(0, 3)))}${names(lateWins).length > 3 ? ' and others' : ''} finished ${lateWins.length === 1 ? 'one' : few(lateWins.length)} more`
+    : story.late.some((e) => e.after) ? 'Settled after you read the last report' : 'More tribute for work that landed late'
+  const lateItems = story.late.flatMap((e) =>
+    e.kind === 'turn' || e.kind === 'late'
+      ? [e.tribute > 0 && item(e.kind === 'late' && !e.after ? 'More tribute' : 'Tribute', e.tribute), e.gold > e.tribute && item('Full plan', e.gold - e.tribute)].filter(Boolean)
+      : [item(link(e), e.gold)])
+  const late = story.late.length
+    ? line(seal('clock'), 'Late news from ' + (lateDays.length > 2 ? few(lateDays.length) + ' earlier days' : list(lateDays.map((d) => dayName(d, now)))), lateText, sum(story.late), lateItems)
+    : ''
+  return cities.slice(0, cut).join('') + folded + bonus + tribute + others + late
+}
+
+export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', now = today(game), hour = new Date().getHours() }) {
+  const seen = game.rise.was?.seen || ''
+  const away = !!seen && seen < dayBefore(now)
+  const fresh = game.rise.on === now
+  const days = story.days.length > 1
+    ? `<details class="extras byDay"><summary>Day by day</summary>${story.days
+        .map(([day, events]) => {
+          const wins = events.filter((e) => e.kind === 'complete')
+          const where = new Set(wins.map((e) => e.project)).size
+          return `<div class="newsline"><div class="still"><span class="what"><strong>${dayName(day, now).replace(/^y/, 'Y')}</strong><small>${wins.length ? `${plural(wins.length, 'task')} in ${plural(where, 'city', 'cities')}` : 'Tribute'}</small></span><b>+${sum(events)}</b></div></div>`
+        })
+        .join('')}</details>`
+    : ''
+  const name = dayName(story.since, now)
+  return {
+    title: away ? 'Welcome back' : fresh ? greeting(hour) : 'The last report',
+    body: `${sight(game, story, { away, chosen, projectName, hour })}
+      <p class="newsTotal"><strong>+${story.total} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
+      ${ledger(game, story, { crest, projectName, light, now })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Three slots. What was left over is already in, and the rest is only offered.
+
+// Keep each card where it was, so adding one never moves the others.
+export function arrange(shown, wanted) {
+  const slots = shown.map((id) => (wanted.includes(id) ? id : ''))
+  const rest = wanted.filter((id) => !slots.includes(id))
+  while (slots.length < 3) slots.push('')
+  return slots.slice(0, 3).map((id) => id || rest.shift() || '')
+}
+
+export function why(game, t, light) {
+  const last = game.history.find(G.isRecord)
+  if (game.plan.includes(t.id) && last?.plan?.includes(t.id)) return 'Carried over from ' + dayName(last.day, today(game))
+  if (t.kind === 'quiet' || light?.get(t.project)?.stage === 'misted') return 'Would lift the mist'
+  return G.reason(t, game)
+}
+
+export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '' }) {
+  const card = (id) => {
+    const t = tasks.get(id)
+    if (!t)
+      return `<article class="open"><div class="body"><h2>An open slot</h2><p>Leave it free, or choose something.</p>${button('pick', i('plus', 16) + 'Choose a task', 'secondary')}</div></article>`
+    const place = site(game, t.project)
+    const n = snapshot(game).projects.find((p) => p.project === t.project)?.completions.length || 0
+    const next = planned(place, n)
+    const planning = game.plan.includes(id)
+    return `<article class="${planning ? 'in' : ''}"><div class="sight">${vista(place, n, n, next ? { extra: next.html } : {})}</div>
+      <div class="body"><small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(why(game, t, light))}</p>
+      ${planning
+        ? button('unplan', i('check', 16) + 'In today’s plan', 'secondary', id, 'In today’s plan. Take out ' + t.title)
+        : button('plan', i('plus', 16) + 'Add', 'secondary', id, 'Add ' + t.title)}</div></article>`
+  }
+  const open = slots.some((id) => id && !game.plan.includes(id))
+  return {
+    title: 'Plan the day',
+    body: `${said || ''}<p>Pick up to three. Each pays ${rules.planned} extra gold, and finishing all three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
+      <div class="slots">${slots.map(card).join('')}</div><div id="offer">${note}</div>`,
+    foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}`,
+  }
+}

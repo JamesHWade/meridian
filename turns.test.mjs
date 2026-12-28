@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { applyActivity } from './public/arrivals.mjs'
 import { deeds } from './public/ages.mjs'
-import { dayEnd } from './public/calendar.mjs'
+import { dayAfter, dayBefore, dayEnd } from './public/calendar.mjs'
 import { decree, proclaim } from './public/decrees.mjs'
 import { rules } from './public/rules.mjs'
 import { lights, noteStanding, postures, standingOn } from './public/upkeep.mjs'
@@ -470,4 +470,11 @@ test('a day counts each rank a Treasury had by then', () => {
   // Wonders from before ground was broken have always stood.
   r.game.built.push(TREASURY + 3)
   assert.equal(G.countOn(r.game, TREASURY, '2026-03-09'), 2)
+})
+
+test('the days before and after ignore clocks and month ends', () => {
+  for (const [a, b] of [['2026-02-28', '2026-03-01'], ['2026-03-07', '2026-03-08'], ['2026-12-31', '2027-01-01'], ['2028-02-28', '2028-02-29']]) {
+    assert.equal(dayAfter(a), b)
+    assert.equal(dayBefore(b), a)
+  }
 })

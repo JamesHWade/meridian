@@ -7,7 +7,7 @@ import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
 import { tidySeen } from './upkeep.mjs'
 import { rules } from './rules.mjs'
-import { adoptDays, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
+import { adoptDays, adoptMorning, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
@@ -160,6 +160,7 @@ export function initial(inventory) {
     day: '',
     dawn: 0,
     since: { day: today(), turn: 0 },
+    rise: { read: '', mark: 0 },
     gold: 25,
     region: 0,
     chatter: true,
@@ -267,6 +268,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     delete game.dispatches
   }
   adoptDays(game)
+  adoptMorning(game)
   const { day: written, text } = game.entry || {}
   if (isDay(written) && typeof text === 'string') game.entry = { day: written, text }
   else delete game.entry

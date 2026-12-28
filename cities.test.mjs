@@ -111,7 +111,7 @@ test('a visit starts at the existing save, handles undo, and never writes the ga
   assert.doesNotMatch(v.map(now), /rising/)
   assert.deepEqual(v.recent(original), [])
   assert.equal(replaySet(now, 'all')[0].events.length, 3)
-  assert.equal(replaySet(now, 'visit', v.recent(now))[0].events.length, 1)
+  assert.equal(replaySet(now, 'report', v.recent(now))[0].events.length, 1)
   assert.deepEqual(now, copy)
 })
 

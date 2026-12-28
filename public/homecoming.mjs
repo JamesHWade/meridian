@@ -154,21 +154,9 @@ export function firstSight(game, store = globalThis.localStorage) {
     : null
 }
 
-export function opening(rows, button, cls = '') {
-  if (!rows.length) return ''
-  const title = rows.length === 1 ? '1 city grew' : rows.length + ' cities grew'
-  return button(
-    'growth',
-    icon('cities', 18) + '<span>' + title + '</span>' + icon('right', 14),
-    'growthLink frame ' + cls,
-    '',
-    title + ' · Watch ' + numberOf(countOf(rows), 'completion'),
-  )
-}
-
-export function replaySet(game, period, recent) {
+export function replaySet(game, period, reported) {
   if (period === 'day') return changes(game, lastDay(game))
-  if (period === 'visit') return recent
+  if (period === 'report') return reported
   return changes(game, empty)
 }
 
@@ -179,7 +167,7 @@ export function playback({
   rows,
   project,
   period,
-  recent,
+  reported,
   page,
   button,
   esc,
@@ -198,15 +186,15 @@ export function playback({
   const heading =
     period === 'day'
       ? 'Last 24 hours'
-      : period === 'visit'
-        ? 'Since your last visit'
+      : period === 'report'
+        ? 'From the morning report'
         : 'From the founding'
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const previous = rows[(index + rows.length - 1) % rows.length]
   const next = rows[(index + 1) % rows.length]
   const browse = rows.length > 1
   const tab = (key, title) =>
-    !replaySet(game, key, recent).length
+    !replaySet(game, key, reported).length
       ? ''
       : button(
           'period',
@@ -248,7 +236,7 @@ export function playback({
    </div>
    <div class="citation"></div>
    <div class="filmFoot">
-     <div class="periods">${tab('visit', 'Since visit')}${tab('day', '24 hours')}${tab('all', 'All time')}</div>
+     <div class="periods">${tab('report', 'This report')}${tab('day', '24 hours')}${tab('all', 'All time')}</div>
      ${button('city', icon('tasks', 16) + ' Tasks', 'secondary', id, 'View tasks for ' + projectName(id))}
    </div>`,
     'film',

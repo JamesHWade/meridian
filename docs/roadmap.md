@@ -10,7 +10,7 @@ Each part below links to an issue that holds its tasks. A task can start as soon
 
 ## Now · Make every day a turn
 
-[A turn becomes one real day.](https://github.com/JamesHWade/meridian/issues/73) It opens with a short morning report, asks for a decree and a plan, and settles itself overnight. Every decree gains a catch, and new players meet the game one part at a time. [A walkthrough](walkthroughs/daily-turn.md) shows the proposed day, screen by screen.
+[A turn becomes one real day.](https://github.com/JamesHWade/meridian/issues/73) It opens with a short morning report, asks for a decree and a plan, and settles itself overnight. Every decree gains a catch, and new players meet the game one part at a time. [A walkthrough](walkthroughs/daily-turn.md) shows the day, screen by screen.
 
 At the same time, Meridian learns to [read pull requests and work items from Azure DevOps](https://github.com/JamesHWade/meridian/issues/74), so players there get the whole game.
 
