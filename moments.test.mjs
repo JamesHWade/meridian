@@ -49,6 +49,30 @@ test('only new study tiers count and notes never appear in the scene', () => {
   assert.deepEqual(result(), [])
 })
 
+test('post-baseline vault completions are not double-counted across study total and earned history', () => {
+  const game = initial({})
+  const feed = {
+    estates: [{ id: 'athenaeum:v/field', name: 'Field Notes', source: 'obsidian' }],
+    tasks: [{ id: 'note:v/field/a.md#0', estate: 'athenaeum:v/field', title: 'Old done', status: 'done' }],
+  }
+  // Baseline of 1 checked box reaches Study (min 1)
+  const baseline = applyAthenaeum(game, feed)
+  assert.equal(milestones(game, feed, name, { studies: baseline }).length, 1)
+  // Second checked box brings real total to 2 (still Study, NOT Garden Cloister which needs 3)
+  feed.tasks.push({ id: 'note:v/field/a.md#1', estate: 'athenaeum:v/field', title: 'Second done', status: 'done' })
+  const second = applyAthenaeum(game, feed)
+  assert.equal(second.length, 1)
+  assert.equal(second[0].kind, 'complete')
+  assert.equal(second[0].origin, 'notes')
+  assert.deepEqual(milestones(game, feed, name, { wins: second }), [])
+  // Third checked box crosses min 3 -> Garden Cloister fires once
+  feed.tasks.push({ id: 'note:v/field/a.md#2', estate: 'athenaeum:v/field', title: 'Third done', status: 'done' })
+  const third = applyAthenaeum(game, feed)
+  const events = milestones(game, feed, name, { wins: third })
+  assert.equal(events.length, 1)
+  assert.equal(events[0].title, 'Estate grew · Garden Cloister')
+})
+
 test('only a newly awarded port seal gets a stamp', () => {
   const game = initial({})
   const projects = new Map([['port', { id: 'port', name: 'River', repo: 'owner/river' }]])
