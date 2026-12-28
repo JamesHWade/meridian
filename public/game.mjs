@@ -743,13 +743,13 @@ export function suggest(game, tasks, limit = 3) {
     const t = tasks.get(id)
     return t && isKnowledge(t)
   }).length
-  const totalNonKnowledge = candidates.filter(({ t }) => !isKnowledge(t)).length
   // Diversity only breaks ties. An urgent second task in a city still wins.
-  const choose = (pool, size) => {
+  const choose = (pool, size, capKnowledge = true) => {
     const picked = []
     while (picked.length < size && pool.length) {
-      const capKnowledge = knowledgePicked >= 1 && pool.some(({ t }) => !isKnowledge(t))
-      const eligible = capKnowledge ? pool.filter(({ t }) => !isKnowledge(t)) : pool
+      const eligible =
+        capKnowledge && knowledgePicked >= 1 ? pool.filter(({ t }) => !isKnowledge(t)) : pool
+      if (!eligible.length) break
       eligible.sort(
         (a, b) =>
           a.score - b.score ||
@@ -779,18 +779,18 @@ export function suggest(game, tasks, limit = 3) {
     limit,
     Math.max((id === 'lamps' || id === 'harbor' || id === 'bulwark' ? 2 : 1) - planned, limit - work.length, 0),
   )
-  const orders = choose(work, limit - slots)
-  const picked = [...orders, ...choose(errands, slots)]
-  // If coding slots left room (e.g. knowledge-only portfolio), fill with remaining knowledge items.
-  if (picked.length < limit && totalNonKnowledge < limit) {
-    const used = new Set(picked.map((t) => t.id))
-    const rest = candidates.filter(({ t }) => !used.has(t.id))
-    rest.sort((a, b) => a.score - b.score || a.t.id.localeCompare(b.t.id))
-    for (const item of rest) {
-      if (picked.length >= limit) break
-      picked.push(item.t)
-    }
+  const orders = choose(work, limit - slots, true)
+  const upkeepPicked = choose(errands, slots, true)
+  const picked = [...orders, ...upkeepPicked]
+  // When a knowledge errand was skipped for the cap, let waiting coding work fill its slot first.
+  if (picked.length < limit) picked.push(...choose(work, limit - picked.length, true))
+  if (picked.length < limit) picked.push(...choose(errands, limit - picked.length, true))
+  // If coding work still cannot fill the turn (e.g. knowledge-only portfolio), fill with remaining knowledge items.
+  if (picked.length < limit && upkeepPicked.length < slots) {
+    picked.push(...choose(errands, Math.min(slots - upkeepPicked.length, limit - picked.length), false))
   }
+  if (picked.length < limit) picked.push(...choose(work, limit - picked.length, false))
+  if (picked.length < limit) picked.push(...choose(errands, limit - picked.length, false))
   return picked
 }
 

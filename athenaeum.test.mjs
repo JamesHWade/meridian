@@ -807,3 +807,57 @@ test('capped or oversized vault scans neither establish partial completion basel
   assert.equal(paid[0].gold, 10)
   assert.equal(game.gold, startGold + 10)
 })
+
+test('suggest enforces max 1 knowledge item across work and errand pools while filling knowledge-only portfolios', () => {
+  const game = G.initial({
+    projects: [
+      { id: 'tidepool', name: 'Tidepool' },
+      { id: 'harbor', name: 'Harbor' },
+    ],
+    tasks: [],
+  })
+  const estId = 'athenaeum:v/essays'
+  const feed = {
+    estates: [
+      { id: estId, name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 2, lastTouched: Math.floor(NOW / 1000) },
+    ],
+    tasks: [
+      { id: 'note:v/Essays/a.md#0', estate: estId, title: 'Overdue note', status: 'todo', due: '2026-06-01', updatedAt: Math.floor(NOW / 1000) },
+      { id: 'note:v/Essays/a.md#1', estate: estId, title: 'Second note', status: 'todo', updatedAt: Math.floor(NOW / 1000) },
+    ],
+    inquiries: [],
+    signals: [
+      { id: 'cooling_draft:v/Essays/a.md', estate: estId, kind: 'cooling_draft', title: 'Draft', ref: 'Essays/a.md', days: 25 },
+    ],
+    activity: [],
+  }
+  applyKnowledgeErrands(game, feed, NOW)
+  const { tasks } = G.catalog(
+    {
+      projects: [
+        { id: 'tidepool', name: 'Tidepool' },
+        { id: 'harbor', name: 'Harbor' },
+      ],
+      tasks: [
+        { id: 'c1', project: 'tidepool', title: 'Code 1', status: 'todo', source: 'local' },
+        { id: 'c2', project: 'harbor', title: 'Code 2', status: 'todo', source: 'local' },
+        { id: 'c3', project: 'tidepool', title: 'Code 3', status: 'todo', source: 'local' },
+        { id: 'c4', project: 'harbor', title: 'Code 4', status: 'todo', source: 'local' },
+      ],
+    },
+    game,
+    NOW,
+    feed,
+  )
+  const isKnowledge = (t) => t.source === 'notes' || !!t.estate || G.isEstate(game, t.project)
+  const picked = G.suggest(game, tasks, 3)
+  assert.equal(picked.length, 3)
+  assert.equal(picked.filter(isKnowledge).length, 1, 'Overdue note + cooling-draft errand must not both be suggested while coding tasks wait')
+  assert.equal(picked.filter((t) => !isKnowledge(t)).length, 2)
+
+  // With no coding tasks, a knowledge-only portfolio still fills all 3 slots including the errand.
+  const knowledgeOnly = G.catalog({ projects: [], tasks: [] }, game, NOW, feed).tasks
+  const onlyPicked = G.suggest(game, knowledgeOnly, 3)
+  assert.equal(onlyPicked.length, 3)
+  assert.ok(onlyPicked.some((t) => t.source === 'errand'))
+})
