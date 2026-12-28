@@ -100,6 +100,16 @@ class Gate:
             known.login.casefold(),
         )
 
+    def admits_request(
+        self,
+        host: str,
+        headers: Any,
+        *,
+        port: int | None = None,
+    ) -> bool:
+        logins = headers.get_all("Tailscale-User-Login", [])
+        return len(logins) == 1 and self.admits(host, logins[0])
+
 
 def share(port: int) -> int:
     """Ask Serve to carry this port, then say where to find the game."""
