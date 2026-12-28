@@ -123,6 +123,10 @@ class Command:
             return _mac_app(("Codex", "ChatGPT"), "com.openai.codex")
         return ""
 
+    @property
+    def enforces_read_only(self) -> bool:
+        return self.protocol in ("claude", "codex")
+
     def describe(self, key: str) -> dict:
         name = self.desktop if self.available else ""
         return {
@@ -137,6 +141,7 @@ class Command:
                 "desktop": bool(name),
                 "resumeDesktop": bool(name) and self.protocol == "claude",
                 "model": self.protocol in ("claude", "codex"),
+                "vaultReadOnly": self.enforces_read_only,
             },
         }
 

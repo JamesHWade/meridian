@@ -752,8 +752,9 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           if ((selected && destination(selected) === 'desktop') || (!selected && backend === 'desktop'))
             catalog.push({ id: 'desktop', name: 'Desktop reports', state: 'ready' })
           if (!backend && isVault() && !selected) {
-            const directCatalog = catalog.filter((b) => b.id !== 't3')
-            backend = chooseBackend(directCatalog, preferredBackend() === 't3' ? '' : preferredBackend())
+            const directCatalog = catalog.filter((b) => b.capabilities?.vaultReadOnly || b.id === 'copy')
+            const pref = preferredBackend()
+            backend = chooseBackend(directCatalog, directCatalog.some((b) => b.id === pref) ? pref : '')
           } else {
             backend = chooseBackend(catalog, backend || preferredBackend(), selected)
           }

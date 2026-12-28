@@ -130,7 +130,8 @@ class LocalAgents:
                 for p in projects
                 if p.get("path")
                 or (
-                    p.get("estate")
+                    command.enforces_read_only
+                    and p.get("estate")
                     and p.get("vault")
                     and vault_roots
                     and p["vault"] in vault_roots
@@ -144,6 +145,10 @@ class LocalAgents:
                 "models": {},
             }
         path, is_vault = self._workspace(project, projects, vault_roots)
+        if is_vault and not command.enforces_read_only:
+            raise ValueError(
+                "Vault sessions require Claude Code or Codex, which enforce read-only access."
+            )
         key = body.get("thread")
         message = body.get("message")
         if action in ("start", "dispatch", "send"):

@@ -455,3 +455,29 @@ print(json.dumps({{"type": "turn.completed"}}), flush=True)
     assert reviewed["source"] == "notes"
     assert "not modified" in reviewed["note"]
     assert note.read_text(encoding="utf-8") == "# Draft\n"
+
+    # Custom protocols without enforced read-only sandboxing cannot run on vault Estates.
+    for custom_id, proto in (("custom-text", "text"), ("custom-v1", "meridian-v1")):
+        app.local.commands[custom_id] = Command(
+            name=f"Custom {proto}",
+            executable=Path(sys.executable),
+            args=(str(script),),
+            protocol=proto,
+        )
+        custom_status = app.request(
+            {"backend": custom_id, "action": "status"}, targets, vault_roots=roots
+        )
+        assert estate_id not in custom_status["linked"]
+        assert custom_status["capabilities"]["vaultReadOnly"] is False
+        with pytest.raises(ValueError, match="enforce read-only access"):
+            app.request(
+                {
+                    "backend": custom_id,
+                    "action": "start",
+                    "project": estate_id,
+                    "mode": "scout",
+                    "message": "Try custom agent on vault",
+                },
+                targets,
+                vault_roots=roots,
+            )
