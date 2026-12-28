@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { applyTreaties, embassyStanding, foreignPorts } from './public/foreign.mjs'
@@ -7,6 +7,8 @@ import { chartPanel } from './public/sea.mjs'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.parse('2026-06-15T12:00:00Z')
+// These tests play out around one fixed moment.
+mock.timers.enable({ apis: ['Date'], now: NOW })
 
 test('foreign repos and watchports stay off home slots and progress through Embassy tiers', () => {
   const inventory = {

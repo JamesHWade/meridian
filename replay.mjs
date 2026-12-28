@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
+import { dayEnd } from './public/calendar.mjs'
 import { decrees } from './public/decrees.mjs'
 import { kinds } from './public/errands.mjs'
 import { DISPATCH_PAY, milestonePay } from './public/renown.mjs'
@@ -68,6 +69,7 @@ const sources = {
   dispatch: () => 'milestones',
   discovery: () => 'voyages',
   turn: () => 'turns',
+  late: () => 'turns',
 }
 function chronicle(events) {
   const row = { tasks: 0, errands: 0, milestones: 0, voyages: 0, turns: 0, other: 0, spent: 0 }
@@ -80,15 +82,16 @@ function chronicle(events) {
 }
 
 // Play one day as a turn of its own under one decree.
-function playDay(before, work, news, id, { planned, now, projects }) {
+function playDay(before, work, news, id, { planned, day, projects }) {
   const game = { ...before, history: [...before.history], plan: [], decree: id ? { id, turn: before.turn } : null }
   const tasks = work.map(taskOf)
+  const slot = { turn: before.turn, day }
   if (planned) game.plan = [...new Set(tasks.map((t) => t.id))].slice(0, 3)
   const paid = none()
   let extra = 0
   const name = decrees[id]?.name
   tasks.forEach((t, n) => {
-    for (const [label, gold] of G.payout(game, t, work[n].time)) {
+    for (const [label, gold] of G.payout(game, t, work[n].time, slot)) {
       if (label === name) extra += gold
       else if (label === 'Task') paid.tasks += gold
       else if (label === 'Bounty') paid.errands += gold
@@ -106,7 +109,7 @@ function playDay(before, work, news, id, { planned, now, projects }) {
     paid.wonders += G.count(game, 2) * rules.treasury
     if (id === 'wager') extra += rules.wager
   }
-  paid.tribute = G.tribute(game, lights(game, null, projects, '', now), now).gold
+  paid.tribute = G.tribute(game, lights(game, null, projects, '', dayEnd(day)), null, slot).gold
   return { game, paid, extra }
 }
 
@@ -115,7 +118,7 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
   Object.assign(rules, proposal(proposed))
   try {
     const events = [...(save.history || [])].reverse().sort((a, b) => a.time - b.time)
-    const byDay = Map.groupBy(events, (e) => G.dayOf(e.time))
+    const byDay = Map.groupBy(events, (e) => G.dayFor(save, e))
     // Only cities that have finished something send tribute in a replay.
     const pinned = new Set((save.pins || []).flat().filter(Boolean))
     let game = { ...save, turn: 1, history: [], built: [], raised: {}, plan: [], decree: null }
@@ -123,15 +126,14 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
     for (const [day, list] of byDay) {
       const work = list.filter((e) => e.kind === 'complete')
       const news = list.filter((e) => ['renown', 'dispatch'].includes(e.kind) && e.gold > 0)
-      const now = +new Date(day + 'T23:59:59')
       const row = { day, done: work.length, cities: new Set(work.map((e) => e.project).filter(Boolean)).size, was: chronicle(list) }
       if (work.length || news.length) {
         const here = new Set([...game.history, ...work].map((e) => e.project))
         const projects = new Map([...pinned].filter((id) => here.has(id)).map((id) => [id, { id }]))
-        const plain = playDay(game, work, news, '', { planned, now, projects })
+        const plain = playDay(game, work, news, '', { planned, day, projects })
         row.paid = plain.paid
         row.decrees = Object.fromEntries(
-          Object.keys(decrees).map((id) => [id, playDay(game, work, news, id, { planned, now, projects }).extra]),
+          Object.keys(decrees).map((id) => [id, playDay(game, work, news, id, { planned, day, projects }).extra]),
         )
         const most = Math.max(...Object.values(row.decrees))
         row.best = most > 0 ? Object.keys(row.decrees).filter((id) => row.decrees[id] === most) : []

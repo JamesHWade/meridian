@@ -1,21 +1,21 @@
 import { errandTask } from './errands.mjs'
-import { decree, decreeBonus } from './decrees.mjs'
+import { isDay, today } from './calendar.mjs'
+import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
+import { tidySeen } from './upkeep.mjs'
 import { rules } from './rules.mjs'
+import { adoptDays, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
+export { dayOf, today } from './calendar.mjs'
+export * from './turns.mjs'
 export const totalWonders = maps.length * wonders.length
 export const season = (game) => (game.turn - 1) % seasons.length
 export const date = (game) => seasons[season(game)] + ', Year ' + Math.ceil(game.turn / seasons.length)
-export const dayOf = (time = Date.now()) => {
-  const at = new Date(time)
-  return new Date(+at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-}
-export const today = () => dayOf()
 const numerals = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
 export const numeral = (n) => numerals[n] || String(n)
 
@@ -157,6 +157,9 @@ export function initial(inventory) {
   return {
     schema: SCHEMA_VERSION,
     turn: 1,
+    day: '',
+    dawn: 0,
+    since: { day: today(), turn: 0 },
     gold: 25,
     region: 0,
     chatter: true,
@@ -263,6 +266,12 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   } else if ('dispatches' in game) {
     delete game.dispatches
   }
+  adoptDays(game)
+  const { day: written, text } = game.entry || {}
+  if (isDay(written) && typeof text === 'string') game.entry = { day: written, text }
+  else delete game.entry
+  game.seen = tidySeen(game.seen)
+  if (!game.seen) delete game.seen
   game.talk = tidyTalk(game.talk)
   if (!game.talk) delete game.talk
   const cities = tidyCities(game.cities)
@@ -310,6 +319,7 @@ export function plan(game, t) {
   )
     return false
   remember(game, t)
+  book(game)
   game.plan.push(t.id)
   return true
 }
@@ -321,17 +331,26 @@ export function change(game, t, fields) {
   if (fields.archived || fields.status === 'blocked') game.plan = game.plan.filter((id) => id !== t.id)
 }
 export const earned = (game) => game.history.filter((e) => e.kind === 'complete')
-export const level = (game, id) =>
-  1 + Math.floor(earned(game).filter((e) => e.project === id).length / 3)
+export const level = (game, id, test = () => true) =>
+  1 + Math.floor(earned(game).filter((e) => e.project === id && test(e)).length / 3)
+// Finished work puts its own day in play. Everything else only notes the day.
 export function record(game, kind, title, details = {}) {
-  game.history.unshift({ kind, title, time: Date.now(), turn: game.turn, ...details })
+  const time = details.time ?? Date.now()
+  if (kind !== 'complete')
+    return void game.history.unshift({ kind, title, time, turn: slotFor(game).turn, day: dayOn(game, time), ...details })
+  const slot = book(game, time)
+  const { turn, day, before } = slot
+  // An old save's last long turn holds several days, so its work goes unnamed.
+  const entry = { kind, title, time, turn, ...(before && turn ? {} : { day }), ...details }
+  game.history.unshift(entry)
+  strike(game, slot, entry)
 }
 
 // A city counts once a day, however much was finished there. Agents can close
 // forty tasks in an afternoon, but only you can come back tomorrow.
 const tended = (e) => e.kind === 'complete' && e.project && e.errand !== 'behind'
 export const days = (game, test = () => true) =>
-  new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => e.project + ' ' + dayOf(e.time))).size
+  new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => e.project + ' ' + dayFor(game, e))).size
 
 export const ageOf = (game) => 1 + game.history.filter((e) => e.kind === 'age').length
 export const rank = (game, index) => (game.built.includes(index) ? 1 + (game.raised?.[index] || 0) : 0)
@@ -350,24 +369,24 @@ const credited = (e, t) =>
 
 // A city pays in full for three tasks a day, then half, then a token. Agents
 // make volume cheap, so gold follows where your attention went.
-function wage(game, t, now) {
-  const day = dayOf(now)
+function wage(game, t, { day }) {
   const n = earned(game).filter(
-    (e) => e.project === t.project && e.origin !== 'errand' && dayOf(e.time) === day,
+    (e) => e.project === t.project && e.origin !== 'errand' && dayFor(game, e) === day,
   ).length
   return n < 3 ? rules.taskFirst : n < 6 ? rules.taskNext : rules.taskRest
 }
 
 // Itemized, so the game can always say why something pays what it pays.
-export function payout(game, t, now = Date.now()) {
+export function payout(game, t, now = Date.now(), slot = slotFor(game, now)) {
   if (game.history.some((e) => credited(e, t))) return []
-  const wins = earned(game).filter((e) => e.turn === game.turn)
-  const parts = [[t.bounty ? 'Bounty' : 'Task', t.bounty || wage(game, t, now)]]
+  const wins = winsOf(game, slot)
+  const id = decreeOn(game, slot, now)
+  const parts = [[t.bounty ? 'Bounty' : 'Task', t.bounty || wage(game, t, slot)]]
   const add = (label, gold) => gold && parts.push([label, gold])
-  add('Planned', game.plan.includes(t.id) ? rules.planned : 0)
+  add('Planned', planOf(game, slot).includes(t.id) ? rules.planned : 0)
   if (!wins.length) add('Observatory', count(game, 0) * rules.observatory)
   else if (!wins.some((e) => e.project === t.project)) add('Guildhall', count(game, 1) * rules.guildhall)
-  add(decree(game)?.name, decreeBonus(game, t, wins))
+  add(decrees[id]?.name, decreeBonus(id, t, wins))
   return parts
 }
 export const reward = (game, t, now) => payout(game, t, now).reduce((sum, [, gold]) => sum + gold, 0)
@@ -400,6 +419,19 @@ export function works(game) {
       sites.set(e.wonder, { wonder: e.wonder, rank: e.rank, done: Math.min(wins, COURSES) })
   }
   return [...sites.values()]
+}
+// How many of a type stood when a day ended. The dates of the ground and of the
+// tasks decide, so it doesn't matter when either was imported.
+export function countOn(game, type, day) {
+  let total = count(game, type)
+  let wins = 0
+  for (const e of game.history) {
+    if (e.kind !== 'complete' && !(siteRecord(e) && e.wonder % 3 === type)) continue
+    const then = dayFor(game, e) <= day
+    if (e.kind === 'complete') wins += then
+    else total += (then && wins >= COURSES) - (e.rank <= rank(game, e.wonder))
+  }
+  return total
 }
 export const siteIn = (game, region) =>
   works(game).find((s) => Math.floor(s.wonder / wonders.length) === region)
@@ -491,70 +523,15 @@ export function build(game, index, ground = '') {
   return true
 }
 
-// Lit cities send tribute when a turn ends. Mist stops the caravans but takes
-// nothing away. In standard peril mode, a besieged or raided city also halts
-// tribute until defended, and a strained city sends half. A turn with nothing
-// finished in it has nothing to celebrate. The caravans travel once a day, so
-// ending turns faster brings no more gold.
-export function tribute(game, lights, now = Date.now(), postures = null) {
-  const cozy = game.peril === 'cozy'
-  const cities = game.pins
-    .flat()
-    .filter((id) => id && lights?.has(id))
-    .map((id) => {
-      const { stage } = lights.get(id)
-      const posture = cozy ? 'calm' : postures?.get(id)?.state || 'calm'
-      const full = rules.tributeBase + Math.min(rules.tributeMost, level(game, id))
-      let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
-      if (posture === 'besieged' || posture === 'raided') gold = 0
-      else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
-      return { id, stage, posture, gold }
-    })
-  const awake = cities.filter((c) => c.stage !== 'resting')
-  const radiant =
-    awake.length >= 6 &&
-    awake.every((c) => c.stage === 'lit' && c.posture !== 'besieged' && c.posture !== 'raided')
-  const sum = cities.reduce((total, c) => total + c.gold, 0)
-  const worked = earned(game).some((e) => e.turn === game.turn)
-  const came = game.history.some((e) => e.kind === 'turn' && e.tribute && dayOf(e.time) === dayOf(now))
-  const gold = worked && !came ? Math.round(sum * (radiant ? rules.radiant : 1)) : 0
-  return { cities, radiant, worked, came, gold }
-}
+// What today has brought so far, and what it's due when it settles.
 export function report(game, tasks, lights, postures = null) {
-  const done = game.plan.filter((id) => tasks.get(id)?.status === 'done')
-  const carry = game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status))
-  const perfect =
-    done.length === 3 &&
-    done.every((id) => game.history.some((e) => e.turn === game.turn && credited(e, tasks.get(id))))
-  const wager = decree(game)?.id === 'wager' ? rules.wager : 0
+  const { gold, tribute } = due(game, slotFor(game), { lights, postures })
   return {
-    done,
-    carry,
-    gold: perfect ? rules.fullPlan + count(game, 2) * rules.treasury + wager : 0,
-    tribute: tribute(game, lights, Date.now(), postures),
+    done: game.plan.filter((id) => tasks.get(id)?.status === 'done'),
+    carry: game.plan.filter((id) => ['todo', 'doing'].includes(tasks.get(id)?.status)),
+    gold,
+    tribute,
   }
-}
-export function endTurn(game, tasks, note, lights, postures = null) {
-  const result = report(game, tasks, lights, postures)
-  const { done, carry } = result
-  const gold = result.gold + result.tribute.gold
-  game.gold += gold
-  record(
-    game,
-    'turn',
-    date(game) + ' · ' + done.length + ' of ' + game.plan.length + ' planned tasks finished',
-    {
-      gold,
-      note,
-      tribute: result.tribute.gold,
-      full: result.gold > 0,
-      radiant: result.tribute.worked && result.tribute.radiant,
-    },
-  )
-  game.plan = carry
-  for (const [id, e] of Object.entries(game.errands || {})) if (e.done) delete game.errands[id]
-  game.turn++
-  return result
 }
 
 export function urgency(t, game) {

@@ -1,6 +1,7 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import { nightfall } from './fixtures.mjs'
 import {
   applySurvey,
   errandCheck,
@@ -22,6 +23,8 @@ import { DAY, evidence, evidenceItems, kinds } from './public/errands.mjs'
 import { counsel, decree, proclaim } from './public/decrees.mjs'
 
 const NOW = Date.parse('2026-12-21T12:00:00Z')
+// These tests play out around one fixed moment.
+mock.timers.enable({ apis: ['Date'], now: NOW })
 const sec = (daysAgo, now = NOW) => Math.floor((now - daysAgo * DAY) / 1000)
 
 // A tidy, recently visited checkout. Tests change only what they are about.
@@ -153,7 +156,7 @@ test('old branches come five at a time, and only again after the turn ends', () 
   r.survey.cities.saltmarsh.idle = { count: 40, since: sec(200), branches: [] }
   assert.equal(r.look(NOW + 2000).cleared.length, 1)
   assert.deepEqual(r.look(NOW + 3000).posted, [])
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.deepEqual(r.look(NOW + 4000).posted, [id])
   assert.equal(r.game.errands[id].goal, 35)
 })
@@ -293,7 +296,7 @@ test('errands can be planned orders and count toward a full plan', () => {
   assert.deepEqual(cleared.map((e) => e.gold).sort((a, b) => a - b), [10, 16, 35])
   const { done, gold } = G.report(r.game, r.tasks())
   assert.deepEqual([done.length, gold], [3, 15])
-  G.endTurn(r.game, r.tasks(), '')
+  nightfall(r.game)
   assert.deepEqual([r.game.plan, r.game.errands], [[], {}])
 })
 
@@ -304,7 +307,7 @@ test('lit cities send tribute, mist stops it, and an empty turn earns none', () 
   const { cities, gold } = G.report(r.game, r.tasks(), r.lights()).tribute
   assert.deepEqual(cities.map((c) => c.gold), [3, 2, 0])
   assert.equal(gold, 5)
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.equal(r.game.gold, 30)
   assert.equal(r.game.history[0].gold, 5)
 })
@@ -341,7 +344,7 @@ test('each decree rewards the work it names, and is fixed once it has paid', () 
   assert.ok(proclaim(r.game, 'focus', 0))
   assert.equal(proclaim(r.game, 'tour', 1), false)
   assert.equal(proclaim(r.game, 'nonsense', 0), false)
-  G.endTurn(r.game, r.tasks(), '')
+  nightfall(r.game)
   assert.equal(decree(r.game), null)
 })
 
@@ -436,7 +439,7 @@ test('keeping remaining old branches after real cleanup pays once and never retu
   assert.deepEqual([...keptOf(r.game, id)], ['release/v1', 'wip/idea'])
 
   // Ending the turn and re-surveying never brings the errand back for the kept branches.
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.deepEqual(r.look(NOW + 3000).posted, [])
   assert.equal(r.game.errands[id], undefined)
 
@@ -524,7 +527,7 @@ test('waiving with city evidence remembers exact items and unwaive restores them
   assert.equal(cleared[0].title, 'Put away 1 change')
 
   // Restoring one kept file via unwaive brings it back into the survey.
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.ok(unwaive(r.game, id, 'notes.txt'))
   assert.deepEqual([...keptOf(r.game, id)], ['local.env'])
   assert.deepEqual(r.look(NOW + 4000).posted, [id])
@@ -558,7 +561,7 @@ test('unsent commits only count as removed when a branch is actually pushed', ()
   const settled = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 2000)
   assert.equal(settled.cleared.length, 1)
   assert.equal(settled.cleared[0].title, 'Sent 2 commits')
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.deepEqual(r.look(NOW + 3000).posted, [])
 })
 
@@ -578,7 +581,7 @@ test('5-at-a-time batch cleared with remaining kept never returns on the next tu
   const settled = keepItems(r.game, id, null, r.survey, r.projects(), 'player', NOW + 1000)
   assert.equal(settled.cleared.length, 1)
   assert.equal(settled.cleared[0].title, 'Cleared 5 old branches')
-  G.endTurn(r.game, r.tasks(), '', r.lights())
+  nightfall(r.game, r.lights())
   assert.deepEqual(r.look(NOW + 2000).posted, [])
 })
 

@@ -130,7 +130,7 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
     unseenNoteCount++
     const at = t.updatedAt ? t.updatedAt * 1000 : 0
     if (at) {
-      const day = G.dayOf(at)
+      const day = G.dayOn(game, at)
       if (!cutoff || day >= cutoff) studyDaySet.add(day)
       if (at > latestUnseenMs) latestUnseenMs = at
     }
@@ -142,12 +142,12 @@ export function estateStanding(estate, game, correspondents = null, now = Date.n
 
   for (const e of personalDone) {
     if (!e.time) continue
-    const day = G.dayOf(e.time)
+    const day = G.dayFor(game, e)
     if (!cutoff || day >= cutoff) studyDaySet.add(day)
   }
   for (const act of correspondents?.activity || []) {
     if (act.estate !== id || !act.at) continue
-    const day = G.dayOf(act.at)
+    const day = G.dayOn(game, act.at)
     if (!cutoff || day >= cutoff) studyDaySet.add(day)
   }
   const studyDays = studyDaySet.size + (bucket?.olderDays || 0)
@@ -211,7 +211,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
       delta++
       const at = task.updatedAt ? task.updatedAt * 1000 : now
       if (at > latestAt) latestAt = at
-      const day = G.dayOf(at)
+      const day = G.dayOn(game, at)
       if (!bucket.cutoff || day >= bucket.cutoff) daySet.add(day)
     }
     if (!delta) continue

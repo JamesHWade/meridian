@@ -413,7 +413,7 @@ export function hints(f) {
       f.siege.id,
     )
   if (f.age) add(`That’s everything the ${f.age} asks for. I’d like to be awake for this one.`, 'build', 'Begin it')
-  if (f.done === 3) add('Three for three. End the turn before somebody finds a fourth.', 'review', 'End turn')
+  if (f.done === 3) add('Three for three. Put your feet up before somebody finds a fourth.', 'review', 'See today')
   if (f.wonder)
     add(`You can afford the ${f.wonder.name}. Ashlar’s standing on the spot, not asking.`, 'site', 'Choose ground', f.wonder.id)
   if (f.near) add(piece(f.near.at, f.near.name, f.near.city), 'city', 'Go to ' + f.near.city, f.near.id)

@@ -49,8 +49,8 @@ test('activity is oldest-first, uses game rewards, and records event metadata', 
   G.plan(game, task(inventory, game, 'gh:Owner/Repo#41'))
   game.built = [0]
 
-  const newer = event({ number: 41, at: '2026-01-02T00:00:00Z', title: 'Planned work' })
-  const older = event({ number: 42, at: '2026-01-01T00:00:00Z', title: 'Blocked work' })
+  const newer = event({ number: 41, at: '2026-01-01T13:00:00Z', title: 'Planned work' })
+  const older = event({ number: 42, at: '2026-01-01T12:00:00Z', title: 'Blocked work' })
   const awarded = applyActivity(game, inventory, [newer, older])
 
   assert.deepEqual(

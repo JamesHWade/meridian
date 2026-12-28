@@ -45,7 +45,7 @@ export const cast = {
     role: 'Chronicler',
     art: 'chronicler',
     about: 'I write it all down. I improve it slightly.',
-    where: 'With the Chronicle, and beside you when a turn ends.',
+    where: 'With the Chronicle, and beside you when a day is written up.',
   },
 }
 

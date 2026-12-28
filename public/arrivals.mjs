@@ -90,17 +90,16 @@ export function applyActivity(game, inventory, events, tickets = []) {
       if (game.timer?.id === t.id) game.timer = null
       receipt.links ||= []
       // One PR can finish multiple tickets. It pays the planned bonus once.
-      if (
-        !receipt.planned &&
-        game.plan.includes(t.id) &&
-        receipt.turn === game.turn &&
-        !finished
-      ) {
+      const slot = G.slotFor(game, receipt.time)
+      if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
         receipt.planned = true
         receipt.gold += rules.planned
         game.gold += rules.planned
       }
       if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
+      // It may finish a plan whose day has already settled.
+      if (slot.rec) slot.rec.owed = true
+      G.strike(game, slot, receipt)
     }
     G.change(game, t, change)
   }

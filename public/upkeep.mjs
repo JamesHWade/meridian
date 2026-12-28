@@ -1,3 +1,4 @@
+import { dayEnd, isDay } from './calendar.mjs'
 import * as G from './game.mjs'
 import {
   BRANCHES,
@@ -147,13 +148,29 @@ function withWatchports(projects, portfolio) {
   return expanded
 }
 
-export function lights(game, survey, projects, viewer, now = Date.now(), portfolio = null) {
+// The survey knows only the newest commit. When that came after the day being
+// asked about, or couldn't be read, fall back on what an earlier look saw, then
+// on the weekly counts. A city nobody can vouch for doesn't count as lit.
+function touchedBy(end, at, city, seen, id, guest) {
+  if (at && at <= end) return at
+  const known = seen?.at <= end ? seen.tended?.[id] || 0 : 0
+  const weeks = guest ? [] : city?.weeks || []
+  const read = (city?.at || 0) * 1000
+  for (let age = 0; age < weeks.length; age++) {
+    if (weeks[weeks.length - 1 - age] && read - age * 7 * DAY <= end)
+      return Math.max(known, read - (age + 1) * 7 * DAY)
+  }
+  return known || 1
+}
+
+// `past` asks how the cities stood at `now`, a moment that has already gone.
+export function lights(game, survey, projects, viewer, now = Date.now(), portfolio = null, past = false) {
   const catalogProjects = withWatchports(projects, portfolio)
   const owner = household(catalogProjects, viewer)
   const visits = new Map()
   for (const e of G.earned(game)) {
     // Pulling other people's commits is not a visit.
-    if (e.errand === 'behind') continue
+    if (e.errand === 'behind' || (past && e.time > now)) continue
     visits.set(e.project, Math.max(visits.get(e.project) || 0, e.time || 0))
   }
   const result = new Map()
@@ -161,7 +178,9 @@ export function lights(game, survey, projects, viewer, now = Date.now(), portfol
     const city = survey?.cities[p.id]
     const { stance, owned, guest, at, active } = reading(p, city, owner, now, game, portfolio)
     const rhythm = game.rhythms?.[p.id] || (active ? 'monthly' : 'resting')
-    const tended = Math.max(at, visits.get(p.id) || 0, p.founded || 0)
+    const touched = past ? touchedBy(now, at, city, game.seen, p.id, guest) : at
+    const founded = past && p.founded > now ? 0 : p.founded || 0
+    const tended = Math.max(touched, visits.get(p.id) || 0, founded)
     const quiet = tended ? days(tended, now) : null
     const ratio = quiet === null ? 0 : quiet / rhythms[rhythm].days
     const stage =
@@ -169,6 +188,36 @@ export function lights(game, survey, projects, viewer, now = Date.now(), portfol
     result.set(p.id, { stage, rhythm, tended, days: quiet, guest, stance, owned })
   }
   return result
+}
+
+// How the mapped cities stood when a day ended. Lights follow dated work. For
+// attacks, use the last look taken that day, or this one if there was none.
+export function standingOn(game, day, { survey, projects, viewer, portfolio, posture }) {
+  const seen = game.seen?.day === day ? game.seen.posture : null
+  return {
+    lights: lights(game, survey, projects, viewer, dayEnd(day), portfolio, true),
+    postures: seen ? new Map(Object.entries(seen).map(([id, state]) => [id, { state }])) : posture,
+  }
+}
+
+// Remember what this look saw, in case nobody is watching when the day ends.
+export function noteStanding(game, lights, posture, now = Date.now()) {
+  const next = { day: G.dayOf(now), at: now, tended: {}, posture: {} }
+  for (const id of game.pins.flat().filter(Boolean)) {
+    const { tended } = lights.get(id) || {}
+    const { state } = posture.get(id) || {}
+    if (tended) next.tended[id] = tended
+    if (state && state !== 'calm') next.posture[id] = state
+  }
+  const facts = ({ day, tended, posture } = {}) => JSON.stringify([day, tended, posture])
+  const changed = facts(game.seen) !== facts(next)
+  game.seen = next
+  return changed
+}
+export function tidySeen(seen) {
+  if (!isDay(seen?.day) || !Number.isFinite(seen.at)) return undefined
+  const keep = (row, test) => Object.fromEntries(Object.entries(row || {}).filter(([, value]) => test(value)))
+  return { day: seen.day, at: seen.at, tended: keep(seen.tended, Number.isFinite), posture: keep(seen.posture, (s) => typeof s === 'string') }
 }
 
 export function realmLight(game, lights) {

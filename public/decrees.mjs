@@ -1,5 +1,6 @@
 import { counsels } from './dialogue.mjs'
 import { rules } from './rules.mjs'
+import { book } from './turns.mjs'
 
 // One decree per turn. Each rewards a different way of spending your attention.
 export const decrees = {
@@ -65,9 +66,8 @@ export function decree(game) {
   return game.decree?.turn === game.turn ? { id: game.decree.id, ...decrees[game.decree.id] } : null
 }
 
-// `wins` holds the completions already credited this turn.
-export function decreeBonus(game, t, wins) {
-  const id = decree(game)?.id
+// `wins` holds the completions already credited that day.
+export function decreeBonus(id, t, wins) {
   if (id === 'lamps') return t.kind === 'quiet' ? t.bounty * rules.lamps : 0
   if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? rules.harbor : 0
   if (id === 'bulwark') return t.source === 'errand' && t.defense ? rules.bulwark : 0
@@ -122,6 +122,7 @@ export function counsel(
 export function proclaim(game, id, earned) {
   if (!decrees[id]) return false
   if (decree(game) && game.decree.earned !== earned) return false
-  game.decree = { id, turn: game.turn, earned }
+  book(game)
+  game.decree = { id, turn: game.turn, earned, at: Date.now() }
   return true
 }
