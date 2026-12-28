@@ -27,8 +27,8 @@ DEFAULT_WORLD = Path(__file__).resolve().parent / "public" / "world.json"
 DEFAULT_CROSSFADE = 3.5
 DEFAULT_LUFS = -18.0
 DEFAULT_BITRATE = "128k"
-# Played once, to picture. These keep their first beat, their silences and their ending.
-ONE_SHOTS = {"anthem"}
+# Played once, to picture or ceremony. These keep their first beat, their silences and their ending.
+ONE_SHOTS = {"anthem", "breakthrough-fanfare"}
 
 
 def theme_of(stem: str) -> str:

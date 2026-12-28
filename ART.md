@@ -320,3 +320,167 @@ Original premium fantasy strategy game world map, wide LANDSCAPE 16:9 full bleed
 ### Transparent sheet prompt
 
 Original fantasy strategy game transparent PNG sprite sheet. Exactly TWELVE isolated miniature objects in perfectly spaced regular grid 4 columns x 3 rows. Landscape 4:3. Each object centered in its own square cell with good transparent margin. Consistent gorgeous hand-painted isometric fantasy miniatures from above, sunlit warm ivory stone, gold trim, vivid jewel colors and deep teal shadows with crisp silhouettes readable very small. No UI, no gridlines, no text, no letters or numbers, no backgrounds. Each on little circular stone base with a few shrubs. First row library buildings left to right 1. wooden reading bench with open book, 2. little ivory study cottage teal roof, 3. square cloister garden with teal roof arcades around tree, 4. tall scriptorium hall teal spire. Second row left to right 1. majestic Grand Archive palace with many large turquoise domes and gold finials, 2. little empty rocky sandy island with palm tree, 3. a single red expedition tent and flag, 4. modest consulate house with red tiled roof. Third row left to right 1. imposing ivory embassy hall with terracotta roof and red pennants, 2. magnificent diplomatic palace with multiple gold domes red pennants, 3. red and ivory striped lighthouse with glowing lantern, 4. a shiny round red wax seal embossed with a raised polished gold anchor and gold rim. All entirely in frame with ample padding. Transparent background.
+
+## History of science breakthroughs
+
+Thirty-six full-bleed `1024 × 576` WebP plates (quality 90) in `public/art/breakthroughs/`, generated with Nano Banana 3 (`image-generator`) referencing `public/art/council-hall.webp` and `public/art/isle-0.webp`. Every painting shows tools, workshops, and landscapes rather than portraits of real people, with no text, letters, numbers, or borders, so each plate reads cleanly both full-size and as a small card thumbnail in daylight or at dusk.
+
+### Shared style wrapper
+
+Generate a wide 16:9 full-bleed landscape illustration matching the painterly storybook gouache and watercolor miniature art style, jewel-like colors, warm golden directional sunlight, rich teal and deep indigo shadows, and crisp hand-inked architectural detail of `public/art/council-hall.webp` and `public/art/isle-0.webp`. Tools and places only: no people, no portraits, no hands, no faces, no text, no letters, no numbers, no logos, no borders, no frames, no UI elements, and no watermarks.
+
+### Age 1 · Age of Founding (Ancient world)
+
+#### `public/art/breakthroughs/salt.webp` — Salt & Deep Brine
+
+An ancient Sichuan Zigong brine-and-salt industrial valley bathed in golden morning sun against misty emerald karst hills. Towering bound-timber and bamboo percussion drilling derricks ("heaven carts") rise over deep narrow brine shafts with large wooden windlass wheels and flexible bamboo cables. Long jointed bamboo natural-gas pipelines sealed with dark tung oil wind down terraced stone hillsides into an open-sided timber boiling shed where rows of wide round cast-iron evaporating pans steam gently above blue-gold gas flames, mounded with sparkling snow-white salt crystals and woven salt baskets beside turquoise mountain streams.
+
+#### `public/art/breakthroughs/bronze.webp` — Bronze Smelting
+
+A dramatic sunlit ancient Shang-dynasty courtyard bronze foundry framed by timber eaves and rammed-earth walls. In the glowing hearth alcove, ceramic crucibles brim with incandescent golden-orange molten bronze beside stacked ingots of red copper and silvery tin and glowing charcoal. In the warm sunlit foreground, finely carved interlocking terracotta piece-mold sections lie arranged around a freshly cast ceremonial tripod ding vessel gleaming with warm golden bronze and verdigris turquoise accents, beside wooden tongs, clay carving knives, and finished bronze bells hanging on a timber rack.
+
+#### `public/art/breakthroughs/glass.webp` — Ancient Glass
+
+A sun-drenched ancient Levantine coastal glassworks beside a sparkling sapphire Mediterranean harbor with terracotta arches and cypress trees. Inside an open vaulted stone workshop, a domed brick natron tank furnace glows brilliant molten amber-gold while a long iron blowpipe rests on a stone yoke with a glowing luminous bubble of blown turquoise glass at its tip. On a carved limestone bench sit jewel-colored ancient core-formed amphoriskoi in cobalt blue and gold zigzags, translucent sea-green Roman blown bottles, raw glittering chunks of sea-green natron glass, white silica sand in clay baskets, and iron shaping tongs.
+
+#### `public/art/breakthroughs/iron.webp` — Iron & Crucible Steel
+
+A dramatic warm-lit ancient iron and crucible steel workshop blending West African shaft furnaces and South Indian Wootz steelmaking at late golden afternoon. A tall sculpted red-clay iron smelting shaft furnace with ceramic tuyere air pipes and double leather bellows glows amber-orange at its hearth beside baskets of dark charcoal and iron ore. On a heavy stone bench beside an iron anvil, steel hammers, and quenching trough stand sealed conical clay Wootz crucibles (one cracked open to reveal a gleaming silvery-blue round steel ingot cake) alongside finely forged wavy-patterned iron blades and plowshares catching warm sunlight against lush tropical palms and hills.
+
+#### `public/art/breakthroughs/concrete.webp` — Pozzolana & Roman Concrete
+
+A sunlit ancient Roman Mediterranean harbor construction site at golden afternoon beneath coastal cliffs and distant smoking volcanic hills. Sturdy timber caisson cofferdams jut straight into sparkling turquoise bay water filled with poured pale gray volcanic-ash hydraulic concrete piers speckled with fine white quicklime clasts. On the stone quay beside a wooden treadmill lifting crane sit woven baskets of dusty ochre-red pozzolana volcanic ash, a smoking stone lime kiln, wooden mortar mixing troughs, bronze plumb bobs, wooden leveling squares, and grand coffered concrete dome arches rising along the harbor headland.
+
+#### `public/art/breakthroughs/alkali-soap.webp` — Plant-Ash Alkali & Soap
+
+Inside a luminous vaulted stone Levantine soapmaking hall inspired by historic Aleppo and Nablus soap houses. Warm shafts of golden sunlight pour through high arched limestone windows onto dramatic cylindrical vented towers stacked high with hand-cut olive-green and warm ivory bar soap blocks curing in the airy hall. In the foreground, wide sunken copper cauldrons steam softly beside amphorae of golden olive oil, dark laurel berries, clay bowls of pale gray saltwort plant-ash alkali (al-qali), wooden scoring rakes, and freshly cut soap squares arranged neatly across a smooth stone curing floor.
+
+### Age 2 · Golden Age (About 750 to 1700)
+
+#### `public/art/breakthroughs/paper.webp` — Paper
+
+A sunlit riverside papermaking mill courtyard combining Silk Road and medieval Italian craft. A sturdy timber waterwheel turning in a sparkling turquoise millstream powers heavy wooden trip-hammers pounding pale linen and mulberry-bark pulp in stone troughs. In the sunlit foreground stands a wide oak vat of milky fiber slurry with a fine bamboo-and-brass wire deckle screen resting on its rim holding a freshly lifted creamy sheet, beside a wooden screw press and neat stacks of handmade ivory paper drying across timber racks under arched stone loggias and mulberry trees. Strong focal composition legible at thumbnail size and at dusk.
+
+#### `public/art/breakthroughs/printing.webp` — Printing
+
+Interior of a sunlit medieval timber-and-limestone printshop. In the center stands a finely crafted oak screw printing press with gleaming brass fittings, leather ink daubers glistening with dark oil ink, and an open wooden compartment tray filled with neat rows of cast bronze and lead movable type blocks alongside a carved pearwood relief block. Overhead, freshly pressed cream paper sheets hang over wooden drying cords catching shafts of golden afternoon sunlight streaming through arched leaded windows, with bound leather volumes stacked on an oak workbench. Keep all paper sheets free of legible words or letters (only faint abstract ink lines and geometric woodcut ornament).
+
+#### `public/art/breakthroughs/mechanical-clock.webp` — Mechanical Clock
+
+An open-timber astronomical clock tower chamber blending Song-dynasty and medieval European horology. Warm golden sunlight pours through tall stone-and-timber arches onto intricate interlocking brass crown gears, a gleaming swinging pendulum, suspended stone counterweights, a wooden water-balance escapement wheel with small bronze scoop buckets fed by a slender shimmering stream of water, and an iron chain drive ascending to a radiant gilded bronze armillary sphere crowning the open rooftop terrace above terracotta and jade tiled city roofs. No numerals or text on any dial—use purely geometric sunbursts, stars, and crescent rings.
+
+#### `public/art/breakthroughs/distillation.webp` — Distillation
+
+A sunlit vaulted limestone-and-tile chemistry workshop inspired by medieval Baghdad. On a warm brick hearth sits a gentle glowing charcoal brazier heating a bulbous blown-glass cucurbit topped by a graceful curved-beak glass alembic (al-inbiq) catching bright highlights. Golden distillate drips along the long spout through a coiled copper condenser resting in a cedar cooling tub into a sparkling emerald-tinted glass flask. Along the carved oak workbench rest rose petals in ceramic bowls, glazed turquoise jars, a brass balance scale, and slender glass phials glowing in warm sunbeams streaming through pointed Moorish arches onto a courtyard garden.
+
+#### `public/art/breakthroughs/glass-lenses.webp` — Glass Lenses
+
+A luminous Venetian-and-Mediterranean optical workshop overlooking a sunlit turquoise lagoon with arched stone windows. On a sturdy oak bench in the foreground lie crystal-clear ground glass lenses catching sparkling caustics, a dome-shaped crystal reading stone resting on a blank illuminated geometric star chart (no words), brass-rimmed spectacles, shallow copper lens-grinding bowls, a brass-and-leather spyglass telescope pointed toward the sky, and an ornate brass microscope beside a glass prism throwing a delicate rainbow across the tabletop. In the background alcove, a domed brick glassmaker's furnace glows warm amber with a molten crystal gather on an iron blowpipe.
+
+#### `public/art/breakthroughs/blast-furnace.webp` — Blast Furnace
+
+A dramatic wooded valley ironworks at rich golden twilight. A towering tapered masonry-and-brick blast furnace stands against a terraced hillside with a wooden charging bridge running to its glowing open throat, while a rushing turquoise millstream turns a large wooden waterwheel driving heavy timber double-acting piston bellows into the furnace side. From the arched hearth at the base, a radiant stream of molten orange-gold iron pours cleanly down a glowing sand channel into neat rows of branching pig-iron molds in a timber-roofed casting shed, casting warm amber reflections across deep sapphire and emerald twilight shadows with subtle sparks rising into the evening sky.
+
+### Age 3 · Age of Lanterns (About 1770 to 1830)
+
+#### `public/art/breakthroughs/argand-lamp.webp` — The Argand Lamp
+
+An intimate eighteenth-century coastal lighthouse lantern room and drafting bench at deep cobalt-indigo dusk. Dominating the warm mahogany workbench sits a gleaming polished-brass Argand oil lamp with its signature side-mounted cylindrical oil reservoir, hollow circular woven wick burner, and tall slender clear glass chimney housing a radiant, pure, smokeless golden-white flame. Polished brass parabolic reflectors multiply its warm glow across brass drafting dividers, coastal charts (no readable words), and tall mullioned glass windows looking out over a sparkling twilight harbor where distant lit city lanterns answer across the dark turquoise sea.
+
+#### `public/art/breakthroughs/oxygen.webp` — Oxygen & Combustion
+
+A sunlit eighteenth-century Paris chemistry laboratory reminiscent of Lavoisier's Arsenal studio, with tall mullioned windows overlooking sunlit mansard roofs. In the foreground sits a precision brass analytical balance sealed inside a mahogany-and-glass case beside an inverted crystal bell jar resting in a mercury trough, a long-necked glass retort heating red-orange mercuric oxide over a gentle glowing spirit hearth, a brass burning lens focusing a crisp sunbeam onto a small crucible, glass pneumatic gasometers, brass weights, and open copperplate apparatus diagrams on parchment (purely geometric drawings, no words).
+
+#### `public/art/breakthroughs/soda-from-salt.webp` — Soda from Salt
+
+An evocative early nineteenth-century brick alkali chemical works beside a canal basin under dramatic sunlit clouds and distant mist. A row of arched brick reverberatory roasting furnaces glows amber inside while tall stone-and-timber coke-packed Gossage gas-scrubbing absorption towers stand beside a soaring red-brick chimney, channeling water down through the towers to catch acid vapors cleanly. On the cobblestone quay sit wooden barrels mounded with snow-white soda ash crystals, heaps of pale limestone and glistening sea salt, glazed stoneware acid carboys in wicker baskets, and iron rakes beside a canal barge.
+
+#### `public/art/breakthroughs/steam-condenser.webp` — The Separate Condenser
+
+Interior of a sunlit late-eighteenth-century stone-and-brick British engine house and Soho workshop. Dominating the chamber stands a monumental timber-and-iron beam steam engine with a gleaming bored cast-iron main power cylinder wrapped in wooden lagging, connected by curved copper steam pipes to a distinct separate condensing chamber submerged in a cold-water stone cistern below, linked to a grand overhead oak walking beam, brass governor flyballs, and a spoked cast-iron flywheel. Golden light pours through tall arched industrial windows onto wooden drafting benches with brass calipers, metal shavings, and mechanical drawings (geometric diagrams only, no text).
+
+#### `public/art/breakthroughs/chlorine-bleaching.webp` — Chlorine Bleaching
+
+A crisp sunlit Scottish stone-and-brick textile bleaching and chemical works inspired by St Rollox in Glasgow overlooking green hills and a canal. Inside a bright arched stone bleachhouse sit rows of lead-lined timber absorption chambers with curved glass retorts and glazed stoneware ducts beside open oak casks brimming with snow-white calcium hypochlorite bleaching powder. Sweeping out through wide arched doorways onto a sunlit stone drying yard hang luminous bolts of newly whitened linen and cotton cloth billowing gently in the breeze beside wooden wash vats and a tall red-brick chimney rising against cumulus clouds.
+
+#### `public/art/breakthroughs/voltaic-pile.webp` — The Voltaic Pile & Electrochemistry
+
+Inside a luminous nineteenth-century London Royal Institution basement chemistry laboratory lit by warm golden skylights and brass wall lamps. On a heavy dark oak workbench stands a tall, gleaming voltaic pile made of stacked alternating copper and silvery zinc discs separated by brine-dampened cloth rings held upright between slender glass rods, connected by braided copper wires to a long wooden multi-plate trough battery. At the glowing platinum wire electrodes dipping into a porcelain dish of molten potash, tiny shimmering silver globules of freshly isolated potassium sparkle with delicate lilac-violet sparks beside glass gas-collection jars splitting water into rising bubbles.
+
+### Age 4 · Age of Sails (About 1830 to 1860)
+
+#### `public/art/breakthroughs/submarine-telegraph.webp` — Submarine Cables & Gutta-Percha
+
+A dramatic Victorian coastal cable-landing station and sunlit wooden deck looking out across a sparkling sapphire-and-turquoise ocean channel toward a cable-laying steam-and-sail ship paying out line on the horizon. In the foreground rests a massive coiled spool of iron-armored submarine telegraph cable with a neat cutaway end revealing gleaming braided copper wires insulated inside warm amber-brown waterproof gutta-percha resin, beside a brass mirror galvanometer reflecting a fine pinpoint beam of light, raw blocks of dark amber gutta-percha latex with tropical broad Palaquium leaves, and coiled hemp rope on sunlit stone quay slabs.
+
+#### `public/art/breakthroughs/contact-sulfuric-acid.webp` — Sulfuric Acid by the Contact Process
+
+Inside a luminous nineteenth-century red-brick and iron-trussed European chemical engineering hall lit by high arched clerestory windows. Dominating the center is a gleaming iron-and-copper contact-process catalytic converter bank with curved insulated heat-exchanger pipes, paired alongside tall lead-sheathed gas-washing and coke-scrubbing purification towers and brass pressure dials (pure geometric needle dials, no numbers). In the foreground on a stone inspection bench sit bright yellow crystalline sulfur chunks, glittering metallic iron pyrite ore, a fine shimmering platinum-wire catalyst mesh resting on ceramic trays, and thick glass carboys filled with clear dense oily acid catching warm sunbeams.
+
+#### `public/art/breakthroughs/vulcanized-rubber.webp` — Vulcanized Rubber
+
+A warm sunlit materials workshop opening through timber arches onto lush green tropical rainforest foliage where a single scored rubber tree trunk drips milky white latex into a ceramic cup alongside blooming white morning-glory vines (Ipomoea alba). Inside on a weathered oak laboratory bench sit dark resilient hand-cured ancient Mesoamerican rubber spheres beside a heavy cast-iron nineteenth-century steam curing stove, wooden bowls of bright lemon-yellow powdered sulfur, brass roller mills pressing smooth dark-amber sheets of vulcanized elastic rubber, and coiled weatherproof rubber hoses and machine drive belts.
+
+#### `public/art/breakthroughs/mauve.webp` — Mauve & Coal-Tar Dyes
+
+A luminous Victorian brick-and-timber attic chemistry studio and dyeworks overlooking London chimney pots at warm golden afternoon. On a scarred oak laboratory bench sit round-bottom glass flasks swirling with glowing jewel-toned mauve-violet aniline dye extracted from a small dark jar of glistening black coal tar, glass funnels dripping vivid purple liquid through filter paper, copper dye-vats, brass test-tube racks, and draped ribbons and luminous folded bolts of newly dyed mauve, amethyst, and plum silk catching bright sunbeams beside stone nitration vessels.
+
+#### `public/art/breakthroughs/bessemer-steel.webp` — The Bessemer Converter
+
+A dramatic arched nineteenth-century Sheffield steelworks hall at deep cobalt dusk illuminated by incandescent golden flame. Dominating the hall stands a massive tilting, pear-shaped riveted Bessemer converter mounted on heavy cast-iron trunnions, sending a radiant, triumphant plume of golden-white sparks and glowing orange flame soaring upward into the dark iron roof trusses as compressed air blasts through molten pig iron. Beside the casting pit rest steel ingot molds glowing softly amber, chunky crystalline ingots of silvery spiegeleisen alloy in iron carts, stacked freshly rolled steel railway rails, and heavy overhead chain hoists casting rich teal and indigo shadows across stone floors.
+
+#### `public/art/breakthroughs/superphosphate.webp` — Superphosphate Fertilizer
+
+A sunlit nineteenth-century English agricultural research station inspired by Rothamsted, looking out from an open-fronted stone-and-timber field laboratory onto neatly divided golden wheat trial plots stretching across rolling green hills. Inside on a sturdy wooden laboratory bench rest glazed stoneware acid mixing vats, glass flasks, brass sieves, a ceramic mortar holding pale mineral phosphate rock nodules beside fine powdery superphosphate fertilizer, glass jars of tall golden grain stalks showing vigorous root growth, brass measuring scales, and weathered wooden stakes marking text-free test plots outside in bright afternoon sunshine.
+
+### Age 5 · Age of Stars (About 1860 to 1945)
+
+#### `public/art/breakthroughs/periodic-table.webp` — The Periodic Table
+
+A sunlit nineteenth-century St. Petersburg university chemistry study with tall arched windows overlooking snow-dusted domes and golden afternoon light. Across a broad carved walnut table lies a handsome wooden specimen-tray grid displaying jewel-like elemental samples—golden sulfur crystals, gleaming liquid mercury in a glass bulb, deep red-orange bromine ampoule, bright metallic copper, violet iodine vapor, silvery gallium melting in a porcelain dish, and three deliberately EMPTY glowing ivory-lined recessed slots symbolizing Mendeleev's predicted undiscovered elements—surrounded by blank cream element cards (pure colored geometric borders with NO letters, NO chemical symbols, NO numbers), a brass spectroscope with prism, and a fine glass-cased balance.
+
+#### `public/art/breakthroughs/bromine-from-brine.webp` — Bromine from Brine
+
+A charming, richly detailed 1891 Michigan riverside electrochemical plant inspired by Midland's early brine works bathed in crisp autumn gold sunlight beside a turquoise river and timber derrick. A wooden-framed brine pumping derrick stands beside a tall planked-timber electrolytic blowing-out tower fitted with overhead wooden brine troughs, riveted iron air-blower ducts, copper busbars humming from an early brass-and-iron dynamo generator inside an open brick millhouse, and stoneware absorption crocks. On a sunlit wooden inspection table in the foreground sit glowing heavy glass carboys filled with deep amber-crimson liquid bromine and clear prehistoric salt brine catching bright sunbeams.
+
+#### `public/art/breakthroughs/ammonia-from-air.webp` — Ammonia from Air
+
+Inside a grand early-twentieth-century sunlit brick-and-steel industrial synthesis hall inspired by high-pressure chemical engineering. Towering in the center stand massive vertical forged-steel double-walled high-pressure converter columns bolted with heavy flange rings, curved insulated gas-recycle pipes, brass-rimmed pressure gauges (purely geometric hands, no numbers), and an iron catwalk bathed in bright blue-gold clerestory shafts. In the foreground on a concrete testing bench rest gleaming dark metallic iron-catalyst pellets in a shallow ceramic tray beside tall thick-walled glass liquefaction tubes dripping crystal-clear liquid ammonia, framed by arched windows looking out over sunlit golden wheat fields.
+
+#### `public/art/breakthroughs/hall-heroult-aluminum.webp` — Aluminum by Electrolysis
+
+Inside a sunlit 1886 wooden chemistry woodshed and early electrolytic workshop with sunlight streaming through tall timber windows onto snowy-white translucent chunks of cryolite mineral and pale alumina powder beside glowing carbon-lined graphite crucibles. Heavy braided copper cables from tall ceramic-jar wet-cell batteries feed thick black carbon anodes dipped into a warm orange-glowing molten cryolite bath, while gleaming liquid-bright metallic beads and freshly cast silvery-white ingots of pure lightweight aluminum rest on an oak bench beside brass tongs, an iron furnace bellows, and open leather lab notebooks with purely geometric circuit sketches (no words).
+
+#### `public/art/breakthroughs/solvay-soda.webp` — The Solvay Process
+
+Inside a lofty nineteenth-century Belgian red-brick and arched-glass chemical works hall inspired by Couillet. Rising gracefully across two stories in the center stand gleaming tall cast-iron Solvay continuous carbonating towers wrapped with curved brass-and-copper ammonia-recycling heat-exchanger pipes, flanged rings, and circular iron catwalks bathed in warm diagonal sunbeams. On a tiled inspection bench in the foreground sit sparkling white mounds of sodium bicarbonate and calcined soda ash, pale blocks of limestone, clear glass demonstration bubble-columns showing rising CO2 bubbles through brine, and brass valve wheels.
+
+#### `public/art/breakthroughs/deep-tank-penicillin.webp` — Deep-Tank Penicillin
+
+Inside a gleaming sunlit 1940s biochemical engineering fermentation hall combining Peoria laboratory roots and deep-tank industrial production. Rising along a warm tiled industrial hall stand towering riveted stainless-steel aerobic deep-tank fermenters plumbed with polished copper cooling coils, sterile air-sparging manifolds, and illuminated round glass sight-ports glowing golden-amber with swirling aerated amber culture broth. In the sunlit foreground on a slate lab table sit glass petri dishes showing delicate blue-green Penicillium halos ringed by clear zones, a golden cantaloupe resting beside flasks of amber corn-steep liquor, a brass microscope, and rows of tiny clear glass antibiotic vials sealed with metal caps (no labels, no text).
+
+### Age 6 · Age of Legends (1945 to today)
+
+#### `public/art/breakthroughs/modern-catalysts.webp` — Modern Catalysts
+
+Inside a luminous mid-century modern catalysis research laboratory bathed in clear golden afternoon sun through tall glass windows overlooking green gardens and clear blue sky. On a warm oak-and-slate laboratory bench rest gleaming glass polymerization reactors swirling gently with clear solvent and snow-white polymer beads, colorful wooden ball-and-stick molecular chain models arranged in crisp repeating crystalline geometry, a cutaway polished stainless-steel cylindrical catalytic converter revealing its intricate hexagonal golden-platinum ceramic honeycomb monolith catching bright sunbeams, and porcelain dishes of porous zeolite catalyst pellets beside gleaming glassware.
+
+#### `public/art/breakthroughs/silicon-computing.webp` — Computing & Silicon Fabrication
+
+A radiant, hand-painted modern microfabrication studio and optical lithography room glowing with warm amber photolithography gold light and crisp turquoise glass reflections, overlooking sunlit California orchard hills through wide architectural windows. On a gleaming granite optical bench rest a cylindrical metallic-silver single-crystal silicon boule ingot beside mirrored round rainbow-iridescent silicon wafers catching crisp micro-circuit geometric grid shimmer, a brass-and-steel optical projection lens column focusing a fine golden-violet beam of light through a geometric quartz photomask onto a wafer, precision stainless tweezers, and delicate quartz chemical etching baths.
+
+#### `public/art/breakthroughs/closed-loop-recycling.webp` — Green Chemistry & Closed-Loop Recycling
+
+A bright, optimistic sunlit green-chemistry and circular-materials conservatory workshop filled with lush indoor botanical ferns beside gleaming glass and stainless-steel equipment. In the center stands a clear glass enzymatic depolymerization bioreactor swirling softly in warm emerald-and-gold light where shredded clear PET plastic flakes dissolve into sparkling snow-white purified monomer crystals collected in glass trays. Beside it sits a compact glowing secondary aluminum remelting crucible pouring clean silver recycled metal into shiny ingots next to sorted bins of gleaming crushed aluminum, pure glass cullet, and copper coils under sunlit arched clerestory skylights.
+
+#### `public/art/breakthroughs/reverse-osmosis.webp` — Reverse Osmosis Desalination
+
+A sunlit coastal desalination research hall overlooking a sparkling turquoise sea and golden arid cliffs through wide arched windows. In the hall stand neat horizontal banks of sleek white-and-steel reverse-osmosis pressure vessels connected by polished stainless pipes and turquoise-accented valve manifolds. On a bright stone laboratory table in the foreground rests a neatly unrolled spiral-wound asymmetric polymer membrane module showing its translucent silky filtration sheets and mesh spacers, beside two clear crystal pitchers—one holding dense sea-salt crystals and sparkling blue ocean water, the other overflowing with pure sunlit freshwater droplets catching golden sunbeams.
+
+#### `public/art/breakthroughs/lithium-ion.webp` — Lithium-Ion Batteries
+
+Inside a sunlit, warm modern electrochemistry and materials workshop with tall mullioned windows overlooking distant coastal hills at golden hour: on a sturdy honey-toned timber workbench rest gleaming wound spools of burnished copper foil and silvery aluminum foil coated with velvety dark graphite and slate-blue metal oxide layers, neatly arranged brushed-steel cylindrical battery cells, delicate pale polymer separator film unspooling cleanly, a small brass-and-ceramic test jig with fine copper wire leads, glass sample vials of dark mineral powders, and a raw dark iridescent layered crystal specimen on a wooden tray. Warm late-afternoon sunlight catches the metallic sheen of the foil coils and glass vessels, with soft cream plaster walls and orderly shelves of glassware in the background.
+
+#### `public/art/breakthroughs/photovoltaics.webp` — Silicon Photovoltaics
+
+A radiant golden-hour solar engineering terrace overlooking rolling emerald hills, turquoise coastal water, and neat shimmering arrays of deep cobalt-blue silicon photovoltaic panels catching brilliant afternoon sunbeams. On a sunlit limestone drafting table on the terrace sit an iridescent sapphire-blue crystalline silicon wafer crisscrossed with delicate fine silver collector gridlines, a cutaway layered PERC solar cell resting on a warm copper heat-sink plate showing its gleaming reflective rear mirror coating, a tiny vintage brass-and-glass experimental miniature Ferris wheel powered by thin copper wires from a small solar cell, and a golden-lit glass prism splitting sunlight across the stone.

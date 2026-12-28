@@ -1,0 +1,2104 @@
+{
+  "version": 1,
+  "fanfare": "audio/breakthroughs/breakthrough-fanfare.mp3",
+  "ages": [
+    {
+      "id": "founding",
+      "age": 1,
+      "name": "Age of Founding",
+      "era": "Ancient world",
+      "summary": "Before chemistry had a name, miners, potters, smelters, and soapmakers built the first high-temperature and extractive industries out of salt, clay, volcanic ash, and ore.",
+      "music": "audio/breakthroughs/founding.mp3"
+    },
+    {
+      "id": "golden",
+      "age": 2,
+      "name": "Golden Age",
+      "era": "About 750 to 1700",
+      "summary": "The first six breakthroughs—open to every player from the start—trace how papermaking, printing, mechanical clocks, distillation, clear optical glass, and the blast furnace moved across Eurasia and reshaped work.",
+      "starter": true,
+      "music": "audio/breakthroughs/golden.mp3"
+    },
+    {
+      "id": "lanterns",
+      "age": 3,
+      "name": "Age of Lanterns",
+      "era": "About 1770 to 1830",
+      "summary": "Quantitative balances, hollow-wick lamps, artificial alkali, steam condensers, bleaching powder, and galvanic batteries turned workshop craft into heavy chemical and power engineering.",
+      "music": "audio/breakthroughs/lanterns.mp3"
+    },
+    {
+      "id": "sails",
+      "age": 4,
+      "name": "Age of Sails",
+      "era": "About 1830 to 1860",
+      "summary": "Industrial catalysis, vulcanized polymers, coal-tar dyes, pneumatic steel, mineral fertilizers, and gutta-percha undersea cables knitted continents and chemical supply chains together.",
+      "music": "audio/breakthroughs/sails.mp3"
+    },
+    {
+      "id": "stars",
+      "age": 5,
+      "name": "Age of Stars",
+      "era": "About 1860 to 1945",
+      "summary": "The periodic table turned chemistry into a predictive map, while electrolytic brine, high-pressure ammonia, molten-cryolite aluminum, continuous towers, and deep-tank fermentation reshaped food, materials, and medicine.",
+      "music": "audio/breakthroughs/stars.mp3"
+    },
+    {
+      "id": "legends",
+      "age": 6,
+      "name": "Age of Legends",
+      "era": "1945 to today",
+      "summary": "Stereoregular and emission catalysts, silicon photolithography, desalination membranes, intercalation batteries, photovoltaics, and green closed-loop chemistry define the modern industrial frontier.",
+      "music": "audio/breakthroughs/legends.mp3"
+    }
+  ],
+  "breakthroughs": [
+    {
+      "id": "salt",
+      "age": 1,
+      "ageId": "founding",
+      "order": 1,
+      "starter": false,
+      "title": "Salt & Deep Brine",
+      "era": "c. 200 BCE – 1835",
+      "place": "Zigong (Sichuan) · Hallstatt · Wieliczka",
+      "unlock": {
+        "id": "preserve_plan",
+        "title": "Salt the Stores",
+        "summary": "Carry one unused decree perk into the next turn once per week.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "return_quiet",
+        "text": "Bring back a quiet city"
+      },
+      "hook": "Sichuan drillers bored half a mile through solid rock with bamboo cables and piped underground natural gas to boil their brine dry.",
+      "nugget": "A thousand years before Western oil rigs, salt drillers in Zigong sank narrow boreholes with iron bits on flexible bamboo strips and burned methane piped through tung-oil-sealed bamboo lines to evaporate brine.",
+      "story": "People needed salt to keep meat, fish, and vegetables edible across winter, and inland states without coastlines had to pull it from stone. Around the Han dynasty in Sichuan, China, salt makers stopped digging wide pits and began pounding narrow boreholes straight down into subterranean brine beds. By the eleventh century in Zigong, crews dropped heavy iron fishtail bits hung from supple split-bamboo cables and lined the shafts with hollow bamboo casing. In 1835, workers at the Shenghai Well reached 1,001 meters using only human muscle, oxen, and wooden derricks—the deepest borehole on Earth at the time.\n\nBoiling brine dry consumed hills of firewood until drillers tapped trapped pockets of underground natural gas alongside the salt water. They routed that gas kilometers through bamboo pipelines caulked with tung oil and hemp to fire rows of iron evaporating pans, creating an integrated mineral and fuel utility centuries before modern petroleum engineering.\n\nSalt’s necessity made it an instrument of power. Han emperors nationalized the trade to finance frontier armies, France’s hated gabelle tax drove peasants to prison or the galleys for smuggling untaxed brine, and underground mines from Hallstatt to Wieliczka relied on prisoners and bound laborers who worked in choking damp and collapsing galleries.",
+      "harm": "State salt monopolies taxed the poor heavily (as under France's gabelle), early boiling stripped forests bare, and deep salt mines relied heavily on forced and convict labor in hazardous shafts.",
+      "question": {
+        "prompt": "How did salt workers in Zigong eventually replace scarce firewood under their brine-evaporating pans?",
+        "choices": [
+          "They burned underground natural gas carried through sealed bamboo pipelines.",
+          "They focused sunlight onto the pans with polished bronze mirrors.",
+          "They imported coal down the Yangtze from coastal ports.",
+          "They froze the brine in winter pits to skim off pure crystals."
+        ],
+        "answer": 0,
+        "explanation": "Drillers hit subterranean methane pockets while boring for brine and piped the gas through tung-oil-sealed bamboo lines straight to the boiling pans."
+      },
+      "sources": [
+        {
+          "title": "Salt — History and Production",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/salt",
+          "free": true,
+          "note": "Overview of ancient salt mining, evaporation, and state monopolies including the gabelle."
+        },
+        {
+          "title": "The Merchants of Zigong: Industrial Entrepreneurship in Early Modern China (Madeleine Zelin, 2005)",
+          "publisher": "Columbia University Press",
+          "url": "https://cup.columbia.edu/book/the-merchants-of-zigong/9780231135979/",
+          "free": false,
+          "note": "Definitive archival history of Sichuan's bamboo percussion drilling, natural-gas piping, and the 1835 Shenghai Well."
+        },
+        {
+          "title": "Ancient Chinese Drilling",
+          "publisher": "Canadian Society of Exploration Geophysicists (CSEG)",
+          "url": "https://cseg.ca/ancient-chinese-drilling/",
+          "free": true,
+          "note": "Technical history of Han-to-Qing percussion bits, bamboo casing, and the 1,001-meter Shenghai Well."
+        }
+      ],
+      "art": "art/breakthroughs/salt.webp"
+    },
+    {
+      "id": "bronze",
+      "age": 1,
+      "ageId": "founding",
+      "order": 2,
+      "starter": false,
+      "title": "Bronze Smelting",
+      "era": "c. 3300 – 1050 BCE",
+      "place": "Mesopotamia · Aegean · Anyang (Shang China)",
+      "unlock": {
+        "id": "alloy_tribute",
+        "title": "Cast Trade Weights",
+        "summary": "Lit cities linked by a project route each send +2 extra tribute when both are lit.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "unblock_cross",
+        "text": "Finish a task that unblocks work in another project"
+      },
+      "hook": "The first bronze smiths hardened copper with arsenic before tin took over—and paid for it in nerve damage and chronic poisoning.",
+      "nugget": "Shang foundries at Anyang cast 800-kilogram ritual vessels in disposable multi-part clay molds, turning the casting seams themselves into crisp raised ornament.",
+      "story": "Pure copper is soft enough to bend in the hand, so early smelters across Southwest Asia and the Balkans began melting copper ores mixed with arsenic-bearing minerals around 3300 BCE. Adding just a few percent arsenic lowered the melting point and produced a hard, silvery alloy. Tin proved far better once long-distance caravan routes linked copper mines in Cyprus and Oman with tin deposits in Central Asia, Cornwall, and East Asia: roughly nine parts copper to one part tin poured cleanly and held a lasting edge.\n\nNowhere reached greater industrial scale than Shang dynasty China around 1600 to 1046 BCE. While Mediterranean artisans mostly used lost-wax casting, foundries at Anyang perfected piece-mold casting. Workers sculpted a clay model, packed wet clay around it, sliced the outer shell into interlocking sections, fired the pieces, and reassembled them around a shaved core. Every finished tripod or wine vessel required breaking its mold, and teams of miners, charcoal burners, potters, and founders coordinated pours of hundreds of kilograms of molten metal.\n\nThose vessels carried a hidden price. Roasting arsenical ores released toxic arsenic trioxide fumes that crippled smiths with nerve damage and skin lesions, and Shang ritual bronzes contained up to twenty percent lead, filling poorly ventilated pit foundries with lead vapor.",
+      "harm": "Smelting arsenical copper released deadly arsenic trioxide fumes, while high-lead Shang casting exposed anonymous foundry workers to chronic lead poisoning in smoke-filled pits.",
+      "question": {
+        "prompt": "Why was every Shang dynasty bronze vessel cast at Anyang structurally one of a kind?",
+        "choices": [
+          "The fitted outer clay piece-molds had to be broken apart to release the cooled bronze.",
+          "Tin supplies ran out after each single pour.",
+          "Royal law forbade making two vessels from the same alloy.",
+          "Lost-wax models melted unevenly in river-clay ovens."
+        ],
+        "answer": 0,
+        "explanation": "Shang artisans used disposable clay section-molds that were fractured to remove the finished casting, so each pour required a freshly carved mold."
+      },
+      "sources": [
+        {
+          "title": "Shang and Zhou Dynasties: The Bronze Age of China",
+          "publisher": "The Metropolitan Museum of Art",
+          "url": "https://www.metmuseum.org/essays/shang-and-zhou-dynasties-the-bronze-age-of-china",
+          "free": true,
+          "note": "Curatorial essay on Shang piece-mold casting, foundry organization, and Anyang ritual bronzes."
+        },
+        {
+          "title": "Bronze Age",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/event/Bronze-Age",
+          "free": true,
+          "note": "Chronology of arsenical copper, tin-bronze trade networks, and early metallurgy."
+        }
+      ],
+      "art": "art/breakthroughs/bronze.webp"
+    },
+    {
+      "id": "glass",
+      "age": 1,
+      "ageId": "founding",
+      "order": 3,
+      "starter": false,
+      "title": "Ancient Glass",
+      "era": "c. 2500 BCE – 300 CE",
+      "place": "Mesopotamia · Amarna · Levantine Coast · Rome",
+      "unlock": {
+        "id": "prism_preview",
+        "title": "Clear Glass Panes",
+        "summary": "Preview a city's next milestone skyline inside its panel before reaching it.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "visit_towns",
+        "text": "Visit three town squares"
+      },
+      "hook": "Glass was prized alongside gold and lapis lazuli for fifteen centuries until Levantine artisans invented the hollow iron blowpipe and turned it into everyday tableware.",
+      "nugget": "Roman glassmaking split into two industries: massive coastal tank furnaces in Egypt and the Levant melted raw silica and natron into multi-ton slabs, which ships carried to local glassblowers across the empire.",
+      "story": "Silica sand melts only above 1,700 °C—far hotter than an ancient hearth—so early glassmakers in Mesopotamia around 2500 BCE learned to add an alkali flux from burned desert plants or Egyptian lake salts called natron. That lowered the melt to around 1,100 °C, and lime in coastal shells stabilized the cooled glass against water. By 1500 BCE, royal workshops at Amarna in Egypt trailed threads of cobalt-blue and turquoise glass around clay cores on metal rods, producing vessels traded on par with precious stones.\n\nEverything changed along the Syro-Palestinian coast in the first century BCE with the invention of glassblowing. Gathering a gob of molten glass on a hollow iron tube and inflating it cut shaping time from hours to minutes. Roman workshops scaled the craft into an empire-wide supply chain: primary tank furnaces near Egypt's Wadi Natrun and the Levantine sands fused raw batches weighing several tons at a time, then broke the cooled slabs into chunks shipped across the Mediterranean to secondary city workshops.\n\nCheap flasks and bathhouse windowpanes relied on heavy ecological and human spending. Sustained high-temperature firing stripped coastal timberlands across the eastern Mediterranean, and enslaved furnace stokers endured blistering radiant heat, burns, and lung-damaging silica dust.",
+      "harm": "Primary glass tank furnaces consumed vast coastal forests for fuel, while enslaved and low-status stokers worked amid extreme radiant heat, burns, and fine silica dust.",
+      "question": {
+        "prompt": "What chemical role did Egyptian natron or plant ash play in ancient glassmaking?",
+        "choices": [
+          "It acted as a flux that lowered the melting temperature of silica sand to what ancient furnaces could reach.",
+          "It colored clear glass deep cobalt blue.",
+          "It coated the inside of clay cores so molten glass would not stick.",
+          "It strengthened finished glass panes against shattering."
+        ],
+        "answer": 0,
+        "explanation": "Pure silica melts above 1,700 °C; adding sodium-rich natron or plant ash lowered the melting point into the ~1,100 °C range achievable by ancient kilns."
+      },
+      "sources": [
+        {
+          "title": "Roman Glass",
+          "publisher": "The Metropolitan Museum of Art",
+          "url": "https://www.metmuseum.org/essays/roman-glass",
+          "free": true,
+          "note": "History of Syro-Palestinian glassblowing, Roman primary natron glass, and trade."
+        },
+        {
+          "title": "History of Glassmaking",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/glass/History-of-glassmaking",
+          "free": true,
+          "note": "Coverage of Mesopotamian beads, Egyptian core-forming at Amarna, and Roman tank furnaces."
+        }
+      ],
+      "art": "art/breakthroughs/glass.webp"
+    },
+    {
+      "id": "iron",
+      "age": 1,
+      "ageId": "founding",
+      "order": 4,
+      "starter": false,
+      "title": "Iron & Crucible Steel",
+      "era": "c. 1400 BCE – 600 CE",
+      "place": "Anatolia · Nok (West Africa) · Southern India",
+      "unlock": {
+        "id": "forged_bounty",
+        "title": "Tempered Tools",
+        "summary": "Upkeep errands that have waited a week pay +5 extra gold when proven cleared.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_errands",
+        "text": "Clear two repository upkeep errands"
+      },
+      "hook": "Iron smelting emerged independently in sub-Saharan Africa without a Bronze Age, while South Indian smiths were already sealing iron and plant matter in clay crucibles to make liquid steel.",
+      "nugget": "Wootz crucible steel made in southern India from around 300 BCE traveled across the Indian Ocean as round ingots that Damascus bladesmiths forged into wavy, razor-edged steel.",
+      "story": "Iron ore lies underfoot almost everywhere, unlike scarce tin, yet unlocking it demanded tighter temperature control than bronze. Early bloomery furnaces in Bronze Age Anatolia—used systematically by the Hittites between 1400 and 1200 BCE—never melted iron completely. Instead, charcoal stripped oxygen from ore around 1,200 °C, leaving a spongy mass called a bloom that smiths hammered repeatedly to squeeze out glassy slag.\n\nSub-Saharan Africa wrote its own metallurgical chapter without passing through a Bronze Age first. Radiocarbon dates from furnace sites of the Nok culture in central Nigeria, such as Taruga, show skilled iron smelting underway by the mid-first millennium BCE. Meanwhile, in southern India and Sri Lanka by roughly 300 BCE, artisans mastered true crucible steel known as Wootz. They packed wrought iron, wood chips, and specific leaves into sealed clay crucibles and fired them for days until the iron absorbed roughly 1.5 percent carbon and liquified completely. Cooled slowly into small cakes and exported to Persia and Syria, Wootz ingots became the famed watered blades of Damascus.\n\nCheap iron plows expanded harvests across three continents, yet charcoal hunger stripped woodlands around smelting centers and armed armies with mass-produced spears and swords at far lower cost than bronze.",
+      "harm": "Intensive charcoal burning stripped forests around ancient smelting districts, while abundant iron lowered the cost of arming large infantry armies for conquest.",
+      "question": {
+        "prompt": "How did South Indian Wootz makers produce high-carbon crucible steel?",
+        "choices": [
+          "They sealed iron with carbon-rich wood and plant leaves inside clay crucibles and heated them until the metal melted.",
+          "They hammered meteoric iron cold on basalt anvils without a furnace.",
+          "They mixed molten bronze with ground volcanic rock.",
+          "They cooled red-hot iron blooms directly in seawater trenches."
+        ],
+        "answer": 0,
+        "explanation": "Sealing iron with organic carbon sources inside clay crucibles let the metal absorb controlled carbon and fuse into homogeneous liquid steel."
+      },
+      "sources": [
+        {
+          "title": "The Age of Iron in West Africa",
+          "publisher": "The Metropolitan Museum of Art",
+          "url": "https://www.metmuseum.org/essays/the-age-of-iron-in-west-africa",
+          "free": true,
+          "note": "Archaeological overview of independent West African iron smelting, including Nok furnaces."
+        },
+        {
+          "title": "The Origins of Iron Metallurgy in Africa: New Light on its Antiquity (Hamady Bocoum, ed.)",
+          "publisher": "UNESCO Publishing",
+          "url": "https://unesdoc.unesco.org/ark:/48223/pf0000136270",
+          "free": true,
+          "note": "UNESCO scholarly monograph documenting early African smelting traditions."
+        },
+        {
+          "title": "Wootz Steel",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/wootz-steel",
+          "free": true,
+          "note": "History and metallurgy of South Indian crucible steel and Damascus blades."
+        }
+      ],
+      "art": "art/breakthroughs/iron.webp"
+    },
+    {
+      "id": "concrete",
+      "age": 1,
+      "ageId": "founding",
+      "order": 5,
+      "starter": false,
+      "title": "Pozzolana & Roman Concrete",
+      "era": "c. 200 BCE – 125 CE",
+      "place": "Pozzuoli · Caesarea Maritima · Rome",
+      "unlock": {
+        "id": "harbor_seawall",
+        "title": "Marine Concrete",
+        "summary": "A city with a compelling roadmap stays lit five extra days before fading.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "roadmap_verdict",
+        "text": "Give a verdict on a project roadmap"
+      },
+      "hook": "Modern steel-reinforced seawalls crumble in decades, while Roman harbor piers made with volcanic ash and hot-mixed quicklime still harden in Mediterranean surf after two thousand years.",
+      "nugget": "Those white millimeter flecks long dismissed as sloppy mixing in Roman concrete turned out to be reactive quicklime reserves that dissolve when water enters a crack and seal it shut.",
+      "story": "Ordinary lime mortar dissolves underwater and cures only where air can reach it. By the second century BCE, builders around the Bay of Naples discovered that mixing burnt lime with powdery volcanic ash quarried near Pozzuoli—called pozzolana—created hydraulic mortar that hardened straight inside seawater. Packed around stone rubble, this opus caementicium let Roman engineers pour the harbor breakwaters at Caesarea Maritima, miles of aqueducts, and the 43-meter unreinforced dome of the Pantheon, still standing nearly two millennia later.\n\nFor decades, scientists wondered why tiny white chunks called lime clasts peppered Roman masonry, blaming careless labor. In 2023, researchers led by Linda Seymour and Admir Masic at MIT analyzed samples from Privernum and found the clasts came from deliberate hot mixing: combining dry quicklime directly with pozzolana and water. The exothermic reaction left brittle calcium pockets throughout the wall. When a hairline crack forms and rainwater or seawater seeps in, the clast dissolves and recrystallizes as calcite or reacts with volcanic ash, healing the crack before it widens.\n\nRoman monumental engineering rested on coerced hands. Quarrymen, lime-kiln burners, and port haulers were overwhelmingly enslaved workers and convicts who suffered caustic lime burns, lung disease from kiln smoke, and high mortality in stone pits.",
+      "harm": "Lime kilns and volcanic ash quarries relied heavily on enslaved people and condemned prisoners exposed to caustic quicklime burns, choking kiln smoke, and quarry collapses.",
+      "question": {
+        "prompt": "According to the 2023 MIT study, what did the tiny white lime clasts inside Roman concrete actually do?",
+        "choices": [
+          "They acted as reactive calcium reserves that dissolved in water to seal hairline cracks.",
+          "They trapped air bubbles to keep harbor piers floating.",
+          "They prevented volcanic ash from heating up during mixing.",
+          "They marked which guild supplied each batch of mortar."
+        ],
+        "answer": 0,
+        "explanation": "Hot-mixing with quicklime created reactive lime clasts; when cracks let water in, dissolved calcium recrystallized and healed the fracture."
+      },
+      "sources": [
+        {
+          "title": "Hot mixing: Mechanistic insights into the durability of ancient Roman concrete",
+          "publisher": "Science Advances (Seymour, Masic et al., 2023)",
+          "url": "https://www.science.org/doi/10.1126/sciadv.add1602",
+          "free": true,
+          "note": "Open-access primary study demonstrating hot mixing and self-healing lime clasts."
+        },
+        {
+          "title": "Riddle solved: Why was Roman concrete so durable?",
+          "publisher": "MIT News",
+          "url": "https://news.mit.edu/2023/roman-concrete-durability-lime-casts-0106",
+          "free": true,
+          "note": "Accessible overview of pozzolana chemistry, hot mixing, and modern concrete implications."
+        }
+      ],
+      "art": "art/breakthroughs/concrete.webp"
+    },
+    {
+      "id": "alkali-soap",
+      "age": 1,
+      "ageId": "founding",
+      "order": 6,
+      "starter": false,
+      "title": "Plant-Ash Alkali & Soap",
+      "era": "c. 2800 BCE – 1200 CE",
+      "place": "Mesopotamia · Aleppo · Nablus",
+      "unlock": {
+        "id": "clean_quays",
+        "title": "Scoured Quays",
+        "summary": "Clearing repo detritus or old stashes keeps a city lit for two extra days.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_detritus",
+        "text": "Sweep repo detritus or clear a forgotten stash"
+      },
+      "hook": "The word alkali comes straight from the Arabic al-qali—the burned ashes of desert saltwort that Levantine soapmakers boiled with olive oil to invent hard bar soap.",
+      "nugget": "Long before modern factories, soap boilers in Aleppo and Nablus stacked freshly cut olive-oil blocks into tall vented towers that cured in dry air for up to a year—and inspired Castile and Marseille soaps across Europe.",
+      "story": "Water alone cannot lift grease from wool or skin. Around 2800 BCE in Mesopotamia, scribes recorded recipes for boiling animal fats and vegetable oils with wood ashes—saponification, one of humanity’s oldest deliberate chemical syntheses. Those early pastes scoured raw wool for textile fullers and treated skin sores rather than bathing daily.\n\nHard, transportable bar soap came of age in the Levant during the Islamic Golden Age, centered in Aleppo and Nablus. Rather than soft potassium-rich wood ash, soapmakers leached soda-rich ashes from burned halophyte desert plants called al-qali or qilw—the root of our word alkali. Boiled for days in sunken stone-and-copper vats with abundant local olive oil (and fragrant laurel berry oil in Aleppo), the mixture reacted into firm sodium soap. Workers poured the hot paste across stone floors, scored and stamped each square by hand, and built airy cylindrical towers where bars cured for six to twelve months. Medieval geographers noted Nablusi soap shipping across the Mediterranean, inspiring Castile and Marseille soapmaking guilds.\n\nSoapmaking carried harsh industrial hazards. Caustic lye blinded and burned vat tenders, boiling cauldrons fouled urban water channels, and growing European demand later stripped wild coastal barilla shrubs bare across Spain until synthetic soda ash arrived.",
+      "harm": "Caustic plant-ash lye caused severe burns and blindness among vat tenders, waste lye polluted town waterways, and booming European soap demand overharvested Mediterranean saltwort habitats.",
+      "question": {
+        "prompt": "Where does the chemical word 'alkali' come from?",
+        "choices": [
+          "The Arabic al-qali, referring to the burned ashes of soda-rich saltwort plants.",
+          "The Greek word for olive oil pressed in stone mills.",
+          "A Roman port in Sicily that traded laundry clay.",
+          "The Latin name of the copper cauldrons used by soap guilds."
+        ],
+        "answer": 0,
+        "explanation": "Alkali derives from Arabic al-qali, the calcined ashes of saline-soil plants that supplied sodium carbonate for early hard soap and glass."
+      },
+      "sources": [
+        {
+          "title": "Craftsmanship of Aleppo Ghar Soap",
+          "publisher": "UNESCO Intangible Cultural Heritage",
+          "url": "https://ich.unesco.org/en/RL/craftsmanship-of-aleppo-ghar-soap-02132",
+          "free": true,
+          "note": "Official UNESCO documentation of traditional olive-and-laurel vat cooking, floor cutting, and curing towers."
+        },
+        {
+          "title": "Tradition of Nabulsi Soap Making in Palestine",
+          "publisher": "UNESCO Intangible Cultural Heritage",
+          "url": "https://ich.unesco.org/en/RL/tradition-of-nabulsi-soap-making-in-palestine-02112",
+          "free": true,
+          "note": "Documentation of olive-oil and Jordan Valley plant-ash (qilw) hard bar soap production."
+        },
+        {
+          "title": "Soap and Detergent — History",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/soap",
+          "free": true,
+          "note": "Historical arc from Mesopotamian fat-and-ash scouring pastes to Mediterranean olive-oil bar soaps."
+        }
+      ],
+      "art": "art/breakthroughs/alkali-soap.webp"
+    },
+    {
+      "id": "paper",
+      "age": 2,
+      "ageId": "golden",
+      "order": 1,
+      "starter": true,
+      "title": "Paper",
+      "era": "c. 105 CE – 1300s",
+      "place": "Luoyang · Samarkand · Baghdad · Fabriano",
+      "unlock": {
+        "id": "fresh_decrees",
+        "title": "Buy a fresh set of decrees",
+        "summary": "Pay gold to draw three new council decrees before proclaiming one.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "writing",
+        "text": "Finish a writing task"
+      },
+      "hook": "Paper turned discarded hemp nets and worn linen rags into a writing surface light enough to travel the Silk Road and cheap enough to remake learning.",
+      "nugget": "Before Europe printed a single book, Baghdad hosted more than a hundred paper and book shops, and thirteenth-century mills in Fabriano added water-powered stampers, gelatin sizing, and wire watermarks.",
+      "story": "Before paper, writing meant choosing between fragile Egyptian papyrus, bulky bamboo slips, or parchment scraped from the skins of entire flocks of sheep. Archaeological fragments show rough plant-fiber sheets in China as early as the second century BCE, and in 105 CE the Han court official Cai Lun reported a standardized process in Luoyang. By beating mulberry inner bark, hemp waste, old cloth rags, and worn fishing nets into water, then lifting the matted fibers on a fine woven screen, papermakers produced thin, flexible sheets at a fraction of silk’s cost.\n\nThe craft traveled east to Korea and Japan and west along Central Asian trade routes, accelerating after Chinese artisans reached Samarkand in the eighth century. Where mulberry was scarce, papermakers in Samarkand and Abbasid Baghdad adapted the process to linen and hemp rags; Baghdad’s booksellers’ quarter soon numbered over a hundred shops, fueling translation and scholarship. Moving through Islamic Spain and Sicily into Italy, thirteenth-century mills in Fabriano paired water-powered trip-hammers with animal-gelatin sizing that kept iron-gall ink from bleeding, and wove wire watermarks into their molds around 1282.\n\nPaper’s supply chain had a rough underside. For centuries European mills depended on poor ragpickers sorting soiled linen—often from sickrooms—and retting vats fouled downstream rivers long before nineteenth-century wood-pulp mills began clear-cutting northern forests.",
+      "harm": "Rag-paper mills relied on impoverished ragpickers exposed to infectious soiled cloth and discharged foul retting effluent into streams; later wood-pulp paper drove heavy deforestation and chemical river pollution.",
+      "question": {
+        "prompt": "What did thirteenth-century papermakers in Fabriano add so European iron-gall ink would not bleed into the sheet?",
+        "choices": [
+          "Animal-gelatin sizing, alongside water-powered stampers and wire watermarks.",
+          "Finely ground mulberry bark imported from Luoyang.",
+          "A coating of olive oil and beeswax pressed under stone rollers.",
+          "Egyptian natron dissolved directly in the pulp vat."
+        ],
+        "answer": 0,
+        "explanation": "Fabriano mills replaced mold-prone starch coatings with animal-gelatin sizing, sealing rag paper cleanly against iron-gall ink."
+      },
+      "sources": [
+        {
+          "title": "Papermaking — Historical Development",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/papermaking",
+          "free": true,
+          "note": "Covers Cai Lun (105 CE), transmission through Samarkand and Baghdad, water-powered stampers, and Fabriano gelatin sizing and watermarks."
+        },
+        {
+          "title": "Paper Before Print: The History and Impact of Paper in the Islamic World (Jonathan M. Bloom, 2001)",
+          "publisher": "Yale University Press",
+          "url": "https://yalebooks.yale.edu/book/9780300089554/paper-before-print/",
+          "free": false,
+          "note": "Standard scholarly account of Islamic rag-paper diffusion from Samarkand and Baghdad to Mediterranean Europe."
+        },
+        {
+          "title": "Paper in East Asia and the Silk Road",
+          "publisher": "International Dunhuang Programme / British Library",
+          "url": "https://idp.bl.uk/",
+          "free": true,
+          "note": "Primary archival collections of early Chinese and Central Asian paper manuscripts."
+        }
+      ],
+      "art": "art/breakthroughs/paper.webp"
+    },
+    {
+      "id": "printing",
+      "age": 2,
+      "ageId": "golden",
+      "order": 2,
+      "starter": true,
+      "title": "Printing",
+      "era": "868 – 1455",
+      "place": "Dunhuang · Bianjing · Cheongju · Mainz",
+      "unlock": {
+        "id": "fourth_plan_slot",
+        "title": "Buy a fourth plan slot",
+        "summary": "Pay gold to open a fourth planned slot on today's turn.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "release",
+        "text": "Ship a release"
+      },
+      "hook": "Movable metal type was printing Buddhist teachings in Korea seventy-eight years before Gutenberg cast his Bible in Mainz.",
+      "nugget": "Gutenberg's leap was an industrial system rather than a single gadget: a precision hand mold casting a lead-tin-antimony alloy, oil-based ink that clung to metal, and a converted screw press.",
+      "story": "Carved woodblocks were reproducing entire books in China centuries before Europe knew the press. The Diamond Sutra, pulled from woodblocks on May 11, 868 CE and preserved in the Mogao Caves at Dunhuang, remains the world’s oldest complete dated printed book. Around 1040 in Northern Song China, the artisan Bi Sheng fashioned individual characters from baked clay and set them in iron frames over pine resin and wax. Because written Chinese uses thousands of distinct characters, woodblocks stayed faster for long runs, yet Korean craftsmen took movable type into bronze: in July 1377 at Heungdeok Temple in Cheongju, printers produced the Jikji, the oldest surviving book printed with movable metal type.\n\nAround 1450 in Mainz, goldsmith Johannes Gutenberg assembled a mechanized system suited to Europe’s small alphabet. He paired an adjustable hand mold with a low-melting alloy of lead, tin, and antimony that did not shrink when cast, formulated sticky linseed-oil ink that adhered to metal, and adapted a wooden screw press to deliver crisp, even impressions onto rag paper. Within fifty years, print shops had spread across more than two hundred European cities, multiplying scientific tables, star charts, and vernacular pamphlets.\n\nPrint also brought sharp casualties. Typesetters handled lead alloy all day and suffered tremors, colic, and palsy from lead poisoning; scribes lost livelihoods; and rulers swiftly answered cheap pamphlets with licensing laws, censorship, and book burnings.",
+      "harm": "Compositors and typefounders suffered chronic lead poisoning from handling lead-antimony type; manuscript scribes lost work; and cheap mass print fueled both state censorship and rapid spread of propaganda and persecution.",
+      "question": {
+        "prompt": "What is the oldest surviving book printed with movable metal type?",
+        "choices": [
+          "The Jikji, printed in Korea in 1377—nearly eight decades before Gutenberg's Bible.",
+          "The 42-line Gutenberg Bible, printed in Mainz around 1455.",
+          "The Diamond Sutra, printed at Dunhuang in 868 CE.",
+          "Bi Sheng's Song dynasty almanac, printed in 1045."
+        ],
+        "answer": 0,
+        "explanation": "The Diamond Sutra (868 CE) used woodblocks and Bi Sheng used ceramic type; Korea's Jikji (1377) is the oldest extant book printed with movable metal type."
+      },
+      "sources": [
+        {
+          "title": "Jikji: A Treasure of World Printing (1377)",
+          "publisher": "Bibliothèque nationale de France (BnF)",
+          "url": "https://www.bnf.fr/en/jikji-treasure-world-printing",
+          "free": true,
+          "note": "Official curatorial page from the library preserving the 1377 Cheongju movable metal type edition."
+        },
+        {
+          "title": "Printing Press — History of Printing",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/printing-press",
+          "free": true,
+          "note": "Covers East Asian woodblock printing, Bi Sheng, Korean metal type, and Gutenberg's integrated alloy, ink, and press."
+        },
+        {
+          "title": "The Diamond Sutra (868 CE)",
+          "publisher": "British Library",
+          "url": "https://www.bl.uk/collection-items/the-diamond-sutra",
+          "free": true,
+          "note": "Curatorial overview of the world's earliest complete dated woodblock printed book."
+        }
+      ],
+      "art": "art/breakthroughs/printing.webp"
+    },
+    {
+      "id": "mechanical-clock",
+      "age": 2,
+      "ageId": "golden",
+      "order": 3,
+      "starter": true,
+      "title": "Mechanical Clock",
+      "era": "1088 – 1656",
+      "place": "Kaifeng · Northern Europe · The Hague",
+      "unlock": {
+        "id": "extra_dispatch_build",
+        "title": "Buy one more build in Morning dispatch",
+        "summary": "Pay gold to open one extra build slot in today's Morning dispatch list.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "close_days",
+        "text": "Close three days"
+      },
+      "hook": "Two centuries before Europe built its first church tower clocks, Su Song erected a forty-foot astronomical tower in Kaifeng driven by a water-balance escapement and an endless iron chain.",
+      "nugget": "Christiaan Huygens's 1656 pendulum clock slashed daily error from roughly fifteen minutes to fifteen seconds, turning time from a loose estimate into a measurable scientific instrument.",
+      "story": "Sundials vanished under clouds and water clocks froze in northern winters. The heart of a mechanical clock is the escapement—a catch that stops a falling weight or turning wheel, lets it advance one counted step, and stops it again. In 1088, the Song dynasty polymath Su Song built a forty-foot astronomical clock tower in Kaifeng whose waterwheel held thirty-six scoop buckets. Counterweighted steelyard levers locked the wheel until a bucket filled to an exact weight, then tipped it forward a single notch, turning a rooftop bronze armillary sphere via the oldest recorded endless chain drive while wooden figures beat gongs to mark the hours.\n\nBy the late thirteenth century, European towns were hoisting all-mechanical iron clocks driven by hanging stone weights regulated by a verge-and-foliot escapement—a rocking rod catching a saw-toothed crown wheel. Early tower clocks had no faces at all; they simply rang bells across the market square and drifted by fifteen minutes a day. In 1656, Dutch mathematician Christiaan Huygens applied Galileo’s insight on pendulum swing to design the pendulum clock, built by Salomon Coster in The Hague, cutting daily error sixtyfold to roughly fifteen seconds.\n\nEqual, clock-struck hours reshaped daily life. Textile merchants in Flanders and Italy installed work bells to regulate weavers’ shifts by fixed clock time instead of daylight, laying the groundwork for rigid industrial shift discipline.",
+      "harm": "Public work bells owned by urban merchant guilds replaced seasonal, task-paced daylight rhythms with strict, uniform clock-measured workdays and wage deductions for lateness.",
+      "question": {
+        "prompt": "What mechanical device inside both Su Song's tower and medieval European clocks turned steady force into regular, counted ticks?",
+        "choices": [
+          "An escapement that repeatedly arrested and released the driving wheel one step at a time.",
+          "A coiled brass mainspring wound once every lunar month.",
+          "A mercury thermometer tube linked to a gear train.",
+          "A magnetized iron needle floating over a bronze dial."
+        ],
+        "answer": 0,
+        "explanation": "An escapement converts continuous driving force (water-filled buckets or falling weights) into discrete, uniform steps."
+      },
+      "sources": [
+        {
+          "title": "Clock — History of Mechanical Timekeeping",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/clock",
+          "free": true,
+          "note": "Covers Su Song's water-balance escapement, medieval verge-and-foliot tower clocks, and Huygens's 1656 pendulum clock."
+        },
+        {
+          "title": "Christiaan Huygens and the Pendulum Clock",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Christiaan-Huygens",
+          "free": true,
+          "note": "Details Huygens's 1656 pendulum invention with Salomon Coster and his 1673 Horologium Oscillatorium."
+        },
+        {
+          "title": "Revolution in Time: Clocks and the Making of the Modern World (David S. Landes, 2000)",
+          "publisher": "Harvard University Press",
+          "url": "https://www.hup.harvard.edu/books/9780674002821",
+          "free": false,
+          "note": "Classic economic history of Su Song, European merchant work bells, and time discipline."
+        }
+      ],
+      "art": "art/breakthroughs/mechanical-clock.webp"
+    },
+    {
+      "id": "distillation",
+      "age": 2,
+      "ageId": "golden",
+      "order": 4,
+      "starter": true,
+      "title": "Distillation",
+      "era": "c. 800 – 1300",
+      "place": "Alexandria · Kufa · Baghdad · Rayy · Bologna",
+      "unlock": {
+        "id": "swap_batch",
+        "title": "Swap one batch you're offered",
+        "summary": "Trade one batch on the review desk for another waiting batch (cannot skip the riskiest batch two days in a row).",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "find_problem",
+        "text": "Correctly find a problem in a batch"
+      },
+      "hook": "The words alembic and alcohol still carry Arabic footprints from Baghdad and Rayy, where glass stills separated rosewater, lamp fuel, and mineral acids centuries before European spirits.",
+      "nugget": "Using glass alembics in ninth- and tenth-century Baghdad and Rayy, al-Kindi wrote over a hundred distilled perfume recipes and al-Razi distilled crude petroleum into clear lamp naphtha and isolated mineral acids.",
+      "story": "Boiling a mixture and catching its cooled vapor lets chemists pull substances apart by boiling point alone. Clay extraction pots existed in ancient Mesopotamia, and in Roman Alexandria Maria the Jewess and Zosimos described multi-spouted stills. It was during the Islamic Golden Age, however, that distillation became a disciplined workshop and laboratory technology.\n\nWorks linked to Jabir ibn Hayyan in eighth-century Kufa and Baghdad refined the blown-glass alembic—al-inbiq—whose domed cap condensed rising vapor and funneled it cleanly down a long beak into a cooled flask. In ninth-century Baghdad, Abu Yusuf Ya'qub ibn Ishaq al-Kindi compiled more than a hundred recipes for distilled floral oils and aromatic waters. A generation later in Rayy and Baghdad, physician-chemist Abu Bakr al-Razi cataloged glass, copper, and clay stills, distilled crude oil into white naphtha for lamps, and dry-distilled vitriol salts to make corrosive mineral acids. Translated into Latin in the twelfth century and paired with water-cooled coiled condensers described in Bologna by Taddeo Alderotti, the still opened the door to pharmaceutical tinctures, chemical solvents, and later petroleum refining.\n\nConcentrated distilled liquor carried a darker trajectory: high-proof rum distilled from Caribbean sugar molasses became a key trade good in the transatlantic slave trade and devastated Indigenous communities across colonized lands.",
+      "harm": "Distilling high-proof rum from Caribbean molasses became entangled with enslaved sugar plantations and the transatlantic slave trade, while concentrated spirits caused severe harm in colonized Indigenous communities.",
+      "question": {
+        "prompt": "What physical property allows a still and alembic to separate two liquids mixed in the same flask?",
+        "choices": [
+          "Their different boiling points, so the more volatile liquid vaporizes and condenses first.",
+          "Their different colors when illuminated through clear glass.",
+          "Their different magnetic pull against a copper coil.",
+          "Their tendency to freeze into separate layers in warm brine."
+        ],
+        "answer": 0,
+        "explanation": "Distillation heats a mixture so the component with the lower boiling point vaporizes first, rises into the alembic dome, and condenses into a separate receiver."
+      },
+      "sources": [
+        {
+          "title": "Distillation — History and Principles",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/distillation",
+          "free": true,
+          "note": "Explains the physics of boiling-point separation and historical apparatus from Alexandria and the Islamic world to Europe."
+        },
+        {
+          "title": "Al-Razi (Rhazes)",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/al-Razi",
+          "free": true,
+          "note": "Details al-Razi's empirical chemical apparatus, distillation of petroleum, and mineral acid preparation."
+        },
+        {
+          "title": "Jabir ibn Hayyan",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Jabir-ibn-Hayyan",
+          "free": true,
+          "note": "Overview of the Jabirian corpus, the alembic, and systematic laboratory operations."
+        }
+      ],
+      "art": "art/breakthroughs/distillation.webp"
+    },
+    {
+      "id": "glass-lenses",
+      "age": 2,
+      "ageId": "golden",
+      "order": 5,
+      "starter": true,
+      "title": "Glass Lenses",
+      "era": "c. 1021 – 1670s",
+      "place": "Cairo · Murano (Venice) · Pisa · Delft",
+      "unlock": {
+        "id": "preview_tomorrow_decrees",
+        "title": "See tomorrow's decrees tonight",
+        "summary": "Preview tomorrow morning's council decrees when closing the day.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "scout_or_research",
+        "text": "Finish a scout or research task"
+      },
+      "hook": "Working under house arrest in Cairo, Ibn al-Haytham proved light enters the eye rather than shooting out of it—and Venetian glassmakers on Murano turned that insight into clear crystal lenses.",
+      "nugget": "Spectacles added roughly fifteen years of working eyesight to medieval scholars, weavers, and instrument makers—and stacked two lenses in a tube to reveal both Jupiter's moons and bacteria in a drop of pond water.",
+      "story": "For a thousand years, Greek thinkers argued over whether eyes saw by projecting invisible rays outward. Between 1011 and 1021 in Cairo, Ibn al-Haytham settled the question in his seven-volume Book of Optics. Using darkened pinhole chambers, candles, and curved glass segments, he showed that light travels in straight lines from objects into the eye and bends predictably through glass.\n\nWhen Latin translations reached Italy, artisans turned hemisphere reading stones into wearable eyeglasses around 1285 in northern Italy, extending the working years of aging scribes, tailors, and jewelers. Better lenses demanded clearer glass. On the Venetian island of Murano around 1450, master glassmaker Angelo Barovier purified plant-ash alkali and added manganese dioxide to neutralize green iron tints, creating colorless cristallo. Once Dutch spectacle makers paired lenses in a tube around 1608, Galileo revealed mountains on the Moon and moons circling Jupiter, while in the 1670s Delft draper Antonie van Leeuwenhoek ground tiny single glass beads so clear he became the first person to see living bacteria.\n\nOptical mastery came with strict captivity and toxic work. Venice moved all furnaces to Murano in 1291 and threatened master glassmakers with arrest—or assassination—if they carried their recipes abroad, while grinders and furnace workers inhaled fine silica dust and lead and arsenic fumes.",
+      "harm": "The Venetian Republic confined Murano glassmakers to the island under severe penalties for emigrating with trade secrets, while glasshouse workers and lens grinders suffered silicosis and lead and arsenic poisoning.",
+      "question": {
+        "prompt": "What long-standing mistake about human vision did Ibn al-Haytham overturn in his Book of Optics?",
+        "choices": [
+          "The belief that human eyes see by shooting rays of light outward onto objects.",
+          "The belief that glass bends red light more strongly than violet light.",
+          "The belief that magnifying stones only work in sunlight.",
+          "The belief that nearsightedness could be cured by drinking mineral water."
+        ],
+        "answer": 0,
+        "explanation": "Using camera obscura experiments, Ibn al-Haytham proved intromission: light reflects off objects and enters the eye, rather than being emitted by the eye."
+      },
+      "sources": [
+        {
+          "title": "Ibn al-Haytham",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Ibn-al-Haytham",
+          "free": true,
+          "note": "Covers Kitab al-Manazir (Book of Optics, 1011–1021), intromission theory, camera obscura, and Latin transmission."
+        },
+        {
+          "title": "Venetian Glass — Cristallo and Murano",
+          "publisher": "The Metropolitan Museum of Art",
+          "url": "https://www.metmuseum.org/essays/venetian-glass",
+          "free": true,
+          "note": "Curatorial history of Murano relocation (1291), Angelo Barovier's cristallo (c. 1450), and Venetian secrecy laws."
+        },
+        {
+          "title": "Antonie van Leeuwenhoek",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Antonie-van-Leeuwenhoek",
+          "free": true,
+          "note": "History of single-lens bead microscopes and the first observations of microorganisms."
+        }
+      ],
+      "art": "art/breakthroughs/glass-lenses.webp"
+    },
+    {
+      "id": "blast-furnace",
+      "age": 2,
+      "ageId": "golden",
+      "order": 6,
+      "starter": true,
+      "title": "Blast Furnace",
+      "era": "c. 200 BCE – 1709",
+      "place": "Han China · Lapphyttan (Sweden) · Coalbrookdale",
+      "unlock": {
+        "id": "two_wonders_region",
+        "title": "Raise two wonders in one region",
+        "summary": "Break ground on a second wonder in a region while another is still rising.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "repair_errand",
+        "text": "Clear a repair errand"
+      },
+      "hook": "Han Chinese ironmasters were tapping rivers of molten cast iron more than a thousand years before Europe built its first blast furnace in Sweden.",
+      "nugget": "In 1709 at Coalbrookdale, Abraham Darby swapped charcoal for baked coal (coke), breaking the forest bottleneck and making iron cheap enough to cast bridges and steam cylinders.",
+      "story": "Early iron bloomeries never reached iron’s melting point; smiths had to hammer out solid lumps one batch at a time. By the Han dynasty in China, ironmasters built tall clay-and-brick shaft furnaces fed by water-powered double-acting piston bellows that pushed air continuously on both forward and back strokes. Higher heat and longer contact with burning charcoal let the iron absorb 2 to 4 percent carbon, dropping its melting point so liquid cast iron poured straight from the base into molds for plowshares, cauldrons, and salt-evaporating pans.\n\nTrue blast furnaces reached Europe much later. Archaeology places one of the earliest at Lapphyttan in Sweden in the twelfth century, and the design spread through the Walloon ironworks to Britain. Yet European furnaces faced a ceiling: smelting a single ton of pig iron burned acres of coppiced timber into charcoal. In 1709 at Coalbrookdale in Shropshire, Quaker ironmaster Abraham Darby I succeeded where others failed by fueling his furnace with low-sulfur coke, coal baked in ovens to drive off impurities. Coke was strong enough to support taller furnace columns without crushing, launching cheap structural iron for steam engines and the 1779 Iron Bridge.\n\nThe shift to coke bound metallurgy to deep coal mining, bringing fatal pit explosions, child haulers in narrow seams, smoke-choked valleys, and abundant cheap cast-iron cannon.",
+      "harm": "Charcoal furnaces stripped woodlands before coke-fired iron tied industry to dangerous deep coal mines employing children, filled iron valleys with coal smoke, and made heavy cast-iron artillery cheap.",
+      "question": {
+        "prompt": "Why did Abraham Darby's 1709 switch from charcoal to coke let blast furnaces grow much larger?",
+        "choices": [
+          "Coke did not depend on shrinking forests and was structurally strong enough to support taller, heavier loads of ore without crushing.",
+          "Coke burned cooler than charcoal so brick walls lasted longer.",
+          "Coke contained natural copper that prevented iron from rusting.",
+          "Coke eliminated the need for air bellows altogether."
+        ],
+        "answer": 0,
+        "explanation": "Baking coal into coke drove off sulfur while producing a porous, rigid carbon fuel that could carry tall furnace burdens without collapsing and freed ironworks from timber limits."
+      },
+      "sources": [
+        {
+          "title": "Blast Furnace",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/blast-furnace",
+          "free": true,
+          "note": "Explains blast-furnace chemistry, Chinese cast-iron origins, European adoption, and coke smelting."
+        },
+        {
+          "title": "Abraham Darby",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Abraham-Darby",
+          "free": true,
+          "note": "Account of Darby's 1709 coke-fired blast furnace at Coalbrookdale and its industrial consequences."
+        },
+        {
+          "title": "Ironbridge Gorge (Coalbrookdale)",
+          "publisher": "UNESCO World Heritage Centre",
+          "url": "https://whc.unesco.org/en/list/371/",
+          "free": true,
+          "note": "Historical record of Darby's 1709 Old Furnace and the industrial landscape of Coalbrookdale."
+        }
+      ],
+      "art": "art/breakthroughs/blast-furnace.webp"
+    },
+    {
+      "id": "argand-lamp",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 1,
+      "starter": false,
+      "title": "The Argand Lamp",
+      "era": "1780 – 1784",
+      "place": "Geneva · Paris · Birmingham · London",
+      "unlock": {
+        "id": "shared_light",
+        "title": "Share light between linked cities",
+        "summary": "Each lit city can pause fading in one linked city (or map neighbor) without lifting mist or paying unearned tribute.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "radiant_day",
+        "text": "Finish a day with every waking city lit"
+      },
+      "hook": "A hollow circular wick inside a glass chimney fed air to both sides of the flame, turning a smoky oil lamp into ten candles' worth of clean light.",
+      "nugget": "Argand lamps made lighthouses visible miles farther out at sea and let people read easily after sunset—while triggering a surge in deep-ocean whale hunting to supply clean-burning sperm oil.",
+      "story": "For millennia, an oil lamp’s solid wick starved the core of its own flame of oxygen, throwing off yellow soot and barely outshining a single tallow candle. Between 1780 and 1784, Geneva physicist and distiller Aimé Argand solved the problem by thinking like a combustion engineer. He rolled the wick into a hollow tube mounted between two brass cylinders so air rushed up through the center of the flame as well as around its outside, then slipped a clear glass chimney over the burner to pull a brisk, steady updraft. Because thick oils would not climb far by capillary action alone, Argand hung the oil reservoir beside the burner for gravity feed.\n\nThe result burned smokeless and six to ten times brighter than an ordinary candle. Partnering with Matthew Boulton and James Watt in Birmingham, Argand patented the lamp in Britain in 1784. Fitted with parabolic reflectors, Argand burners transformed coastal lighthouses, illuminated theater stages, and let artisans and readers like Thomas Jefferson work comfortably after dusk.\n\nBrighter nights brought steep costs. Parisian pharmacist Antoine-Arnoult Quinquet copied the design in France and saw his own name attached to it, leaving Argand financially ruined; factories used brighter lamps to stretch night shifts longer; and appetite for clear-burning lamp fuel drove brutal nineteenth-century whaling booms.",
+      "harm": "Patent piracy by Quinquet ruined Argand financially; brighter lighting let mills extend grueling night shifts; and heavy demand for clean lamp oil accelerated industrial whale hunting.",
+      "question": {
+        "prompt": "Why did Aimé Argand's lamp burn far brighter and cleaner than earlier oil lamps?",
+        "choices": [
+          "A hollow cylindrical wick and glass chimney fed oxygen to both the inside and outside of the flame.",
+          "It burned pressurized hydrogen gas stored in a brass tank.",
+          "It coated cotton wicks in white phosphorus so they glowed without oil.",
+          "It used a spinning bellows connected to a clockwork spring."
+        ],
+        "answer": 0,
+        "explanation": "Double airflow across a hollow circular wick, accelerated by the draft of a glass chimney, achieved far more complete, soot-free combustion."
+      },
+      "sources": [
+        {
+          "title": "Argand Lamp",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/Argand-lamp",
+          "free": true,
+          "note": "Explains Argand's 1780–1784 hollow wick, glass chimney, gravity reservoir, and lighthouse adoption."
+        },
+        {
+          "title": "Ami Argand — Scientist of the Day",
+          "publisher": "Linda Hall Library of Science, Engineering & Technology",
+          "url": "https://www.lindahall.org/about/news/scientist-of-the-day/ami-argand/",
+          "free": true,
+          "note": "Biographical and technical profile covering Boulton & Watt, Quinquet, Thomas Jefferson, and whale-oil demand."
+        }
+      ],
+      "art": "art/breakthroughs/argand-lamp.webp"
+    },
+    {
+      "id": "oxygen",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 2,
+      "starter": false,
+      "title": "Oxygen & Combustion",
+      "era": "1771 – 1789",
+      "place": "Uppsala · Bowood (Wiltshire) · Paris",
+      "unlock": {
+        "id": "weigh_evidence",
+        "title": "Quantitative Check",
+        "summary": "Pin one extra high-risk file cue at the top of the review desk before giving a verdict.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "verdicts_held",
+        "text": "Have three verdicts hold up"
+      },
+      "hook": "Three chemists in three countries shared one discovery: Scheele made oxygen first, Priestley published it first, and Antoine and Marie-Anne Lavoisier proved what burning actually is.",
+      "nugget": "By weighing sealed flasks before and after heating metals, the Lavoisiers proved burning does not release a mystical fluid—it combines matter with a gas from the air while total mass stays constant.",
+      "story": "Through most of the eighteenth century, chemists explained fire with phlogiston, an invisible substance thought to flee burning wood and rusting metal. One stubborn measurement refused to fit: roasted metals grew heavier instead of lighter. Around 1771 in Uppsala, Swedish apothecary Carl Wilhelm Scheele heated saltpeter and mercuric oxide and bottled a gas he called fire air, though publisher delays held back his book until 1777. In August 1774 at Bowood House in England, Joseph Priestley focused sunlight through a burning lens onto mercuric oxide and collected the same gas, watching candles blaze fiercely and a mouse stay lively inside it. Still loyal to phlogiston, Priestley called it dephlogisticated air and described his results over dinner in Paris to Antoine Lavoisier.\n\nLavoisier and his collaborator and wife, Marie-Anne Paulze Lavoisier, brought precision balances to the puzzle. Marie-Anne translated English rivals’ papers, ran laboratory logs, and engraved the meticulous apparatus plates for their 1789 Elementary Treatise of Chemistry. Weighing sealed vessels before and after heating, they proved combustion and animal respiration both consume an element from air, which Lavoisier named oxygen, and that mass is strictly conserved.\n\nTheir science sat inside deep social contradictions. Lavoisier funded his state-of-the-art laboratory through a lucrative seat in France’s hated private tax-collection monopoly, the Ferme Générale, a role that led him to the guillotine during the Terror in 1794, while Marie-Anne’s scientific partnership went largely uncredited on the title pages for centuries.",
+      "harm": "Antoine Lavoisier's laboratory wealth came from France's predatory private tax-farming system (leading to his execution in 1794), and Marie-Anne Lavoisier's experimental and editorial partnership was omitted from formal authorship.",
+      "question": {
+        "prompt": "Which experimental observation directly undermined the old phlogiston theory of burning?",
+        "choices": [
+          "Metals gained weight when roasted in air rather than losing weight.",
+          "Candles went out immediately when placed inside a glass jar.",
+          "Water boiled at a higher temperature on mountaintops.",
+          "Mercuric oxide turned blue whenever exposed to sunlight."
+        ],
+        "answer": 0,
+        "explanation": "If burning released phlogiston, roasted metals should have grown lighter; weighing sealed vessels proved they gained mass by combining with oxygen from the air."
+      },
+      "sources": [
+        {
+          "title": "Antoine-Laurent Lavoisier",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/antoine-laurent-lavoisier/",
+          "free": true,
+          "note": "Covers Lavoisier's quantitative revolution, oxygen, Marie-Anne Paulze Lavoisier, and the Ferme Générale."
+        },
+        {
+          "title": "Joseph Priestley and the Discovery of Oxygen",
+          "publisher": "American Chemical Society National Historic Chemical Landmarks",
+          "url": "https://www.acs.org/education/whatischemistry/landmarks/josephpriestleyoxygen.html",
+          "free": true,
+          "note": "Documents Priestley's August 1774 experiment, Scheele's priority, and the Paris meeting with Lavoisier."
+        },
+        {
+          "title": "Oxygen — Discovery",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/oxygen",
+          "free": true,
+          "note": "Concise synthesis of Scheele, Priestley, and Lavoisier's roles in overturning phlogiston."
+        }
+      ],
+      "art": "art/breakthroughs/oxygen.webp"
+    },
+    {
+      "id": "soda-from-salt",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 3,
+      "starter": false,
+      "title": "Soda from Salt",
+      "era": "1791 – 1863",
+      "place": "Saint-Denis · Liverpool · Widnes",
+      "unlock": {
+        "id": "scrubber_tower",
+        "title": "Alkali Inspectorate",
+        "summary": "Compare the hidden catch forecast on all offered decrees side by side before proclaiming.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_ci",
+        "text": "Repair broken CI or a package check alert"
+      },
+      "hook": "Nicolas Leblanc turned common salt into the soda ash that powered glass, soap, and textiles—and its choking acid clouds forced Britain to pass the first modern environmental law.",
+      "nugget": "To curb hydrochloric acid clouds pouring out of Leblanc soda factories around Liverpool, Britain's Alkali Act of 1863 mandated 95% gas scrubbing and created the world's first national pollution inspectorate.",
+      "story": "Eighteenth-century glassmakers, bleachers, and soap boilers all depended on soda ash—sodium carbonate—harvested by burning scarce Spanish coastal plants or North American forests. When wartime blockades cut off imports, the French Academy of Sciences offered a prize for making soda directly from sea salt. In 1791, physician Nicolas Leblanc patented a two-step route and built a works at Saint-Denis: heat common salt with sulfuric acid to form salt cake (sodium sulfate), then roast that cake with crushed limestone and coal to yield black ash, from which pure soda leached out in water.\n\nRevolutionary turmoil ruined Leblanc: the state seized his patent, his patron was guillotined, and Leblanc died impoverished by suicide in 1806. Across the Channel, however, after Britain repealed its salt tax, Irish-born industrialist James Muspratt scaled the Leblanc process in Liverpool in 1823, turning Lancashire into the cradle of heavy inorganic chemical manufacturing.\n\nThe ecological toll was devastating. Step one vented billowing clouds of hydrochloric acid gas straight up factory chimneys, scorching orchards, killing livestock, and searing lungs across Widnes and St Helens, while heaps of sulfurous solid waste oozed yellow runoff. Outrage finally pushed Parliament to pass the Alkali Act of 1863, ordering works to trap 95 percent of their acid gas in packed water-absorption towers like William Gossage’s and establishing the world’s first national environmental inspectorate.",
+      "harm": "Leblanc died destitute after losing his patent, while British alkali works blanketing Lancashire in hydrochloric acid gas and sulfurous solid waste ruined farms and workers' lungs before prompting the 1863 Alkali Act.",
+      "question": {
+        "prompt": "What landmark 1863 law was forced into existence by hydrochloric acid clouds from Leblanc soda factories?",
+        "choices": [
+          "Britain's Alkali Act of 1863, which required factories to capture 95% of their acid gas.",
+          "The Salt Monopoly Repeal Act, which banned importing sea salt.",
+          "The Factory Lighting Act, which outlawed coal-fired furnaces after dark.",
+          "The Royal Patent Charter, which returned Leblanc's factory to his heirs."
+        ],
+        "answer": 0,
+        "explanation": "Severe acid-gas blight around Liverpool, Widnes, and St Helens led Parliament to pass the 1863 Alkali Act and appoint the first national industrial pollution inspectors."
+      },
+      "sources": [
+        {
+          "title": "Leblanc Process",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/Leblanc-process",
+          "free": true,
+          "note": "Explains the two-stage salt-cake and black-ash reactions, Leblanc's 1791 patent, and Muspratt's British expansion."
+        },
+        {
+          "title": "Alkali Act of 1863",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/topic/Alkali-Act",
+          "free": true,
+          "note": "Documents the 95% HCl condensation mandate, Gossage towers, and the birth of the Alkali Inspectorate."
+        }
+      ],
+      "art": "art/breakthroughs/soda-from-salt.webp"
+    },
+    {
+      "id": "steam-condenser",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 4,
+      "starter": false,
+      "title": "The Separate Condenser",
+      "era": "1765 – 1776",
+      "place": "Glasgow · Birmingham · Bersham",
+      "unlock": {
+        "id": "carry_steam",
+        "title": "Separate Condenser",
+        "summary": "Keep half an unfinished wonder's progress warm if you shift builders to a newly opened site.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "full_plan",
+        "text": "Finish a full three-task turn plan"
+      },
+      "hook": "James Watt's separate condenser cut steam-engine coal use by three-quarters—yet it sat stalled for years until cannon-maker John Wilkinson built a boring mill accurate enough to seal the cylinder.",
+      "nugget": "Thermodynamic insight alone could not build the Watt steam engine; precision metalworking from John Wilkinson's 1775 horizontal boring bar finally machined cylinders round to the thickness of a worn shilling.",
+      "story": "Thomas Newcomen’s 1712 atmospheric engine already pumped water out of flooded coal pits, but it wasted vast heat. Every single stroke filled its iron cylinder with live steam and then sprayed cold water straight inside to collapse the steam into a vacuum—cooling the metal walls that the next stroke had to reheat from scratch. While repairing a miniature Newcomen model at the University of Glasgow, instrument maker James Watt measured that three-quarters of the steam vanished just warming the cylinder.\n\nOn a walk across Glasgow Green in May 1765, Watt hit on the separate condenser: keep the main cylinder permanently steam-jacketed and hot, and vent spent steam into a second, continuously cooled vessel. Even with Matthew Boulton’s backing at Birmingham’s Soho Manufactory in 1775, full-scale prototypes leaked steam past lopsided cast cylinders. Ironmaster John Wilkinson broke the impasse in 1775 with a rigid horizontal boring mill originally engineered to drill accurate cast-iron cannon barrels. Paired with rotary gearing, Boulton & Watt engines freed mills from fast-flowing rivers and let factories rise inside coal-fed cities.\n\nPortable coal power reshaped work and air alike. Urban smokestacks blackened industrial skies, early high-pressure boilers ruptured with fatal blasts, and steam-driven mills locked men, women, and children to relentless machine speeds.",
+      "harm": "Steam-powered factories accelerated urban coal pollution, exposed engine tenders to fatal boiler explosions, and concentrated harsh, child-employing factory regimes inside coal towns.",
+      "question": {
+        "prompt": "Why did Thomas Newcomen's earlier steam engine burn roughly four times as much coal as Watt's design?",
+        "choices": [
+          "It sprayed cold water into the main power cylinder on every stroke, wasting steam reheating the metal walls.",
+          "Its wooden boiler lost heat through unsealed iron rivets.",
+          "It burned raw peat instead of baked coke.",
+          "It lacked a valve to admit fresh air beneath the piston."
+        ],
+        "answer": 0,
+        "explanation": "Separating the cold condensing chamber let Watt keep the main working cylinder continuously hot, saving roughly 75% of the fuel."
+      },
+      "sources": [
+        {
+          "title": "James Watt",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/James-Watt",
+          "free": true,
+          "note": "Details the 1765 separate condenser, partnership with Matthew Boulton, and fuel savings over Newcomen's engine."
+        },
+        {
+          "title": "John Wilkinson",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/John-Wilkinson",
+          "free": true,
+          "note": "Explains how Wilkinson's 1775 cannon-boring machine gave Watt precision iron cylinders."
+        },
+        {
+          "title": "James Watt and the Separate Condenser",
+          "publisher": "Science Museum Group (UK)",
+          "url": "https://blog.sciencemuseum.org.uk/james-watt-and-the-separate-condenser/",
+          "free": true,
+          "note": "Curatorial story of Watt's workshop, Old Bess, and steam industrialization."
+        }
+      ],
+      "art": "art/breakthroughs/steam-condenser.webp"
+    },
+    {
+      "id": "chlorine-bleaching",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 5,
+      "starter": false,
+      "title": "Chlorine Bleaching",
+      "era": "1774 – 1799",
+      "place": "Uppsala · Paris · Glasgow (St Rollox)",
+      "unlock": {
+        "id": "rapid_triage",
+        "title": "Bleachhouse Speed",
+        "summary": "Combine stale branch errands across two quiet cities into one agent brief.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_branches",
+        "text": "Finish or delete five old branches"
+      },
+      "hook": "Charles Tennant's solid bleaching powder shrank textile whitening from six months on grassy bleachfields to a single afternoon, turning St Rollox in Glasgow into the world's largest chemical works.",
+      "nugget": "Before chemical bleaching, Britain's mechanized cotton looms were bottlenecked by a shortage of sunny meadowland; passing chlorine gas over dry slaked lime solved the transport hazard and broke the bottleneck overnight.",
+      "story": "Power looms could spin and weave mountains of gray cotton cloth, yet whitening it still took up to six months of boiling in plant-ash lye, steeping in sour buttermilk, and laying yards of fabric across sunny pastures called bleachfields. Land simply ran out. In 1774, Carl Wilhelm Scheele noticed that a choking yellow-green gas made from hydrochloric acid and manganese dioxide stripped color from leaves and flowers. A decade later in Paris, Claude-Louis Berthollet harnessed that gas to whiten linen in hours, absorbing it in potash to make liquid Javel water, though the solution was weak, costly, and ruined workers’ lungs whenever fumes escaped.\n\nScottish weaver-turned-chemist Charles Tennant cracked the shipping problem in 1799. By passing chlorine gas over cheap, dry slaked lime in sealed lead-lined chambers, he produced solid calcium hypochlorite, or bleaching powder, that packed cleanly into oak casks. His St Rollox works in Glasgow grew into the largest chemical plant in the world, complete with a towering 133-meter chimney built to push acid smoke above the rooftops.\n\nSpeed came at a brutal human cost. Inside bleachhouses, laborers breathing chlorine gas suffered chronic bronchitis and rotted teeth, spent lime fouled Scottish rivers, and Britain’s surging cotton output fed an insatiable demand for raw fiber picked by enslaved people across the American South.",
+      "harm": "Bleach-works laborers suffered severe lung and dental damage from escaping chlorine gas, waste streams polluted rivers, and faster cotton finishing directly fueled demand for slave-grown cotton.",
+      "question": {
+        "prompt": "What industrial problem did Charles Tennant solve in 1799 by passing chlorine gas over dry slaked lime?",
+        "choices": [
+          "He turned hazardous, hard-to-ship chlorine liquor into stable, transportable solid bleaching powder.",
+          "He discovered how to weave cotton threads that were naturally white.",
+          "He replaced coal with hydroelectricity at Glasgow textile mills.",
+          "He eliminated the need for hydrochloric acid in Leblanc soda works."
+        ],
+        "answer": 0,
+        "explanation": "Liquid chlorine bleaches were corrosive, unstable, and expensive to ship; calcium hypochlorite powder packed safely into casks and scaled across the textile industry."
+      },
+      "sources": [
+        {
+          "title": "Charles Tennant",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Charles-Tennant",
+          "free": true,
+          "note": "Documents Tennant's 1799 bleaching powder patent and the rise of St Rollox Chemical Works in Glasgow."
+        },
+        {
+          "title": "Claude-Louis Berthollet",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Claude-Louis-Berthollet",
+          "free": true,
+          "note": "Covers Berthollet's 1785 application of Scheele's chlorine to textile bleaching and Eau de Javel."
+        }
+      ],
+      "art": "art/breakthroughs/chlorine-bleaching.webp"
+    },
+    {
+      "id": "voltaic-pile",
+      "age": 3,
+      "ageId": "lanterns",
+      "order": 6,
+      "starter": false,
+      "title": "The Voltaic Pile & Electrochemistry",
+      "era": "1800 – 1808",
+      "place": "Como · London (Royal Institution)",
+      "unlock": {
+        "id": "steady_current",
+        "title": "Steady Current",
+        "summary": "Earn a small extra progress charge on consecutive mornings with a held-up verdict.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "steady_city",
+        "text": "Work in the same city on three separate days"
+      },
+      "hook": "Stacking alternating discs of zinc, copper, and brine-soaked cardboard gave science its first continuous electric current—and within eight years Humphry Davy used it to rip six new elements out of stubborn salts.",
+      "nugget": "Before 1800, electricity was a fleeting spark from a Leyden jar; within weeks of Alessandro Volta's letter to London, chemists split water into hydrogen and oxygen and launched industrial electrochemistry.",
+      "story": "Throughout the eighteenth century, electrical machines produced only brief cracks of static lightning—spectacular in parlors, useless for sustained work. Disagreeing with Luigi Galvani’s claim that twitching frog legs proved animal electricity, Italian physicist Alessandro Volta stacked alternating discs of zinc and copper separated by cloth or cardboard soaked in saltwater. In March 1800, he wrote to the Royal Society in London announcing a column that delivered a steady, continuous current: the world’s first battery.\n\nChemists seized on the voltaic pile immediately. Within six weeks, William Nicholson and Anthony Carlisle used one in London to split water into hydrogen and oxygen gas. At the Royal Institution, Humphry Davy wired together colossal trough batteries of hundreds of plates and turned electricity directly onto molten potash and soda. In October 1807, silvery globules of potassium burst into lilac flame at his negative electrode, followed days later by sodium; by 1808 he had isolated calcium, magnesium, barium, and strontium—proving that chemical bonds themselves are electrical.\n\nEarly electrochemistry ran on corrosive sulfuric-acid troughs and toxic mercury contacts that injured experimenters, including Davy himself in severe laboratory blasts, while laying the blueprint for the energy-hungry electrolytic smelters of the coming century.",
+      "harm": "Early acid-trough batteries and mercury electrodes exposed experimenters and assistants to corrosive fumes, heavy-metal toxicity, and explosive gas mixtures while founding high-energy electrolytic extraction.",
+      "question": {
+        "prompt": "How did Alessandro Volta's 1800 pile fundamentally differ from earlier electrostatic machines and Leyden jars?",
+        "choices": [
+          "It produced a steady, continuous electric current rather than a brief single discharge.",
+          "It generated electricity by spinning magnets inside copper wire coils.",
+          "It stored sunlight inside glass spheres filled with salt water.",
+          "It ran without any metal parts or wet electrolyte."
+        ],
+        "answer": 0,
+        "explanation": "Volta's stacked dissimilar metals and brine-soaked separators delivered sustained current, enabling electrolysis of water and molten salts."
+      },
+      "sources": [
+        {
+          "title": "Alessandro Volta",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Alessandro-Volta",
+          "free": true,
+          "note": "History of the Galvani debate and Volta's March 1800 announcement of the voltaic pile."
+        },
+        {
+          "title": "Sir Humphry Davy (1778–1829)",
+          "publisher": "The Royal Institution",
+          "url": "https://www.rigb.org/explore-science/explore/person/sir-humphry-davy-1778-1829",
+          "free": true,
+          "note": "Documents Davy's 1807–1808 isolation of potassium, sodium, and alkaline-earth metals."
+        },
+        {
+          "title": "Humphry Davy",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/humphry-davy/",
+          "free": true,
+          "note": "Biographical overview of Davy's electrolysis breakthroughs and laboratory hazards."
+        }
+      ],
+      "art": "art/breakthroughs/voltaic-pile.webp"
+    },
+    {
+      "id": "submarine-telegraph",
+      "age": 4,
+      "ageId": "sails",
+      "order": 1,
+      "starter": false,
+      "title": "Submarine Cables & Gutta-Percha",
+      "era": "1843 – 1858",
+      "place": "Singapore · Malay Peninsula · Dover–Calais · North Atlantic",
+      "unlock": {
+        "id": "shared_cargo",
+        "title": "Shared cargo across supply lines",
+        "summary": "When a judged batch in a library holds up, each city that depends on it earns a share of cargo gold up to a daily limit.",
+        "status": "planned"
+      },
+      "spark": {
+        "kind": "clear_resupply",
+        "text": "Clear a dependency resupply errand"
+      },
+      "hook": "The Victorian undersea telegraph network worked only because Malay forest harvesters knew of gutta-percha—a tree latex that actually grew tougher in cold salt water.",
+      "nugget": "Natural rubber rotted underwater, so every nineteenth-century ocean telegraph cable depended on gutta-percha sap—an insulation boom that felled tens of millions of mature rainforest trees across Malaya and Borneo.",
+      "story": "Land telegraph lines raced beside railways in the 1840s, yet seawater shorted out every attempt to lay copper wire across a strait; natural rubber swelled and rotted in brine. The answer came from Southeast Asian forest craft. In 1843 in Singapore, Scottish surgeon William Montgomerie saw Malay artisans molding tool handles from getah perca, the thermoplastic latex of tropical Palaquium trees, and shipped samples to London. Michael Faraday tested the resin and found it an extraordinary electrical insulator that hardened cleanly in icy ocean depths.\n\nAfter a fragile unarmored wire snapped off France in 1850, engineers laid an iron-sheathed, gutta-percha-insulated cable from Dover to Calais in 1851, linking London and Paris stock prices in minutes. In August 1858, ships spliced the first transatlantic cable across the abyssal plain; though over-voltage burned it out within weeks, William Thomson’s sensitive mirror galvanometer and sturdier cables made permanent ocean telegraphy routine by 1866.\n\nInstant imperial communication exacted a steep ecological price. Unlike rubber trees, wild Palaquium trees yielded little sap by tapping, so harvesters felled mature giants wholesale across the Malay Peninsula, Sumatra, and Borneo—wiping out tens of millions of trees before colonial foresters intervened and synthetic polyethylene arrived in the next century.",
+      "harm": "Harvesting wild gutta-percha required cutting down whole mature Palaquium trees, clearing tens of millions across Southeast Asian rainforests while submarine cables tightened imperial commercial and military control.",
+      "question": {
+        "prompt": "Why did gutta-percha replace natural rubber as the insulator for nineteenth-century undersea telegraph cables?",
+        "choices": [
+          "It resisted saltwater degradation and grew firmer under cold deep-sea pressure.",
+          "It conducted electricity alongside the copper core.",
+          "It could be harvested effortlessly from European pine trees.",
+          "It kept marine ships from snagging cables with their anchors."
+        ],
+        "answer": 0,
+        "explanation": "Natural rubber deteriorated in seawater, whereas Palaquium gutta-percha stayed electrically insulating and physically rigid in cold ocean water."
+      },
+      "sources": [
+        {
+          "title": "Gutta-Percha",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/gutta-percha",
+          "free": true,
+          "note": "Explains Palaquium latex chemistry, William Montgomerie's 1843 introduction, and submarine cable insulation."
+        },
+        {
+          "title": "Communicating Underwater: Gutta-Percha and the Telegraph",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/stories/magazine/communicating-underwater/",
+          "free": true,
+          "note": "Examines Malay craft origins, the 1851 Channel and 1858 Atlantic cables, and Southeast Asian Palaquium deforestation."
+        },
+        {
+          "title": "Gutta-Percha and the Transatlantic Cable",
+          "publisher": "PBS American Experience",
+          "url": "https://www.pbs.org/wgbh/americanexperience/features/cable-gutta-percha/",
+          "free": true,
+          "note": "Accessible overview of gutta-percha's waterproof electrical insulation and Victorian harvesting."
+        }
+      ],
+      "art": "art/breakthroughs/submarine-telegraph.webp"
+    },
+    {
+      "id": "contact-sulfuric-acid",
+      "age": 4,
+      "ageId": "sails",
+      "order": 2,
+      "starter": false,
+      "title": "Sulfuric Acid by the Contact Process",
+      "era": "1831 – 1890s",
+      "place": "Bristol · Ludwigshafen (BASF)",
+      "unlock": {
+        "id": "catalyst_guard",
+        "title": "Gas Scrubber",
+        "summary": "Surface upstream security or dependency alerts one step earlier on the map.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_cve",
+        "text": "Patch a security advisory or CVE errand"
+      },
+      "hook": "A Bristol vinegar maker patented platinum-catalyzed sulfuric acid in 1831, yet factories failed to run it for fifty years until chemists found that trace arsenic in roasted ore was poisoning the platinum.",
+      "nugget": "Sulfuric acid became the backbone of dyes, fertilizers, and refining—and solving arsenic poisoning of platinum catalysts at BASF taught chemical engineers that feed purification matters as much as the reactor itself.",
+      "story": "Chemists long called sulfuric acid the king of chemicals because almost every heavy industry (alkali, fertilizers, explosives, metal pickling, and synthetic dyes) depended on it. Traditional lead-chamber plants produced bulky, dilute acid around 78 percent strength, too weak for the rising coal-tar dye industry. In 1831, Peregrine Phillips Jr., a vinegar manufacturer in Bristol, patented a cleaner idea: pass sulfur dioxide and air over heated platinum wire so they unite directly into sulfur trioxide, yielding fuming, concentrated acid.\n\nYet for half a century, every industrial trial stalled within days as the costly platinum mysteriously went dead. In the 1880s at BASF in Ludwigshafen, Rudolf Knietsch and his team hunted down the culprit: invisible traces of arsenic vapor carried off from roasted iron pyrite ore were binding permanently to the platinum surface, a classic case of catalyst poisoning. By building elaborate gas-washing, dust-settling, and drying towers upstream of the converter and carefully managing reaction heat, Knietsch turned Phillips’s 1831 sketch into continuous industrial catalysis. (Cheaper vanadium pentoxide later replaced platinum.)\n\nSulfuric acid plants remained perilous workplaces: acid burns, choking sulfur dioxide plumes from pyrite roasters, and arsenic-laced scrubber sludges scarred both plant hands and neighboring towns.",
+      "harm": "Roasting sulfide ores blanketed industrial districts in sulfur dioxide and arsenic dust, while acid leaks and arsenic-contaminated scrubber wastes caused severe burns and chronic poisoning among plant workers.",
+      "question": {
+        "prompt": "Why did industrial trials of Peregrine Phillips's 1831 contact process keep dying out for decades?",
+        "choices": [
+          "Trace arsenic impurities from roasted pyrite ore poisoned the platinum catalyst surface.",
+          "Platinum melted at the temperature needed to burn sulfur.",
+          "Sulfur trioxide refused to dissolve in concentrated acid.",
+          "Lead chambers corroded whenever pure oxygen entered the furnace."
+        ],
+        "answer": 0,
+        "explanation": "Rudolf Knietsch at BASF discovered that trace arsenic dust in roaster gases irreversibly deactivated the platinum until thorough upstream gas scrubbing was engineered."
+      },
+      "sources": [
+        {
+          "title": "Contact Process",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/contact-process",
+          "free": true,
+          "note": "Explains Peregrine Phillips's 1831 patent, platinum catalysis, arsenic poisoning, and BASF's industrial scaling."
+        },
+        {
+          "title": "Sulfuric Acid — Production and Industrial Role",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/sulfuric-acid",
+          "free": true,
+          "note": "Covers the transition from the lead-chamber process to contact catalysis and vanadium pentoxide."
+        }
+      ],
+      "art": "art/breakthroughs/contact-sulfuric-acid.webp"
+    },
+    {
+      "id": "vulcanized-rubber",
+      "age": 4,
+      "ageId": "sails",
+      "order": 3,
+      "starter": false,
+      "title": "Vulcanized Rubber",
+      "era": "c. 1600 BCE – 1844",
+      "place": "El Manatí (Veracruz) · Woburn · London · Amazon & Congo",
+      "unlock": {
+        "id": "weatherproof_seal",
+        "title": "Weatherproof Seals",
+        "summary": "Hold a city's rhythm steady through a planned week away without dimming its lantern.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "return_after_break",
+        "text": "Return to a project after a week away"
+      },
+      "hook": "Olmec artisans cured bouncy rubber balls with morning-glory vine juice 3,500 years before Charles Goodyear heated latex with sulfur on a Massachusetts stove.",
+      "nugget": "Cross-linking floppy latex chains with sulfur made weatherproof belts, gaskets, and tires possible—and set off violent wild-rubber booms across the Amazon and King Leopold's Congo Free State.",
+      "story": "Raw tree latex makes a fickle material: it turns brittle in frost and melts into reeking glue in summer heat. Around 1600 BCE along Mexico’s Gulf Coast, Olmec craftspeople solved the problem first. As MIT researchers Dorothy Hosler, Sandra Burkett, and Michael Tarkanian demonstrated in 1999, Mesoamerican makers mixed latex from native Castilla elastica trees with juice from white morning-glory vines (Ipomoea alba), varying the ratio to cross-link bouncy ritual balls, tough sandal soles, and waterproof bindings.\n\nNineteenth-century European and American factories knew only raw rubber until Charles Goodyear, bankrupt and obsessed in Woburn, Massachusetts, heated rubber mixed with sulfur on a hot stove in 1839 and found it charred like supple leather without melting. Examining Goodyear’s samples in London, Thomas Hancock deduced sulfur’s role and secured a British vulcanization patent in 1843, months before Goodyear’s U.S. patent of 1844. Sulfur bridges locked polymer chains into an elastic net fit for steam gaskets, machine drive belts, hoses, and pneumatic tires.\n\nThat industrial hunger brought catastrophe to tropical forests. Before Asian plantations took over, wild-rubber booms trapped Indigenous Amazonian communities in debt slavery and drove atrocious forced-labor quotas and mutilations in King Leopold II’s Congo Free State, while rubber-factory workers breathed toxic benzene and carbon disulfide solvents.",
+      "harm": "Surging demand for vulcanized rubber fueled enslaved labor in the Amazon boom and mass atrocities under King Leopold II in the Congo Free State, alongside toxic solvent exposure inside rubber factories.",
+      "question": {
+        "prompt": "How did ancient Olmec makers cure Castilla elastica latex into durable, bouncy rubber more than 3,500 years before Goodyear?",
+        "choices": [
+          "By mixing the latex with juice from white morning-glory vines (Ipomoea alba).",
+          "By boiling the sap with volcanic sulfur from coastal mines.",
+          "By freezing raw latex balls in mountain snow overnight.",
+          "By smoking strips of bark over coal-tar fires."
+        ],
+        "answer": 0,
+        "explanation": "Organic compounds in Ipomoea alba morning-glory juice cross-linked the latex polymers, letting Olmec, Maya, and Aztec makers tune elasticity by ratio."
+      },
+      "sources": [
+        {
+          "title": "MIT Researchers Unlock Secrets of Ancient Mesoamerican Rubber (Hosler, Burkett & Tarkanian, 1999)",
+          "publisher": "MIT News",
+          "url": "https://news.mit.edu/1999/rubber-0714",
+          "free": true,
+          "note": "MIT report on the 1999 Science paper demonstrating Olmec Castilla elastica and Ipomoea alba curing."
+        },
+        {
+          "title": "Vulcanization",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/vulcanization",
+          "free": true,
+          "note": "Details Charles Goodyear's 1839 sulfur cure, Thomas Hancock's 1843 British patent, and polymer cross-linking."
+        },
+        {
+          "title": "Congo Free State",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/place/Congo-Free-State",
+          "free": true,
+          "note": "Historical record of the forced wild-rubber regime under King Leopold II."
+        }
+      ],
+      "art": "art/breakthroughs/vulcanized-rubber.webp"
+    },
+    {
+      "id": "mauve",
+      "age": 4,
+      "ageId": "sails",
+      "order": 4,
+      "starter": false,
+      "title": "Mauve & Coal-Tar Dyes",
+      "era": "1856",
+      "place": "London · Greenford Green · Rhine Valley",
+      "unlock": {
+        "id": "synthetic_banners",
+        "title": "Aniline Banners",
+        "summary": "Unlock vibrant civic dye palettes for city banners, crests, and festival nights.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "explore_task",
+        "text": "Complete an exploratory or prototype task"
+      },
+      "hook": "Trying to synthesize malaria medicine from dirty coal tar during Easter break, eighteen-year-old William Henry Perkin rinsed out a black sludge and found the vivid purple that launched the organic chemical industry.",
+      "nugget": "Perkin's 1856 mauveine turned unwanted coal-tar waste from gas streetlamps into the first commercial synthetic dye—and sparked industrial research labs that went on to create aspirin and modern pharmaceuticals.",
+      "story": "Victorian coal-gas streetlamps left mountains of smelly black coal tar that factories struggled to dump. During Easter vacation in 1856, eighteen-year-old chemistry student William Henry Perkin tried in his attic lab in London to synthesize quinine, the scarce tree-bark malaria drug, by oxidizing coal-tar aniline with potassium dichromate. The reaction failed completely, leaving a dark tarry sludge at the bottom of the flask. When Perkin washed the mess with alcohol, the rinse glowed a brilliant, colorfast purple on silk.\n\nAgainst his mentor August Wilhelm von Hofmann’s advice, Perkin patented aniline purple (soon called mauve or mauveine), left college, and built a factory with his father and brother at Greenford Green near London. To scale up, he had to invent industrial equipment for nitrating benzene safely in cast-iron vessels. When Empress Eugénie and Queen Victoria wore mauve, synthetic colors exploded across Europe, prompting German firms along the Rhine to hire teams of research chemists who synthesized alizarin, indigo, and eventually aspirin and sulfa drugs.\n\nBright cloth hid grim costs. Dye works dumped toxic aniline and arsenic liquors into rivers, exposed laborers to aromatic amines later linked to bladder cancer, and synthetic alizarin and indigo wiped out the livelihoods of French madder farmers and hundreds of thousands of Indian indigo cultivators.",
+      "harm": "Aniline and arsenic dye effluents poisoned rivers, factory workers developed high rates of occupational bladder cancer from aromatic amines, and synthetic dyes collapsed traditional madder and Indian indigo farming.",
+      "question": {
+        "prompt": "What was eighteen-year-old William Henry Perkin originally trying to synthesize when he stumbled onto mauve in 1856?",
+        "choices": [
+          "Quinine, the antimalarial medicine extracted from cinchona tree bark.",
+          "A synthetic substitute for scarce Tyrian purple snail dye.",
+          "Waterproof insulation to replace gutta-percha on telegraph cables.",
+          "Concentrated sulfuric acid from coal-gas waste."
+        ],
+        "answer": 0,
+        "explanation": "Perkin was attempting to make artificial quinine from coal-tar aniline when alcohol washing revealed mauveine inside the black reaction residue."
+      },
+      "sources": [
+        {
+          "title": "William Henry Perkin",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/william-henry-perkin/",
+          "free": true,
+          "note": "Detailed biography of the Easter 1856 quinine attempt, Greenford Green factory, and the birth of the synthetic dye industry."
+        },
+        {
+          "title": "Sir William Henry Perkin",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/William-Henry-Perkin",
+          "free": true,
+          "note": "Documents mauveine, Hofmann's mentorship, and the rise of synthetic organic chemistry."
+        }
+      ],
+      "art": "art/breakthroughs/mauve.webp"
+    },
+    {
+      "id": "bessemer-steel",
+      "age": 4,
+      "ageId": "sails",
+      "order": 5,
+      "starter": false,
+      "title": "The Bessemer Converter",
+      "era": "1856 – 1860s",
+      "place": "Sheffield · Eddyville (Kentucky) · Forest of Dean",
+      "unlock": {
+        "id": "steel_girders",
+        "title": "Steel Girders",
+        "summary": "Speed up civic district construction in finished cities by one step when funded on a judged day.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "city_milestone",
+        "text": "Advance a city past a major milestone"
+      },
+      "hook": "Blasting cold air through molten pig iron burned out excess carbon in twenty minutes using the iron's own chemistry as fuel—turning steel from a watchmaker's luxury into railway rails and bridges.",
+      "nugget": "Henry Bessemer's first commercial converters produced brittle, useless metal until metallurgist Robert Mushet added spiegeleisen—a manganese-carbon iron alloy—to strip oxygen and dial the carbon back in.",
+      "story": "Before 1856, steel was painstakingly cooked in small clay crucibles or puddling furnaces, costing far too much for rails, ships, or bridges. Seeking stronger metal for artillery, English inventor Henry Bessemer unveiled a tilting, pear-shaped vessel in 1856 that blew compressed air straight up through molten pig iron. Oxygen burned away silicon and excess carbon so violently that the reaction heated the liquid bath hotter without a single lump of extra fuel, turning tons of iron into steel in roughly twenty minutes. In Kentucky, ironmaster William Kelly had independently tested the same air-boiling principle years earlier, later winning U.S. priority before both patent pools merged.\n\nBessemer’s early licensees nearly ruined him: blowing air through ordinary British phosphorus-rich ore left brittle, oxygen-contaminated metal. Metallurgist Robert Forester Mushet saved the process by letting the blow burn almost all the carbon away, then pouring in a measured charge of spiegeleisen—a manganese-rich iron alloy that scavenged trapped oxygen and restored exact carbon content. Two decades later, Sidney Gilchrist Thomas and Percy Gilchrist added basic limestone linings so phosphorus-rich European ores worked too.\n\nSteel prices collapsed by over eighty percent, raising skyscrapers and ocean liners—while exposing steelworkers to molten blowouts, blistering heat, and lung-scarring silica dust, and supplying cheap rails and rifled artillery for colonial armies.",
+      "harm": "Converter floors exposed steelworkers to lethal molten blowouts, burns, and silicosis from refractory linings, while cheap mass steel accelerated industrial weaponry and colonial railway expansion.",
+      "question": {
+        "prompt": "Why did blowing cold air through molten pig iron inside a Bessemer converter make the metal hotter instead of freezing it?",
+        "choices": [
+          "Oxygen in the air rapidly oxidized silicon and carbon inside the iron, releasing intense chemical heat.",
+          "Friction from the iron tuyere nozzles superheated the air before entry.",
+          "A hidden ring of coke jets burned continuously inside the molten bath.",
+          "Spiegeleisen boiled on contact with cold air."
+        ],
+        "answer": 0,
+        "explanation": "Exothermic oxidation of silicon and carbon dissolved in molten pig iron generated enough heat to keep the bath liquid without external fuel."
+      },
+      "sources": [
+        {
+          "title": "Bessemer Process",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/Bessemer-process",
+          "free": true,
+          "note": "Covers Henry Bessemer (1856), William Kelly, Robert Mushet's spiegeleisen fix, and the Thomas-Gilchrist basic lining."
+        },
+        {
+          "title": "Sir Henry Bessemer",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Henry-Bessemer",
+          "free": true,
+          "note": "Biographical overview of Bessemer's Sheffield steelworks and cost collapse of structural steel."
+        }
+      ],
+      "art": "art/breakthroughs/bessemer-steel.webp"
+    },
+    {
+      "id": "superphosphate",
+      "age": 4,
+      "ageId": "sails",
+      "order": 6,
+      "starter": false,
+      "title": "Superphosphate Fertilizer",
+      "era": "1840 – 1843",
+      "place": "Giessen · Rothamsted · Deptford · Banaba & Nauru",
+      "unlock": {
+        "id": "field_trials",
+        "title": "Rothamsted Trials",
+        "summary": "Compare two past weeks side by side in the Chronicle to see which decrees and verdicts held up best.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "chronicle_note",
+        "text": "Write a Chronicle entry when closing the day"
+      },
+      "hook": "Dissolving crushed bones and phosphate rock in sulfuric acid unlocked plant-ready phosphorus—creating the first synthetic fertilizer factory and the world's oldest agricultural experiment station.",
+      "nugget": "John Bennet Lawes's 1842 superphosphate process fed booming harvests—and drove twentieth-century colonial strip-mining that scraped away up to 80 percent of the Pacific islands of Banaba and Nauru.",
+      "story": "Growing European cities hauled food off the land faster than manure could return soil nutrients. In 1840, German chemist Justus von Liebig published Organic Chemistry in its Application to Agriculture and Physiology, dismantling the belief that crops ate decaying humus and arguing that plants draw inorganic minerals, above all nitrogen, phosphorus, and potassium, from the soil. Yet crushed mineral phosphate rock barely dissolved in rainwater, leaving crops hungry.\n\nAt his Hertfordshire estate of Rothamsted, young landowner John Bennet Lawes found the chemical key: treat ground bones and mineral phosphate with sulfuric acid to convert insoluble calcium phosphate into water-soluble superphosphate that roots absorb immediately. Lawes patented the process in 1842, opened the first commercial artificial fertilizer factory at Deptford in London, and teamed with chemist Joseph Henry Gilbert in 1843 to launch Rothamsted’s long-term field trials, some plots of which have been measured continuously ever since.\n\nIndustrial fertilizer reshaped global food supply and scarred distant islands. Once bone supplies ran short, imperial mining syndicates turned to Pacific coral islands capped with ancient seabird guano phosphate. Strip-mining excavated roughly 80 percent of Banaba and Nauru into barren limestone pinnacles, displacing Indigenous Banabans from their homeland, while fertilizer runoff today feeds oxygen-starved coastal dead zones.",
+      "harm": "Global phosphate demand led colonial syndicates to strip-mine roughly 80% of Banaba and Nauru, forcibly displacing Indigenous Banabans, while excess phosphate runoff fuels algal blooms and aquatic dead zones.",
+      "question": {
+        "prompt": "What chemical step did John Bennet Lawes patent in 1842 to make mineral phosphate usable by crops?",
+        "choices": [
+          "Treating crushed bones and phosphate rock with sulfuric acid to produce water-soluble superphosphate.",
+          "Roasting phosphate ore with coke inside a blast furnace.",
+          "Dissolving seabird guano in liquid ammonia under high pressure.",
+          "Blending limestone dust with wood ash from soap boilers."
+        ],
+        "answer": 0,
+        "explanation": "Sulfuric acid converted insoluble mineral phosphate into soluble monocalcium phosphate (superphosphate), which plant roots could readily absorb."
+      },
+      "sources": [
+        {
+          "title": "Sir John Bennet Lawes",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Sir-John-Bennet-Lawes-1st-Baronet",
+          "free": true,
+          "note": "Documents Lawes's 1842 superphosphate patent, Deptford factory, and Rothamsted Experimental Station with Joseph Gilbert."
+        },
+        {
+          "title": "Justus, Freiherr von Liebig",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/justus-von-liebig/",
+          "free": true,
+          "note": "Covers Liebig's 1840 mineral theory of plant nutrition and the founding of agricultural chemistry."
+        },
+        {
+          "title": "Nauru — History of Phosphate Mining",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/place/Nauru",
+          "free": true,
+          "note": "Records the 20th-century strip-mining of Pacific island phosphate and its ecological and social legacy."
+        }
+      ],
+      "art": "art/breakthroughs/superphosphate.webp"
+    },
+    {
+      "id": "periodic-table",
+      "age": 5,
+      "ageId": "stars",
+      "order": 1,
+      "starter": false,
+      "title": "The Periodic Table",
+      "era": "1869 – 1925",
+      "place": "St. Petersburg · Karlsruhe · Berlin",
+      "unlock": {
+        "id": "missing_elements",
+        "title": "Blank Tiles",
+        "summary": "Highlight missing prerequisites inside a campaign before work gets stuck.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "finish_campaign",
+        "text": "Finish a multi-step campaign"
+      },
+      "hook": "Dmitri Mendeleev left blank spaces in his 1869 chart and dared chemists to go find the missing elements—then predicted their exact weights, melting points, and oxides before anyone saw them.",
+      "nugget": "When gallium, scandium, and germanium turned up between 1875 and 1886 matching Mendeleev's predicted properties almost to the decimal, chemistry transformed from a recipe book into a predictive science.",
+      "story": "By the 1860s, chemists had isolated more than sixty elements with no shared map to connect them. After the 1860 Karlsruhe Congress standardized atomic weights, several researchers noticed repeating chemical families, including Alexandre-Émile Béguyer de Chancourtois in France, John Newlands in England, and Julius Lothar Meyer in Germany. In St. Petersburg in February 1869, while writing a textbook, Dmitri Mendeleev arranged the known elements by atomic weight and chemical valence into a single grid.\n\nMendeleev’s audacity separated his table from rivals. Where an element’s weight clashed with its family chemistry, he trusted the chemistry and swapped the order; where a spot sat empty, he left a blank and published detailed forecasts for three undiscovered elements: eka-aluminum, eka-boron, and eka-silicon. Between 1875 and 1886, Paul-Émile Lecoq de Boisbaudran, Lars Fredrik Nilson, and Clemens Winkler isolated gallium, scandium, and germanium, matching Mendeleev’s predicted densities and compounds with startling accuracy. In 1913, Henry Moseley’s X-ray spectra explained why: atomic number, not weight, governs the table.\n\nCredit on the periodic frontier was fiercely uneven. Predecessors like Newlands were ridiculed for years, and women who hunted the final gaps (such as Ida Noddack, co-discoverer of rhenium in 1925 and the first chemist to propose nuclear fission in 1934, and Lise Meitner) faced persistent institutional exclusion.",
+      "harm": "Earlier pattern-finders like Newlands were dismissed by scientific societies, and women chemists who filled and interpreted the table, including Ida Noddack and Lise Meitner, faced entrenched barriers and overlooked credit.",
+      "question": {
+        "prompt": "What bold choice made Dmitri Mendeleev's 1869 periodic table win over skeptical chemists?",
+        "choices": [
+          "He left blank spaces for undiscovered elements and accurately predicted their weights and chemical behavior in advance.",
+          "He arranged the elements alphabetically by their Latin mineral names.",
+          "He proved all sixty elements were made by transmuting lead and mercury.",
+          "He removed gases and metals from the chart to keep only reactive salts."
+        ],
+        "answer": 0,
+        "explanation": "The subsequent discoveries of gallium (1875), scandium (1879), and germanium (1886) matched Mendeleev's blank-tile predictions closely, confirming periodic law."
+      },
+      "sources": [
+        {
+          "title": "Julius Lothar Meyer and Dmitri Ivanovich Mendeleev",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/julius-lothar-meyer-and-dmitri-ivanovich-mendeleev/",
+          "free": true,
+          "note": "Compares Meyer and Mendeleev's 1860s periodic systems and the predictions of gallium, scandium, and germanium."
+        },
+        {
+          "title": "Development of the Periodic Table",
+          "publisher": "Royal Society of Chemistry",
+          "url": "https://www.rsc.org/periodic-table/history/about",
+          "free": true,
+          "note": "Chronology from Chancourtois and Newlands to Mendeleev and Henry Moseley."
+        },
+        {
+          "title": "Ida Noddack",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Ida-Noddack",
+          "free": true,
+          "note": "Covers the 1925 discovery of rhenium (element 75) and Noddack's 1934 nuclear-fission proposal."
+        }
+      ],
+      "art": "art/breakthroughs/periodic-table.webp"
+    },
+    {
+      "id": "bromine-from-brine",
+      "age": 5,
+      "ageId": "stars",
+      "order": 2,
+      "starter": false,
+      "title": "Bromine from Brine",
+      "era": "1826 – 1891",
+      "place": "Montpellier · Canton (Ohio) · Midland (Michigan)",
+      "unlock": {
+        "id": "brine_recovery",
+        "title": "Blowing-Out Tower",
+        "summary": "Salvage small maintenance gold on commits even past a city's daily taper limit.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "push_commits",
+        "text": "Push unpushed commits across two repositories"
+      },
+      "hook": "Instead of burning mountains of timber to boil ancient Michigan salt water dry, Herbert Henry Dow zapped raw brine with electricity and blew pure bromine straight out with a stream of air.",
+      "nugget": "Dow's 1891 electrolytic blowing-out tower in Midland broke a European bromine cartel—and turned subterranean prehistoric seas beneath Michigan into a template for continuous electrochemical manufacturing.",
+      "story": "French chemist Antoine-Jérôme Balard first isolated dark-red liquid bromine from Mediterranean salt-marsh bitterns in 1826. By the 1880s, photography plates and sedative medicines demanded bromine, yet producers still boiled oceans of salt brine down with wood scraps before chemically distilling the leftover liquor. Analyzing Ohio and Michigan salt wells for his 1888 college thesis in Cleveland, twenty-two-year-old Herbert Henry Dow saw a cheaper path hidden inside the prehistoric inland sea trapped beneath Midland, Michigan.\n\nAfter a first chemical blowing-out plant failed in Canton, Ohio in 1889, Dow moved to Midland, rented an old flour mill, and wired up a secondhand generator. On January 4, 1891, he freed bromine directly from cold raw brine with electric current, dripped the oxidized brine over wooden packing, and blew an air stream through to sweep the bromine vapor into an iron absorber, skipping fuel-hungry evaporation completely. His low-cost continuous process later withstood and broke the German Bromkonvention cartel’s predatory price war, anchoring modern American electrochemistry.\n\nContinuous brine chemistry carried heavy environmental shadows. Early chlor-alkali and brine-chemical plants discharged salty and chlorinated wastes into local rivers, and in the 1920s booming demand for ethylene dibromide (a bromine scavenger paired with tetraethyl lead in leaded gasoline) helped spread neurotoxic lead pollution worldwide.",
+      "harm": "Early brine and organochlorine plants fouled river systems with industrial discharges, and twentieth-century bromine demand soared to supply ethylene dibromide for leaded gasoline, contributing to global lead poisoning.",
+      "question": {
+        "prompt": "What costly step did Herbert Henry Dow eliminate with his 1891 electrolytic blowing-out process in Midland?",
+        "choices": [
+          "Boiling down vast volumes of salt brine with wood or coal fuel before extracting bromine.",
+          "Pumping underground brine up to the surface from deep wells.",
+          "Using electricity to separate elements from salt solutions.",
+          "Shipping finished bromides in glass bottles by rail."
+        ],
+        "answer": 0,
+        "explanation": "By oxidizing bromide ions electrically in cold raw brine and stripping the vapor with an air stream, Dow avoided fuel-intensive evaporation."
+      },
+      "sources": [
+        {
+          "title": "Electrolytic Production of Bromine",
+          "publisher": "American Chemical Society National Historic Chemical Landmarks",
+          "url": "https://www.acs.org/education/whatischemistry/landmarks/bromineproduction.html",
+          "free": true,
+          "note": "Official ACS landmark history of Herbert Henry Dow's Canton trials and January 4, 1891 Midland breakthrough."
+        },
+        {
+          "title": "Herbert Henry Dow",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/herbert-henry-dow/",
+          "free": true,
+          "note": "Biographical profile covering the blowing-out process, electrolytic cells, and the Bromkonvention price war."
+        }
+      ],
+      "art": "art/breakthroughs/bromine-from-brine.webp"
+    },
+    {
+      "id": "ammonia-from-air",
+      "age": 5,
+      "ageId": "stars",
+      "order": 3,
+      "starter": false,
+      "title": "Ammonia from Air",
+      "era": "1909 – 1913",
+      "place": "Karlsruhe · Oppau (Ludwigshafen)",
+      "unlock": {
+        "id": "high_pressure_vessel",
+        "title": "High-Pressure Synthesis",
+        "summary": "Convert a quiet maintenance day into double breakthrough progress when paired with a held-up verdict.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "planned_errand",
+        "text": "Finish a planned upkeep order"
+      },
+      "hook": "Fritz Haber and Carl Bosch learned how to crack stubborn nitrogen from the sky into ammonia at 200 atmospheres—feeding roughly half of humanity today while also arming modern war.",
+      "nugget": "Ordinary steel shattered under hot high-pressure hydrogen, so Carl Bosch invented double-walled reactors lined with soft iron and pinholed outer shells to let escaping hydrogen vent safely.",
+      "story": "Nearly four-fifths of the air we breathe is nitrogen, locked in one of chemistry’s toughest triple bonds so plants cannot touch it. By 1900, farmers relied on finite Chilean nitrate mines and feared coming global famine. In 1909 in Karlsruhe, chemist Fritz Haber squeezed nitrogen and hydrogen gas to 200 atmospheres at roughly 500 °C over a rare osmium catalyst, dripping liquid ammonia out of thin air.\n\nTurning a tabletop tube into a factory fell to chemical engineer Carl Bosch and catalyst hunter Alwin Mittasch at BASF. Mittasch ran thousands of trials to replace rare osmium with a cheap promoted iron catalyst; Bosch watched high-pressure hydrogen silently embrittle and burst thick steel cylinders until he engineered a double-walled converter—a soft-iron inner liner sealed inside a perforated heavy steel jacket that let stray hydrogen bleed off harmlessly. In 1913, the Oppau plant began making synthetic ammonia at industrial scale. Today, Haber-Bosch fertilizer underpins the protein in roughly half the world’s population.\n\nNo breakthrough shows a sharper double edge. Synthetic nitrates supplied Germany’s World War I explosives after British blockades cut off Chile, prolonging the war; Haber directed poison-gas warfare at Ypres while his wife, chemist Clara Immerwahr, protested and died by suicide in 1915. In 1921, an ammonium-nitrate silo blast devastated Oppau, and modern ammonia plants account for roughly one to two percent of global energy use and vast nitrogen river runoff.",
+      "harm": "Haber-Bosch nitrates supplied WWI explosives, Fritz Haber led poison-gas warfare (preceding chemist Clara Immerwahr's 1915 suicide), a 1921 Oppau fertilizer blast killed hundreds, and synthetic nitrogen drives major carbon emissions and coastal dead zones.",
+      "question": {
+        "prompt": "How did Carl Bosch stop hot, high-pressure hydrogen from embrittling and bursting steel ammonia reactors?",
+        "choices": [
+          "He built double-walled vessels with a soft-iron liner inside a strong, perforated outer steel shell that vented diffusing hydrogen safely.",
+          "He ran the reaction below freezing so hydrogen stayed liquid.",
+          "He cast the reactors from solid glass instead of iron.",
+          "He replaced hydrogen gas with liquid river water."
+        ],
+        "answer": 0,
+        "explanation": "Hot pressurized hydrogen leached carbon out of load-bearing steel; Bosch's double-walled design separated chemical contact from structural strength."
+      },
+      "sources": [
+        {
+          "title": "Fritz Haber",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/fritz-haber/",
+          "free": true,
+          "note": "Covers the 1909 ammonia synthesis, Bosch's industrial scaling, WWI chemical warfare, and Clara Immerwahr."
+        },
+        {
+          "title": "Fritz Haber — Nobel Prize in Chemistry 1918",
+          "publisher": "NobelPrize.org",
+          "url": "https://www.nobelprize.org/prizes/chemistry/1918/haber/biographical/",
+          "free": true,
+          "note": "Official Nobel biography and technical context for atmospheric nitrogen fixation."
+        },
+        {
+          "title": "Carl Bosch — Nobel Prize in Chemistry 1931",
+          "publisher": "NobelPrize.org",
+          "url": "https://www.nobelprize.org/prizes/chemistry/1931/bosch/biographical/",
+          "free": true,
+          "note": "Details Bosch's high-pressure chemical engineering at BASF Oppau."
+        }
+      ],
+      "art": "art/breakthroughs/ammonia-from-air.webp"
+    },
+    {
+      "id": "hall-heroult-aluminum",
+      "age": 5,
+      "ageId": "stars",
+      "order": 4,
+      "starter": false,
+      "title": "Aluminum by Electrolysis",
+      "era": "1886",
+      "place": "Oberlin (Ohio) · Froges (France)",
+      "unlock": {
+        "id": "lightweight_hull",
+        "title": "Light Alloy Hulls",
+        "summary": "Trim repeat Veiled Sea voyages by one city-day per island.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "landfall",
+        "text": "Discover an island in the Veiled Sea"
+      },
+      "hook": "Aluminum was pricier than silver until two twenty-two-year-olds on opposite sides of the Atlantic independently dissolved its ore in molten cryolite in the same month of 1886.",
+      "nugget": "Working in a woodshed behind their Oberlin home, Charles Martin Hall and his chemist sister Julia Brainerd Hall cracked aluminum electrolysis—though Julia's lab partnership was left off the patent.",
+      "story": "Aluminum is the most abundant metal in Earth’s crust, yet in 1884 it was still so hard to pry away from oxygen that engineers topped the Washington Monument with a six-pound aluminum pyramid prized like silver. Pure aluminum oxide melts above 2,000 °C—too hot for ordinary crucibles—and trying to electrolyze it in water yields only hydrogen gas.\n\nIn February 1886, two twenty-two-year-old chemists who had never met cracked the puzzle within weeks of each other: Charles Martin Hall in a woodshed behind his family home in Oberlin, Ohio, and Paul Héroult in Froges, France. Both dissolved alumina inside molten cryolite, a sodium-aluminum fluoride mineral that melted below 1,000 °C, and ran strong direct current through carbon electrodes so bright beads of liquid aluminum pooled cleanly at the bottom. Alongside Charles throughout the Oberlin trials stood his older sister, Oberlin-trained chemist Julia Brainerd Hall, who managed experiments, maintained dated laboratory records, and helped defend his priority in court. Within a generation, aluminum’s price plunged more than ninety-nine percent, making lightweight aircraft, power cables, and food foil possible.\n\nAbundant aluminum left heavy costs. Julia Hall’s laboratory contribution went uncredited on patents and company boards; refining bauxite generates vast lakes of caustic red mud; and smelters consume huge hydroelectric grids while venting fluoride emissions.",
+      "harm": "Julia Brainerd Hall's vital chemistry partnership was left off patents and executive credit, while bauxite refining produces caustic red-mud waste ponds and smelters demand huge power grids and release fluoride emissions.",
+      "question": {
+        "prompt": "Why did Charles Martin Hall and Paul Héroult dissolve aluminum oxide in molten cryolite in 1886?",
+        "choices": [
+          "Molten cryolite acted as a solvent that let alumina be electrolyzed below 1,000 °C without water.",
+          "Cryolite burned like coal to heat the furnace above 2,500 °C.",
+          "Cryolite chemically bleached dark iron stains out of raw clay.",
+          "Cryolite prevented electricity from passing through carbon electrodes."
+        ],
+        "answer": 0,
+        "explanation": "Dissolving alumina in molten cryolite bypassed both alumina's 2,000 °C melting point and the side-reactions of aqueous electrolysis."
+      },
+      "sources": [
+        {
+          "title": "Production of Aluminum: The Hall–Héroult Process",
+          "publisher": "American Chemical Society National Historic Chemical Landmarks",
+          "url": "https://www.acs.org/education/whatischemistry/landmarks/aluminumprocess.html",
+          "free": true,
+          "note": "Official ACS landmark detailing February 1886 Oberlin trials, Julia Brainerd Hall's records, and Paul Héroult."
+        },
+        {
+          "title": "Hall–Héroult Process",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/Hall-Heroult-process",
+          "free": true,
+          "note": "Explains molten cryolite electrolysis, carbon anodes, and the collapse in aluminum prices."
+        }
+      ],
+      "art": "art/breakthroughs/hall-heroult-aluminum.webp"
+    },
+    {
+      "id": "solvay-soda",
+      "age": 5,
+      "ageId": "stars",
+      "order": 5,
+      "starter": false,
+      "title": "The Solvay Process",
+      "era": "1861 – 1865",
+      "place": "Couillet (Belgium) · Syracuse (Onondaga Lake)",
+      "unlock": {
+        "id": "closed_tower",
+        "title": "Counter-Current Loop",
+        "summary": "Recycle an unused follow-up draft into a crisp morning suggestion without rewriting its finish line.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "finish_followup",
+        "text": "Finish a follow-up drafted from a Found a problem verdict"
+      },
+      "hook": "Ernest Solvay turned a known textbook reaction into a towering continuous column that recycled its own ammonia and swept the smoky Leblanc acid furnaces off the map.",
+      "nugget": "Solvay's 1863 counter-current carbonating tower pioneered continuous chemical engineering—yet traded acid air pollution for lakes of waste calcium chloride slurry, as at New York's Onondaga Lake.",
+      "story": "Chemists had known since 1811 that bubbling carbon dioxide through salt brine saturated with ammonia precipitated baking soda, which heated cleanly into soda ash without a whiff of Leblanc’s hydrochloric acid clouds. Every early factory tried it and went bankrupt because expensive ammonia leaked away faster than soda sold. Between 1861 and 1863 in Belgium, twenty-something gasworks apprentice Ernest Solvay and his brother Alfred focused on apparatus rather than new equations.\n\nTheir centerpiece was a tall vertical carbonating tower fitted with internal perforated shelves. Ammoniated brine flowed steadily downward while carbon dioxide gas from lime kilns bubbled upward against it, a counter-current flow that ran continuously day and night. Downstream, lime recovered almost every drop of costly ammonia to loop back into the tower. Opening their first commercial plant at Couillet in 1865, Solvay & Cie cut costs so sharply that the dirty Leblanc works vanished within decades, establishing continuous unit operations and closed reagent loops as hallmarks of modern chemical engineering.\n\nSolving one pollution crisis created another. For every ton of soda ash, the Solvay loop left behind roughly a ton of calcium chloride brine waste. In upstate New York, a century of Solvay slurry beds and companion chlor-alkali mercury discharges turned Onondaga Lake, sacred to the Onondaga Nation, into one of the most heavily polluted lakes in the United States.",
+      "harm": "Although Solvay eliminated Leblanc's hydrochloric acid clouds, it generated huge volumes of calcium chloride waste beds that, alongside later chlor-alkali discharges, severely polluted waterways such as Onondaga Lake on Onondaga Nation ancestral lands.",
+      "question": {
+        "prompt": "Why did Ernest Solvay succeed with the ammonia-soda reaction after earlier factories had failed?",
+        "choices": [
+          "His continuous counter-current carbonating tower and lime recovery loop prevented expensive ammonia from escaping.",
+          "He discovered how to make soda ash without using salt brine or limestone.",
+          "He replaced carbon dioxide with electric current from hydroelectric dams.",
+          "He sold hydrochloric acid gas to British textile bleachers at a profit."
+        ],
+        "answer": 0,
+        "explanation": "Solvay engineered sealed, continuous counter-current towers and efficient ammonia recycling so almost no costly ammonia was lost."
+      },
+      "sources": [
+        {
+          "title": "Solvay Process",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/Solvay-process",
+          "free": true,
+          "note": "Explains the counter-current carbonating tower, ammonia recovery loop, and 1865 Couillet plant."
+        },
+        {
+          "title": "Ernest Solvay",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/biography/Ernest-Solvay",
+          "free": true,
+          "note": "Biographical context on Solvay & Cie and the eclipse of the Leblanc process."
+        },
+        {
+          "title": "Onondaga Lake Restoration — Onondaga Nation Perspective",
+          "publisher": "Onondaga Nation",
+          "url": "https://www.onondaganation.org/land-rights/onondaga-lake/",
+          "free": true,
+          "note": "Historical record of Solvay soda waste beds, industrial contamination, and restoration on Onondaga ancestral waters."
+        }
+      ],
+      "art": "art/breakthroughs/solvay-soda.webp"
+    },
+    {
+      "id": "deep-tank-penicillin",
+      "age": 5,
+      "ageId": "stars",
+      "order": 6,
+      "starter": false,
+      "title": "Deep-Tank Penicillin",
+      "era": "1928 – 1944",
+      "place": "London · Oxford · Peoria (Illinois) · Brooklyn",
+      "unlock": {
+        "id": "sterile_vat",
+        "title": "Submerged Culture",
+        "summary": "Keep a city's radiant-realm streak protected while an active defense repair is underway.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "clear_conflict",
+        "text": "Resolve a merge conflict or urgent repair"
+      },
+      "hook": "Discovering penicillin took a stray mold spore in London; making enough to save millions by D-Day took a moldy Peoria cantaloupe and chemical engineers who taught a surface mold to breathe underwater.",
+      "nugget": "Margaret Hutchinson Rousseau—the first woman to earn a chemical engineering doctorate from MIT—helped design the sterile, aerated deep-tank fermenters that turned penicillin from a scarce drop into mass medicine.",
+      "story": "Alexander Fleming noticed mold killing bacteria on a London petri dish in 1928, and Howard Florey, Ernst Chain, and biochemist Norman Heatley proved penicillin’s lifesaving power in Oxford in 1940, yet their first human patient died after they ran out of drug, even while recycling it from his urine. Penicillium grew only as a frail green skin on shallow liquid trays; wartime Britain could not manufacture it at scale.\n\nIn 1941, Florey and Heatley carried their mold to the USDA Northern Regional Research Laboratory in Peoria, Illinois. There, researchers fed the mold corn-steep liquor, a Midwestern wet-milling byproduct, and lab assistant Mary Hunt scoured local fruit stalls until a fuzzy cantaloupe yielded a strain producing vastly more antibiotic. Still, flasks could never supply an army. Chemical engineers including Margaret Hutchinson Rousseau—the first woman to earn a PhD in chemical engineering from MIT—alongside Pfizer’s Brooklyn fermentation team engineered sterile, stirred, ten-thousand-gallon deep-tank vats pumped continuously with filtered air so the mold thrived submerged throughout the liquid. By June 1944, factories produced enough penicillin to treat Allied wounded across Normandy.\n\nCredit stayed narrow: Fleming, Florey, and Chain shared the 1945 Nobel Prize, while Heatley, Hunt, and Rousseau received little public acclaim for decades, and widespread medical and agricultural overuse soon bred antibiotic-resistant bacteria.",
+      "harm": "Key bioprocess pioneers—including Norman Heatley, Mary Hunt, and Margaret Hutchinson Rousseau—were sidelined next to the Nobel laureates, and decades of antibiotic overuse in medicine and livestock drove dangerous antimicrobial resistance.",
+      "question": {
+        "prompt": "What major engineering change allowed factories to scale penicillin from shallow flasks to millions of doses by 1944?",
+        "choices": [
+          "Sterile, agitated deep-tank fermenters pumped with filtered air so high-yield mold grew submerged in corn-steep broth.",
+          "Synthesizing penicillin purely from coal tar without any living mold.",
+          "Freezing Oxford petri dishes and grinding them into dry tablets.",
+          "Growing Penicillium on bleached cotton sheets stretched in greenhouses."
+        ],
+        "answer": 0,
+        "explanation": "Combining Peoria's high-yield cantaloupe strain and corn-steep liquor with aerated, sterile deep-tank fermentation multiplied output thousands of times."
+      },
+      "sources": [
+        {
+          "title": "Discovery and Development of Penicillin",
+          "publisher": "American Chemical Society International Historic Chemical Landmarks",
+          "url": "https://www.acs.org/education/whatischemistry/landmarks/flemingpenicillin.html",
+          "free": true,
+          "note": "Documents Oxford's clinical trials, Norman Heatley, Peoria's cantaloupe strain, and corn-steep liquor."
+        },
+        {
+          "title": "Development of Deep-Tank Fermentation",
+          "publisher": "American Chemical Society National Historic Chemical Landmarks",
+          "url": "https://www.acs.org/education/whatischemistry/landmarks/penicillin.html",
+          "free": true,
+          "note": "Details the chemical engineering scale-up of submerged aerobic fermentation at Pfizer's Brooklyn plant."
+        },
+        {
+          "title": "Penicillin — Peoria's Wartime Breakthrough",
+          "publisher": "USDA Agricultural Research Service",
+          "url": "https://www.ars.usda.gov/midwest-area/peoria-il/national-center-for-agricultural-utilization-research/docs/penicillin-opening-the-era-of-antibiotics/",
+          "free": true,
+          "note": "Primary agency archive on Mary Hunt's cantaloupe isolate and NRRL submerged culture research."
+        }
+      ],
+      "art": "art/breakthroughs/deep-tank-penicillin.webp"
+    },
+    {
+      "id": "modern-catalysts",
+      "age": 6,
+      "ageId": "legends",
+      "order": 1,
+      "starter": false,
+      "title": "Modern Catalysts",
+      "era": "1953 – 1973",
+      "place": "Mülheim · Milan · Newark (New Jersey)",
+      "unlock": {
+        "id": "selective_catalyst",
+        "title": "Selective Catalyst",
+        "summary": "Choose which kind of real work counts as your Spark on any future breakthrough once per age.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "multi_calling",
+        "text": "Finish tasks across three different callings in one week"
+      },
+      "hook": "Roughly ninety percent of modern chemical products touch a catalyst—from organometallic rings that zip ethylene into rigid plastic at room pressure to honeycombs that strip smog from car exhaust.",
+      "nugget": "Karl Ziegler and Giulio Natta's stereoregular catalysts arranged plastic molecules with atomic order, while Carl Keith and John Mooney's three-way catalytic converter cut urban exhaust pollutants by over ninety percent.",
+      "story": "Catalysts steer chemical reactions down fast, low-energy pathways without being consumed themselves. Before 1953, turning ethylene gas into polyethylene required crushing pressures above a thousand atmospheres and yielded a soft, tangled wax. In Mülheim, Germany, Karl Ziegler discovered that mixtures of titanium tetrachloride and aluminum alkyls stitched ethylene into long, straight chains at ordinary pressure and warmth, producing strong high-density polyethylene. Months later in Milan, Giulio Natta adapted Ziegler’s system to snap propylene molecules into repeating three-dimensional ranks—isotactic polypropylene—earning both men the 1963 Nobel Prize in Chemistry.\n\nCatalysis also learned to clean up after industrial combustion. Prompted by the U.S. Clean Air Act of 1970, chemical engineers Carl Keith and John Mooney at Engelhard in New Jersey developed the three-way catalytic converter: a ceramic honeycomb thinly coated with platinum, palladium, and rhodium that simultaneously scrubs carbon monoxide, unburned hydrocarbons, and nitrogen oxides from tailpipes, cutting urban smog dramatically once leaded gasoline was phased out.\n\nPrecision catalysis left two opposing legacies: cleaner city air alongside a flood of cheap, non-biodegradable single-use plastics that now saturate oceans, soils, and living tissue.",
+      "harm": "Ziegler-Natta catalysts made disposable polyolefins so cheap that persistent single-use plastic waste and microplastics now pollute oceans, soils, and food webs worldwide.",
+      "question": {
+        "prompt": "What three major tailpipe pollutants does a three-way automotive catalytic converter reduce at the same time?",
+        "choices": [
+          "Carbon monoxide, unburned hydrocarbons, and nitrogen oxides.",
+          "Carbon dioxide, water vapor, and atmospheric nitrogen.",
+          "Tetraethyl lead, sulfur trioxide, and chlorine gas.",
+          "Methane, ozone, and ammonia."
+        ],
+        "answer": 0,
+        "explanation": "Coated with platinum-group metals on a ceramic honeycomb, the three-way converter oxidizes carbon monoxide and hydrocarbons while reducing nitrogen oxides."
+      },
+      "sources": [
+        {
+          "title": "Karl Ziegler and Giulio Natta",
+          "publisher": "Science History Institute",
+          "url": "https://www.sciencehistory.org/education/scientific-biographies/karl-ziegler-and-giulio-natta/",
+          "free": true,
+          "note": "Explains the 1953–1954 discovery of coordination catalysts for HDPE and stereoregular polypropylene."
+        },
+        {
+          "title": "The Nobel Prize in Chemistry 1963 — Karl Ziegler and Giulio Natta",
+          "publisher": "NobelPrize.org",
+          "url": "https://www.nobelprize.org/prizes/chemistry/1963/summary/",
+          "free": true,
+          "note": "Official Nobel summary of high-polymer stereoregular catalysis."
+        },
+        {
+          "title": "John J. Mooney and Carl D. Keith — National Medal of Technology",
+          "publisher": "National Science and Technology Medals Foundation",
+          "url": "https://nationalmedals.org/laureate/john-j-mooney/",
+          "free": true,
+          "note": "Documents the invention and Clean Air Act deployment of the three-way catalytic converter."
+        }
+      ],
+      "art": "art/breakthroughs/modern-catalysts.webp"
+    },
+    {
+      "id": "silicon-computing",
+      "age": 6,
+      "ageId": "legends",
+      "order": 2,
+      "starter": false,
+      "title": "Computing & Silicon Fabrication",
+      "era": "1947 – 1959",
+      "place": "Murray Hill (New Jersey) · Dallas · Santa Clara Valley",
+      "unlock": {
+        "id": "cleanroom_mask",
+        "title": "Photolithography Mask",
+        "summary": "Save reusable task-brief templates with your preferred acceptance checks per project stack.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "scout_then_build",
+        "text": "Finish a task built from a read-only scout report"
+      },
+      "hook": "A modern microchip is a triumph of industrial chemistry before it is a machine: ultra-pure silicon crystals, light-sensitive polymers, and acid etches printing billions of switches at once.",
+      "nugget": "The metal-oxide-semiconductor transistor invented by Mohamed Atalla and Dawon Kahng in 1959 became the most manufactured artifact in human history—yet early chip fabs left Silicon Valley with the highest concentration of Superfund groundwater sites in America.",
+      "story": "Early electronic computers filled rooms with glowing, short-lived glass vacuum tubes. In December 1947 at Bell Labs in New Jersey, John Bardeen, Walter Brattain, and William Shockley built the first solid-state transistor from germanium, and by 1954 Morris Tanenbaum fabricated the first silicon junction transistor. Two breakthroughs turned that laboratory switch into mass manufacturing: photolithography—shining light through patterned masks onto photosensitive polymer resists to etch circuits—and the 1958–1959 integrated circuits of Jack Kilby at Texas Instruments and Robert Noyce at Fairchild Semiconductor, built on Jean Hoerni’s flat planar process.\n\nAlso at Bell Labs in 1959, Mohamed Atalla and Dawon Kahng demonstrated the metal-oxide-semiconductor field-effect transistor (MOSFET), using an atomic skin of grown silicon dioxide as an insulator. Because photolithography printed whole wafers of MOSFETs in a single chemical batch, switching cost collapsed by orders of magnitude, shrinking room-sized calculators into pocket instruments.\n\nThe industry’s spotless cleanrooms concealed a toxic footprint. Underground tanks of degreasing solvents like trichloroethylene leaked into aquifers beneath Santa Clara County, giving Silicon Valley more federal Superfund sites than any other U.S. county, while discarded electronics still send heavy-metal e-waste to informal recyclers across the Global South.",
+      "harm": "Leaking underground solvent tanks contaminated Silicon Valley drinking-water aquifers into a dense cluster of Superfund sites, while global electronic waste exposes informal recyclers to toxic lead, flame retardants, and acids.",
+      "question": {
+        "prompt": "What manufacturing method allowed semiconductor fabs to print entire wafers of integrated circuits in one batch rather than wiring transistors by hand?",
+        "choices": [
+          "Photolithography, using patterned light, photosensitive resists, and chemical etching on silicon wafers.",
+          "Piece-mold bronze casting around silicon rods.",
+          "Electroplating copper wires onto sheets of gutta-percha.",
+          "Hand-soldering glass vacuum tubes onto porcelain plates."
+        ],
+        "answer": 0,
+        "explanation": "Photolithography paired with the planar oxide process let factories pattern and etch thousands to billions of transistors simultaneously across a single wafer."
+      },
+      "sources": [
+        {
+          "title": "Transistor and Integrated Circuit",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/transistor",
+          "free": true,
+          "note": "Covers Bell Labs (1947), silicon transistors, the Atalla–Kahng MOSFET (1959), and Kilby and Noyce's integrated circuits."
+        },
+        {
+          "title": "The Silicon Engine — Timeline of Semiconductor History",
+          "publisher": "Computer History Museum",
+          "url": "https://www.computerhistory.org/siliconengine/",
+          "free": true,
+          "note": "Curated archival timeline covering photolithography, the planar process, and the MOSFET."
+        },
+        {
+          "title": "Superfund Sites in Reuse in California (including Silicon Valley)",
+          "publisher": "U.S. Environmental Protection Agency (EPA)",
+          "url": "https://www.epa.gov/superfund-redevelopment/superfund-sites-reuse-california",
+          "free": true,
+          "note": "Official federal documentation of semiconductor solvent groundwater contamination and remediation."
+        }
+      ],
+      "art": "art/breakthroughs/silicon-computing.webp"
+    },
+    {
+      "id": "closed-loop-recycling",
+      "age": 6,
+      "ageId": "legends",
+      "order": 3,
+      "starter": false,
+      "title": "Green Chemistry & Closed-Loop Recycling",
+      "era": "1998 – 2016",
+      "place": "Washington, D.C. · Sakai (Japan) · Global",
+      "unlock": {
+        "id": "secondary_smelt",
+        "title": "Closed-Loop Smelter",
+        "summary": "Reclaim half the gold spent on stored map decorations when redesigning a region.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "repo_cleanup",
+        "text": "Run a repo cleanup that removes verified dead code"
+      },
+      "hook": "Remelting scrap aluminum uses roughly 5 percent of the energy of smelting new ore—while bacteria found outside a Japanese bottle-recycling plant revealed enzymes that unzip PET plastic back to pure monomers.",
+      "nugget": "Paul Anastas and John Warner's 1998 Twelve Principles of Green Chemistry shifted industry from cleaning up spills afterward to designing waste out of molecules before synthesis begins.",
+      "story": "For two centuries, chemical factories treated waste as an afterthought, scrubbing chimneys or hauling sludge only after rivers died. In 1998, chemists Paul Anastas and John Warner published the Twelve Principles of Green Chemistry, arguing that preventing waste, maximizing atom economy, replacing hazardous solvents, and designing materials to break down or loop cleanly must start at the drawing board.\n\nClosed-loop material chemistry already works dramatically for metals: secondary remelting of scrap aluminum uses roughly 95 percent less electricity than primary Hall-Héroult smelting from bauxite, and hydrometallurgical circuits can recover lithium, cobalt, and nickel from spent batteries. Plastics proved far harder because mechanical shredding weakens polymer chains with every cycle. In 2016, a Japanese research team led by Shosuke Yoshida and Kohei Oda isolated the bacterium Ideonella sakaiensis from sediment outside a PET bottle-recycling plant in Sakai. Its enzymes, PETase and MHETase, chemically unzip tough polyester back into clean starting monomers that can be repolymerized into virgin-grade resin.\n\nReal circular chemistry must also confront decades of misdirection. Chasing-arrow resin codes stamped on plastics encouraged consumers to believe every package was recycled while fewer than ten percent ever were, and wealthy countries exported mixed scrap to low-income communities exposed to toxic open burning.",
+      "harm": "Industry-backed resin-code campaigns fostered the illusion of universal plastic recycling while under 10% was recycled, and rich nations long shipped unsorted plastic scrap to informal workers in low-income countries.",
+      "question": {
+        "prompt": "Roughly how much energy does recycling scrap aluminum save compared with smelting primary aluminum from bauxite ore?",
+        "choices": [
+          "Up to 95 percent less energy.",
+          "Roughly 15 percent less energy.",
+          "Almost none—remelting uses slightly more electricity than electrolysis.",
+          "About 40 percent, only when mixed with molten cryolite."
+        ],
+        "answer": 0,
+        "explanation": "Secondary aluminum remelting bypasses energy-intensive alumina refining and electrolysis, using roughly 5% of the energy required for primary production."
+      },
+      "sources": [
+        {
+          "title": "12 Principles of Green Chemistry",
+          "publisher": "American Chemical Society (ACS Green Chemistry Institute)",
+          "url": "https://www.acs.org/greenchemistry/principles/12-principles-of-green-chemistry.html",
+          "free": true,
+          "note": "Primary framework formulated by Paul Anastas and John Warner (1998)."
+        },
+        {
+          "title": "A bacterium that degrades and assimilates poly(ethylene terephthalate) (Yoshida et al., 2016)",
+          "publisher": "Science",
+          "url": "https://www.science.org/doi/10.1126/science.aad6359",
+          "free": false,
+          "note": "Primary paper reporting Ideonella sakaiensis and its PETase/MHETase enzymes."
+        },
+        {
+          "title": "Basics of Green Chemistry",
+          "publisher": "U.S. Environmental Protection Agency (EPA)",
+          "url": "https://www.epa.gov/greenchemistry/basics-green-chemistry",
+          "free": true,
+          "note": "Public agency overview of green chemistry principles and pollution prevention."
+        }
+      ],
+      "art": "art/breakthroughs/closed-loop-recycling.webp"
+    },
+    {
+      "id": "reverse-osmosis",
+      "age": 6,
+      "ageId": "legends",
+      "order": 4,
+      "starter": false,
+      "title": "Reverse Osmosis Desalination",
+      "era": "1959 – 1970s",
+      "place": "Los Angeles (UCLA) · Coalinga · Minneapolis",
+      "unlock": {
+        "id": "asymmetric_membrane",
+        "title": "Asymmetric Membrane",
+        "summary": "Filter noisy background chatter in the morning report so changes that affect a verdict rise first.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "crisp_morning",
+        "text": "Finish a morning report in under three minutes"
+      },
+      "hook": "By casting a cellulose membrane with a microscopic dense skin over a sponge-like backing, two UCLA engineers turned salty brine into drinking water a hundred times faster than any film before it.",
+      "nugget": "John Cadotte's thin-film composite polyamide membrane in the late 1970s pushed salt rejection past 99 percent, supplying fresh water today to hundreds of millions in arid coastal cities.",
+      "story": "Boiling seawater in giant stills takes huge amounts of heat. Chemists knew in principle that pushing pressurized saltwater against a semipermeable membrane could force fresh water through while holding salt back, a process called reverse osmosis, yet early dense cellulose acetate films let water trickle through far too slowly to serve a town.\n\nBetween 1959 and 1960 at UCLA, Sidney Loeb and Srinivasa Sourirajan solved the flow bottleneck with materials chemistry. By pouring a cellulose acetate solution onto glass, letting its top surface briefly evaporate, and plunging it into ice water, they cast an asymmetric membrane: a paper-thin, nonporous skin that blocked salt resting directly on a thick, spongy substructure that offered almost no resistance to purified water. Water flow jumped a hundredfold, powering the first municipal reverse-osmosis plant in Coalinga, California in 1965. In the late 1970s, chemist John Cadotte went further, polymerizing an ultra-thin polyamide layer directly onto porous polysulfone, creating the thin-film composite membrane still used in nearly every modern desalination plant.\n\nTurning ocean into tap water still carries marine and energy tradeoffs. Every gallon of freshwater leaves behind concentrated hypersaline brine laced with antiscalants that can suffocate seafloor habitats if poorly diffused, and high pumping pressures draw heavy electricity often supplied by fossil fuels.",
+      "harm": "Desalination plants discharge dense, hypersaline brine and chemical pretreatment residues that can stress seafloor ecosystems near outfalls, while high pumping pressures require substantial electric power.",
+      "question": {
+        "prompt": "Why did Loeb and Sourirajan's 1960 asymmetric membrane let purified water pass through roughly a hundred times faster than earlier films?",
+        "choices": [
+          "It combined an ultra-thin salt-blocking surface skin with a thick, porous backing layer that offered low resistance to flow.",
+          "It heated seawater above boiling inside miniature titanium tubes.",
+          "It pulled salt ions sideways using permanent magnets.",
+          "It replaced polymer membranes with perforated bronze screens."
+        ],
+        "answer": 0,
+        "explanation": "Making only the active rejecting skin ultrathin—while keeping mechanical strength in a porous support—cut flow resistance dramatically without leaking salt."
+      },
+      "sources": [
+        {
+          "title": "Reverse Osmosis",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/reverse-osmosis",
+          "free": true,
+          "note": "Explains osmotic pressure, asymmetric cellulose acetate membranes, and industrial desalination."
+        },
+        {
+          "title": "History of Reverse Osmosis Membranes (Loeb–Sourirajan and Cadotte)",
+          "publisher": "National Academy of Engineering — The Bridge",
+          "url": "https://www.nae.edu/7411/TheBridge",
+          "free": true,
+          "note": "Engineering history of UCLA's 1959–1960 asymmetric membrane and Cadotte's FT-30 thin-film composite."
+        },
+        {
+          "title": "Desalination — Environmental Considerations",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/desalination",
+          "free": true,
+          "note": "Overview of seawater reverse osmosis, energy recovery, and hypersaline brine management."
+        }
+      ],
+      "art": "art/breakthroughs/reverse-osmosis.webp"
+    },
+    {
+      "id": "lithium-ion",
+      "age": 6,
+      "ageId": "legends",
+      "order": 5,
+      "starter": false,
+      "title": "Lithium-Ion Batteries",
+      "era": "1976 – 1991",
+      "place": "Linden (New Jersey) · Oxford · Tokyo",
+      "unlock": {
+        "id": "rocking_chair_cell",
+        "title": "Intercalation Cell",
+        "summary": "Bank up to one day of Focus Sanctuary charge to keep a fading city lit at dusk.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "focus_session",
+        "text": "Complete a 25-minute Focus Sanctuary session"
+      },
+      "hook": "Instead of dissolving and rebuilding electrodes like older batteries, lithium-ion cells shuttle tiny lithium ions gently back and forth between layered crystal hotels.",
+      "nugget": "It took three breakthroughs on three continents (Whittingham's intercalation cathode, Goodenough's high-voltage oxide, and Yoshino's metal-free carbon anode) before Sony shipped a safe commercial cell in 1991.",
+      "story": "Earlier rechargeable batteries relied on heavy lead plates or chemical reactions that gradually chewed electrodes apart. During the 1970s oil shock, British chemist M. Stanley Whittingham at Exxon tested lithium, the lightest metal, inside a layered titanium disulfide cathode that welcomed lithium ions between its atomic sheets like guests checking into a hotel. The cell packed remarkable energy, yet its pure metallic lithium anode grew needle-like dendrites that short-circuited and caught fire.\n\nIn 1980 at Oxford, John B. Goodenough doubled the cell’s voltage to four volts by switching the cathode to layered lithium cobalt oxide. Five years later in Japan, Akira Yoshino removed hazardous metallic lithium from the anode entirely, replacing it with petroleum-coke carbon that safely hosted lithium ions as they rocked back and forth during charging and discharging. Sony commercialized the rocking-chair battery in 1991, and all three shared the 2019 Nobel Prize in Chemistry as the cells came to power pocket computers, electric vehicles, and grid-scale wind and solar storage.\n\nClean electric energy rests on gritty supply chains. More than half the world’s cobalt comes from the Democratic Republic of the Congo, where informal artisanal mines have been linked to child labor and fatal collapses, while pumping lithium brine in arid Andean salt flats strains fragile Indigenous water supplies. Those costs are now pushing battery makers toward cobalt-free iron-phosphate cells and recycling.",
+      "harm": "Artisanal cobalt mining in the Democratic Republic of the Congo has been tied to child labor and severe occupational hazards, while Andean salt-flat brine pumping stresses arid ecosystems and Indigenous water rights.",
+      "question": {
+        "prompt": "What change by Akira Yoshino in 1985 made rechargeable lithium-ion batteries safe enough for everyday commercial use?",
+        "choices": [
+          "He replaced reactive metallic lithium in the anode with a carbon host material so ions shuttled safely without growing short-circuiting needles.",
+          "He substituted liquid saltwater for organic electrolyte.",
+          "He sealed the battery inside a thick lead-lined steel shell.",
+          "He eliminated the cathode entirely in favor of pure sulfur."
+        ],
+        "answer": 0,
+        "explanation": "Metallic lithium anodes grew dendrites that caused fires; intercalating lithium ions into a carbonaceous anode enabled safe commercial cells."
+      },
+      "sources": [
+        {
+          "title": "The Nobel Prize in Chemistry 2019 — Lithium-Ion Batteries (Popular Information)",
+          "publisher": "NobelPrize.org",
+          "url": "https://www.nobelprize.org/prizes/chemistry/2019/popular-information/",
+          "free": true,
+          "note": "Clear narrative of Whittingham (1976), Goodenough (1980), Yoshino (1985), and Sony's 1991 commercialization."
+        },
+        {
+          "title": "Lithium-Ion Battery",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/lithium-ion-battery",
+          "free": true,
+          "note": "Explains intercalation electrochemistry, cobalt-free LFP alternatives, and supply-chain challenges."
+        }
+      ],
+      "art": "art/breakthroughs/lithium-ion.webp"
+    },
+    {
+      "id": "photovoltaics",
+      "age": 6,
+      "ageId": "legends",
+      "order": 6,
+      "starter": false,
+      "title": "Silicon Photovoltaics",
+      "era": "1954 – present",
+      "place": "Murray Hill (New Jersey) · Sydney (UNSW) · Global",
+      "unlock": {
+        "id": "rear_passivation",
+        "title": "Sunlit Horizon",
+        "summary": "Bathe finished wonders in a golden-hour gleam that adds a small daily tribute bonus.",
+        "status": "proposed"
+      },
+      "spark": {
+        "kind": "raise_wonder",
+        "text": "Raise a wonder to a new age rank"
+      },
+      "hook": "A silicon solar cell cost hundreds of dollars per watt when Bell Labs spun a toy Ferris wheel with sunlight in 1954; industrial chemistry and Martin Green's rear-mirror PERC architecture drove costs down more than ninety-nine percent.",
+      "nugget": "Invented in 1983 at the University of New South Wales, PERC added an ultrathin rear dielectric mirror that bounced missed photons back through the silicon wafer—becoming the standard behind over 90 percent of modern solar panels.",
+      "story": "Turning sunlight straight into electricity with no moving parts sounded like parlor magic until April 25, 1954. At Bell Labs in New Jersey, chemist Calvin Fuller diffused traces of boron into arsenic-doped silicon strips while physicists Daryl Chapin and Gerald Pearson wired up the contacts, creating the first practical silicon solar cell. At six percent efficiency, it powered a miniature Ferris wheel and a radio transmitter—yet at hundreds of dollars per watt, only satellites like Vanguard 1 in 1958 could afford it.\n\nTwo forces carried solar panels from orbit onto rooftops and deserts: device physics and relentless factory learning. In 1983 at the University of New South Wales in Sydney, Martin Green’s team invented the PERC cell—adding a microscopically thin insulating layer on the wafer’s back that stopped lost electrons from recombining and reflected unabsorbed light back for a second pass. Decades later, as automated wafer slicing, silver-paste printing, and massive Asian manufacturing lines scaled up, PERC became the global workhorse. Module prices plunged more than ninety-nine percent, making solar photovoltaics the cheapest new source of electricity in history across much of the world.\n\nRapid scale also created real supply-chain tensions: energy-heavy polysilicon refining has relied heavily on coal power and faced forced-labor allegations in regional supply chains, while millions of aging panels will soon require dedicated glass, silver, and silicon recycling.",
+      "harm": "Polysilicon manufacturing has relied heavily on coal-fired electricity and drawn human-rights and forced-labor concerns in parts of the supply chain, while aging solar installations create a growing panel-recycling challenge.",
+      "question": {
+        "prompt": "How did Martin Green's 1983 PERC design boost the efficiency of silicon solar cells?",
+        "choices": [
+          "A rear dielectric passivation layer cut electron loss and bounced unabsorbed sunlight back into the silicon wafer.",
+          "It replaced silicon wafers with sheets of liquid selenium.",
+          "It focused sunlight through curved glass lenses mounted over every rooftop.",
+          "It spun the panels continuously to cool them in afternoon wind."
+        ],
+        "answer": 0,
+        "explanation": "PERC (Passivated Emitter and Rear Cell) reduced rear-surface electron recombination and reflected unabsorbed long-wavelength light back into the silicon for a second chance at conversion."
+      },
+      "sources": [
+        {
+          "title": "April 25, 1954: Bell Labs Demonstrates the First Practical Silicon Solar Cell",
+          "publisher": "American Physical Society (APS News)",
+          "url": "https://www.aps.org/apsnews/2009/04/bell-labs-silicon-solar-cell",
+          "free": true,
+          "note": "Primary historical narrative of Chapin, Fuller, and Pearson's 1954 6%-efficient silicon solar battery."
+        },
+        {
+          "title": "Solar Cell — History and Technology",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/solar-cell",
+          "free": true,
+          "note": "Covers silicon p-n junctions, space deployment, efficiency advances, and cost decline."
+        },
+        {
+          "title": "Martin Green — PERC Solar Photovoltaic Technology",
+          "publisher": "Queen Elizabeth Prize for Engineering (2023)",
+          "url": "https://qeprize.org/winners/martin-green",
+          "free": true,
+          "note": "Award profile documenting the 1983 UNSW PERC solar cell invention and global adoption."
+        },
+        {
+          "title": "Passivated Emitter and Rear Cell (PERC) — Millennium Technology Prize 2022",
+          "publisher": "Technology Academy Finland",
+          "url": "https://millenniumprize.org/winners/passivated-emitter-and-rear-cell-perc/",
+          "free": true,
+          "note": "Technical summary of rear passivation and global solar cost reduction."
+        }
+      ],
+      "art": "art/breakthroughs/photovoltaics.webp"
+    }
+  ]
+}
