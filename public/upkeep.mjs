@@ -5,6 +5,7 @@ import {
   DAY,
   DEFENSE_KINDS,
   ITEM_KINDS,
+  KNOWLEDGE_ERRAND_KINDS,
   branchTarget,
   days,
   detritusEntries,
@@ -49,6 +50,9 @@ const waivedLabels = {
   assigned_duty: 'Assigned issues',
   own_pr_stale: 'PR feedback waiting on you',
   envoy_reply: 'Upstream maintainer replies',
+  cooling_draft: 'Cooling drafts',
+  open_followups: 'Aging follow-ups',
+  loose_inbox: 'Inbox notes',
 }
 const keptItemLabels = {
   idle: 'Kept branch',
@@ -57,6 +61,9 @@ const keptItemLabels = {
   detritus: 'Kept detritus',
   cve: 'Dismissed advisory',
   resupply: 'Pinned dependency',
+  cooling_draft: 'Kept draft',
+  open_followups: 'Kept follow-up note',
+  loose_inbox: 'Kept inbox note',
 }
 
 const LOCAL_KINDS = new Set(['loose', 'unsent', 'beacon', 'idle', 'behind', 'detritus', 'stashes', 'conflicts', 'quiet'])
@@ -204,7 +211,8 @@ export function standingOn(game, day, { survey, projects, viewer, portfolio, pos
 // Remember what this look saw, in case nobody is watching when the day ends.
 export function noteStanding(game, lights, posture, now = Date.now()) {
   const next = { day: G.dayOf(now), at: now, tended: {}, posture: {} }
-  for (const id of game.pins.flat().filter(Boolean)) {
+  const mapped = [...new Set([...game.pins.flat(), ...(game.athenaeumPins || [])].filter(Boolean))]
+  for (const id of mapped) {
     const { tended } = lights.get(id) || {}
     const { state } = posture.get(id) || {}
     if (tended) next.tended[id] = tended
@@ -222,7 +230,8 @@ export function tidySeen(seen) {
 }
 
 export function realmLight(game, lights) {
-  const awake = game.pins.flat().filter((id) => id && lights.get(id) && lights.get(id).stage !== 'resting')
+  const mapped = [...new Set([...game.pins.flat(), ...(game.athenaeumPins || [])].filter(Boolean))]
+  const awake = mapped.filter((id) => lights.get(id) && lights.get(id).stage !== 'resting')
   return { awake: awake.length, lit: awake.filter((id) => lights.get(id).stage === 'lit').length }
 }
 
@@ -704,10 +713,14 @@ export function applySurvey(
   }
   for (const [id, e] of Object.entries(errands)) {
     if (e.done) continue
+    if (e.estate || KNOWLEDGE_ERRAND_KINDS.has(e.kind)) continue
     if (e.kind === 'envoy_reply' && foreignIds.has(e.project)) continue
     if (!pinned.has(e.project)) drop(id)
   }
-  const orderedKinds = [...Object.keys(kinds).filter((k) => k !== 'quiet'), 'quiet']
+  const orderedKinds = [
+    ...Object.keys(kinds).filter((k) => k !== 'quiet' && !KNOWLEDGE_ERRAND_KINDS.has(k)),
+    'quiet',
+  ]
   const targets = new Set([...pinned, ...foreignIds])
   for (const project of targets) {
     if (!allProjects.has(project)) continue

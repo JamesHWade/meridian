@@ -14,9 +14,10 @@ import { dawn, few } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
 import * as G from './game.mjs'
 import { icon as i } from './icons.mjs'
-import { rules } from './rules.mjs'
+import { rules, estateStageFor } from './rules.mjs'
 import { changes, snapshot } from './visits.mjs'
 import { face } from './cast.mjs'
+import { realms } from './world.mjs'
 
 const plural = (n, word, many = word + 's') => n + ' ' + (n === 1 ? word : many)
 const Few = (n) => few(n).charAt(0).toUpperCase() + few(n).slice(1)
@@ -165,17 +166,34 @@ export const dayName = (day, now) => {
 
 // The city that changed most gets the picture. A new stage counts for more
 // than another house, and a new house for more than a busy day.
+export function estateTotals(game, id, delta) {
+  const nonNote = G.earned(game).filter((e) => e.project === id && e.origin !== 'notes').length
+  const after = nonNote + (game.study?.[id]?.total || 0)
+  return { before: Math.max(0, after - delta), after }
+}
+
 export function ranked(game, grown) {
   const height = ({ project, before, after }) => {
+    if (G.isEstate(game, project)) {
+      const counts = estateTotals(game, project, after - before)
+      const was = estateStageFor(counts.before).tier
+      const now = estateStageFor(counts.after).tier
+      return [now !== was, false, after - before].map(Number)
+    }
     const place = site(game, project)
     const built = milestone(place, after)
     return [stageName(after) !== stageName(before), built && built[0] > before, after - before].map(Number)
   }
-  const placed = new Set(game.pins.flat())
+  const placed = new Set([...game.pins.flat(), ...(game.athenaeumPins || [])].filter(Boolean))
   return [...grown].sort((a, b) => {
     const [x, y] = [height(a), height(b)]
     return Number(placed.has(b.project)) - Number(placed.has(a.project)) || y[0] - x[0] || y[1] - x[1] || y[2] - x[2]
   })
+}
+
+function estateVista(tier) {
+  const art = realms.athenaeum.stages[Math.min(Math.max(0, tier), realms.athenaeum.stages.length - 1)]
+  return `<span class="vista estateVista"><img class="land" src="art/realms/athenaeum.webp" alt="" draggable="false"><img class="estateSprite" src="art/realms/${art}.webp" alt="" draggable="false"></span>`
 }
 
 function sight(game, story, { away, chosen, projectName, hour }) {
@@ -186,15 +204,26 @@ function sight(game, story, { away, chosen, projectName, hour }) {
   if (!row)
     return `<div class="storyBanner hall"><img class="view" src="art/council-hall.webp" alt="" draggable="false">${says(dawn({ hour, away }))}</div>`
   const { project: id, before: from, after: n } = row
-  const place = site(game, id)
   const name = projectName(id)
-  const built = milestone(place, n)
-  const was = stageName(from), is = stageName(n)
-  const rise = is !== was ? was + ' → ' + is : built?.[0] > from ? built[1] : '+' + plural(n - from, 'completion')
   const turn = (step, label, glyph) => {
     const to = rows[(at + step + rows.length) % rows.length].project
     return button('sight', i(glyph, 20), 'frame cityArrow ' + glyph, to, label + ' · ' + projectName(to))
   }
+  if (G.isEstate(game, id)) {
+    const counts = estateTotals(game, id, n - from)
+    const wasStage = estateStageFor(counts.before)
+    const nowStage = estateStageFor(counts.after)
+    const rise = nowStage.tier !== wasStage.tier ? wasStage.name + ' → ' + nowStage.name : '+' + plural(n - from, 'study item')
+    return `<div class="storyBanner hall news">
+      ${button('estate', estateVista(nowStage.tier), 'sight', id, 'Open ' + name)}
+      ${says(dawn({ hour, away, city: name, built: 0, more: n - from }))}
+      ${rows.length > 1 ? turn(-1, 'Previous place', 'left') + turn(1, 'Next place', 'right') : ''}
+      <div class="grew"><strong>${esc(name)}</strong><small>${esc(rise)}</small></div></div>`
+  }
+  const place = site(game, id)
+  const built = milestone(place, n)
+  const was = stageName(from), is = stageName(n)
+  const rise = is !== was ? was + ' → ' + is : built?.[0] > from ? built[1] : '+' + plural(n - from, 'completion')
   return `<div class="storyBanner hall news">
     ${button('grew', vista(place, n, from), 'sight', id, 'Watch ' + name + ' grow')}
     ${says(dawn({ hour, away, city: name, built: built?.[0] > from ? built[0] : 0, more: n - from }))}
@@ -311,11 +340,17 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
     const t = tasks.get(id)
     if (!t)
       return `<article class="open"><div class="body"><h2>An open slot</h2><p>Leave it free, or choose something.</p>${button('pick', i('plus', 16) + 'Choose a task', 'secondary')}</div></article>`
-    const place = site(game, t.project)
-    const n = snapshot(game).projects.find((p) => p.project === t.project)?.completions.length || 0
-    const next = planned(place, n)
     const planning = game.plan.includes(id)
-    return `<article class="${planning ? 'in' : ''}"><div class="sight">${vista(place, n, n, next ? { extra: next.html } : {})}</div>
+    let sightHtml
+    if (G.isEstate(game, t.project)) {
+      sightHtml = estateVista(G.estateTier(game, t.project))
+    } else {
+      const place = site(game, t.project)
+      const n = snapshot(game).projects.find((p) => p.project === t.project)?.completions.length || 0
+      const next = planned(place, n)
+      sightHtml = vista(place, n, n, next ? { extra: next.html } : {})
+    }
+    return `<article class="${planning ? 'in' : ''}"><div class="sight">${sightHtml}</div>
       <div class="body"><small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(why(game, t, light))}</p>
       ${planning
         ? button('unplan', i('check', 16) + 'In today’s plan', 'secondary', id, 'In today’s plan. Take out ' + t.title)

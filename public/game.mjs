@@ -6,21 +6,81 @@ import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
 import { tidySeen } from './upkeep.mjs'
-import { rules } from './rules.mjs'
+import { rules, estateStageFor } from './rules.mjs'
 import { adoptDays, adoptMorning, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
 export { dayOf, today } from './calendar.mjs'
 export * from './turns.mjs'
+export const ATHENAEUM_SLOTS = 5
 export const totalWonders = maps.length * wonders.length
 export const season = (game) => (game.turn - 1) % seasons.length
 export const date = (game) => seasons[season(game)] + ', Year ' + Math.ceil(game.turn / seasons.length)
 const numerals = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
 export const numeral = (n) => numerals[n] || String(n)
 
-export function catalog(inventory, game, now = Date.now()) {
-  const projects = new Map([...inventory.projects, ...game.custom].map((p) => [p.id, p]))
+export function isEstate(game, id, correspondents = null) {
+  if (!id || typeof id !== 'string') return false
+  if (id.startsWith('athenaeum:')) return true
+  if (Array.isArray(game?.athenaeumPins) && game.athenaeumPins.includes(id)) return true
+  if (Array.isArray(game?.custom) && game.custom.some((c) => c?.id === id && c.study)) return true
+  if (Array.isArray(correspondents?.estates) && correspondents.estates.some((e) => e?.id === id)) return true
+  return false
+}
+
+export function estateTier(game, id, beforeDay = '') {
+  const bucket = game?.study?.[id]
+  const baseNotes = bucket?.total || 0
+  const afterNotes = beforeDay
+    ? earned(game).filter(
+        (e) => e.project === id && e.origin === 'notes' && dayFor(game, e) > beforeDay,
+      ).length
+    : 0
+  const afterBaseline = beforeDay
+    ? (game?.history || [])
+        .filter((e) => e.kind === 'study' && e.project === id)
+        .reduce((sum, e) => {
+          if (e.days && typeof e.days === 'object') {
+            return (
+              sum +
+              Object.entries(e.days).reduce(
+                (n, [d, count]) => (d > beforeDay ? n + (Number(count) || 0) : n),
+                0,
+              )
+            )
+          }
+          return dayFor(game, e) > beforeDay ? sum + (Number(e.count) || 1) : sum
+        }, 0)
+    : 0
+  const personal = earned(game).filter(
+    (e) => e.project === id && e.origin !== 'notes' && (!beforeDay || dayFor(game, e) <= beforeDay),
+  ).length
+  return estateStageFor(Math.max(0, baseNotes - afterNotes - afterBaseline) + personal).tier
+}
+
+export function catalog(inventory, game, now = Date.now(), correspondents = null) {
+  const projects = new Map(
+    [
+      ...inventory.projects,
+      ...game.custom.map((p) => (p?.study ? { ...p, estate: true } : p)),
+    ].map((p) => [p.id, p]),
+  )
+  for (const est of correspondents?.estates || []) {
+    if (!est?.id) continue
+    projects.set(est.id, {
+      id: est.id,
+      name: est.name || est.id,
+      group: 'The Athenaeum',
+      estate: true,
+      source: est.source || 'obsidian',
+      vault: est.vault || '',
+      folder: est.folder || '',
+      configured: !!est.configured,
+      noteCount: est.noteCount || 0,
+      lastTouched: (est.lastTouched || 0) * 1000,
+    })
+  }
   const clonedRepos = new Set(
     [...projects.values()].map((p) => p.repo?.toLowerCase()).filter(Boolean),
   )
@@ -39,11 +99,44 @@ export function catalog(inventory, game, now = Date.now()) {
     }
   }
   const source = new Map(inventory.tasks.map((t) => [t.id, t]))
+  const doneNotes = new Set()
+  for (const nt of correspondents?.tasks || []) {
+    if (!nt?.id || !nt.estate) continue
+    if (nt.status === 'done') {
+      doneNotes.add(nt.id)
+      continue
+    }
+    source.set(nt.id, {
+      id: nt.id,
+      project: nt.estate,
+      source: 'notes',
+      title: nt.title || nt.id,
+      status: 'todo',
+      due: nt.due || '',
+      ref: nt.ref || '',
+      noteTitle: nt.noteTitle || '',
+      uri: nt.uri || '',
+      tags: Array.isArray(nt.tags) ? nt.tags : [],
+      links: Array.isArray(nt.links) ? nt.links : [],
+      leagues: Array.isArray(nt.leagues) ? nt.leagues : [],
+      updatedAt: nt.updatedAt || 0,
+      vault: nt.vault || '',
+      blockedBy: [],
+      checklist: [],
+    })
+  }
   const tasks = new Map()
   const closed = new Set(inventory.closed?.map((t) => t.id))
   // Preserve local notes and planned work if a refresh drops a ticket.
   for (const [id, copy] of Object.entries(game.copies)) {
-    if (!source.has(id)) source.set(id, { ...copy, missing: copy.source !== 'manual' })
+    if (!source.has(id)) {
+      const done = copy.source === 'notes' && doneNotes.has(id)
+      source.set(id, {
+        ...copy,
+        ...(done ? { status: 'done' } : {}),
+        missing: copy.source !== 'manual' && copy.source !== 'notes' && !done,
+      })
+    }
   }
   for (const [id, e] of Object.entries(game.errands || {})) source.set(id, errandTask(id, e, now))
   for (const [id, t] of source) {
@@ -171,6 +264,7 @@ export function initial(inventory) {
     history: [],
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
+    athenaeumPins: Array(ATHENAEUM_SLOTS).fill(null),
     stances: {},
     leagues: [],
     dismissedLeagues: [],
@@ -210,6 +304,14 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     const row = Array.isArray(game.pins?.[r]) ? game.pins[r] : fallbackPins[r]
     return Array.from({ length: 6 }, (_, s) => (typeof row[s] === 'string' && row[s] ? row[s] : null))
   })
+  const rawAthPins = Array.isArray(game.athenaeumPins) ? game.athenaeumPins : []
+  const seenAthPins = new Set()
+  game.athenaeumPins = Array.from({ length: ATHENAEUM_SLOTS }, (_, idx) => {
+    const val = typeof rawAthPins[idx] === 'string' && rawAthPins[idx] ? rawAthPins[idx] : null
+    if (!val || seenAthPins.has(val)) return null
+    seenAthPins.add(val)
+    return val
+  })
   game.stances = tidyStances(game.stances)
   game.leagues = tidyLeagues(game.leagues)
   game.dismissedLeagues = Array.isArray(game.dismissedLeagues)
@@ -245,12 +347,24 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
         : []
       const seen =
         typeof rawBucket.seen === 'string' && rawBucket.seen.length % 10 === 0 ? rawBucket.seen : ''
+      const open =
+        typeof rawBucket.open === 'string' && rawBucket.open.length % 10 === 0 ? rawBucket.open : ''
+      const total = Number.isInteger(rawBucket.total) && rawBucket.total >= 0 ? rawBucket.total : 0
+      const baselined =
+        typeof rawBucket.baselined === 'boolean'
+          ? rawBucket.baselined
+          : total > 0 || seen.length > 0
       clean[eid] = {
-        total: Number.isInteger(rawBucket.total) && rawBucket.total >= 0 ? rawBucket.total : 0,
+        total,
         days,
         olderDays: Number.isInteger(rawBucket.olderDays) && rawBucket.olderDays > 0 ? rawBucket.olderDays : 0,
         seen,
+        ...(open ? { open } : {}),
+        ...(Number.isInteger(rawBucket.lastDone) && rawBucket.lastDone >= 0
+          ? { lastDone: rawBucket.lastDone }
+          : {}),
         last: Number.isFinite(rawBucket.last) && rawBucket.last > 0 ? rawBucket.last : 0,
+        baselined,
         ...(typeof rawBucket.cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawBucket.cutoff)
           ? { cutoff: rawBucket.cutoff }
           : {}),
@@ -300,8 +414,24 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
 }
 
 // Errands live in their own ledger, so they need no saved copy.
+// Vault tasks keep only minimal metadata so raw note prose never enters the save.
 export function remember(game, t) {
   if (t.source !== 'errand' && !game.copies[t.id]) {
+    if (t.source === 'notes') {
+      game.copies[t.id] = {
+        id: t.id,
+        project: t.project,
+        source: 'notes',
+        title: t.title || t.id,
+        due: t.due || '',
+        ref: t.ref || '',
+        noteTitle: t.noteTitle || '',
+        uri: t.uri || '',
+        vault: t.vault || '',
+        status: t.status || 'todo',
+      }
+      return
+    }
     const copy = { ...t }
     delete copy.waiting
     delete copy.unlocks
@@ -350,7 +480,14 @@ export function record(game, kind, title, details = {}) {
 
 // A city counts once a day, however much was finished there. Agents can close
 // forty tasks in an afternoon, but only you can come back tomorrow.
-const tended = (e) => e.kind === 'complete' && e.project && e.errand !== 'behind'
+// Knowledge study-days stay separate from coding city-days for Ages.
+const tended = (e) =>
+  e.kind === 'complete' &&
+  e.project &&
+  e.errand !== 'behind' &&
+  !e.estate &&
+  e.origin !== 'notes' &&
+  !String(e.project).startsWith('athenaeum:')
 export const days = (game, test = () => true) =>
   new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => e.project + ' ' + dayFor(game, e))).size
 
@@ -393,15 +530,24 @@ export function payout(game, t, now = Date.now(), slot = slotFor(game, now)) {
 }
 export const reward = (game, t, now) => payout(game, t, now).reduce((sum, [, gold]) => sum + gold, 0)
 export function complete(game, t) {
-  if (t.status === 'done' || t.status === 'blocked' || t.archived || t.source === 'errand') return false
+  if (
+    t.status === 'done' ||
+    t.status === 'blocked' ||
+    t.archived ||
+    t.source === 'errand' ||
+    t.source === 'notes'
+  )
+    return false
   const gold = reward(game, t)
   game.gold += gold
   change(game, t, { status: 'done', finished: Date.now() })
   if (game.timer?.id === t.id) game.timer = null
+  const estate = isEstate(game, t.project)
   record(game, gold ? 'complete' : 'repeat', t.title, {
     task: t.id,
     project: t.project,
     gold,
+    ...(estate ? { estate: true } : {}),
     ...(t.unlocks?.length ? { opened: t.unlocks.length } : {}),
   })
   return true
@@ -540,7 +686,7 @@ export function urgency(t, game) {
     (t.due && t.due <= today() ? 60 : 0) -
     (handoff(t).lane === 'scout' ? 0 : 6) -
     (t.checklist?.length ? 6 : 0) -
-    (game.pins[game.region].includes(t.project) ? 15 : 0) -
+    (game.pins[game.region].includes(t.project) || game.athenaeumPins?.includes(t.project) ? 15 : 0) -
     (t.source === 'manual' ? 20 : 0) +
     (t.priority === 'low' ? 30 : 0) +
     (t.missing ? 90 : 0) +
@@ -583,29 +729,39 @@ function actionable(t) {
 
 export const candidate = (game, t) => !!actionable(t) && !game.plan.includes(t.id) && !game.envoys?.[t.id]
 
-// Keep one place for upkeep, or two under a decree that calls for it. The
-// busiest city would otherwise take every slot.
+// Keep one place for upkeep, or two under a decree that calls for it, and at
+// most one slot for knowledge work when coding priorities are waiting.
 export function suggest(game, tasks, limit = 3) {
   if (limit <= 0) return []
   const recent = recentCompletions(game)
+  const isKnowledge = (t) => t.source === 'notes' || !!t.estate || isEstate(game, t.project)
   const candidates = [...tasks.values()]
     .filter((t) => candidate(game, t))
     .map((t) => ({ t, score: urgency(t, game) - (freshUnlock(t, recent) ? 35 : 0) }))
   const seen = new Set()
+  let knowledgePicked = game.plan.filter((id) => {
+    const t = tasks.get(id)
+    return t && isKnowledge(t)
+  }).length
   // Diversity only breaks ties. An urgent second task in a city still wins.
-  const choose = (pool, size) => {
+  const choose = (pool, size, capKnowledge = true) => {
     const picked = []
     while (picked.length < size && pool.length) {
-      pool.sort(
+      const eligible =
+        capKnowledge && knowledgePicked >= 1 ? pool.filter(({ t }) => !isKnowledge(t)) : pool
+      if (!eligible.length) break
+      eligible.sort(
         (a, b) =>
           a.score - b.score ||
           (a.t.due || '~').localeCompare(b.t.due || '~') ||
           Number(seen.has(a.t.project)) - Number(seen.has(b.t.project)) ||
           a.t.id.localeCompare(b.t.id),
       )
-      const { t } = pool.shift()
-      picked.push(t)
-      seen.add(t.project)
+      const chosen = eligible[0]
+      pool.splice(pool.indexOf(chosen), 1)
+      picked.push(chosen.t)
+      seen.add(chosen.t.project)
+      if (isKnowledge(chosen.t)) knowledgePicked++
     }
     return picked
   }
@@ -623,12 +779,30 @@ export function suggest(game, tasks, limit = 3) {
     limit,
     Math.max((id === 'lamps' || id === 'harbor' || id === 'bulwark' ? 2 : 1) - planned, limit - work.length, 0),
   )
-  const orders = choose(work, limit - slots)
-  return [...orders, ...choose(errands, slots)]
+  const orders = choose(work, limit - slots, true)
+  const upkeepPicked = choose(errands, slots, true)
+  const picked = [...orders, ...upkeepPicked]
+  // When a knowledge errand was skipped for the cap, let waiting coding work fill its slot first.
+  if (picked.length < limit) picked.push(...choose(work, limit - picked.length, true))
+  if (picked.length < limit) picked.push(...choose(errands, limit - picked.length, true))
+  // If coding work still cannot fill the turn (e.g. knowledge-only portfolio), fill with remaining knowledge items.
+  if (picked.length < limit && upkeepPicked.length < slots) {
+    picked.push(...choose(errands, Math.min(slots - upkeepPicked.length, limit - picked.length), false))
+  }
+  if (picked.length < limit) picked.push(...choose(work, limit - picked.length, false))
+  if (picked.length < limit) picked.push(...choose(errands, limit - picked.length, false))
+  return picked
 }
 
 export function reason(t, game = {}) {
   if (t.source === 'errand') return t.hint
+  if (t.source === 'notes') {
+    const due = dueDays(t.due)
+    if (due < 0) return `Overdue by ${-due} day${due === -1 ? '' : 's'}`
+    if (due === 0) return 'Due today'
+    if (due === 1) return 'Due tomorrow'
+    return t.noteTitle ? 'From ' + t.noteTitle : 'From your notes'
+  }
   if (freshUnlock(t, recentCompletions(game))) return 'Newly unlocked'
   if (t.lead && !(t.due && t.due <= today())) return 'Next on your campaign'
   if (t.unlocks?.length) return `Unlocks ${t.unlocks.length} task${t.unlocks.length === 1 ? '' : 's'}`

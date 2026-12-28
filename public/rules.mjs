@@ -28,3 +28,17 @@ export const rules = {
   bulwark: 25,
   gates: 10,
 }
+
+export const ESTATE_STAGES = [
+  { tier: 0, min: 0, name: 'Reading Bench', next: 1 },
+  { tier: 1, min: 1, name: 'Study', next: 3 },
+  { tier: 2, min: 3, name: 'Garden Cloister', next: 6 },
+  { tier: 3, min: 6, name: 'Scriptorium', next: 12 },
+  { tier: 4, min: 12, name: 'Grand Archive', next: null },
+]
+
+export function estateStageFor(completions) {
+  let stage = ESTATE_STAGES[0]
+  for (const row of ESTATE_STAGES) if (completions >= row.min) stage = row
+  return stage
+}

@@ -15,13 +15,16 @@ export function milestones(game, feed, projectName, { wins = [], studies = [], s
     for (const e of [...wins, ...studies])
       changes.set(e.project, (changes.get(e.project) || 0) + (e.count || 1))
     const totals = new Map()
+    const nonNoteTotals = new Map()
     for (const e of earned(game)) {
-      if (changes.has(e.project)) totals.set(e.project, (totals.get(e.project) || 0) + 1)
+      if (!changes.has(e.project)) continue
+      totals.set(e.project, (totals.get(e.project) || 0) + 1)
+      if (e.origin !== 'notes') nonNoteTotals.set(e.project, (nonNoteTotals.get(e.project) || 0) + 1)
     }
     for (const [id, delta] of changes) {
       const total = totals.get(id) || 0
       if (estates.has(id)) {
-        const n = total + (game.study?.[id]?.total || 0)
+        const n = (nonNoteTotals.get(id) || 0) + (game.study?.[id]?.total || 0)
         const stage = ESTATE_STAGES.findLast((s) => n >= s.min)
         if (stage.min > n - delta)
           events.push({ kind: 'study', id, name: estates.get(id).name, title: 'Estate grew · ' + stage.name, tier: stage.tier })

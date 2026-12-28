@@ -95,6 +95,11 @@ Thinking through [[core-lib|Core Library]] upgrades and [[Verse Suite]].
     estates = {e["id"]: e for e in frag["estates"]}
     assert "athenaeum:main/strategy" in estates
     assert estates["athenaeum:main/strategy"]["noteCount"] == 1
+    assert estates["athenaeum:main/strategy"]["configured"] is True
+    inbox_estates = [e for eid, e in estates.items() if eid != "athenaeum:main/strategy"]
+    assert inbox_estates and inbox_estates[0]["configured"] is False
+    assert all(t["vault"] == "main" for t in frag["tasks"])
+    assert all(s["vault"] == "main" for s in frag["signals"])
 
     tasks = {t["title"]: t for t in frag["tasks"]}
     assert "Not a real task inside a code fence" not in tasks
@@ -359,3 +364,81 @@ def test_vault_setup_distinguishes_empty_unconfigured_and_failed_scans(tmp_path)
         assert str(vault) not in json.dumps(failed)
     finally:
         srv.server_close()
+
+
+def test_unreadable_note_populates_errors_without_leaking_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Essays").mkdir(parents=True)
+    draft = vault / "Essays" / "secret-draft.md"
+    draft.write_text("---\nstatus: draft\n---\n# Secret Draft\n", encoding="utf-8")
+
+    real_read_text = Path.read_text
+
+    def fail_on_draft(self: Path, *args, **kwargs):
+        if self.name == "secret-draft.md":
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_on_draft)
+    cfg = {
+        "vaults": (
+            {
+                "id": "main",
+                "path": str(vault),
+                "estates": ({"id": "essays", "name": "Essays", "folder": "Essays"},),
+            },
+        )
+    }
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    assert frag["errors"], "An unreadable note must mark the vault scan incomplete"
+    assert "secret-draft" not in json.dumps(frag["errors"])
+
+
+def test_inbox_estate_records_current_inbox_refs_even_when_recently_touched(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Inbox").mkdir(parents=True)
+    note = vault / "Inbox" / "clipping.md"
+    note.write_text("# Clipping\n\n- [ ] File me\n", encoding="utf-8")
+    os.utime(note, (NOW, NOW))
+    cfg = {"vaults": ({"id": "main", "path": str(vault), "inbox": "Inbox"},)}
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    assert frag["signals"] == []
+    assert frag["estates"][0]["inboxRefs"] == ["Inbox/clipping.md"]
+
+
+def test_oversized_and_capped_vault_scans_report_coverage_limits(
+    tmp_path: Path, monkeypatch
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Essays").mkdir(parents=True)
+    big = vault / "Essays" / "huge.md"
+    big.write_text("- [ ] Unchecked\n" + ("x" * (notes.MAX_NOTE_BYTES + 10)), encoding="utf-8")
+    small1 = vault / "Essays" / "a.md"
+    small2 = vault / "Essays" / "b.md"
+    small1.write_text("# A\n", encoding="utf-8")
+    small2.write_text("# B\n", encoding="utf-8")
+    cfg = {
+        "vaults": (
+            {
+                "id": "main",
+                "path": str(vault),
+                "estates": ({"id": "essays", "name": "Essays", "folder": "Essays"},),
+            },
+        )
+    }
+    monkeypatch.setattr(notes, "MAX_NOTES_PER_VAULT", 1)
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    est = frag["estates"][0]
+    assert est.get("capped") is True
+    monkeypatch.setattr(notes, "MAX_NOTES_PER_VAULT", 5000)
+    frag2 = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    est2 = frag2["estates"][0]
+    assert est2["skippedRefs"] == ["Essays/huge.md"]
+    assert not est2.get("capped")
+
+
+
