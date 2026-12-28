@@ -13,8 +13,10 @@ import errno
 import json
 import mimetypes
 import os
+import sys
 import tempfile
 import threading
+from collections.abc import Sequence
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +27,7 @@ from urllib.parse import unquote, urlsplit
 if __package__:
     from . import (
         activity,
+        cloudflare,
         connections,
         correspondents,
         github_issues,
@@ -39,6 +42,7 @@ if __package__:
     from .desktop_inbox import desktop_claim
 else:
     import activity
+    import cloudflare
     import connections
     import correspondents
     import github_issues
@@ -284,9 +288,11 @@ class MeridianServer(ThreadingHTTPServer):
         fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]]
         | Any
         | None = None,
-        gate: tailnet.Gate | None = None,
+        gate: Any | None = None,
+        gates: Sequence[Any] = (),
     ) -> None:
         self.gate = gate
+        self._gates = tuple(g for g in gates if g is not None)
         self.state = MeridianState(
             root=root, data=data, scanner=scanner, fetcher=fetcher
         )
@@ -304,6 +310,12 @@ class MeridianServer(ThreadingHTTPServer):
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
+
+    @property
+    def active_gates(self) -> tuple[Any, ...]:
+        if self.gate is None:
+            return self._gates
+        return (self.gate, *self._gates)
 
     def server_close(self):
         self.sessions.local.close()
@@ -414,13 +426,14 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         return hostname.lower(), port
 
     def _proxied(self) -> bool:
-        """Tell requests carried by Tailscale Serve from local requests.
+        """Tell requests carried by a reverse proxy from local requests.
 
-        Serve passes on whatever Host the visitor sent, even 127.0.0.1. It always
-        sets the forwarding headers itself, so those decide.
+        Tailscale Serve and Cloudflare Tunnel pass on whatever Host the visitor
+        sent, even 127.0.0.1. They always set forwarding headers themselves, so
+        those decide.
         """
         return any(
-            name.lower().startswith(("x-forwarded-", "tailscale-", "forwarded"))
+            name.lower().startswith(("x-forwarded-", "tailscale-", "forwarded", "cf-"))
             for name in self.headers
         )
 
@@ -428,20 +441,40 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         if not self._proxied():
             return True  # The API still checks for a local Host.
         host = self._host_parts(self.headers.get("Host"))
-        logins = self.headers.get_all("Tailscale-User-Login", [])
-        return (
-            self.app.gate is not None
-            and host is not None
-            and len(logins) == 1
-            and self.app.gate.admits(host[0], logins[0])
-        )
+        gates = self.app.active_gates
+        if host is None or not gates:
+            return False
+        hostname, port = host
+        for gate in gates:
+            if hasattr(gate, "admits_request"):
+                if gate.admits_request(hostname, self.headers, port=port):
+                    return True
+            else:
+                logins = self.headers.get_all("Tailscale-User-Login", [])
+                if len(logins) == 1 and gate.admits(hostname, logins[0]):
+                    return True
+        return False
 
     def _refuse(self, *, head_only: bool = False) -> None:
-        self._error(
-            HTTPStatus.FORBIDDEN,
-            "Meridian opens only for the Tailscale account signed in on this computer.",
-            head_only=head_only,
-        )
+        gates = self.app.active_gates
+        has_cf = any(isinstance(g, cloudflare.Gate) for g in gates)
+        has_ts = any(isinstance(g, tailnet.Gate) for g in gates)
+        if has_cf and has_ts:
+            message = (
+                "Meridian opens only for the Tailscale or Cloudflare Access "
+                "account authorized for this computer."
+            )
+        elif has_cf:
+            message = (
+                "Meridian opens only for the Cloudflare Access account "
+                "authorized for this computer."
+            )
+        else:
+            message = (
+                "Meridian opens only for the Tailscale account signed in on this "
+                "computer."
+            )
+        self._error(HTTPStatus.FORBIDDEN, message, head_only=head_only)
 
     def _host_allowed(self) -> bool:
         if self._proxied():
@@ -768,7 +801,8 @@ def create_server(
     static_root: str | os.PathLike[str] | None = None,
     scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
     fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]] | Any | None = None,
-    gate: tailnet.Gate | None = None,
+    gate: Any | None = None,
+    gates: Sequence[Any] = (),
 ) -> MeridianServer:
     return MeridianServer(
         (host, port),
@@ -779,6 +813,7 @@ def create_server(
         scanner=scanner,
         fetcher=fetcher,
         gate=gate,
+        gates=gates,
     )
 
 
@@ -802,13 +837,67 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Let your own Tailscale account in through Tailscale Serve",
     )
+    parser.add_argument(
+        "--cloudflare",
+        action="store_true",
+        help="Let authorized Cloudflare Access accounts in through Cloudflare Tunnel",
+    )
+    parser.add_argument(
+        "--cloudflare-host",
+        default=None,
+        help="Custom hostname served by Cloudflare Tunnel",
+    )
+    parser.add_argument(
+        "--cloudflare-team",
+        default=None,
+        help="Cloudflare Zero Trust team name or *.cloudflareaccess.com domain",
+    )
+    parser.add_argument(
+        "--cloudflare-aud",
+        default=None,
+        help="Cloudflare Access application AUD tag",
+    )
+    parser.add_argument(
+        "--cloudflare-email",
+        action="append",
+        default=None,
+        help="Allowed Cloudflare Access email address (repeatable)",
+    )
     args = parser.parse_args(argv)
+    gates: list[Any] = []
+    if args.tailscale:
+        gates.append(tailnet.Gate())
+    cf_flags = any(
+        value is not None
+        for value in (
+            args.cloudflare_host,
+            args.cloudflare_team,
+            args.cloudflare_aud,
+            args.cloudflare_email,
+        )
+    )
+    if args.cloudflare or cf_flags:
+        try:
+            cf_config = cloudflare.load_config(
+                args.data,
+                host=args.cloudflare_host,
+                team=args.cloudflare_team,
+                aud=args.cloudflare_aud,
+                emails=args.cloudflare_email,
+            )
+        except cloudflare.ConfigError as exc:
+            if cf_flags:
+                parser.error(str(exc))
+            print(f"Cloudflare Access disabled: {exc}", file=sys.stderr, flush=True)
+            cf_config = None
+        if cf_config is not None:
+            gates.append(cloudflare.Gate(cf_config))
     try:
         server = create_server(
             port=args.port,
             root=args.root,
             data=args.data,
-            gate=tailnet.Gate() if args.tailscale else None,
+            gates=gates,
         )
     except OSError as exc:
         if exc.errno != errno.EADDRINUSE:

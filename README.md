@@ -40,6 +40,29 @@ If Windows has only `python`, use it in place of `py -3` throughout.
 - The host must be awake with Meridian running. **Open in T3** links work only on that computer.
 - To stop sharing, run `tailscale serve --https=7842 off`. The Mac launcher shares the game again the next time you open it with Tailscale connected.
 
+### Play through a Cloudflare Tunnel
+
+If you already expose local apps under your own domain with [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) and **Cloudflare Access**, Meridian can run behind it too, including alongside Tailscale.
+
+1. Point a published hostname in your Cloudflare Tunnel (for example `meridian.example.com`) at `http://127.0.0.1:7842`.
+2. Protect that hostname with a **Cloudflare Access** self-hosted application that allows only your account, and copy its **Application Audience (AUD) Tag** and your Zero Trust team domain (`your-team.cloudflareaccess.com`).
+3. Create `.private/cloudflare.json` (ignored by Git):
+
+```json
+{
+  "host": "meridian.example.com",
+  "team": "your-team",
+  "aud": "<cloudflare-access-aud-tag>",
+  "emails": ["you@example.com"]
+}
+```
+
+4. Check the configuration and key fetch with `python3 cloudflare.py`, then start Meridian with `--cloudflare` (the Mac launcher passes `--cloudflare` automatically whenever `.private/cloudflare.json` exists). You can also pass `--cloudflare-host`, `--cloudflare-team`, `--cloudflare-aud` and `--cloudflare-email` on the command line instead of using a file.
+
+- Meridian verifies Cloudflare Access’s signed `Cf-Access-Jwt-Assertion` header (RS256 against your team’s `/cdn-cgi/access/certs` keys), along with `iss`, `aud`, `exp`, `email` and `Host`. If an Access policy is ever missing or misconfigured, Meridian refuses the request instead of exposing local coding agents.
+- Keep Cloudflare features that inject inline scripts (such as Rocket Loader or Web Analytics) turned off for the Meridian hostname, because Meridian’s Content-Security-Policy allows only its own scripts.
+- As with Tailscale, remote connections cannot enter arbitrary disk paths in Settings or submit local desktop claims, and **Open in T3** links work only on the host computer.
+
 ## Move to a new computer
 
 Your progress is in `.private/`, which is not in Git, so a fresh clone starts a new game.
@@ -477,7 +500,7 @@ If you edit the file by hand, use **Rescan local** for projects and watchports o
 - **Refresh issues** on a project or **Refresh mapped issues** in Settings reads up to the 100 newest open issues per selected GitHub repository through the existing authenticated `gh` CLI. PRs are excluded. The import keeps a short excerpt, any acceptance checks it finds in the issue text, and its parent, sub-issues and blockers. A failed refresh retains the previous cache. While the GitHub watch is on, mapped projects you own refresh by themselves once their issues are an hour old. So do other mapped projects you have refreshed before. This backlog import is separate from the activity watch, which covers GitHub remotes in the portfolio even if you haven't imported their issues.
 - Automatic checks use GitHub search, PR file lists and remote ticket paths. Only GitHub receives those queries. The watch does not read agent transcripts, send local notes or code, or infer progress from an open session. The optional Sessions panel reads selected agent threads separately. The review desk reads the pull request, its checks and its diff from GitHub, or the branch in your checkout when there is no pull request. It keeps none of them in the save. Search results depend on GitHub visibility, indexing and pagination. While offline the last successful activity stays available. Reconnect and use **Check now** to retry.
 - Project routes come from known ticket dependencies, explicit local ticket links in requirements and tasks linked inside Meridian. Unknown prerequisites and access requirements need manual review. A completed task inside the game is your own planning record. It does not certify acceptance criteria, run an agent, edit a ticket, close an issue or change a checkout.
-- The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account. It keeps no copy of your account name. Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
+- The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account, keeping no copy of your account name. With `--cloudflare`, it also accepts requests through a Cloudflare Tunnel whose Cloudflare Access RS256 JWT verifies against your team’s signing keys and matches `.private/cloudflare.json` (or `--cloudflare-*` flags). Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep both files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.
 
 ## Checks

@@ -15,7 +15,7 @@ if ! meridian_ready && ! launchctl list "$job" >/dev/null 2>&1; then
   fi
   mkdir -p .private
   launchctl submit -l "$job" -o "$PWD/.private/server.log" -e "$PWD/.private/server-error.log" -- \
-    /usr/bin/env "PATH=$PATH" "$(command -v python3)" "$PWD/server.py" --port 7842 --watch --tailscale
+    /usr/bin/env "PATH=$PATH" "$(command -v python3)" "$PWD/server.py" --port 7842 --watch --tailscale --cloudflare
 fi
 
 for attempt in {1..30}; do
