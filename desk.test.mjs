@@ -291,3 +291,40 @@ test('aging issues show the GitHub check instead of a local Git verdict', () => 
   assert.match(checksView({ errand: true, check }), /Still open on GitHub/)
   assert.doesNotMatch(checksView({ errand: true, check: { ...check, ready: true } }), /Verified in Git/)
 })
+
+test('knowledge sessions and vault errands offer read-only review, Obsidian links, and Charter into city', () => {
+  const noteSession = {
+    mode: 'scout',
+    phase: 'back',
+    task: {
+      id: 'note:v/Essays/draft.md#0',
+      source: 'notes',
+      ref: 'Essays/draft.md',
+      uri: 'obsidian://open?vault=Notes&file=Essays/draft.md',
+      title: 'Critique draft',
+    },
+  }
+  assert.deepEqual(choices(noteSession, null, null), ['reviewed', 'open-note', 'back', 'charter'])
+  const withoutUri = { ...noteSession, task: { ...noteSession.task, uri: 'javascript:alert(1)' } }
+  assert.deepEqual(choices(withoutUri, null, null), ['reviewed', 'back', 'charter'])
+
+  const knowledgeFinish = finishView(noteSession.task)
+  assert.match(knowledgeFinish, /Knowledge review/)
+  assert.match(knowledgeFinish, /obsidian:\/\/open\?vault=Notes&amp;file=Essays\/draft\.md/)
+  assert.doesNotMatch(finishView(withoutUri.task), /javascript:/)
+
+  const vaultCheck = {
+    kind: 'cooling_draft',
+    estate: true,
+    ready: false,
+    removed: 0,
+    remainingCount: 2,
+    canKeep: true,
+    clears: 'Each draft is updated, promoted, archived, or kept.',
+    items: [{ key: 'Essays/draft.md', text: 'Draft (Essays/draft.md) · 24d', uri: 'obsidian://open?vault=Notes&file=Essays/draft.md' }],
+  }
+  assert.match(checksView({ errand: true, check: vaultCheck }), /Vault check/)
+  assert.match(checksView({ errand: true, check: { ...vaultCheck, ready: true } }), /Verified in vault/)
+  const vaultFinish = finishView({ source: 'errand', kind: 'cooling_draft', clears: vaultCheck.clears }, { check: vaultCheck })
+  assert.match(vaultFinish, /Open note/)
+})

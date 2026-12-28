@@ -15,10 +15,12 @@ from pathlib import Path
 from uuid import uuid4
 
 if __package__:
+    from . import notes
     from .agent_commands import Command, launch_desktop
     from .t3_cli import fingerprint
     from .t3_projects import checkout
 else:
+    import notes
     from agent_commands import Command, launch_desktop
     from t3_cli import fingerprint
     from t3_projects import checkout
@@ -88,7 +90,15 @@ class LocalAgents:
             "resumable": bool(row["native"]),
         }
 
-    def states(self, items, projects):
+    def _workspace(self, project, projects, vault_roots=None):
+        if isinstance(project, str) and project.startswith("athenaeum:"):
+            vault_path = notes.vault_for_estate(project, vault_roots)
+            if vault_path is not None:
+                return vault_path, True
+            raise ValueError("Connect this Obsidian vault in Settings before running an agent on it.")
+        return checkout(self.root, projects, project), False
+
+    def states(self, items, projects, vault_roots=None):
         result = {}
         with self.lock:
             for project, key in items:
@@ -101,7 +111,7 @@ class LocalAgents:
                     result[key] = {"missing": True}
                     continue
                 try:
-                    path = checkout(self.root, projects, project)
+                    path, _ = self._workspace(project, projects, vault_roots)
                 except ValueError:
                     continue
                 if str(path) == row["path"]:
@@ -111,11 +121,21 @@ class LocalAgents:
                     }
         return result
 
-    def request(self, backend, body, projects):
+    def request(self, backend, body, projects, vault_roots=None):
         command = self.commands[backend]
         action, project = body.get("action"), body.get("project")
         if action == "status":
-            linked = [p["id"] for p in projects if p.get("path")]
+            linked = [
+                p["id"]
+                for p in projects
+                if p.get("path")
+                or (
+                    p.get("estate")
+                    and p.get("vault")
+                    and vault_roots
+                    and p["vault"] in vault_roots
+                )
+            ]
             return {
                 **command.describe(backend),
                 "environment": "local/" + backend,
@@ -123,7 +143,7 @@ class LocalAgents:
                 "defaults": linked,
                 "models": {},
             }
-        path = checkout(self.root, projects, project)
+        path, is_vault = self._workspace(project, projects, vault_roots)
         key = body.get("thread")
         message = body.get("message")
         if action in ("start", "dispatch", "send"):
@@ -144,9 +164,11 @@ class LocalAgents:
                     "This agent uses the current checkout and its own settings."
                 )
         if action in ("start", "check"):
-            mode, model = body.get("mode") or "build", body.get("model", "")
+            mode, model = body.get("mode") or ("scout" if is_vault else "build"), body.get("model", "")
             if mode not in ("build", "scout", "review") or not isinstance(model, str):
                 raise ValueError("Invalid agent options.")
+            if is_vault and mode == "build":
+                raise ValueError("Vault sessions are read-only. Choose Critique or Triage.")
             brief = fingerprint(message)
 
             def find(since):
@@ -236,9 +258,11 @@ class LocalAgents:
                 if not row["native"]:
                     raise ValueError("This session cannot resume. Start a new one.")
                 if action in ("send", "dispatch"):
+                    if is_vault and (body.get("mode") == "build" or row["mode"] == "build"):
+                        raise ValueError("Vault sessions are read-only. Choose Critique or Triage.")
                     if (
                         action == "dispatch"
-                        and body.get("mode", "build") != row["mode"]
+                        and body.get("mode", "scout" if is_vault else "build") != row["mode"]
                     ):
                         raise ValueError("Choose a new session for a different mode.")
                     return self.launch(command, row, message)

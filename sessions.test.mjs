@@ -186,3 +186,22 @@ test('cleanup targets integrated local branches and inactive worktrees with evid
   ]) assert.ok(draft.includes(text), text)
   assert.doesNotMatch(draft, /delete branches, commit or push/)
 })
+
+test('dispatchable admits vault-backed knowledge tasks and errands while excluding personal studies without checkouts', () => {
+  const projects = new Map([
+    ['athenaeum:v/essays', { id: 'athenaeum:v/essays', name: 'Essays', estate: true, vault: 'v' }],
+    ['study:reading', { id: 'study:reading', name: 'Reading List', estate: true, vault: '' }],
+  ])
+  assert.equal(
+    dispatchable({ project: 'athenaeum:v/essays', source: 'notes', status: 'todo', title: 'Outline ch 3' }, projects),
+    true,
+  )
+  assert.equal(
+    dispatchable({ project: 'athenaeum:v/essays', source: 'errand', kind: 'cooling_draft', status: 'todo', title: 'Tend draft' }, projects),
+    true,
+  )
+  assert.equal(
+    dispatchable({ project: 'study:reading', source: 'manual', status: 'todo', title: 'Read book' }, projects),
+    false,
+  )
+})

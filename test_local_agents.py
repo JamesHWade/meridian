@@ -350,3 +350,108 @@ def test_cancel_releases_checkout_after_launcher_exits(hub):
 
             os.killpg(process.pid, signal.SIGKILL)
             hub.local.close()
+
+
+def test_vault_sessions_enforce_read_only_mode_and_review_without_git(tmp_path):
+    import notes
+    import reviews
+
+    vault = tmp_path / "NotesVault"
+    (vault / "Essays").mkdir(parents=True)
+    note = vault / "Essays" / "draft.md"
+    note.write_text("# Draft\n", encoding="utf-8")
+
+    script = tmp_path / "vault_agent.py"
+    script.write_text(
+        f"""
+import json, sys
+from pathlib import Path
+message = sys.stdin.read()
+assert Path.cwd().name == "NotesVault"
+assert "read-only" in sys.argv
+print(json.dumps({{"type": "thread.started", "thread_id": "{NATIVE}"}}), flush=True)
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "Critique report"}}}}), flush=True)
+print(json.dumps({{"type": "turn.completed"}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    app = sessions.AgentHub(tmp_path, tmp_path / "data")
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    app.local.commands["codex"] = Command(
+        name="Codex",
+        executable=Path(sys.executable),
+        args=(str(script),),
+        protocol="codex",
+    )
+    estate_id = "athenaeum:main/essays"
+    targets = [{"id": estate_id, "name": "Essays", "vault": "main", "estate": True}]
+    roots = notes.vault_roots({"notes": {"vaults": [{"id": "main", "path": str(vault)}]}})
+    assert roots == {"main": vault.resolve()}
+
+    # Build mode is strictly refused on vault workspaces.
+    with pytest.raises(ValueError, match="read-only"):
+        app.request(
+            {
+                "backend": "codex",
+                "action": "start",
+                "project": estate_id,
+                "mode": "build",
+                "message": "Try editing",
+            },
+            targets,
+            vault_roots=roots,
+        )
+
+    # T3 backend rejects vault workspaces cleanly.
+    with pytest.raises(ValueError, match="read-only"):
+        app.request(
+            {
+                "backend": "t3",
+                "action": "list",
+                "project": estate_id,
+            },
+            targets,
+            vault_roots=roots,
+        )
+
+    # Status lists vault estates as linked for direct CLI agents.
+    st = app.request(
+        {"backend": "codex", "action": "status"}, targets, vault_roots=roots
+    )
+    assert estate_id in st["linked"]
+
+    # Scout (read-only) succeeds, reports state, and reviews cleanly without Git.
+    started = app.request(
+        {
+            "backend": "codex",
+            "action": "start",
+            "project": estate_id,
+            "mode": "scout",
+            "message": "Critique Essays/draft.md",
+        },
+        targets,
+        vault_roots=roots,
+    )
+    thread = started["id"]
+    for _ in range(100):
+        shown = app.request(
+            {"backend": "codex", "action": "show", "project": estate_id, "thread": thread},
+            targets,
+            vault_roots=roots,
+        )
+        if shown["thread"]["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert shown["thread"]["status"] == "completed"
+    assert shown["messages"][-1]["text"] == "Critique report"
+
+    reviewed = reviews.read(
+        {"project": estate_id, "thread": thread},
+        targets,
+        tmp_path,
+        app,
+        vault_roots=roots,
+    )
+    assert reviewed["source"] == "notes"
+    assert "not modified" in reviewed["note"]
+    assert note.read_text(encoding="utf-8") == "# Draft\n"

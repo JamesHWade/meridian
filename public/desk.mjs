@@ -1,10 +1,22 @@
 import { esc, button, ib, morphChildren } from './dom.mjs'
 import { icon as i } from './icons.mjs'
-import { count } from './errands.mjs'
+import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
 import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
+
+export const isKnowledgeTask = (t) =>
+  !!(t && (t.source === 'notes' || t.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)))
+
+export function obsidianLink(url) {
+  try {
+    const { protocol, host, href } = new URL(url)
+    return protocol === 'obsidian:' && host === 'open' ? href : ''
+  } catch {
+    return ''
+  }
+}
 
 // Review is the slow step now, so one page holds everything a judgment needs.
 // Everything on it that an agent, a diff or GitHub wrote is untrusted text.
@@ -176,10 +188,22 @@ export function sendBack({ task, notes = '', facts, scout = false, check = null 
 export function choices(e, facts, check = null) {
   const pull = facts?.pull || e.pull
   const errand = e.task?.source === 'errand'
+  const knowledge = isKnowledgeTask(e.task)
   if (e.phase === 'asking') return ['aside', 'answer']
   if (e.phase === 'lost')
     return pull ? ['aside', 'pull'] : errand ? (check?.ready ? ['aside', 'verify'] : ['aside', 'waive']) : ['aside']
   if (!phases[e.phase].yours) return ['session']
+  if (knowledge) {
+    if (errand) {
+      if (check?.ready)
+        return check.canKeep && check.remainingCount > 0 ? ['aside', 'keep-complete', 'verify'] : ['aside', 'verify']
+      if (check && check.removed > 0 && check.canKeep) return ['aside', 'back', 'keep-complete']
+      return ['aside', 'waive', 'back', 'check']
+    }
+    if (e.phase === 'failed') return ['aside', 'back', 'session']
+    const noteBtn = obsidianLink(e.task?.uri) ? ['open-note'] : []
+    return ['reviewed', ...noteBtn, 'back', 'charter']
+  }
   if (pull && ['merged', 'closed'].includes(facts?.pull?.state)) return ['aside', 'pull']
   if (errand && !pull) {
     if (check?.ready)
@@ -260,6 +284,9 @@ const itemWords = {
   loose: ['change', 'changes'],
   unsent: ['commit', 'commits'],
   behind: ['commit', 'commits'],
+  cooling_draft: ['cooling draft', 'cooling drafts'],
+  open_followups: ['note', 'notes'],
+  loose_inbox: ['inbox note', 'inbox notes'],
 }
 const itemCount = (n, kind) => {
   const [one, many] = itemWords[kind] || ['item', 'items']
@@ -269,35 +296,44 @@ const itemCount = (n, kind) => {
 export function checksView({ facts, error, busy, errand = false, check = null }) {
   const again = `<button type="button" class="bare" data-desk="again" aria-label="Check again" title="Check again" ${busy ? 'aria-busy="true"' : ''}>${i('repeat', 16)}</button>`
   const repoCheck = errand && !facts?.pull
-  const head = `<div class="deskHead"><h2>${repoCheck ? 'Repository check' : 'Checks'}</h2>${again}</div>`
+  const vaultCheck = !!(repoCheck && check?.estate)
+  const head = `<div class="deskHead"><h2>${vaultCheck ? 'Vault check' : repoCheck ? 'Repository check' : 'Checks'}</h2>${again}</div>`
   const card = (state, icon, title, note = '', more = '') =>
     `${head}<div class="verdict ${state}"><span class="lampIcon">${i(icon, 17)}</span><div><strong>${esc(title)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div></div>${more}`
   if (repoCheck) {
     const remote = SIGNAL_KINDS.includes(check?.kind)
     if (remote && (busy || check.loading))
       return card('wait', 'clock', check.kind === 'issues' || check.kind === 'prs' ? 'Checking GitHub…' : 'Checking project…')
-    if (!check || check.loading) return card('wait', 'clock', 'Checking repository…')
-    if (check.error) return card('unknown', 'help', 'Checkout can’t be read', check.error)
+    if (!check || check.loading) return card('wait', 'clock', vaultCheck ? 'Scanning vault…' : 'Checking repository…')
+    if (check.error) return card('unknown', 'help', vaultCheck ? 'Vault can’t be read' : 'Checkout can’t be read', check.error)
     if (remote && !check.ready && ['issues', 'prs'].includes(check.kind))
       return card('none', 'minus', 'Still open on GitHub', check.clears)
     if (check.ready) {
       const note =
         check.canKeep && check.remainingCount > 0
           ? `${itemCount(check.remainingCount, check.kind)} still remain for later, or keep them now.`
-          : remote ? 'The latest check confirms this errand is done.' : 'Git confirms this errand is done.'
-      return card('passed', 'check', remote ? 'Verified' : 'Verified in Git', note)
+          : vaultCheck
+            ? 'The latest vault scan confirms this errand is done.'
+            : remote
+              ? 'The latest check confirms this errand is done.'
+              : 'Git confirms this errand is done.'
+      return card('passed', 'check', vaultCheck ? 'Verified in vault' : remote ? 'Verified' : 'Verified in Git', note)
     }
     if (check.removed > 0) {
       const title = itemCount(check.removed, check.kind) + ' cleared'
       const note = check.canKeep
-        ? `${itemCount(check.remainingCount, check.kind)} remain. Keep what should stay to close this out, or send back for more.`
-        : 'Partial progress found in Git.'
+        ? `${itemCount(check.remainingCount, check.kind)} remain. Keep what should stay to close this out, or tend the rest in your notes.`
+        : vaultCheck
+          ? 'Partial progress found in your vault.'
+          : 'Partial progress found in Git.'
       return card('running', 'clock', title, note)
     }
     const note = check.canKeep
       ? `${itemCount(check.remainingCount, check.kind)} still shown. Leave them be if you want to keep them.`
-      : 'Nothing has changed on disk yet. Leave it be if no change is needed.'
-    return card('none', 'minus', 'Still open in Git', note)
+      : vaultCheck
+        ? 'No changes seen in the vault yet. Open the note to edit, then rescan.'
+        : 'Nothing has changed on disk yet. Leave it be if no change is needed.'
+    return card('none', 'minus', vaultCheck ? 'Still open in vault' : 'Still open in Git', note)
   }
   if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', 'Asking GitHub…')
   const pull = facts.pull
@@ -357,6 +393,12 @@ export function changeView({ facts, error, opened, notable, errand = null }) {
 
 export function finishView(t, { scout = false, proposed, check = null } = {}) {
   const own = t.checklist || []
+  if (isKnowledgeTask(t) && t.source !== 'errand') {
+    const noteHref = obsidianLink(t.uri)
+    return `<div class="deskHead"><h2>Knowledge review</h2></div>
+      <p>${t.ref ? `Source note: <code>${plain(t.ref)}</code>. ` : ''}Read-only vault session — apply edits in your notes, charter findings into a city, or mark reviewed when done.</p>
+      ${noteHref ? `<p><a class="link" href="${esc(noteHref)}">Open note in Obsidian</a></p>` : ''}`
+  }
   if (scout && !own.length) {
     const body = !proposed
       ? '<p class="hush">Waiting for the report…</p>'
@@ -373,22 +415,27 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
         : ''
     const head = `<div class="deskHead"><h2>Finish line</h2>${tally}</div>`
     const clears = check?.clears || t.clears
-    const lead = SIGNAL_KINDS.includes(t.kind)
-      ? `<p>${esc(clears)}</p>`
-      : check?.ready
-        ? `<p>${esc(clears)} Git confirms it is done.</p>`
-        : `<p>${esc(clears)} ${check?.loading ? 'Checking the repository…' : 'Meridian checks this directly against Git.'}</p>`
+    const vaultErrand = !!check?.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)
+    const lead = vaultErrand
+      ? `<p>${esc(clears)} ${check?.ready ? 'The vault scan confirms it is done.' : 'Rescan notes after editing your vault.'}</p>`
+      : SIGNAL_KINDS.includes(t.kind)
+        ? `<p>${esc(clears)}</p>`
+        : check?.ready
+          ? `<p>${esc(clears)} Git confirms it is done.</p>`
+          : `<p>${esc(clears)} ${check?.loading ? 'Checking the repository…' : 'Meridian checks this directly against Git.'}</p>`
     const items = check?.items || []
     const list = items.length
       ? `<ul class="deskEvidence">${items
-          .map(
-            (item) =>
-              `<li><span>${plain(item.text)}</span>${
-                item.key && check.canKeep
-                  ? `<button type="button" class="text" data-desk="keep" data-key="${esc(item.key)}" title="Leave this item alone in future surveys">Keep</button>`
-                  : ''
-              }</li>`,
-          )
+          .map((item) => {
+            const noteHref = obsidianLink(item.uri)
+            return `<li><span>${plain(item.text)}</span>${
+              noteHref ? `<a class="btn text" href="${esc(noteHref)}">Open note</a>` : ''
+            }${
+              item.key && check.canKeep
+                ? `<button type="button" class="text" data-desk="keep" data-key="${esc(item.key)}" title="Leave this item alone in future surveys">Keep</button>`
+                : ''
+            }</li>`
+          })
           .join('')}${check.extra ? `<li class="hush">and ${check.extra} more</li>` : ''}</ul>`
       : ''
     return `${head}${lead}${list}`
@@ -428,6 +475,8 @@ export function openDesk({
   keepComplete = null,
   keepOne = null,
   waiveErrand = null,
+  charter = null,
+  reviewed = null,
   sent,
   second,
   build,
@@ -435,8 +484,9 @@ export function openDesk({
   // Ticks made here change this copy, so a message to the agent never lists a
   // point the player has just confirmed.
   const t = { ...e.task, checklist: (e.task.checklist || []).map((c) => ({ ...c })) }
-  const scout = e.mode === 'scout'
+  const knowledge = isKnowledgeTask(t)
   const errand = t.source === 'errand'
+  const scout = e.mode === 'scout' || (knowledge && !errand)
   const kept = shelf.get(e.thread) || { opened: new Set(), notes: '' }
   shelf.set(e.thread, kept)
   const touch = matchMedia('(pointer: coarse)').matches
@@ -520,9 +570,16 @@ export function openDesk({
   }
 
   function paintChange() {
-    if (scout) return
+    if (scout && !errand) return
     const { error } = kept.facts || {}
     morphChildren($('.deskChecks'), checksView({ facts: facts(), error, busy, errand, check: stateCheck() }))
+    if (knowledge) {
+      morphChildren(
+        $('.deskChange'),
+        `<div class="deskHead"><h2>Vault</h2></div><p class="hush">Read-only vault session — your notes were not modified.</p>`,
+      )
+      return
+    }
     morphChildren($('.deskChange'), changeView({ facts: facts(), error, opened: kept.opened, notable: !!notes, errand: errand ? t : null }))
   }
 
@@ -549,11 +606,15 @@ export function openDesk({
       key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable,
     )
     const goldText = (n) => (n ? ` · +${n} gold` : '')
+    const noteHref = obsidianLink(t.uri)
     const made = {
       aside: button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session is left alone.'),
+      reviewed: `<button type="button" class="text" data-desk="reviewed">Mark reviewed</button>`,
+      'open-note': noteHref ? `<a class="btn secondary" href="${esc(noteHref)}">Open note</a>` : '',
+      charter: `<button type="button" class="gold" data-desk="charter" ${report()?.text ? '' : 'disabled'}>Charter into city</button>`,
       // The brief names the branch, so wait until something has said which.
       second: `<button type="button" class="secondary" data-desk="second" ${report() || facts() ? '' : 'disabled'}>Second opinion</button>`,
-      back: `<button type="button" class="secondary" data-desk="back">${scout ? 'Ask for more' : 'Send back'}</button>`,
+      back: `<button type="button" class="secondary" data-desk="back">${knowledge ? 'Send follow-up' : scout ? 'Ask for more' : 'Send back'}</button>`,
       session: button('envoy', 'Open session', 'gold', e.id),
       answer: button('envoy', 'Answer in the session', 'gold', e.id),
       build: `<button type="button" class="gold" data-desk="build" ${report()?.text ? '' : 'disabled'}>Build from this${checks ? ' · ' + count(checks, 'check') : ''}</button>`,
@@ -562,7 +623,7 @@ export function openDesk({
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
       'keep-complete': `<button type="button" class="${c?.ready ? 'secondary' : 'gold'}" data-desk="keep-complete">${c?.ready ? 'Keep remaining & complete' : `Keep remaining & complete${goldText(c?.reward)}`}</button>`,
       waive: `<button type="button" class="secondary" data-desk="waive">${c?.canKeep ? 'Leave these be' : 'Leave it be'}</button>`,
-      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : SIGNAL_KINDS.includes(c?.kind) ? 'Check again' : 'Check repository'}</button>`,
+      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : c?.estate ? 'Rescan notes' : SIGNAL_KINDS.includes(c?.kind) ? 'Check again' : 'Check repository'}</button>`,
     }
     morphChildren(box, list.map((key) => made[key]).join(''))
   }
@@ -665,6 +726,11 @@ export function openDesk({
     else if (act === 'cancel') compose(false)
     else if (act === 'send') post()
     else if (act === 'build') build(finishLine(report().text), report().text)
+    else if (act === 'charter') charter?.(report()?.text || '')
+    else if (act === 'reviewed') {
+      shelf.delete(e.thread)
+      reviewed?.()
+    }
     else if (act === 'second') second({ branch: report()?.branch || facts()?.pull?.branch || facts()?.branch })
     else if (act === 'complete') {
       shelf.delete(e.thread)
