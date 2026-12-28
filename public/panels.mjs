@@ -14,7 +14,7 @@ import { FRESH_DAYS } from './roadmap.mjs'
 import { thumbnail } from './cities.mjs'
 import { snapshot } from './visits.mjs'
 import * as D from './dialogue.mjs'
-import { advisorBar, aside, face, gallery, hall } from './cast.mjs'
+import { advisorBar, aside, gallery, hall } from './cast.mjs'
 import * as R from './realm.mjs'
 import * as W from './wonders.mjs'
 
@@ -134,14 +134,14 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
           (
             e,
           ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
-      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
+      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
       ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`,
         )
         .join('') || empty('Your chronicle begins when you finish a task or build a wonder.')
     }
-      ${row(button('review', 'See today', 'gold'), button('export', i('download', 16) + 'Download save', 'secondary'))}`,
+      ${row(G.closedDay(game) || G.closable(game) ? button('review', G.closedDay(game) ? 'Day closed' : 'Close the day', 'gold') : '', button('export', i('download', 16) + 'Download save', 'secondary'))}`,
     'detail',
     G.date(game),
   ]
@@ -232,52 +232,6 @@ export function agePanel({ game }) {
   ]
 }
 
-// Today so far. The day settles itself, so nothing here has to be pressed.
-export function turnPanelView({ game, tasks, light, survey, crest, projectName, taskList, short, posture = null }) {
-  const { carry, gold, done, tribute } = G.report(game, tasks, light, posture)
-  const misted = tribute.cities.filter((c) => c.stage === 'misted').length
-  const besieged = tribute.cities.filter((c) => c.posture === 'besieged' || c.posture === 'raided').length
-  const road = horizon(game)
-  const slot = G.slotFor(game)
-  const lit = G.days(game, (e) => G.dayFor(game, e) === slot.day)
-  const wins = G.winsOf(game, slot)
-  const income = wins.reduce((sum, e) => sum + e.gold, 0)
-  const grouped = new Map()
-  for (const e of wins) grouped.set(e.project, (grouped.get(e.project) || 0) + 1)
-  const entry = game.entry?.day === slot.day ? game.entry.text : ''
-  return [
-    'Today so far',
-    `<div class="stats">${i('tasks')} ${game.plan.length ? done.length + ' / ' + game.plan.length + ' planned' : 'No plan'} ${coin} +${income} earned ${gold ? '+ ' + gold + ' bonus tonight' : ''}</div>
-    ${wins.length ? `<div class="meta">${[...grouped].map(([id, n]) => `<span class="gain">${crest(id, 14)}${esc(projectName(id))} +${n} ${gem}</span>`).join('')}</div>` : ''}
-   ${taskList
-     .map(
-       (t) =>
-         `<div class="taskrow">${i(t.status === 'done' ? 'check' : t.status === 'blocked' ? 'lock' : 'arrow', 17)}<strong>${esc(short(t))}</strong></div>`,
-     )
-     .join('')}
-   ${
-     !survey
-       ? ''
-       : tribute.worked
-         ? `<p class="purse"><strong>+${tribute.gold}</strong> ${coin} tribute arrives when the day ends.${misted ? ` ${button('needs', count(misted, 'city', 'cities') + ' under mist', 'text')} will send nothing.` : ''}${besieged ? ` ${button('needs', count(besieged, 'city', 'cities') + ' under attack', 'text')} will hold tribute until defended.` : ''}</p>`
-         : '<p>Finish one task or errand today, and your lit cities will send tribute.</p>'
-   }
-   <p>${i('crown', 15)} ${count(lit, 'city-day')} today · ${road.ready ? `The ${road.next} is ${button('build', 'ready to begin', 'text')}` : `${road.days.count} of ${road.days.need} toward the ${road.next}`}.</p>
-   <p>The day settles itself at 4 a.m. ${carry.length ? count(carry.length, 'unfinished task') + ' will carry over. ' : ''}${taskList.some((t) => t.status === 'blocked') ? 'Blocked tasks stay in the backlog.' : ''}</p>
-   ${form(
-     'entry',
-     field(
-       'Chronicle entry · optional',
-       `<textarea name="note" rows="${entry ? 4 : 3}" placeholder="What changed? What comes next?">${esc(entry)}</textarea>`,
-     ) +
-       `<div class="ghostwriter">${face('hartley')}${button('draft', 'Let Hartley write it', 'text')}</div>` +
-       row(submit('Save entry'), button('close', 'Back to map', 'text')),
-   )}`,
-    'detail',
-    'Turn ' + game.turn + ' · ' + G.date(game),
-  ]
-}
-
 export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '', setup = {} }) {
   if (key === 'guide') {
     return [
@@ -290,6 +244,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Defend your cities</h3><p>Unaddressed problems put real pressure on a settlement—without ever erasing levels or wonders you earned. Tracked junk, oversized blobs, lockfile drift and old stashes clutter the quay. Failing CI, failing CRAN checks, stale pull requests and unanswered bugs strain the walls and halve daily tribute. Dependency CVEs (from GitHub Dependabot and local OSV.dev lockfile checks) launch raids or full crimson sieges—and exposed secrets leave the treasury gate open. Besieged cities pause tribute until you patch them (or switch Peril to Cozy in Settings), and breaking a siege pays a hefty defense bounty.</p>
     <h3>Play well with others</h3><p>Sharing work with the wider world is encouraged and never required. Public repositories surface GitHub stars, external contributors, releases, community health and CRAN, PyPI, npm or crates.io downloads inside each city’s Harbor &amp; world standing card. Opt-in RSS feeds, Bluesky, Mastodon, Hacker News mentions and OpenAlex citations (configured in .private/portfolio.json) plus manual Log a dispatch entries celebrate milestones in the Chronicle.</p>
     <h3>Issue a decree</h3><p>Each day the council offers three decrees. Yours changes what pays best from the moment you choose it until the day ends. You can swap it until you finish something.</p>
+    <h3>Close the day</h3><p>When your plan is done, or after 5 p.m. once you have finished something, the gold button offers to close the day. The caravans arrive, Hartley writes the entry and the season turns. It’s optional. A day left open settles itself at 4 a.m. for the same gold, and anything you finish after closing still counts for that day.</p>
     <h3>Meet the council</h3><p>Six advisors keep the realm running while you work. Select a portrait to talk to one. Turn chatter off in Settings and they only speak when spoken to.</p>
     ${gallery()}
     <h3>Watch a city grow</h3><p>Every city starts as open land. Finish one task to pitch a camp. Three make a village with a square to visit, twelve a town, and twenty-four complete the landmark. Select a city’s picture to replay its history or use Chronicle to review the last 24 hours. Drag the timeline to see the work behind each change.</p>

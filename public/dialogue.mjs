@@ -413,7 +413,7 @@ export function hints(f) {
       f.siege.id,
     )
   if (f.age) add(`That’s everything the ${f.age} asks for. I’d like to be awake for this one.`, 'build', 'Begin it')
-  if (f.done === 3) add('Three for three. Put your feet up before somebody finds a fourth.', 'review', 'See today')
+  if (f.done === 3) add('Three for three. Put your feet up before somebody finds a fourth.', 'review', 'Close the day')
   if (f.wonder)
     add(`You can afford the ${f.wonder.name}. Ashlar’s standing on the spot, not asking.`, 'site', 'Choose ground', f.wonder.id)
   if (f.near) add(piece(f.near.at, f.near.name, f.near.city), 'city', 'Go to ' + f.near.city, f.near.id)
@@ -476,6 +476,15 @@ export function dawn({ hour, away = false, city = '', built = 0, more = 0 }) {
   return more === 1
     ? `${hi} There’s one more roof in ${city}. I’ve inked it in.`
     : `${hi} ${Few(more)} more things went up in ${city}. The map needed a bigger sheet.`
+}
+
+// Hartley, at the end of the day.
+export function dusk({ closed, wins, cities, full }) {
+  if (closed) return 'The day is closed. The ink isn’t, if you’ve thought of something.'
+  if (!wins) return 'Nothing finished, and nothing caught fire. I’ve written worse days.'
+  if (full) return 'Three planned and three finished. I’ve written it down before the fox can improve it.'
+  if (wins === 1) return 'One thing, properly finished. I’ve given it the whole page.'
+  return `${Few(wins)} tasks, ${cities === 1 ? 'one city' : few(cities) + ' cities'} and a fox in a new hat. I’ve written it down.`
 }
 
 // Dabney, on the morning plan.

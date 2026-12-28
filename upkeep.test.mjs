@@ -294,7 +294,7 @@ test('errands can be planned orders and count toward a full plan', () => {
   r.survey.cities.c.unsent = { count: 0, since: 0, branches: [] }
   const { cleared } = r.look(NOW + 1000)
   assert.deepEqual(cleared.map((e) => e.gold).sort((a, b) => a - b), [10, 16, 35])
-  const { done, gold } = G.report(r.game, r.tasks())
+  const { done, gold } = G.due(r.game)
   assert.deepEqual([done.length, gold], [3, 15])
   nightfall(r.game)
   assert.deepEqual([r.game.plan, r.game.errands], [[], {}])
@@ -302,9 +302,9 @@ test('errands can be planned orders and count toward a full plan', () => {
 
 test('lit cities send tribute, mist stops it, and an empty turn earns none', () => {
   const r = realm({ a: tidy(), b: tidy({ last: sec(45) }), c: tidy({ last: sec(90) }) })
-  assert.equal(G.report(r.game, r.tasks(), r.lights()).tribute.gold, 0)
+  assert.equal(G.due(r.game, G.slotFor(r.game), { lights: r.lights() }).tribute.gold, 0)
   G.record(r.game, 'complete', 'Merged', { task: 'x', project: 'a', gold: 10, time: NOW })
-  const { cities, gold } = G.report(r.game, r.tasks(), r.lights()).tribute
+  const { cities, gold } = G.due(r.game, G.slotFor(r.game), { lights: r.lights() }).tribute
   assert.deepEqual(cities.map((c) => c.gold), [3, 2, 0])
   assert.equal(gold, 5)
   nightfall(r.game, r.lights())

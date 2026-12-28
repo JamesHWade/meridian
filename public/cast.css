@@ -276,18 +276,6 @@
   max-width: 340px;
 }
 
-/* Hartley offers to write the entry. */
-.ghostwriter {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 3px 0 4px;
-}
-.ghostwriter .castFace {
-  width: 56px;
-  height: 56px;
-}
-
 /* Maud meets you at the gate of a misted city. */
 .townGreeting {
   position: absolute;

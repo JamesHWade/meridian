@@ -9,6 +9,9 @@ import { rules } from './rules.mjs'
 // day is over, a `turn` entry in the history keeps its plan, its decree and
 // what it paid. Settling that entry again can only pay a difference, so late
 // news, a restart or a second window never pays anything twice.
+//
+// The player can close the day before then. That writes the entry and pays it
+// early, and `closed` says when. The day settles once more when it's over.
 
 const earned = (game) => game.history.filter((e) => e.kind === 'complete')
 
@@ -23,15 +26,22 @@ const lastDay = (game) => {
   const tomorrow = dayOf(Date.now() + 24 * HOUR)
   return game.history.reduce((last, e) => (isRecord(e) && e.day > last && e.day <= tomorrow ? e.day : last), '')
 }
+// A closed day stays in play until it's over. Nothing newer has a name yet.
+const inPlay = (game) => {
+  if (game.day) return game.day
+  const day = lastDay(game)
+  return day && recordOf(game, day).closed ? day : ''
+}
 
 // The day and turn that something belongs to. Nothing changes until `book`.
 export function slotFor(game, time = Date.now()) {
   const today = dayOf()
   let day = dayOn(game, time)
   // Another computer's clock can run a little ahead of this one.
-  if (day > today) day = game.day > today ? game.day : today
+  const playing = inPlay(game)
+  if (day > today) day = playing > today ? playing : today
   // What happens now belongs to the day in play, even after flying west.
-  if (game.day > today && time > Date.now() - HOUR) day = game.day
+  if (playing > today && time > Date.now() - HOUR) day = playing
   const { day: since = '', turn: old = 0 } = game.since || {}
   if (day < since) {
     if (old && game.turn === old) return { turn: old, day, before: true }
@@ -183,7 +193,10 @@ export function due(game, slot = slotFor(game), { lights = null, postures = null
 // the cities stood when a day ended, or nothing while that isn't known yet.
 export function settleDays(game, standing) {
   const paid = []
-  const owed = game.history.filter((e) => isRecord(e) && e.owed).sort((a, b) => (a.day < b.day ? -1 : 1))
+  const early = (rec) => !!rec.closed && rec.day >= dayOf()
+  const owed = game.history
+    .filter((e) => isRecord(e) && e.owed && !(early(e) && e.settled))
+    .sort((a, b) => (a.day < b.day ? -1 : 1))
   for (const rec of owed) {
     const seen = rec.stood ? {} : standing(rec.day)
     const { done, full, gold, tribute: sent } = due(game, { turn: rec.turn, day: rec.day, rec }, seen || {})
@@ -201,16 +214,43 @@ export function settleDays(game, standing) {
     else if (bonus + caravans)
       game.history.unshift({ kind: 'late', title: 'Late news settled', time: Date.now(), turn: rec.turn, day: rec.day, gold: bonus + caravans, tribute: caravans })
     if (seen) {
-      rec.stood ||= Object.fromEntries(sent.cities.map((c) => [c.id, [c.stage, c.posture]]))
+      // A day closed early can still change, so it's owed one more look.
+      if (!early(rec)) {
+        rec.stood ||= Object.fromEntries(sent.cities.map((c) => [c.id, [c.stage, c.posture]]))
+        delete rec.owed
+      }
       // Which cities sent what, for the morning report. A later difference has
       // an entry of its own.
       rec.sent ||= Object.fromEntries(sent.cities.filter((c) => c.gold && sent.gold).map((c) => [c.id, c.gold]))
-      delete rec.owed
       rec.settled = true
     }
     paid.push({ rec, late, bonus, caravans, cities: sent.cities })
   }
   return paid
+}
+
+// The closed day, until 4 a.m. brings the next one.
+export function closedDay(game) {
+  const { rec } = slotFor(game)
+  return !game.day && rec?.closed ? rec : null
+}
+export const closable = (game) => !!game.day && slotFor(game).day === game.day
+// End the day now and pay it. Leaving it open pays the same.
+export function closeDay(game, standing) {
+  if (!closable(game)) return null
+  const rec = turnOver(game)
+  rec.time = rec.closed = Date.now()
+  settleDays(game, standing)
+  return rec
+}
+// The day's Chronicle entry. Once the day has its turn, the turn keeps it.
+export function jot(game, day, text) {
+  const rec = recordOf(game, day)
+  if (rec) {
+    if (text) rec.note = text
+    else delete rec.note
+  } else if (text) game.entry = { day, text }
+  else delete game.entry
 }
 
 // Older saves have one long turn open. Close it once, then count by days.

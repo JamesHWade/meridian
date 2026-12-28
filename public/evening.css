@@ -1,0 +1,104 @@
+/* The evening: the light drops, the caravans come in and the day closes. */
+#dusk {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(#4a4794, #8a5a7c 46%, #3b4a86);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  transition: opacity 1.3s ease;
+}
+#world.evening #dusk {
+  opacity: 0.82;
+}
+.nightfall .view {
+  filter: brightness(0.62) saturate(0.85) hue-rotate(-8deg);
+}
+.dayTotal {
+  margin: 16px 0 12px;
+  font-size: 17px;
+}
+.dayTotal strong {
+  margin-right: 7px;
+  color: var(--bright);
+  font: 700 23px/1.2 Georgia, serif;
+}
+#note {
+  width: 100%;
+}
+.entryHead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 16px;
+}
+.entryHead label {
+  margin: 0;
+}
+.entryHead [role='status'] {
+  color: #b9d2d8;
+  font-size: 15px;
+}
+.entryHead button {
+  margin-left: auto;
+}
+.tonight {
+  color: #cfe0e4;
+}
+.endturn.closed {
+  color: var(--bright);
+  background: linear-gradient(0deg, #1b3550, #2f4f70);
+  border-color: #d7ae65;
+  text-shadow: none;
+}
+.endturn.closed:hover:not(:disabled) {
+  color: #fff;
+}
+.drift {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+}
+.drift.petal {
+  border-radius: 90% 10% 75% 25%;
+  background: linear-gradient(135deg, #fff0f5, #f3a9c4);
+}
+.drift.mote {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(#fffbe0, #ffd566 60%, #ffb93800);
+  box-shadow: 0 0 9px #ffd76a;
+}
+.drift.leaf {
+  width: 13px;
+  border-radius: 100% 0 100% 0;
+  background: linear-gradient(135deg, #f6b445, #c2491f);
+}
+.drift.flake {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(#fff, #e3f1ff 55%, #cfe6ff00);
+}
+@media (max-width: 680px) {
+  .entryHead {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dusk {
+    transition: none;
+  }
+}
+/* Room for one more button beside the turn's title. */
+.planhead:has(> [data-act='review']) .fold {
+  gap: 5px;
+}
+.planhead:has(> [data-act='review']) .bare {
+  width: 25px;
+}
+#reckoning .purse {
+  margin: 14px 0 0;
+}

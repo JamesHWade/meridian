@@ -1,6 +1,6 @@
 # A day in Meridian
 
-**Approved. The morning is built. [Closing the day](https://github.com/JamesHWade/meridian/issues/82) comes next.** This walks through [the daily turn](https://github.com/JamesHWade/meridian/issues/80), [the morning report](https://github.com/JamesHWade/meridian/issues/81) and the evening as a player meets them. The pictures are the mock-ups it was built from, made in the game with its own art and an invented realm.
+**Approved and built.** This walks through [the daily turn](https://github.com/JamesHWade/meridian/issues/80), [the morning report](https://github.com/JamesHWade/meridian/issues/81) and [closing the day](https://github.com/JamesHWade/meridian/issues/82) as a player meets them. The pictures are the mock-ups it was built from, made in the game with its own art and an invented realm.
 
 A day runs from 4 a.m. to 4 a.m. and settles itself. The gold button leads from one step to the next. A normal morning takes four presses and less than three minutes.
 

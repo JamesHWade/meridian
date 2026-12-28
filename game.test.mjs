@@ -132,7 +132,7 @@ test('bonuses stack by region, not by repeat completions', () => {
     G.complete(game, task(id))
   }
   assert.equal(G.reward(game, task('delta')), 10)
-  assert.equal(G.report(game, list()).gold, 75)
+  assert.equal(G.due(game).gold, 75)
 })
 
 function catalogFor(tasks) {

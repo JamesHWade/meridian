@@ -83,17 +83,4 @@ test('extracted modal panels render expected content, escaping, and audio contro
   })
   assert.equal(chronTitle, 'Chronicle')
   assert.ok(chronBody.includes('25 gold'))
-
-  const [turnTitle, turnBody] = P.turnPanelView({
-    game,
-    tasks,
-    light: new Map(),
-    survey: null,
-    crest,
-    projectName,
-    taskList: [tasks.get('t1')],
-    short: (t) => t.title,
-  })
-  assert.equal(turnTitle, 'Today so far')
-  assert.ok(turnBody.includes('Build &lt;Observatory&gt;'))
 })

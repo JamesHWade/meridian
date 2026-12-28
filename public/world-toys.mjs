@@ -258,6 +258,34 @@ export function sendCaravans(stage, region, litIds, pins) {
   })
 }
 
+// The first sign of the next season blows across the map.
+const drifts = ['petal', 'mote', 'leaf', 'flake']
+export function seasonDrift(stage, season) {
+  if (!stage || reducedMotion()) return
+  const layer = fxLayer(stage)
+  for (let k = 0; k < 34; k++) {
+    const bit = document.createElement('i')
+    bit.className = 'drift ' + drifts[season]
+    layer.append(bit)
+    // Spread them evenly, with enough jitter to look like weather.
+    const y = ((k * 37) % 100) - 12
+    const fall = 16 + ((k * 13) % 22)
+    const size = 0.7 + ((k * 7) % 10) / 12
+    const anim = bit.animate?.(
+      [0, 0.25, 0.5, 0.75, 1].map((t) => ({
+        left: -6 + 112 * t + '%',
+        top: y + fall * t + Math.sin(t * 9 + k) * 2.5 + '%',
+        opacity: t === 0 || t === 1 ? 0 : 0.95,
+        transform: `rotate(${(k % 2 ? 1 : -1) * 540 * t}deg) scale(${size})`,
+      })),
+      { duration: 3600 + ((k * 211) % 1500), delay: (k * 83) % 1700, fill: 'backwards', easing: 'linear' },
+    )
+    const clean = () => bit.remove()
+    if (anim) anim.onfinish = anim.oncancel = clean
+    else setTimeout(clean, 1)
+  }
+}
+
 export function inWaterZone(regionIndex, xFrac, yFrac) {
   const atmo = atmosphereFor(regionIndex)
   return (atmo?.water || []).some(([cx, cy, rx, ry]) => {

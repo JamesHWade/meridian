@@ -232,6 +232,29 @@ test('a day that settles after its report was closed is told in the next one', (
   assert.notEqual(M.stepOf(r.game), 'report', 'it is told only once')
 })
 
+test('work after closing shows in the next report, with the tribute it added', () => {
+  const r = realm()
+  r.finish('tidepool1')
+  mock.timers.setTime(at(5, 18))
+  // Only one city is lit when the day closes. The evening's work lights another.
+  const lit = (...ids) => () => ({ lights: new Map(cities.map((id) => [id, { stage: ids.includes(id) ? 'lit' : 'misted' }])) })
+  const early = G.closeDay(r.game, lit('tidepool')).tribute
+  r.finish('moth1')
+  mock.timers.setTime(at(6, 9))
+  G.roll(r.game)
+  G.settleDays(r.game, lit('tidepool', 'moth'))
+  const story = r.read()
+  assert.deepEqual(story.cities.map((c) => c.id).sort(), ['moth', 'tidepool'], 'both count for Monday')
+  assert.equal(story.total, paid(r.game))
+  assert.equal(story.tribute.length, 1, 'one day, one line')
+  const { gold, more } = story.tribute[0]
+  assert.ok(more > 0)
+  assert.equal(gold, early + more)
+  const text = words(r.page().body)
+  assert.match(text, new RegExp(`More tribute, once the day was over \\+${more}`))
+  assert.doesNotMatch(text, /half as much again/)
+})
+
 test('a day can wait through more than one report', () => {
   const r = realm()
   r.finish('tidepool1')
