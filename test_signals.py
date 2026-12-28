@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import lockfiles
+import github_signals
 import signals
 from server import MeridianRequestHandler, MeridianServer
 
@@ -192,7 +193,7 @@ def test_fetch_github_signals_parses_security_ci_prs_issues_and_community() -> N
             return 200, [{"number": 3, "secret_type_display_name": "GitHub Token", "html_url": "https://github.com/alice/alpha/security/secret-scanning/3", "created_at": "2026-09-01T00:00:00Z"}]
         return 404, None
 
-    res, errors = signals.fetch_github_signals(
+    res, errors = github_signals.fetch_github_signals(
         [{"id": "alpha", "repo": "alice/alpha"}],
         run_gh=fake_gh,
         run_rest=fake_rest,
@@ -276,7 +277,7 @@ def test_cvss3_vector_scoring_and_github_batch_chunking() -> None:
         return subprocess.CompletedProcess(["gh"], 0, json.dumps({"data": data}), "")
 
     projects = [{"id": f"p{i}", "repo": f"alice/p{i}"} for i in range(10)]
-    res, errors = signals.fetch_github_signals(
+    res, errors = github_signals.fetch_github_signals(
         projects, run_gh=fake_gh, run_rest=lambda _: (404, None), now=1_000_000
     )
     assert errors == []
@@ -356,7 +357,7 @@ def test_signal_monitor_never_queries_public_registries_for_private_repos(tmp_pa
     )
     server.signals = signals.SignalMonitor(
         server.state,
-        github_fetcher=fake_gh,
+        health_fetcher=fake_gh,
         osv_fetcher=lambda *a, **k: {"fingerprint": "", "files": [], "vulns": [], "checkedAt": 0},
         package_fetcher=fake_pkg,
         outreach_fetcher=lambda *a, **k: {"posts": [], "social": [], "citations": {"total": 0, "works": 0, "byProject": {}}, "checkedAt": 1},
@@ -416,7 +417,7 @@ def test_unread_github_alerts_keep_the_last_answer() -> None:
     data = {"viewer": {"login": "alice"}, "r0": {"isPrivate": True, "vulnerabilityAlerts": None}}
 
     def fetch(previous):
-        res, _ = signals.fetch_github_signals(
+        res, _ = github_signals.fetch_github_signals(
             [{"id": "alpha", "repo": "alice/alpha"}],
             run_gh=lambda *_: subprocess.CompletedProcess(["gh"], 1, json.dumps({"data": data}), ""),
             run_rest=lambda _: (403, None),
@@ -604,7 +605,7 @@ def _long_lists(pages: dict[str, list[dict]], previous=None, broken: bool = Fals
             data = {"repository": {"page": page(source, int(variables["after"]))}}
         return subprocess.CompletedProcess(["gh"], 0, json.dumps({"data": data}), "")
 
-    res, _ = signals.fetch_github_signals(
+    res, _ = github_signals.fetch_github_signals(
         [{"id": "alpha", "repo": "alice/alpha"}],
         run_gh=run_gh,
         run_rest=lambda _: (404, None),
@@ -711,7 +712,7 @@ def test_targeted_check_during_patrol_runs_after_it(tmp_path: Path) -> None:
             refreshed.set()
         return {}, []
 
-    monitor = signals.SignalMonitor(State(), github_fetcher=github)
+    monitor = signals.SignalMonitor(State(), health_fetcher=github)
     monitor.check()
     assert refreshed.wait(2)
     assert calls == [["alpha", "beta"], ["alpha"]]
@@ -719,8 +720,8 @@ def test_targeted_check_during_patrol_runs_after_it(tmp_path: Path) -> None:
 
 def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None:
     now = 1_750_000_000.0
-    old_iso = signals._now_iso(now - 10 * 86400)
-    recent_iso = signals._now_iso(now - 2 * 86400)
+    old_iso = github_signals._now_iso(now - 10 * 86400)
+    recent_iso = github_signals._now_iso(now - 2 * 86400)
     repo_data = {
         "isPrivate": False,
         "isArchived": False,
@@ -783,7 +784,7 @@ def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None
         },
         "releases": {"totalCount": 0, "nodes": []},
     }
-    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    parsed = github_signals._parse_github_repo(repo_data, "org/shared", "me", now)
     assert [p["number"] for p in parsed["reviewDuties"]] == [10]
     assert [i["number"] for i in parsed["assignedDuties"]] == [21]
     assert [p["number"] for p in parsed["ownPrFeedback"]] == [12]
@@ -796,8 +797,8 @@ def test_parse_github_repo_extracts_allied_duties_and_waiting_at_court() -> None
 
 def test_read_further_paginates_duties_and_preserves_previous_on_pagination_failure() -> None:
     now = 1_750_000_000.0
-    recent = signals._now_iso(now - 2 * 86400)
-    stale = signals._now_iso(now - 30 * 86400)
+    recent = github_signals._now_iso(now - 2 * 86400)
+    stale = github_signals._now_iso(now - 30 * 86400)
     first_page = {
         "openPrs": {
             "totalCount": 25,
@@ -847,25 +848,25 @@ def test_read_further_paginates_duties_and_preserves_previous_on_pagination_fail
     class Resp:
         stdout = json.dumps(second_page)
 
-    parsed = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    parsed = github_signals._parse_github_repo(first_page, "org/shared", "me", now)
     assert parsed["reviewDuties"] == []
-    signals._read_further(parsed, first_page, "org/shared", "me", {}, lambda q, v: Resp(), now)
+    github_signals._read_further(parsed, first_page, "org/shared", "me", {}, lambda q, v: Resp(), now)
     assert [p["number"] for p in parsed["reviewDuties"]] == [25]
 
     # When pagination fails, prior duties are preserved rather than falsely cleared.
     def fail_gh(q, v):
         raise OSError("offline")
 
-    parsed_fail = signals._parse_github_repo(first_page, "org/shared", "me", now)
+    parsed_fail = github_signals._parse_github_repo(first_page, "org/shared", "me", now)
     prev = {"reviewDuties": [{"number": 99, "title": "Prior duty"}]}
-    signals._read_further(parsed_fail, first_page, "org/shared", "me", prev, fail_gh, now)
+    github_signals._read_further(parsed_fail, first_page, "org/shared", "me", prev, fail_gh, now)
     assert parsed_fail["reviewDuties"] == prev["reviewDuties"]
     assert "reviewDuties" in parsed_fail["unread"]
 
 
 def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
     now = 1_750_000_000.0
-    recent = signals._now_iso(now - 2 * 86400)
+    recent = github_signals._now_iso(now - 2 * 86400)
     calm_prs = [
         {
             "number": n,
@@ -893,7 +894,7 @@ def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
         "reviewRequests": {"nodes": []},
         "comments": {"nodes": [{"author": {"login": "maintainer"}, "createdAt": recent}]},
     }
-    parsed = signals._parse_github_repo(
+    parsed = github_signals._parse_github_repo(
         {"openPrs": {"totalCount": 14, "nodes": calm_prs + [reply_pr]}},
         "org/ext",
         "me",
@@ -925,9 +926,9 @@ def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
     class Resp:
         stdout = json.dumps(page2)
 
-    paged = signals._parse_github_repo(page1, "org/ext", "me", now)
+    paged = github_signals._parse_github_repo(page1, "org/ext", "me", now)
     assert paged["waitingAtCourtNeedsReply"] == 0
-    signals._read_further(paged, page1, "org/ext", "me", {}, lambda q, v: Resp(), now)
+    github_signals._read_further(paged, page1, "org/ext", "me", {}, lambda q, v: Resp(), now)
     assert paged["waitingAtCourtNeedsReply"] == 1
     assert paged["waitingAtCourt"][0]["number"] == 99
     assert paged["waitingAtCourt"][0]["needsReply"] is True
@@ -935,7 +936,7 @@ def test_waiting_at_court_preserves_reply_needed_prs_past_twelve() -> None:
 
 def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
     now = 1_750_000_000.0
-    recent = signals._now_iso(now - 2 * 86400)
+    recent = github_signals._now_iso(now - 2 * 86400)
     pr_with_bot_tail = {
         "number": 42,
         "title": "PR with maintainer feedback followed by bot comment",
@@ -954,7 +955,7 @@ def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
             ],
         },
     }
-    parsed = signals._parse_github_repo(
+    parsed = github_signals._parse_github_repo(
         {"openPrs": {"totalCount": 1, "nodes": [pr_with_bot_tail]}},
         "org/ext",
         "me",
@@ -984,13 +985,13 @@ def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
             "nodes": [bot_flood_pr],
         }
     }
-    flooded = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    flooded = github_signals._parse_github_repo(repo_data, "org/ext", "me", now)
     prev = {
         "ownPrFeedback": [{"number": 42, "needsReply": True}],
         "waitingAtCourt": [{"number": 42, "needsReply": True}],
         "waitingAtCourtNeedsReply": 1,
     }
-    signals._read_further(flooded, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    github_signals._read_further(flooded, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
     assert flooded["ownPrFeedback"] == prev["ownPrFeedback"]
     assert flooded["waitingAtCourt"] == prev["waitingAtCourt"]
     assert flooded["waitingAtCourtNeedsReply"] == 1
@@ -1000,8 +1001,8 @@ def test_bot_comments_do_not_hide_unanswered_maintainer_feedback() -> None:
 
 def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None:
     now = 1_750_000_000.0
-    recent = signals._now_iso(now - 2 * 86400)
-    old = signals._now_iso(now - 20 * 86400)
+    recent = github_signals._now_iso(now - 2 * 86400)
+    old = github_signals._now_iso(now - 20 * 86400)
     repo_data = {
         "openPrs": {
             "totalCount": 1,
@@ -1046,12 +1047,12 @@ def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None
             ],
         },
     }
-    parsed = signals._parse_github_repo(repo_data, "org/shared", "me", now)
+    parsed = github_signals._parse_github_repo(repo_data, "org/shared", "me", now)
     prev = {
         "reviewDuties": [{"number": 7, "title": "Large team PR"}],
         "assignedDuties": [{"number": 8, "title": "Crowded issue"}],
     }
-    signals._read_further(parsed, repo_data, "org/shared", "me", prev, lambda q, v: None, now)
+    github_signals._read_further(parsed, repo_data, "org/shared", "me", prev, lambda q, v: None, now)
     assert parsed["reviewDuties"] == prev["reviewDuties"]
     assert parsed["assignedDuties"] == prev["assignedDuties"]
     assert "reviewDuties" in parsed["unread"]
@@ -1060,8 +1061,8 @@ def test_truncated_review_requests_and_assignees_preserve_prior_duties() -> None
 
 def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
     now = 1_750_000_000.0
-    t1 = signals._now_iso(now - 3 * 86400)
-    t2 = signals._now_iso(now - 2 * 86400)
+    t1 = github_signals._now_iso(now - 3 * 86400)
+    t2 = github_signals._now_iso(now - 2 * 86400)
     base_pr = {
         "number": 55,
         "title": "PR with inline feedback",
@@ -1094,7 +1095,7 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
             ],
         },
     }
-    parsed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline]}}, "org/ext", "me", now)
+    parsed = github_signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline]}}, "org/ext", "me", now)
     assert parsed["waitingAtCourt"][0]["needsReply"] is True
     assert parsed["waitingAtCourtNeedsReply"] == 1
 
@@ -1108,7 +1109,7 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
             ],
         },
     }
-    parsed2 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_commented]}}, "org/ext", "me", now)
+    parsed2 = github_signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_commented]}}, "org/ext", "me", now)
     assert parsed2["waitingAtCourt"][0]["needsReply"] is True
 
     # Viewer reply after the COMMENTED review clears needsReply.
@@ -1119,7 +1120,7 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
             "nodes": [{"author": {"__typename": "User", "login": "me"}, "createdAt": t2}],
         },
     }
-    parsed3 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_answered]}}, "org/ext", "me", now)
+    parsed3 = github_signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_answered]}}, "org/ext", "me", now)
     assert parsed3["waitingAtCourt"][0]["needsReply"] is False
     assert parsed3["waitingAtCourtNeedsReply"] == 0
 
@@ -1156,7 +1157,7 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
             ],
         },
     }
-    parsed4 = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline_answered]}}, "org/ext", "me", now)
+    parsed4 = github_signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_inline_answered]}}, "org/ext", "me", now)
     assert parsed4["waitingAtCourt"][0]["needsReply"] is False
 
     # Replying to reviewer B's inline thread must NOT clear reviewer A's nonempty
@@ -1206,7 +1207,7 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
             ],
         },
     }
-    parsed_mixed = signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_mixed_reviewers]}}, "org/ext", "me", now)
+    parsed_mixed = github_signals._parse_github_repo({"openPrs": {"totalCount": 1, "nodes": [pr_mixed_reviewers]}}, "org/ext", "me", now)
     assert parsed_mixed["waitingAtCourt"][0]["needsReply"] is True
     assert parsed_mixed["waitingAtCourtNeedsReply"] == 1
 
@@ -1226,13 +1227,13 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
         },
     }
     repo_trunc = {"openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_trunc_reviews]}}
-    parsed_trunc = signals._parse_github_repo(repo_trunc, "org/ext", "me", now)
+    parsed_trunc = github_signals._parse_github_repo(repo_trunc, "org/ext", "me", now)
     prev = {
         "ownPrFeedback": [{"number": 55, "needsReply": True}],
         "waitingAtCourt": [{"number": 55, "needsReply": True}],
         "waitingAtCourtNeedsReply": 1,
     }
-    signals._read_further(parsed_trunc, repo_trunc, "org/ext", "me", prev, lambda q, v: None, now)
+    github_signals._read_further(parsed_trunc, repo_trunc, "org/ext", "me", prev, lambda q, v: None, now)
     assert parsed_trunc["ownPrFeedback"] == prev["ownPrFeedback"]
     assert parsed_trunc["waitingAtCourt"] == prev["waitingAtCourt"]
     assert "ownPrFeedback" in parsed_trunc["unread"]
@@ -1241,8 +1242,8 @@ def test_commented_reviews_and_inline_review_threads_require_reply() -> None:
 
 def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
     now = 1_750_000_000.0
-    old = signals._now_iso(now - 30 * 86400)
-    recent = signals._now_iso(now - 1 * 86400)
+    old = github_signals._now_iso(now - 30 * 86400)
+    recent = github_signals._now_iso(now - 1 * 86400)
     issue = {
         "number": 31,
         "title": "Long-running assigned issue",
@@ -1254,11 +1255,11 @@ def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
         "comments": {"totalCount": 1},
         "labels": {"nodes": []},
     }
-    quiet = signals._parse_github_repo({"openIssues": {"totalCount": 1, "nodes": [issue]}}, "org/shared", "me", now)
+    quiet = github_signals._parse_github_repo({"openIssues": {"totalCount": 1, "nodes": [issue]}}, "org/shared", "me", now)
     assert [i["number"] for i in quiet["assignedDuties"]] == [31]
 
     # Posting a fresh status update advances updatedAt and clears assignedDuties.
-    tended = signals._parse_github_repo(
+    tended = github_signals._parse_github_repo(
         {"openIssues": {"totalCount": 1, "nodes": [{**issue, "updatedAt": recent}]}},
         "org/shared",
         "me",
@@ -1269,7 +1270,7 @@ def test_assigned_duty_clears_when_issue_has_recent_activity() -> None:
 
 def test_unreadable_nested_review_connections_preserve_prior_feedback() -> None:
     now = 1_750_000_000.0
-    recent = signals._now_iso(now - 2 * 86400)
+    recent = github_signals._now_iso(now - 2 * 86400)
     pr_null_reviews = {
         "number": 71,
         "title": "PR with partial GraphQL null reviews",
@@ -1291,13 +1292,13 @@ def test_unreadable_nested_review_connections_preserve_prior_feedback() -> None:
             "nodes": [pr_null_reviews],
         }
     }
-    parsed = signals._parse_github_repo(repo_data, "org/ext", "me", now)
+    parsed = github_signals._parse_github_repo(repo_data, "org/ext", "me", now)
     prev = {
         "ownPrFeedback": [{"number": 71, "needsReply": True}],
         "waitingAtCourt": [{"number": 71, "needsReply": True}],
         "waitingAtCourtNeedsReply": 1,
     }
-    signals._read_further(parsed, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
+    github_signals._read_further(parsed, repo_data, "org/ext", "me", prev, lambda q, v: None, now)
     assert parsed["ownPrFeedback"] == prev["ownPrFeedback"]
     assert parsed["waitingAtCourt"] == prev["waitingAtCourt"]
     assert parsed["waitingAtCourtNeedsReply"] == 1
@@ -1315,8 +1316,8 @@ def test_unreadable_nested_review_connections_preserve_prior_feedback() -> None:
     repo_reqs = {
         "openPrs": {"totalCount": 1, "pageInfo": {"hasNextPage": False}, "nodes": [pr_null_reqs]}
     }
-    parsed_reqs = signals._parse_github_repo(repo_reqs, "org/ext", "me", now)
+    parsed_reqs = github_signals._parse_github_repo(repo_reqs, "org/ext", "me", now)
     prev_reqs = {"reviewDuties": [{"number": 72}]}
-    signals._read_further(parsed_reqs, repo_reqs, "org/ext", "me", prev_reqs, lambda q, v: None, now)
+    github_signals._read_further(parsed_reqs, repo_reqs, "org/ext", "me", prev_reqs, lambda q, v: None, now)
     assert parsed_reqs["reviewDuties"] == prev_reqs["reviewDuties"]
     assert "reviewDuties" in parsed_reqs["unread"]

@@ -13,12 +13,19 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 if __package__:
-    from . import github_activity, github_issues, github_pulls, github_tickets
+    from . import (
+        github_activity,
+        github_issues,
+        github_pulls,
+        github_signals,
+        github_tickets,
+    )
     from .identity import GITHUB, on_github
 else:
     import github_activity
     import github_issues
     import github_pulls
+    import github_signals
     import github_tickets
     from identity import GITHUB, on_github
 
@@ -51,6 +58,20 @@ class CodeHost(Protocol):
     def open_work(self, projects: list[dict]) -> dict[str, Any]:
         """Open issues or work items, as tasks."""
 
+    def health(
+        self,
+        projects: list[dict],
+        *,
+        previous: Mapping[str, Any] | None = None,
+        now: float | None = None,
+    ) -> tuple[dict[str, dict[str, Any]], list[str]]:
+        """How each project is doing, by id, and what went wrong.
+
+        Leave out a project that could not be read. A part that could not be
+        read is ``None``, or keeps its last answer and is named in ``unread``.
+        Missing data must never look like good news.
+        """
+
     def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
         """What a pull request says about itself, and what its checks say."""
 
@@ -82,6 +103,17 @@ class GitHub:
 
     def open_work(self, projects: list[dict]) -> dict[str, Any]:
         return github_issues.fetch(projects)
+
+    def health(
+        self,
+        projects: list[dict],
+        *,
+        previous: Mapping[str, Any] | None = None,
+        now: float | None = None,
+    ) -> tuple[dict[str, dict[str, Any]], list[str]]:
+        return github_signals.fetch_github_signals(
+            projects, previous=previous, now=now
+        )
 
     def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
         return github_pulls.facts(self._repo(pull), pull.number)
@@ -136,3 +168,20 @@ def open_work(projects: list[dict]) -> dict[str, Any]:
                 else:
                     value.extend(answer[name])
     return result
+
+
+def health(
+    projects: list[dict],
+    *,
+    previous: Mapping[str, Any] | None = None,
+    now: float | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Ask each host how its own projects are doing."""
+    found: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for host in HOSTS:
+        if mine := [p for p in projects if host.owns(p)]:
+            answer, problems = host.health(mine, previous=previous, now=now)
+            found.update(answer)
+            errors.extend(problems)
+    return found, errors
