@@ -823,6 +823,11 @@ def remember(
         # A remote that is missing today says nothing about where it was.
         if not key and was.get("path") == project["path"]:
             key = was["key"]
+        # A folder belongs to one id at a time, or a project that has left it
+        # could claim it again once the remote is missing.
+        for row in result.values():
+            if row["path"] == project["path"]:
+                row["path"] = ""
         result[project["id"]] = {"key": key, "path": project["path"]}
     return result
 

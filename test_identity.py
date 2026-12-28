@@ -129,7 +129,11 @@ def test_a_folder_keeps_its_progress_unless_it_moves_to_another_host(
     assert remote("https://github.com/team/harbor.git") == {"port": "port"}
     assert remote("") == {"port": "port"}
     assert remote(QUAY) == {"port": "port-2"}
+    # Losing the remote says nothing new, so the latest owner stays.
+    assert remote("") == {"port": "port-2"}
+    assert remote(QUAY) == {"port": "port-2"}
     assert remote("https://github.com/team/harbor.git") == {"port": "port"}
+    assert remote("") == {"port": "port"}
 
 
 def test_a_damaged_record_is_left_alone(tmp_path: Path) -> None:
