@@ -369,6 +369,7 @@ from pathlib import Path
 message = sys.stdin.read()
 assert Path.cwd().name == "NotesVault"
 assert "read-only" in sys.argv
+assert "--skip-git-repo-check" in sys.argv
 print(json.dumps({{"type": "thread.started", "thread_id": "{NATIVE}"}}), flush=True)
 print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": "Critique report"}}}}), flush=True)
 print(json.dumps({{"type": "turn.completed"}}), flush=True)
@@ -455,6 +456,10 @@ print(json.dumps({{"type": "turn.completed"}}), flush=True)
     assert reviewed["source"] == "notes"
     assert "not modified" in reviewed["note"]
     assert note.read_text(encoding="utf-8") == "# Draft\n"
+    assert "--skip-git-repo-check" not in app.local.commands["codex"].turn("hi", "scout", "", "")[0]
+    assert "--skip-git-repo-check" in app.local.commands["codex"].turn(
+        "hi", "scout", "", "", skip_git_check=True
+    )[0]
 
     # Custom protocols without enforced read-only sandboxing cannot run on vault Estates.
     for custom_id, proto in (("custom-text", "text"), ("custom-v1", "meridian-v1")):

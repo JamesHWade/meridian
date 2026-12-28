@@ -146,7 +146,13 @@ class Command:
         }
 
     def turn(
-        self, message: str, mode: str, model: str, resume: str
+        self,
+        message: str,
+        mode: str,
+        model: str,
+        resume: str,
+        *,
+        skip_git_check: bool = False,
     ) -> tuple[list, bytes]:
         args = [str(self.executable), *self.args]
         read_only = mode in ("scout", "review")
@@ -165,6 +171,8 @@ class Command:
                 "--sandbox",
                 "read-only" if read_only else "workspace-write",
             ]
+            if skip_git_check:
+                args.append("--skip-git-repo-check")
             if resume:
                 args += ["resume", resume]
         elif self.protocol == "meridian-v1":

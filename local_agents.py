@@ -280,7 +280,13 @@ class LocalAgents:
 
     def launch(self, command, row, message):
         key = row["id"]
-        args, payload = command.turn(message, row["mode"], row["model"], row["native"])
+        args, payload = command.turn(
+            message,
+            row["mode"],
+            row["model"],
+            row["native"],
+            skip_git_check=str(row.get("project") or "").startswith("athenaeum:"),
+        )
         if self.closed:
             raise ValueError("Meridian is shutting down.")
         if len(self.running) >= 8 or any(
