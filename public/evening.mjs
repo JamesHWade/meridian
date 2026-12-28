@@ -25,6 +25,13 @@ export function offer(game, { next = null, reviews = 0, done = 0, hour = new Dat
   return 'pick'
 }
 
+// What the player has written, or null while Hartley's draft still stands.
+export function written(game) {
+  const rec = G.closedDay(game)
+  if (rec) return rec.note || ''
+  return game.entry?.day === G.slotFor(game).day ? game.entry.text : null
+}
+
 const paid = (gold, what) => `<p class="purse"><strong>+${gold}</strong> ${coin} ${what}</p>`
 
 // What the day has come to. `standing` is how the cities would count if it ended

@@ -116,3 +116,21 @@ test('a day with only a decision can close, and says why no tribute comes', () =
   assert.ok(G.closable(game))
   assert.match(words(page().body), /0 of 1 planned Nothing finished .* Finish one task or errand today/)
 })
+
+test('a cleared entry stays clear until the player writes again', () => {
+  const { game } = realm({ done: ['tidepool'] })
+  const day = G.slotFor(game).day
+  assert.equal(E.written(game), null, 'Hartley’s draft stands until it is touched')
+  G.jot(game, day, 'Mine.')
+  G.jot(game, day, '')
+  assert.equal(E.written(game), '')
+  const reloaded = G.migrate(JSON.parse(JSON.stringify(game)), { projects: [], tasks: [] })
+  assert.equal(E.written(reloaded), '', 'a reload keeps it clear')
+  const rec = G.closeDay(game, () => standing)
+  assert.equal(rec.note, undefined, 'the Chronicle has nothing to show')
+  assert.equal(E.written(game), '')
+  mock.timers.setTime(at(7))
+  G.roll(game)
+  assert.ok(G.complete(game, G.catalog({ projects: [], tasks: [{ id: 'x', project: cities[0], title: 'X', status: 'todo', blockedBy: [], requires: '', checklist: [] }] }, game).tasks.get('x')))
+  assert.equal(E.written(game), null, 'the next day gets a fresh draft')
+})

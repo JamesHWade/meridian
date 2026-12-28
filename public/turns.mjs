@@ -243,14 +243,14 @@ export function closeDay(game, standing) {
   settleDays(game, standing)
   return rec
 }
-// The day's Chronicle entry. Once the day has its turn, the turn keeps it.
+// The day's Chronicle entry. Once the day has its turn, the turn keeps it. Until
+// then an empty one is kept too, because clearing Hartley's draft is a choice.
 export function jot(game, day, text) {
   const rec = recordOf(game, day)
   if (rec) {
     if (text) rec.note = text
     else delete rec.note
-  } else if (text) game.entry = { day, text }
-  else delete game.entry
+  } else game.entry = { day, text }
 }
 
 // Older saves have one long turn open. Close it once, then count by days.

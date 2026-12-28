@@ -3232,13 +3232,13 @@ function eveningPage() {
   if (!rec && !G.closable(game)) return go('world')
   if (evening !== slot.day) ghost = { text: '', n: 0 }
   evening = slot.day
-  const own = rec ? rec.note || '' : game.entry?.day === slot.day ? game.entry.text : ''
+  const own = E.written(game)
   // An untouched draft keeps up with the day.
-  if (!own && !rec) ghost.text = hartley()
+  if (own === null) ghost.text = hartley()
   const { eyebrow, title, body, foot } = E.closePage({
     game, crest, projectName, standing: tonight(),
-    text: own || (rec ? '' : ghost.text),
-    ghost: !!ghost.text && (own || ghost.text) === ghost.text,
+    text: own ?? ghost.text,
+    ghost: !!ghost.text && (own ?? ghost.text) === ghost.text,
     carry: rec ? [] : taskList().filter((t) => ['todo', 'doing'].includes(t.status)).map(short),
   })
   page(title, body, 'wide dawn', eyebrow)
