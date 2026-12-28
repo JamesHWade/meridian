@@ -2,6 +2,7 @@ import { backendPicker, chooseBackend, connect, destination, directNotice, prefe
 import { icon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
+import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
 import { buildHold, finishLine, lanes, phases } from './handoff.mjs'
 import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
 import { button as gameButton } from './dom.mjs'
@@ -27,15 +28,34 @@ export function agentSelection(models, hasDefault, saved = {}) {
 export const effortLevels = (efforts, provider, model) =>
   efforts?.[provider]?.[model] ?? efforts?.[provider]?.[''] ?? []
 
+export const sessionMode = (project, jobMode = '') =>
+  project?.estate && project?.vault ? 'scout' : jobMode || 'build'
+
+export function chooseSessionBackend(catalog, { vault = false, preferred = '', selected = '' } = {}) {
+  if (vault && !selected) {
+    const allowed = catalog.filter((b) => b.capabilities?.vaultReadOnly || b.id === 'manual')
+    return chooseBackend(allowed, allowed.some((b) => b.id === preferred) ? preferred : '')
+  }
+  return chooseBackend(catalog, preferred, selected)
+}
+
 export function dispatchable(task, projects) {
-  return (
-    !!task &&
-    !task.archived &&
-    !task.missing &&
-    !buildHold(task) &&
-    !['done', 'blocked'].includes(task.status) &&
-    task.role !== 'needs-info' &&
-    !!projects.get(task.project)?.path
+  if (
+    !task ||
+    task.archived ||
+    task.missing ||
+    buildHold(task) ||
+    ['done', 'blocked'].includes(task.status) ||
+    task.role === 'needs-info'
+  )
+    return false
+  const p = projects.get(task.project)
+  if (!p) return false
+  if (p.path) return true
+  return !!(
+    p.estate &&
+    p.vault &&
+    (task.source === 'notes' || task.estate || KNOWLEDGE_ERRAND_KINDS.has(task.kind))
   )
 }
 
@@ -180,7 +200,9 @@ let lastThread = ''
 // mode and what to do when a session starts, returns or is set aside.
 export function openSessions(root, { projects, project, thread, suggested, draft, handoff, esc, crest }) {
   const $ = (selector) => root.querySelector(selector)
-  const choices = projects.filter((p) => p.path).sort((a, b) => a.name.localeCompare(b.name))
+  const choices = projects
+    .filter((p) => p.path || (p.estate && p.vault))
+    .sort((a, b) => Number(!!a.estate) - Number(!!b.estate) || a.name.localeCompare(b.name))
   const pick = (...ids) => ids.map((id) => choices.find((p) => p.id === id)).find(Boolean)
   const drafts = new SessionDrafts()
   let current = pick(project, lastProject, suggested) || choices[0]
@@ -198,15 +220,20 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     posting = false,
     reading = false,
     revision = 0
+  const isVault = () => !!(current?.estate && current?.vault)
+  const effectiveMode = (forTask = handingOff()) =>
+    sessionMode(current, forTask && routed() ? job.mode : '')
   const handingOff = () => drafts.get(current.id, selected).task
-  const readOnly = () => routed() && job.mode !== 'build'
-  const agentKey = () => JSON.stringify([host.environment, current.path])
+  const readOnly = () => isVault() || (routed() && job.mode !== 'build')
+  const agentKey = () => JSON.stringify([host.environment, current.path || current.id])
   const routed = () => !!job && job.project === current.id
   const route = () => routed() && job.mode !== 'review'
     ? JSON.stringify([host.environment, current.path, job.id]) : null
-  if (job && current?.id === job.project)
-    drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
-  else if (draft && current?.id === project)
+  if (job && current?.id === job.project) {
+    if (isVault() && job.mode === 'build') job = { ...job, mode: 'scout' }
+    const briefText = job.briefs[job.mode] ?? job.briefs.scout ?? job.briefs.build ?? ''
+    drafts.save(job.project, '', { task: true, message: briefText, worktree: job.worktree })
+  } else if (draft && current?.id === project)
     drafts.save(project, '', { task: true, message: draft })
   const button = (name, label, cls = 'secondary') =>
     `<button type="button" class="${cls}" data-session="${name}">${label}</button>`
@@ -240,22 +267,24 @@ export function openSessions(root, { projects, project, thread, suggested, draft
 
   function picker() {
     $('.backendPicker').innerHTML = catalog.length ? backendPicker(catalog, backend) : ''
+    const repos = choices.filter((p) => !p.estate)
+    const estates = choices.filter((p) => p.estate)
+    const optionRow = (p) =>
+      `<option value="${esc(p.id)}" ${p.id === current?.id ? 'selected' : ''}>${esc(p.name)}</option>`
     const groups = [true, false].map((added) => {
-      const items = choices.filter((p) => !!host?.linked?.includes(p.id) === added)
+      const items = repos.filter((p) => !!host?.linked?.includes(p.id) === added)
       if (!items.length) return ''
-      return `<optgroup label="${added && !direct() ? 'In T3 Code' : 'Local checkouts'}">${items
-        .map(
-          (p) =>
-            `<option value="${esc(p.id)}" ${p.id === current?.id ? 'selected' : ''}>${esc(p.name)}</option>`,
-        )
-        .join('')}</optgroup>`
+      return `<optgroup label="${added && !direct() ? 'In T3 Code' : 'Local checkouts'}">${items.map(optionRow).join('')}</optgroup>`
     })
+    if (estates.length) {
+      groups.push(`<optgroup label="The Athenaeum (read-only)">${estates.map(optionRow).join('')}</optgroup>`)
+    }
     $('.projectPicker').innerHTML = current
       ? crest(current.id, 21) +
-        `<label>Project<select aria-label="Session project">${groups.join('')}</select></label>`
+        `<label>${isVault() ? 'Estate' : 'Project'}<select aria-label="Session project">${groups.join('')}</select></label>`
       : '<h3>No local checkouts</h3>'
     $('.sessionHost').innerHTML = direct()
-      ? connected() && current && host?.capabilities?.desktop
+      ? connected() && current && !isVault() && host?.capabilities?.desktop
         ? button('desktop', 'Open project in ' + esc(host.desktopName), 'small')
         : ''
       : connected()
@@ -316,7 +345,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         `<div class="envoyBar ${phases[envoy.phase].yours ? 'yours' : ''}"><span><strong>${phases[envoy.phase].name}</strong> · ${esc(modes[envoy.mode] || modes.build)} · ${esc(envoy.title)}</span>
         ${envoy.pull ? `<a href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${icon('out', 14)}</a>` : ''}
         ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
-        ${back && envoy.mode === 'scout' ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
+        ${back && envoy.mode === 'scout' && !isVault() ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
         ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
         ${button('aside', 'Detach session', 'text')}</div>`,
       )
@@ -365,20 +394,20 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     }
     const fresh = !selected
     const task = handingOff()
-    const mode = task && routed() ? job.mode : ''
+    const mode = task && routed() ? effectiveMode(true) : ''
     const subject = mode ? job.task : null
     const previous = !direct() && mode && mode !== 'review' && (deliveries.get(route())?.id || handoff.last(job.id))
     const crowd = fresh && mode === 'build' ? handoff.crowd() : 0
     form.innerHTML = `${task ? `<div class="handoff">
-      ${mode && mode !== 'review' ? `<div class="modes" role="group" aria-label="What to ask for">${['build', 'scout'].map((id) => `<button type="button" data-session="mode" data-mode="${id}" aria-pressed="${id === mode}">${modes[id]}</button>`).join('')}</div>` : ''}
-      <span>${mode ? `${fresh ? '' : 'Goes to the selected session. '}${modeHints[mode]}${mode !== 'review' ? ` <em>${esc(lanes[job.lane])} · ${esc(job.why)}</em>` : ''}` : fresh ? 'Start fresh or choose a session from the list' : 'Send this to the selected session'}</span>
+      ${mode && mode !== 'review' && !isVault() ? `<div class="modes" role="group" aria-label="What to ask for">${['build', 'scout'].map((id) => `<button type="button" data-session="mode" data-mode="${id}" aria-pressed="${id === mode}">${modes[id]}</button>`).join('')}</div>` : ''}
+      <span>${isVault() ? 'Read-only vault session. Your notes stay untouched.' : mode ? `${fresh ? '' : 'Goes to the selected session. '}${modeHints[mode]}${mode !== 'review' ? ` <em>${esc(lanes[job.lane])} · ${esc(job.why)}</em>` : ''}` : fresh ? 'Start fresh or choose a session from the list' : 'Send this to the selected session'}</span>
       ${previous && link(previous) ? `<span>Previously sent · ${link(previous)}</span>` : ''}
       ${crowd ? `<span class="crowd">${crowd} sessions are waiting for you. Reviewing one first will finish more than starting another.</span>` : ''}
     </div>` : ''}${
       fresh && direct()
         ? `<div class="directOptions">
           ${host.capabilities.model ? `<label>Model<input data-field="directModel" autocomplete="off" placeholder="CLI default" value="${esc(directModels.get(agentKey()) || '')}"></label>` : ''}
-          <div><strong>${esc(host.name)}</strong><small>${manual() ? 'No agent required' : 'Current checkout · ' + esc(current.branch || 'HEAD')}</small></div>
+          <div><strong>${esc(host.name)}</strong><small>${manual() ? 'No agent required' : isVault() ? 'Read-only vault · ' + esc(current.name) : 'Current checkout · ' + esc(current.branch || 'HEAD')}</small></div>
         </div>`
         : fresh
         ? `<div class="sessionOptions">
@@ -477,7 +506,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const unavailable = selected && direct() && target && (
       target.status === 'running' ? 'The agent is at work.'
       : !target.resumable ? 'This session cannot take replies. Start a new session.'
-      : handingOff() && (routed() ? job.mode : 'build') !== target.mode ? 'Start a new session for a different mode.'
+      : handingOff() && effectiveMode(true) !== target.mode ? 'Start a new session for a different mode.'
       : ''
     )
     const error = unavailable || (waiting
@@ -531,18 +560,25 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         'Rescan local projects in Settings.',
         link(),
       )
-    if (!linked())
+    if (!linked()) {
+      if (isVault())
+        return intro(
+          esc(current.name) + ' · Read-only vault',
+          'Vault sessions run read-only through Claude Code, Codex, or Copy brief so your notes stay untouched. Choose one under Destination.',
+        )
       return intro(
         'Add ' + esc(current.name),
         `Add the local checkout <b>${esc(current.path)}</b> to T3 Code. You can review your instructions before starting an agent.`,
         button('add', icon('plus', 16) + 'Add project to T3', 'gold'),
       )
+    }
     $('.threadList').innerHTML = manual() ? '<p>Review your brief, then paste it into the app of your choice.</p>' : '<p>Looking for sessions…</p>'
     if (selected) box.innerHTML = '<p>Loading session…</p>'
     else if (backend === 'desktop') return intro('Desktop reports', 'Choose a report or switch destinations to draft new work.')
     else {
-      $('.threadHead').innerHTML =
-        `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
+      $('.threadHead').innerHTML = isVault()
+        ? `<div><h3>New read-only session</h3><div class="subtle">${esc(current.name)} · Vault stays untouched</div></div>`
+        : `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
       box.replaceChildren()
     }
     if (backend !== 'desktop') compose()
@@ -620,7 +656,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       return
     }
     if (action === 'mode') {
-      if (!routed() || job.mode === mode) return
+      if (!routed() || job.mode === mode || (isVault() && mode === 'build')) return
       job.briefs[job.mode] = $('textarea').value
       job.mode = mode
       drafts.save(current.id, selected, { ...fields(), message: job.briefs[mode] })
@@ -682,9 +718,10 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         try {
           // The task lets the server recognize a repeat. A second try after a
           // start with no clear answer looks for that session before it begins.
-          const start = id && !destination && { task: job.id, mode: job.mode, again: !!previous?.unsure }
+          const sendMode = effectiveMode(task)
+          const start = id && !destination && { task: job.id, mode: sendMode, again: !!previous?.unsure }
           const options = direct() ? {
-            mode: task && routed() ? job.mode : 'build',
+            mode: sendMode,
             model: !destination && host.capabilities.model ? directModels.get(agentKey()) || '' : '',
           } : {}
           result = await request(dispatch, { backend, project: current.id, thread: destination, ...payload, ...options, ...start })
@@ -703,7 +740,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           skillLine?.used(payload.skills)
         }
         if (id) {
-          handoff.sent(job.id, result.id, job.mode)
+          handoff.sent(job.id, result.id, effectiveMode(task))
           handoff.file(job.id, result.id)
         }
         if (task && routed()) job = null
@@ -729,7 +766,19 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           warning = response.warning
           if ((selected && destination(selected) === 'desktop') || (!selected && backend === 'desktop'))
             catalog.push({ id: 'desktop', name: 'Desktop reports', state: 'ready' })
-          backend = chooseBackend(catalog, backend || preferredBackend(), selected)
+          if (!backend && isVault() && !selected) {
+            backend = chooseSessionBackend(catalog, {
+              vault: true,
+              preferred: preferredBackend(),
+              selected,
+            })
+          } else {
+            backend = chooseSessionBackend(catalog, {
+              vault: false,
+              preferred: backend || preferredBackend(),
+              selected,
+            })
+          }
         }
         host = await connect(request, backend, choices, action === 'launch' ? 'launch' : 'status')
         if (closed) return

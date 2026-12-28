@@ -463,7 +463,7 @@ class Sessions:
             "skills": self._library.skills(driver, path, home, off),
         }
 
-    def request(self, body: dict, projects: list[dict]) -> dict:
+    def request(self, body: dict, projects: list[dict], *, vault_roots: Mapping[str, Path] | None = None) -> dict:
         action = body.get("action")
         # These read Meridian's own record, so they work while T3 is closed.
         if action == "started":
@@ -582,7 +582,7 @@ class AgentHub:
         commands, self.warning = agent_commands.discover(config)
         self.local = LocalAgents(root, data, self.t3.starts, commands)
 
-    def request(self, body: dict, projects: list[dict]) -> dict:
+    def request(self, body: dict, projects: list[dict], *, vault_roots: Mapping[str, Path] | None = None) -> dict:
         action, thread = body.get("action"), body.get("thread")
         if action == "backends":
             state = "missing"
@@ -630,7 +630,7 @@ class AgentHub:
                     desktop.append((item.get("project"), item["thread"]))
                 else:
                     local.append((item.get("project"), item["thread"]))
-            result = self.local.states(local, projects)
+            result = self.local.states(local, projects, vault_roots=vault_roots)
             result.update(self.desktop.states(desktop))
             if legacy:
                 try:
@@ -651,9 +651,17 @@ class AgentHub:
         if not isinstance(backend, str) or (thread and destination(thread) != backend):
             raise ValueError("This session belongs to another agent.")
         if backend == "t3":
+            if (
+                action not in ("status", "launch")
+                and isinstance(body.get("project"), str)
+                and body["project"].startswith("athenaeum:")
+            ):
+                raise ValueError(
+                    "Vault sessions run read-only through Claude Code, Codex, or Copy brief."
+                )
             return self.t3.request(body, projects)
         if backend == "desktop":
             return self.desktop.request(body, projects)
         if backend not in self.local.commands:
             raise ValueError("Unknown agent. Check your local configuration.")
-        return self.local.request(backend, body, projects)
+        return self.local.request(backend, body, projects, vault_roots=vault_roots)

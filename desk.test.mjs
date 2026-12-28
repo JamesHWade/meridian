@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
-  finishView, clearDesk,
+  finishView, clearDesk, isScoutDesk,
 } from './public/desk.mjs'
 
 const file = (path, group = 'then', extra = {}) => ({
@@ -290,4 +290,58 @@ test('aging issues show the GitHub check instead of a local Git verdict', () => 
   assert.match(checksView({ errand: true, check, busy: true }), /Checking GitHub/)
   assert.match(checksView({ errand: true, check }), /Still open on GitHub/)
   assert.doesNotMatch(checksView({ errand: true, check: { ...check, ready: true } }), /Verified in Git/)
+})
+
+test('knowledge sessions and vault errands offer read-only review, Obsidian links, and Charter into city', () => {
+  const noteSession = {
+    mode: 'scout',
+    phase: 'back',
+    task: {
+      id: 'note:v/Essays/draft.md#0',
+      source: 'notes',
+      ref: 'Essays/draft.md',
+      uri: 'obsidian://open?vault=Notes&file=Essays/draft.md',
+      title: 'Critique draft',
+    },
+  }
+  assert.deepEqual(choices(noteSession, null, null), ['reviewed', 'open-note', 'back', 'charter'])
+  assert.deepEqual(choices(noteSession, null, null, { canCharter: false, canReviewed: false }), [
+    'aside',
+    'open-note',
+    'back',
+  ])
+  const withoutUri = { ...noteSession, task: { ...noteSession.task, uri: 'javascript:alert(1)' } }
+  assert.deepEqual(choices(withoutUri, null, null), ['reviewed', 'back', 'charter'])
+
+  const knowledgeFinish = finishView(noteSession.task)
+  assert.match(knowledgeFinish, /Knowledge review/)
+  assert.match(knowledgeFinish, /obsidian:\/\/open\?vault=Notes&amp;file=Essays\/draft\.md/)
+  assert.doesNotMatch(finishView(withoutUri.task), /javascript:/)
+
+  const vaultCheck = {
+    kind: 'cooling_draft',
+    estate: true,
+    ready: false,
+    removed: 0,
+    remainingCount: 2,
+    canKeep: true,
+    clears: 'Each draft is updated, promoted, archived, or kept.',
+    items: [{ key: 'Essays/draft.md', text: 'Draft (Essays/draft.md) · 24d', uri: 'obsidian://open?vault=Notes&file=Essays/draft.md' }],
+  }
+  assert.match(checksView({ errand: true, check: vaultCheck }), /Vault check/)
+  assert.match(checksView({ errand: true, check: { ...vaultCheck, ready: true } }), /Verified in vault/)
+  const vaultErrandTask = { source: 'errand', kind: 'cooling_draft', estate: true, clears: vaultCheck.clears, checklist: [] }
+  const vaultFinish = finishView(vaultErrandTask, { scout: true, check: vaultCheck })
+  assert.match(vaultFinish, /Open note/)
+  assert.match(vaultFinish, /data-desk="keep"/)
+  assert.doesNotMatch(vaultFinish, /Proposed finish line|build from its report/)
+  assert.equal(isScoutDesk({ mode: 'scout', task: vaultErrandTask }), false)
+  assert.equal(isScoutDesk(noteSession), true)
+  const vaultFollowUp = sendBack({
+    task: vaultErrandTask,
+    scout: false,
+    check: { remaining: ['Draft (Essays/draft.md) · 24d'] },
+  })
+  assert.match(vaultFollowUp, /The vault still shows:\n- Draft \(Essays\/draft\.md\) · 24d/)
+  assert.doesNotMatch(vaultFollowUp, /Keep going in this checkout/)
 })

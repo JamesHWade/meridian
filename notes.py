@@ -120,6 +120,46 @@ def _obsidian_uri(vault_name: str, rel: str) -> str:
     return f"obsidian://open?vault={quote(vault_name)}&file={quote(rel)}"
 
 
+def vault_roots(portfolio: Mapping[str, Any] | None) -> dict[str, Path]:
+    """Resolve configured vault IDs to verified local directories.
+
+    Strictly server-side: paths come only from ``portfolio.json`` and never
+    from browser requests. Symlinks and non-directories are skipped.
+    """
+    notes_cfg = portfolio.get("notes") if isinstance(portfolio, Mapping) else None
+    raw_vaults = notes_cfg.get("vaults") if isinstance(notes_cfg, Mapping) else ()
+    roots: dict[str, Path] = {}
+    for vault in raw_vaults or ():
+        if not isinstance(vault, Mapping):
+            continue
+        vault_id = str(vault.get("id") or "notes").strip()
+        raw_path = str(vault.get("path") or "").strip()
+        if not vault_id or not raw_path or "/" in vault_id or "\x00" in vault_id:
+            continue
+        candidate = Path(raw_path).expanduser()
+        try:
+            if candidate.is_symlink() or candidate.is_junction():
+                continue
+            resolved = candidate.resolve(strict=True)
+            if not resolved.is_dir():
+                continue
+        except (OSError, RuntimeError):
+            continue
+        roots[vault_id] = resolved
+    return roots
+
+
+def vault_for_estate(estate_id: str, roots: Mapping[str, Path] | None) -> Path | None:
+    """Return the verified vault root for an ``athenaeum:<vault>/<estate>`` ID."""
+    if not isinstance(estate_id, str) or not estate_id.startswith("athenaeum:") or not roots:
+        return None
+    rest = estate_id[len("athenaeum:") :]
+    vault_id, sep, _ = rest.partition("/")
+    if not sep or not vault_id:
+        return None
+    return roots.get(vault_id)
+
+
 def _resolve_links(
     meta: Mapping[str, Any],
     wikilinks: Sequence[str],

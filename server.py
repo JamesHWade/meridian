@@ -618,6 +618,27 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         self._error(HTTPStatus.BAD_REQUEST, "ids must be an array of strings")
         return None
 
+    def _session_targets(
+        self, inventory_data: Mapping[str, Any]
+    ) -> tuple[list[dict[str, Any]], dict[str, Path]]:
+        vaults = notes.vault_roots(inventory.portfolio(self.app.state.data))
+        targets = list(inventory_data["projects"])
+        if vaults:
+            feed = self._correspondents()
+            for est in feed.get("estates") or ():
+                eid = est.get("id")
+                vid = est.get("vault")
+                if isinstance(eid, str) and isinstance(vid, str) and vid in vaults:
+                    targets.append(
+                        {
+                            "id": eid,
+                            "name": est.get("name") or eid,
+                            "vault": vid,
+                            "estate": True,
+                        }
+                    )
+        return targets, vaults
+
     def _api_post(self, path: str) -> None:
         if path not in (
             "/api/refresh",
@@ -666,18 +687,33 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     body = desktop_claim(
                         body, inventory_data, self.app.state.load_save()
                     )
-                self._json(
-                    HTTPStatus.OK,
-                    self.app.sessions.request(body, inventory_data["projects"]),
-                )
+                targets, vaults = self._session_targets(inventory_data)
+                if vaults:
+                    result = self.app.sessions.request(
+                        body, targets, vault_roots=vaults
+                    )
+                else:
+                    result = self.app.sessions.request(body, targets)
+                self._json(HTTPStatus.OK, result)
             elif path == "/api/review":
-                projects = self.app.state.inventory_response()["projects"]
-                self._json(
-                    HTTPStatus.OK,
-                    reviews.read(
-                        body, projects, self.app.state.root, self.app.sessions
-                    ),
-                )
+                inventory_data = self.app.state.inventory_response()
+                targets, vaults = self._session_targets(inventory_data)
+                if vaults:
+                    result = reviews.read(
+                        body,
+                        targets,
+                        self.app.state.root,
+                        self.app.sessions,
+                        vault_roots=vaults,
+                    )
+                else:
+                    result = reviews.read(
+                        body,
+                        targets,
+                        self.app.state.root,
+                        self.app.sessions,
+                    )
+                self._json(HTTPStatus.OK, result)
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/signals":

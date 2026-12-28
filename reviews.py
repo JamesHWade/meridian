@@ -21,12 +21,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 if __package__:
-    from . import github_issues, inventory, survey
+    from . import github_issues, inventory, notes, survey
     from .gitread import git_command, git_env
     from .t3_projects import checkout
 else:
     import github_issues
     import inventory
+    import notes
     import survey
     from gitread import git_command, git_env
     from t3_projects import checkout
@@ -47,7 +48,12 @@ class ReviewError(Exception):
 
 
 def read(
-    body: Mapping[str, Any], projects: list[dict], root: Path, sessions: Any
+    body: Mapping[str, Any],
+    projects: list[dict],
+    root: Path,
+    sessions: Any,
+    *,
+    vault_roots: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """Describe the work behind one listed session.
 
@@ -59,13 +65,23 @@ def read(
     project_id, thread_id = body.get("project"), body.get("thread")
 
     def ask(action: str) -> dict[str, Any]:
-        return sessions.request(
-            {"action": action, "project": project_id, "thread": thread_id}, projects
-        )
+        req = {"action": action, "project": project_id, "thread": thread_id}
+        if vault_roots is not None:
+            return sessions.request(req, projects, vault_roots=vault_roots)
+        return sessions.request(req, projects)
 
     row = next((t for t in ask("list")["threads"] if t["id"] == thread_id), None)
     if row is None:
         raise ValueError("This session is no longer listed for this project.")
+    if isinstance(project_id, str) and project_id.startswith("athenaeum:"):
+        if notes.vault_for_estate(project_id, vault_roots) is None:
+            raise ValueError("This Obsidian vault is not connected.")
+        return {
+            "source": "notes",
+            "note": "Read-only vault session. Your notes were not modified.",
+            "files": [],
+            "notes": [],
+        }
     path = checkout(root, projects, project_id)
     if row.get("pull"):
         project = next(p for p in projects if p["id"] == project_id)

@@ -4,11 +4,13 @@ import { cleanupBrief, cleanupSteps } from './public/cleanup.mjs'
 import { turnBrief } from './public/brief.mjs'
 import {
   agentSelection,
+  chooseSessionBackend,
   dispatchable,
   draftError,
   effortLevels,
   SessionDrafts,
   sessionBrief,
+  sessionMode,
   sessionStatus,
   threadUrl,
   withRepoChecks,
@@ -185,4 +187,40 @@ test('cleanup targets integrated local branches and inactive worktrees with evid
     'Never force removal or delete remote branches', 'commit IDs before removal',
   ]) assert.ok(draft.includes(text), text)
   assert.doesNotMatch(draft, /delete branches, commit or push/)
+})
+
+test('dispatchable admits vault-backed knowledge tasks and errands while excluding personal studies without checkouts', () => {
+  const projects = new Map([
+    ['athenaeum:v/essays', { id: 'athenaeum:v/essays', name: 'Essays', estate: true, vault: 'v' }],
+    ['study:reading', { id: 'study:reading', name: 'Reading List', estate: true, vault: '' }],
+  ])
+  assert.equal(
+    dispatchable({ project: 'athenaeum:v/essays', source: 'notes', status: 'todo', title: 'Outline ch 3' }, projects),
+    true,
+  )
+  assert.equal(
+    dispatchable({ project: 'athenaeum:v/essays', source: 'errand', kind: 'cooling_draft', status: 'todo', title: 'Tend draft' }, projects),
+    true,
+  )
+  assert.equal(
+    dispatchable({ project: 'study:reading', source: 'manual', status: 'todo', title: 'Read book' }, projects),
+    false,
+  )
+  assert.equal(sessionMode(projects.get('athenaeum:v/essays'), 'build'), 'scout')
+  assert.equal(sessionMode(projects.get('athenaeum:v/essays'), ''), 'scout')
+  assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'build'), 'build')
+  assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'scout'), 'scout')
+
+  const backends = [
+    { id: 't3', state: 'ready', capabilities: {} },
+    { id: 'claude', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'codex', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'custom-cli', state: 'ready', capabilities: { vaultReadOnly: false } },
+    { id: 'manual', state: 'ready', capabilities: {} },
+  ]
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'manual' }), 'manual')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'codex' }), 'codex')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 't3' }), 'claude')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'custom-cli' }), 'claude')
+  assert.equal(chooseSessionBackend(backends, { vault: false, preferred: 't3' }), 't3')
 })
