@@ -185,7 +185,7 @@ export function sendBack({ task, notes = '', facts, scout = false, check = null 
 }
 
 // What can be done next, the likeliest last, where the main button sits.
-export function choices(e, facts, check = null) {
+export function choices(e, facts, check = null, { canCharter = true, canReviewed = true } = {}) {
   const pull = facts?.pull || e.pull
   const errand = e.task?.source === 'errand'
   const knowledge = isKnowledgeTask(e.task)
@@ -202,7 +202,7 @@ export function choices(e, facts, check = null) {
     }
     if (e.phase === 'failed') return ['aside', 'back', 'session']
     const noteBtn = obsidianLink(e.task?.uri) ? ['open-note'] : []
-    return ['reviewed', ...noteBtn, 'back', 'charter']
+    return [canReviewed ? 'reviewed' : 'aside', ...noteBtn, 'back', ...(canCharter ? ['charter'] : [])]
   }
   if (pull && ['merged', 'closed'].includes(facts?.pull?.state)) return ['aside', 'pull']
   if (errand && !pull) {
@@ -602,7 +602,10 @@ export function openDesk({
     }
     const pull = facts()?.pull || e.pull
     const checks = scout && report() ? finishLine(report().text).length : 0
-    const list = choices(e, facts(), c).filter((key) =>
+    const list = choices(e, facts(), c, {
+      canCharter: typeof charter === 'function',
+      canReviewed: typeof reviewed === 'function',
+    }).filter((key) =>
       key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable,
     )
     const goldText = (n) => (n ? ` · +${n} gold` : '')

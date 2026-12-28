@@ -305,6 +305,11 @@ test('knowledge sessions and vault errands offer read-only review, Obsidian link
     },
   }
   assert.deepEqual(choices(noteSession, null, null), ['reviewed', 'open-note', 'back', 'charter'])
+  assert.deepEqual(choices(noteSession, null, null, { canCharter: false, canReviewed: false }), [
+    'aside',
+    'open-note',
+    'back',
+  ])
   const withoutUri = { ...noteSession, task: { ...noteSession.task, uri: 'javascript:alert(1)' } }
   assert.deepEqual(choices(withoutUri, null, null), ['reviewed', 'back', 'charter'])
 
