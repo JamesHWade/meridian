@@ -258,7 +258,16 @@ class ObsidianVaultProvider:
                 )
 
             note_count = 0
-            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            unreadable_notes = 0
+            unreadable_dirs = 0
+
+            def on_walk_error(_err: OSError) -> None:
+                nonlocal unreadable_dirs
+                unreadable_dirs += 1
+
+            for dirpath, dirnames, filenames in os.walk(
+                root, followlinks=False, onerror=on_walk_error
+            ):
                 dirnames[:] = sorted(
                     d
                     for d in dirnames
@@ -284,6 +293,7 @@ class ObsidianVaultProvider:
                             continue
                         text = real.read_text(encoding="utf-8", errors="replace")
                     except (OSError, RuntimeError):
+                        unreadable_notes += 1
                         continue
 
                     note_count += 1
@@ -454,6 +464,14 @@ class ObsidianVaultProvider:
                             }
                         )
 
+            if unreadable_dirs:
+                errors.append(
+                    f"Vault '{vault_id}' could not read {unreadable_dirs} folder(s)"
+                )
+            if unreadable_notes:
+                errors.append(
+                    f"Vault '{vault_id}' could not read {unreadable_notes} note(s)"
+                )
             estates.extend(estate_map.values())
 
         return {

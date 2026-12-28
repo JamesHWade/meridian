@@ -3,6 +3,7 @@
 // and note-to-city links.
 
 import * as G from './game.mjs'
+import { dayEnd } from './calendar.mjs'
 import {
   DAY,
   KNOWLEDGE_ERRAND_KINDS,
@@ -122,6 +123,7 @@ const B64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'
 const HASH_LEN = 10
 const MAX_STUDY_DAYS_PER_ESTATE = 180
 const MAX_SEEN_PER_ESTATE = 25000
+const MAX_OPEN_PER_ESTATE = 5000
 const MAX_TOTAL_SEEN = 50000
 
 function hashTaskId(id) {
@@ -261,13 +263,29 @@ export function estateLights(game, estates = [], correspondents = null, now = Da
     const s = estateStanding(est, game, correspondents, now, catalogTasks)
     let tended = s.tended
     if (past) {
+      if (est.source === 'personal' && est.lastTouched > now) {
+        const priorWin = G.earned(game).some((e) => e.project === est.id && e.time && e.time <= now)
+        if (!priorWin) continue
+      }
+      const cutoffDay = G.dayOn(game, now)
+      const bucket = game?.study?.[est.id]
+      const studyTimes = (bucket?.days || [])
+        .filter((d) => d <= cutoffDay)
+        .map((d) => Math.min(now, dayEnd(d)))
       const seenAt = game?.seen?.at <= now ? game.seen.tended?.[est.id] || 0 : 0
       const visits = G.earned(game)
-        .filter((e) => e.project === est.id && (!e.time || e.time <= now))
-        .map((e) => e.time || 0)
-      const founded = est.source === 'personal' && est.lastTouched <= now ? est.lastTouched : 0
+        .filter((e) => e.project === est.id && e.time && e.time <= now)
+        .map((e) => e.time)
+      const taskTimes = (correspondents?.tasks || [])
+        .filter((t) => t.estate === est.id && t.updatedAt && t.updatedAt * 1000 <= now)
+        .map((t) => t.updatedAt * 1000)
+      const actTimes = (correspondents?.activity || [])
+        .filter((a) => a.estate === est.id && a.at && a.at <= now)
+        .map((a) => a.at)
+      const founded = est.source === 'personal' && est.lastTouched && est.lastTouched <= now ? est.lastTouched : 0
       const touched = est.lastTouched && est.lastTouched <= now ? est.lastTouched : 0
-      tended = Math.max(touched, seenAt, founded, ...visits)
+      tended = Math.max(touched, seenAt, founded, ...visits, ...studyTimes, ...taskTimes, ...actTimes)
+      if (!tended) continue
     }
     const quiet = tended ? days(tended, now) : null
     const ratio = quiet === null ? 0 : quiet / rhythms[s.rhythm].days
@@ -319,26 +337,47 @@ function updateStudyDays(bucket, daySet) {
 // - Subsequent scans credit newly checked boxes with real tapered gold (10/5/2),
 //   planned bonuses, decrees, and Morning report entries.
 export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
-  if (!game || !correspondents) return []
+  if (!game || !correspondents || correspondents.errors?.length) return []
   const study = (game.study ||= {})
   let totalSeenStored = Object.values(study).reduce(
     (sum, b) => sum + (typeof b?.seen === 'string' ? Math.floor(b.seen.length / HASH_LEN) : 0),
     0,
   )
   const byEstate = new Map()
-  if (!correspondents.errors?.length) {
-    for (const est of correspondents.estates || []) {
-      if (est?.id && !byEstate.has(est.id)) byEstate.set(est.id, [])
-    }
+  const openByEstate = new Map()
+  for (const est of correspondents.estates || []) {
+    if (est?.id && !byEstate.has(est.id)) byEstate.set(est.id, [])
   }
   for (const task of correspondents.tasks || []) {
-    if (task.status !== 'done' || !task.id || !task.estate) continue
-    let list = byEstate.get(task.estate)
-    if (!list) {
-      list = []
-      byEstate.set(task.estate, list)
+    if (!task.id || !task.estate) continue
+    if (task.status === 'done') {
+      let list = byEstate.get(task.estate)
+      if (!list) {
+        list = []
+        byEstate.set(task.estate, list)
+      }
+      list.push(task)
+    } else {
+      let openList = openByEstate.get(task.estate)
+      if (!openList) {
+        openList = []
+        openByEstate.set(task.estate, openList)
+      }
+      openList.push(task)
+      if (!byEstate.has(task.estate)) byEstate.set(task.estate, [])
     }
-    list.push(task)
+  }
+  const updateOpenHashes = (bucket, estateId, seenSet) => {
+    const nextOpen = new Set()
+    for (const task of openByEstate.get(estateId) || []) {
+      const h = hashTaskId(task.id)
+      if (!seenSet.has(h) && nextOpen.size < MAX_OPEN_PER_ESTATE) nextOpen.add(h)
+    }
+    for (const h of unpackSeen(bucket.open)) {
+      if (!seenSet.has(h) && nextOpen.size < MAX_OPEN_PER_ESTATE) nextOpen.add(h)
+    }
+    if (nextOpen.size) bucket.open = [...nextOpen].join('')
+    else delete bucket.open
   }
   const credited = []
   for (const [estateId, list] of byEstate) {
@@ -375,6 +414,8 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
         if (!bucket.cutoff || day >= bucket.cutoff) daySet.add(day)
       }
       bucket.baselined = true
+      bucket.lastDone = list.length
+      updateOpenHashes(bucket, estateId, seenSet)
       if (!delta) continue
       bucket.total = (bucket.total || 0) + delta
       bucket.seen = (typeof bucket.seen === 'string' ? bucket.seen : '') + appended.join('')
@@ -398,13 +439,36 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
     }
 
     bucket.baselined = true
+    const openSet = unpackSeen(bucket.open)
+    const prevDone = Number.isInteger(bucket.lastDone) ? bucket.lastDone : bucket.total || 0
     const fresh = list
       .filter((task) => {
         const h = hashTaskId(task.id)
         return !seenSet.has(h)
       })
       .sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0) || a.id.localeCompare(b.id))
-    if (!fresh.length) continue
+
+    if (!fresh.length) {
+      bucket.lastDone = list.length
+      updateOpenHashes(bucket, estateId, seenSet)
+      continue
+    }
+
+    const provenOpen = []
+    const unobserved = []
+    for (const task of fresh) {
+      const h = hashTaskId(task.id)
+      const tracked = openSet.has(h) || game.plan.includes(task.id) || !!game.copies?.[task.id]
+      if (tracked) provenOpen.push(task)
+      else unobserved.push(task)
+    }
+    let extraAllowance = Math.max(0, list.length - prevDone - provenOpen.length)
+    const paidIds = new Set(provenOpen.map((t) => t.id))
+    for (const task of unobserved) {
+      if (extraAllowance <= 0) break
+      paidIds.add(task.id)
+      extraAllowance--
+    }
 
     const appended = []
     let delta = 0
@@ -416,6 +480,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
       seenSet.add(h)
       appended.push(h)
       totalSeenStored++
+      if (!paidIds.has(task.id)) continue
       delta++
       const at = task.updatedAt ? task.updatedAt * 1000 : now
       if (at > latestAt) latestAt = at
@@ -442,9 +507,13 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
       })
       credited.push(game.history[0])
     }
+    bucket.lastDone = list.length
+    if (appended.length) {
+      bucket.seen = (typeof bucket.seen === 'string' ? bucket.seen : '') + appended.join('')
+    }
+    updateOpenHashes(bucket, estateId, seenSet)
     if (!delta) continue
     bucket.total = (bucket.total || 0) + delta
-    bucket.seen = (typeof bucket.seen === 'string' ? bucket.seen : '') + appended.join('')
     if (latestAt > (bucket.last || 0)) bucket.last = latestAt
     updateStudyDays(bucket, daySet)
   }

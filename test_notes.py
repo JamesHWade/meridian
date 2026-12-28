@@ -364,3 +364,34 @@ def test_vault_setup_distinguishes_empty_unconfigured_and_failed_scans(tmp_path)
         assert str(vault) not in json.dumps(failed)
     finally:
         srv.server_close()
+
+
+def test_unreadable_note_populates_errors_without_leaking_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Essays").mkdir(parents=True)
+    draft = vault / "Essays" / "secret-draft.md"
+    draft.write_text("---\nstatus: draft\n---\n# Secret Draft\n", encoding="utf-8")
+
+    real_read_text = Path.read_text
+
+    def fail_on_draft(self: Path, *args, **kwargs):
+        if self.name == "secret-draft.md":
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_on_draft)
+    cfg = {
+        "vaults": (
+            {
+                "id": "main",
+                "path": str(vault),
+                "estates": ({"id": "essays", "name": "Essays", "folder": "Essays"},),
+            },
+        )
+    }
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    assert frag["errors"], "An unreadable note must mark the vault scan incomplete"
+    assert "secret-draft" not in json.dumps(frag["errors"])
+

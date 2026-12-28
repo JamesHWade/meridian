@@ -473,3 +473,75 @@ test('Estate rhythms, tribute, suggestion cap, pin swapping, morning views, and 
   assert.match(ch, /Key findings/)
   assert.equal(waiveKnowledgeErrand(game, 'missing', feed), false)
 })
+
+test('rewording an already-checked vault checkbox pays 0 gold while checking off an observed open box still pays', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const feed = {
+    estates: [{ id: 'athenaeum:v/essays', name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 2, lastTouched: Math.floor(NOW / 1000) }],
+    tasks: [
+      { id: 'note:v/Essays/ch1.md#read-chapter', estate: 'athenaeum:v/essays', title: 'Read chapter', status: 'done', updatedAt: Math.floor(NOW / 1000) },
+      { id: 'note:v/Essays/ch1.md#outline-ch2', estate: 'athenaeum:v/essays', title: 'Outline ch 2', status: 'todo', updatedAt: Math.floor(NOW / 1000) },
+    ],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  applyAthenaeum(game, feed, NOW)
+  assert.equal(game.gold, 25)
+  assert.equal(game.study['athenaeum:v/essays'].total, 1)
+
+  // Reword already-checked box ("Read chapter" -> "Read first chapter") produces a new task ID without net new completions.
+  feed.tasks[0] = {
+    id: 'note:v/Essays/ch1.md#read-first-chapter',
+    estate: 'athenaeum:v/essays',
+    title: 'Read first chapter',
+    status: 'done',
+    updatedAt: Math.floor((NOW + 60_000) / 1000),
+  }
+  const rewordRes = applyAthenaeum(game, feed, NOW + 60_000)
+  assert.equal(rewordRes.length, 0)
+  assert.equal(game.gold, 25)
+  assert.equal(game.study['athenaeum:v/essays'].total, 1)
+
+  // Checking off the previously observed open box pays even if the old checked box is deleted in the same scan.
+  feed.tasks = [
+    {
+      id: 'note:v/Essays/ch1.md#outline-ch2',
+      estate: 'athenaeum:v/essays',
+      title: 'Outline ch 2',
+      status: 'done',
+      updatedAt: Math.floor((NOW + 120_000) / 1000),
+    },
+  ]
+  const doneRes = applyAthenaeum(game, feed, NOW + 120_000)
+  assert.equal(doneRes.length, 1)
+  assert.equal(game.gold, 35)
+  assert.equal(game.study['athenaeum:v/essays'].total, 2)
+})
+
+test('historical estateLights excludes personal studies and Estates founded after the day being settled', () => {
+  const today = Date.parse('2026-06-15T15:00:00Z')
+  const yesterdayEnd = Date.parse('2026-06-15T03:59:59Z')
+  const twoDaysAgo = Date.parse('2026-06-13T15:00:00Z')
+  const game = G.initial({ projects: [], tasks: [] })
+  game.custom.push(
+    { id: 'study:new', name: 'New Study', group: 'Personal', study: true, founded: today },
+    { id: 'study:old', name: 'Old Study', group: 'Personal', study: true, founded: twoDaysAgo },
+  )
+  const feed = {
+    estates: [
+      { id: 'athenaeum:v/future', name: 'Brand New Vault Folder', source: 'obsidian', configured: true, noteCount: 1, lastTouched: Math.floor(today / 1000) },
+      { id: 'athenaeum:v/existing', name: 'Existing Notes', source: 'obsidian', configured: true, noteCount: 2, lastTouched: Math.floor(twoDaysAgo / 1000) },
+    ],
+    tasks: [],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  const estates = estatesOf(game, feed)
+  const pastLights = estateLights(game, estates, feed, yesterdayEnd, null, true)
+  assert.equal(pastLights.has('study:new'), false, 'Personal study founded today must be excluded from yesterday')
+  assert.equal(pastLights.has('athenaeum:v/future'), false, 'Vault folder with no activity before cutoff must be excluded')
+  assert.equal(pastLights.get('study:old')?.stage, 'lit')
+  assert.equal(pastLights.get('athenaeum:v/existing')?.stage, 'lit')
+})

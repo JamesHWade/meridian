@@ -326,6 +326,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
         : []
       const seen =
         typeof rawBucket.seen === 'string' && rawBucket.seen.length % 10 === 0 ? rawBucket.seen : ''
+      const open =
+        typeof rawBucket.open === 'string' && rawBucket.open.length % 10 === 0 ? rawBucket.open : ''
       const total = Number.isInteger(rawBucket.total) && rawBucket.total >= 0 ? rawBucket.total : 0
       const baselined =
         typeof rawBucket.baselined === 'boolean'
@@ -336,6 +338,10 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
         days,
         olderDays: Number.isInteger(rawBucket.olderDays) && rawBucket.olderDays > 0 ? rawBucket.olderDays : 0,
         seen,
+        ...(open ? { open } : {}),
+        ...(Number.isInteger(rawBucket.lastDone) && rawBucket.lastDone >= 0
+          ? { lastDone: rawBucket.lastDone }
+          : {}),
         last: Number.isFinite(rawBucket.last) && rawBucket.last > 0 ? rawBucket.last : 0,
         baselined,
         ...(typeof rawBucket.cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawBucket.cutoff)
