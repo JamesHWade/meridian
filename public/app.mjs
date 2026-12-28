@@ -1,5 +1,6 @@
 import * as G from './game.mjs'
-import { sea as seaData, musicTracks, anthem } from './world.mjs'
+import { dayEnd } from './calendar.mjs'
+import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
@@ -24,7 +25,7 @@ import { firstSight, homecoming, cityPortrait, replaySet, playback } from './hom
 import { visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
-import { clearDesk, openDesk, waiting } from './desk.mjs'
+import { clearDesk, isKnowledgeTask, obsidianLink, openDesk, waiting } from './desk.mjs'
 import { applyActivity } from './arrivals.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
@@ -32,10 +33,28 @@ import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
-import { count, evidenceItems, itemName, kinds } from './errands.mjs'
+import { KNOWLEDGE_ERRAND_KINDS, count, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { applyTreaties, foreignPorts } from './foreign.mjs'
-import { applyAthenaeum, charterBrief, estatesOf, estateStanding, keepKnowledgeItem, knowledgeUpkeep, linkedNotesFor } from './athenaeum.mjs'
+import {
+  ESTATE_STAGES,
+  applyAthenaeum,
+  applyKnowledgeErrands,
+  charterBrief,
+  critiqueBrief,
+  ensureAthenaeumPins,
+  estateLights,
+  estatesOf,
+  estateStanding,
+  keepKnowledgeErrandItems,
+  keepKnowledgeItem,
+  knowledgeErrandCheck,
+  knowledgeUpkeep,
+  linkedNotesFor,
+  pinEstate,
+  triageBrief,
+  waiveKnowledgeErrand,
+} from './athenaeum.mjs'
 import { counsel, decree, decrees, proclaim } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
@@ -141,6 +160,7 @@ let survey,
 const mistDrawn = new Map()
 const siegeDrawn = new Map()
 const isErrand = (t) => t?.source === 'errand'
+const isKnowledgeErrand = (t) => !!(t && isErrand(t) && (t.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)))
 const deeds = (id) => G.earned(game).filter((e) => e.project === id).length
 const errandsOf = (id) =>
   sorted.filter((t) => isErrand(t) && t.project === id && t.status !== 'done')
@@ -154,6 +174,9 @@ function style(id) {
   return s === -1 ? hash(id) % 6 : s % 6
 }
 function crest(id, size = 17) {
+  if (game && id && G.isEstate(game, id, correspondents)) {
+    return `<span class="crest" style="--bg:#1d5f5b">${i('quill', size)}</span>`
+  }
   const custom = game && id ? cityProfile(game, id) : null
   const bg = custom?.color || colors[style(id)]
   const sig = custom?.sigil || sigils[style(id)]
@@ -183,8 +206,12 @@ async function api(path, body) {
   return response.json()
 }
 function recalculate() {
-  ;({ tasks, projects, campaign } = G.catalog(inventory, game))
-  light = lights(game, survey, projects, watch.viewer, Date.now(), inventory?.portfolio)
+  ;({ tasks, projects, campaign } = G.catalog(inventory, game, Date.now(), correspondents))
+  const estates = estatesOf(game, correspondents)
+  ensureAthenaeumPins(game, estates, correspondents)
+  const cityLight = lights(game, survey, projects, watch.viewer, Date.now(), inventory?.portfolio)
+  const estLight = estateLights(game, estates, correspondents, Date.now(), tasks)
+  light = new Map([...cityLight, ...estLight])
   posture = postures(game, light)
   const scores = new Map([...tasks].map(([id, t]) => [id, G.urgency(t, game)]))
   sorted = [...tasks.values()].sort(
@@ -194,10 +221,12 @@ function recalculate() {
       (b.finished || 0) - (a.finished || 0),
   )
   roads = new Map(
-    [...projects.values()].map((p) => [
-      p.id,
-      outlook(game, p, survey?.cities[p.id], light.get(p.id), openWork(p.id), !!inventory.synced[p.id]),
-    ]),
+    [...projects.values()]
+      .filter((p) => !p.estate)
+      .map((p) => [
+        p.id,
+        outlook(game, p, survey?.cities[p.id], light.get(p.id), openWork(p.id), !!inventory.synced[p.id]),
+      ]),
   )
 }
 function save(yields = false) {
@@ -240,14 +269,14 @@ const marvels = W.createWonders({
   stage,
   sound,
   game: () => game,
-  onMap: () => !!game && !dialog.open && !state.sea && !opening,
+  onMap: () => !!game && !dialog.open && !state.sea && !state.athenaeum && !opening,
   save,
   store,
   render: () => renderWorld(),
   notify,
   remark,
   reach(region) {
-    if (state.sea || region !== game.region) travel(region)
+    if (state.sea || state.athenaeum || region !== game.region) travel(region)
     else if (dialog.open) go('world')
   },
   turn(region) {
@@ -507,7 +536,7 @@ function announceCleared(cleared, landed, prior = null) {
       label: defendedCity ? 'Walls secured' : liftedCity ? 'Mist lifted' : '',
       grand: defendedCity || liftedCity,
     })
-    if (defendedCity && !dialog.open && !state.sea) {
+    if (defendedCity && !dialog.open && !state.sea && !state.athenaeum) {
       const slot = game.pins[game.region].indexOf(id)
       if (slot >= 0) siegeLiftFX(stage, G.maps[game.region].sites[slot])
     }
@@ -526,7 +555,10 @@ function announceCleared(cleared, landed, prior = null) {
     : lifted.length
       ? cleared.length - lifted.length
       : 0
-  const away = !game.pins[game.region].includes(star.project)
+  const starIsEstate = G.isEstate(game, star.project, correspondents)
+  const away = starIsEstate
+    ? !state.athenaeum || !(game.athenaeumPins || []).includes(star.project)
+    : state.athenaeum || !game.pins[game.region].includes(star.project)
   const action = landed.length
     ? button('explore', 'Explore ' + islands[landed[0]].name, 'small')
     : away
@@ -540,15 +572,21 @@ function announceCleared(cleared, landed, prior = null) {
   )
 }
 
-// Pay every day that has ended. It takes a survey to know which lights were on.
+// Pay every day that has ended. It takes a survey or vault scan to know which lights were on.
 function settleNights() {
-  if (!survey) return []
+  if (!survey && !correspondents) return []
   const nights = G.settleDays(game, stood)
   if (nights.length) trimPlan()
   return nights
 }
-const stood = (day) =>
-  survey ? standingOn(game, day, { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture }) : null
+const stood = (day) => {
+  if (!survey && !correspondents) return null
+  const base = survey
+    ? standingOn(game, day, { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture })
+    : { lights: new Map(), postures: posture }
+  const estLights = estateLights(game, estatesOf(game, correspondents), correspondents, dayEnd(day), tasks, true)
+  return { ...base, lights: new Map([...base.lights, ...estLights]) }
+}
 // How the cities would count if the day ended now.
 const tonight = () => stood(G.slotFor(game).day)
 // Anything finished elsewhere, blocked or shelved has no reason to carry over.
@@ -798,19 +836,51 @@ async function hail() {
     nextHail = setTimeout(hail, team().some((e) => !phases[e.phase].yours) ? 45000 : 180000)
 }
 
+function sessionProjects() {
+  const vaultEstates = estatesOf(game, correspondents)
+    .filter((e) => e.source === 'obsidian' && e.vault)
+    .map((e) => ({ id: e.id, name: e.name, vault: e.vault, estate: true }))
+  return [...inventory.projects, ...vaultEstates]
+}
+
 // The tie between an agent session and the task it was given.
 function handoffFor(task) {
   const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
   const jobOf = (t, mode, briefs) => {
+    if (isKnowledgeTask(t)) {
+      return { id: t.id, task: t, project: t.project, lane: 'scout', why: 'Read-only vault session', mode: 'scout', briefs, worktree: false }
+    }
     const { lane, why } = handoff(t)
     // Conflict markers and a half-done merge exist only in the surveyed checkout.
     const worktree = !isErrand(t) || t.kind === 'quiet' || (t.defense && t.kind !== 'conflicts')
     return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree }
   }
+  const knowledgeDraft = (t) => {
+    const est = estatesOf(game, correspondents).find((e) => e.id === t.project)
+    if (isKnowledgeErrand(t)) {
+      const { items } = evidenceItems(t.kind, null, Date.now(), keptOf(game, t.id), null, {
+        project: t.project,
+        correspondents,
+      })
+      return t.kind === 'cooling_draft' && items.length === 1
+        ? critiqueBrief(items[0], est)
+        : triageBrief(t.kind, items, est)
+    }
+    return critiqueBrief(t, est)
+  }
   const build = (t) => sessionBrief(t, projects, tasks, survey, options(t))
-  const scoutable = (t) => scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options(t))
+  const scoutable = (t) =>
+    isKnowledgeTask(t)
+      ? knowledgeDraft(t)
+      : scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options(t))
   return {
-    job: task && jobOf(task, handoff(task).lane === 'scout' ? 'scout' : 'build', { build: build(task), scout: scoutable(task) }),
+    job:
+      task &&
+      jobOf(
+        task,
+        isKnowledgeTask(task) || handoff(task).lane === 'scout' ? 'scout' : 'build',
+        isKnowledgeTask(task) ? { scout: scoutable(task) } : { build: build(task), scout: scoutable(task) },
+      ),
     last: (id) => game.envoys?.[id]?.thread,
     crowd: () => {
       const n = yours(team())
@@ -826,7 +896,7 @@ function handoffFor(task) {
         reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch, observedAt: Date.now() })
     },
     sent(id, thread, mode) {
-      const t = tasks.get(id)
+      const t = tasks.get(id) || (critiqueDraft?.id === id ? critiqueDraft.task : null)
       if (!t) return
       G.remember(game, t)
       checkedReturns.delete(id)
@@ -843,6 +913,7 @@ function handoffFor(task) {
     },
     aside(id) {
       delete game.envoys?.[id]
+      if (id.startsWith('inquiry:')) delete game.copies[id]
       save()
       renderWorld()
     },
@@ -866,7 +937,18 @@ function handoffFor(task) {
 }
 
 // Returned work is judged one task at a time, until the desk is clear.
-let follow
+let follow,
+  charterDraft = null,
+  critiqueDraft = null
+function openCharter(inquiry, targetId = '', extraReport = '') {
+  const target = targetId && inventory.projects.find((p) => p.id === targetId && p.path)
+  if (!target) {
+    charterDraft = { inquiry, extraReport }
+    return go('charter-pick')
+  }
+  charterDraft = { inquiry, target, draft: charterBrief(inquiry, target, extraReport) }
+  go('charter', target.id)
+}
 function deskPage() {
   const queue = waiting(team())
   const e = envoyOf(state.id) || queue[0]
@@ -876,37 +958,70 @@ function deskPage() {
     const ready = sorted.some((t) => active(t) && canDispatch(t) && !game.envoys?.[t.id] && handoff(t).lane === 'send')
     return page('Review desk', clearDesk({ out: team().length, finished, ready }), 'desk cleared')
   }
+  const kErrand = isKnowledgeErrand(e.task)
   closeSessions = openDesk({
     page, e, queue,
     title: short(e.task),
     project: projectName(e.project),
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
-    reward: isErrand(e.task) ? 0 : G.reward(game, e.task),
+    reward: isErrand(e.task) || isKnowledgeTask(e.task) ? 0 : G.reward(game, e.task),
     check: () =>
-      isErrand(e.task)
-        ? errandCheck(
-            game,
-            e.id,
-            survey,
-            projects,
-            watch.viewer,
-            Date.now(),
-            signals,
-            inventory?.portfolio,
-            inventory?.supplyLines ?? null,
-            inventory?.supplyUnread ?? null,
-          )
+      kErrand
+        ? knowledgeErrandCheck(game, e.id, correspondents, Date.now(), tasks)
+        : isErrand(e.task)
+          ? errandCheck(
+              game,
+              e.id,
+              survey,
+              projects,
+              watch.viewer,
+              Date.now(),
+              signals,
+              inventory?.portfolio,
+              inventory?.supplyLines ?? null,
+              inventory?.supplyUnread ?? null,
+            )
+          : null,
+    resurvey: kErrand
+      ? () => rescanNotes()
+      : isErrand(e.task)
+        ? (manual) => verifying.get(e.project) ||
+            refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
         : null,
-    resurvey: isErrand(e.task)
-      ? (manual) => verifying.get(e.project) ||
-          refreshErrands([e.project], manual && SIGNAL_KINDS.includes(e.task.kind) ? [e.project] : [])
-      : null,
     complete: () => toggle(tasks.get(e.id), { stayDesk: true }),
     verify: () => verifyErrand(e.id),
     keepComplete: () => keepErrand(e.id, null),
     keepOne: (key) => keepErrand(e.id, [key]),
     waiveErrand: () => waiveErrand(e.id),
+    reviewed: () => {
+      const next = nextOnDesk(e.id)
+      delete game.envoys?.[e.id]
+      if (e.id.startsWith('inquiry:')) delete game.copies[e.id]
+      save()
+      renderWorld()
+      showDesk(next)
+      notify('Marked reviewed.')
+    },
+    charter: (reportText) => {
+      const inq = (correspondents?.inquiries || []).find((x) => x.id === e.id)
+      const candidates = [
+        ...(e.task.links || []),
+        ...(inq?.projects || []),
+        ...(inq?.project ? [inq.project] : []),
+      ]
+      const linked =
+        candidates.find((pid) => inventory.projects.some((p) => p.id === pid && p.path)) || ''
+      openCharter(
+        {
+          title: e.task.noteTitle || e.task.title,
+          ref: e.task.ref || '',
+          kind: inq?.kind || 'critique',
+        },
+        linked,
+        reportText,
+      )
+    },
     sent(delivery) {
       const next = nextOnDesk(e.id)
       checkedReturns.delete(e.id)
@@ -1130,12 +1245,25 @@ function watchLink() {
 }
 
 function switchSea(show) {
-  const changed = !!state.sea !== !!show
+  const changed = !!state.sea !== !!show || !!state.athenaeum
   state.sea = show
-  if (location.hash === '#explore' || show)
+  state.athenaeum = false
+  if (location.hash === '#explore' || location.hash === '#athenaeum' || show)
     history.replaceState(null, '', show ? '#explore' : location.pathname + location.search)
   state.routes = false
   if (changed && show) sound.play('sea')
+  go('world')
+  renderWorld()
+}
+
+function switchAthenaeum(show = true) {
+  const changed = !!state.athenaeum !== !!show
+  state.athenaeum = !!show
+  if (show) state.sea = false
+  if (location.hash === '#athenaeum' || show)
+    history.replaceState(null, '', show ? '#athenaeum' : location.pathname + location.search)
+  state.routes = false
+  if (changed && show) sound.play('travel')
   go('world')
   renderWorld()
 }
@@ -1179,8 +1307,24 @@ function seaWorld() {
 }
 
 function renderTop() {
-  const current = state.sea && state.page === 'world' ? 'explore' : state.page
-  const tab = tabs.find((t) => t[0] === (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow'].includes(current) ? 'sessions' : current)) || tabs[0]
+  const current =
+    state.page === 'world'
+      ? state.sea
+        ? 'explore'
+        : state.athenaeum
+          ? 'athenaeum'
+          : 'world'
+      : state.page
+  const tab =
+    tabs.find(
+      (t) =>
+        t[0] ===
+        (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow', 'charter', 'charter-pick', 'critique'].includes(current)
+          ? 'sessions'
+          : ['estate', 'estates', 'choose-estate', 'pin-estate'].includes(current)
+            ? 'athenaeum'
+            : current),
+    ) || tabs[0]
   const title = current === 'connections' ? connectionTitle(state.id)
     : realmTitles[current] || (current === 'settings' ? 'Settings' : tab[2])
   if (!game.timer || realmTitles[current]) document.title = 'Meridian · ' + title
@@ -1268,7 +1412,14 @@ function focusButton(t, cls = 'secondary') {
 }
 const copyButton = (t) => button('copy', i('copy', 16) + 'Copy brief', 'secondary', t.id)
 const canDispatch = (t) => dispatchable(t, projects)
-const dispatchLabel = (t) => (handoff(t).lane === 'scout' ? 'Send a scout' : 'Draft for agent')
+const dispatchLabel = (t) =>
+  isKnowledgeTask(t)
+    ? isKnowledgeErrand(t) && t.kind !== 'cooling_draft'
+      ? 'Triage notes'
+      : 'Critique draft'
+    : handoff(t).lane === 'scout'
+      ? 'Send a scout'
+      : 'Draft for agent'
 const dispatchButton = (t) => canDispatch(t)
   ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id)
   : ''
@@ -1324,19 +1475,26 @@ function turnPanel(plan, next) {
         ? completedChecks + ' / ' + t.checklist.length + ' checks'
         : G.reason(t, game)
       const errand = isErrand(t)
+      const vaultNote = t.source === 'notes'
       const action = idea
         ? 'Add to turn'
         : errand
           ? finished
             ? 'Done'
-            : 'Check the repository'
-          : locked
-            ? 'See blockers'
-            : finished
-              ? 'Reopen'
-              : 'Complete'
+            : isKnowledgeErrand(t)
+              ? 'Rescan your vault'
+              : 'Check the repository'
+          : vaultNote
+            ? finished
+              ? 'Completed in Obsidian'
+              : 'Open note item'
+            : locked
+              ? 'See blockers'
+              : finished
+                ? 'Reopen'
+                : 'Complete'
       const check = button(
-        idea ? 'plan' : errand && finished ? 'task' : 'toggle',
+        idea ? 'plan' : (errand && finished) || vaultNote ? 'task' : 'toggle',
         idea
           ? i('plus', 15)
           : locked
@@ -1345,7 +1503,9 @@ function turnPanel(plan, next) {
               ? i('check', 14)
               : errand
                 ? i(kinds[t.kind].icon, 14)
-                : '',
+                : vaultNote
+                  ? i('book', 14)
+                  : '',
         'box',
         t.id,
         action + ' · ' + t.title,
@@ -1428,7 +1588,7 @@ function defensesPill() {
 }
 
 function lanterns() {
-  if (!survey) return ''
+  if (!survey && !correspondents) return ''
   const { lit, awake } = realmLight(game, light)
   const waiting = [...tasks.values()].filter((t) => isErrand(t) && t.status !== 'done').length
   return button(
@@ -1436,7 +1596,7 @@ function lanterns() {
     i('lantern', 19) + `<b>${lit}<small>/${awake}</small></b>`,
     'resource realmLight',
     '',
-    `Light of the realm · ${lit} of ${awake} cities lit · ${count(waiting, 'errand')}`,
+    `Light of the realm · ${lit} of ${awake} lit · ${count(waiting, 'errand')}`,
   )
 }
 
@@ -1458,7 +1618,7 @@ function dock() {
   if (offer === 'closed')
     return button('review', medal + '<span class="next">Day closed</span>' + i('check', 20), 'endturn closed', '', 'Day closed · Open today’s entry')
   const { gold, tribute } = G.due(game, G.slotFor(game), tonight() || {})
-  const income = gold + (survey ? tribute.gold : 0)
+  const income = gold + (survey || correspondents ? tribute.gold : 0)
   return button(
     'review',
     medal + 'Close the day ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
@@ -1609,16 +1769,154 @@ function drawSieges() {
 function sundown() {
   $('#world').classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
 }
+function drawAthenaeumMist(estatesById) {
+  const layer = $('#mist')
+  if (!layer) return
+  const sites = realms.athenaeum.sites
+  const html = (game.athenaeumPins || [])
+    .map((id, s) => {
+      if (!id || !estatesById.has(id)) return ''
+      const stage = light.get(id)?.stage
+      const thick = stage === 'misted' ? 1 : stage === 'fading' ? 0.5 : 0
+      if (!thick) return ''
+      const [x, y] = sites[s]
+      return `<span class="mistBank" style="left:${x}%;top:${y - 6}%;width:22%;--thick:${thick}"></span>`
+    })
+    .join('')
+  if (layer.innerHTML !== html) layer.innerHTML = html
+}
+
+function athenaeumWorld() {
+  const estates = estatesOf(game, correspondents)
+  const estatesById = new Map(estates.map((e) => [e.id, e]))
+  ensureAthenaeumPins(game, estates, correspondents)
+  const idx = G.season(game)
+  const key = 'athenaeum:' + idx
+  if (scene !== key) {
+    cleanup?.()
+    stage.innerHTML = `<img draggable="false" src="art/realms/${realms.athenaeum.art}.webp" alt=""><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    cleanup = animate(stage.querySelector('canvas'), 'athenaeum', idx)
+    home()
+    scene = key
+  }
+  drawAthenaeumMist(estatesById)
+  const plan = taskList()
+  const next = G.nextMove(game, tasks)
+  const sites = realms.athenaeum.sites
+  const stages = realms.athenaeum.stages
+  morphChildren(
+    $('#towns'),
+    (game.athenaeumPins || Array(G.ATHENAEUM_SLOTS).fill(null))
+      .map((id, s) => {
+        const [x, y] = sites[s]
+        const est = id && estatesById.get(id)
+        if (!est) {
+          return `<div data-key="est-${s}" class="site estateSite emptyPad ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))}">
+            ${button(
+              estates.length ? 'choose-estate' : 'new-project',
+              `<span class="plate">${i('plus', 18)}<strong>${estates.length ? 'Pin an Estate' : 'Start a study'}</strong></span>`,
+              'city',
+              estates.length ? String(s) : `study:${s}`,
+              '',
+              `aria-label="${estates.length ? 'Pin an Estate on garden pad ' + (s + 1) : 'Start a personal study'}"`,
+            )}
+          </div>`
+        }
+        const standing = estateStanding(est, game, correspondents, Date.now(), tasks)
+        const el = light.get(est.id)
+        const mood = el ? R.mood(el) : ''
+        const errands = errandsOf(est.id)
+        const stageArt = stages[Math.min(standing.stage.tier, stages.length - 1)]
+        const estEnvoys = team().filter((e) => e.project === est.id)
+        const returnedEnvoy = estEnvoys.find((e) => phases[e.phase].yours)
+        const envoyBadge = returnedEnvoy
+          ? button('desk', i('letter', 14), 'pip envoyBack', returnedEnvoy.id, 'Agent returned · Open Review Desk')
+          : estEnvoys.length
+            ? button('envoy', i('sessions', 14), 'pip envoyOut', estEnvoys[0].id, count(estEnvoys.length, 'agent session') + ' reading ' + est.name)
+            : ''
+        const focusing = !!game.timer && tasks.get(game.timer.id)?.project === est.id
+        const lead = next?.project === est.id
+        const nextHint = standing.stage.next
+          ? `${standing.completions} / ${standing.stage.next} to next stage`
+          : 'Grand Archive'
+        const peek = `<span class="peek"><b>${esc(standing.stage.name)} · ${count(standing.openTasks.length, 'open item')}</b><span>${esc(nextHint)} · ${count(standing.studyDays, 'study-day')}</span>${mood ? '<span>' + esc(mood) + '</span>' : ''}${standing.openTasks[0] ? '<span>' + esc(standing.openTasks[0].title) + '</span>' : ''}</span>`
+        const label = `${est.name} · ${standing.stage.name} · ${count(standing.openTasks.length, 'open item')}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
+        return `<div data-key="est-${s}" data-estate="${esc(est.id)}" class="site estateSite ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${el?.stage || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))}">
+          <img class="estateBuilding" src="art/realms/${stageArt}.webp" alt="" draggable="false">
+          ${button(
+            'estate',
+            `${peek}<span class="plate">${crest(est.id, 20)}<strong>${esc(est.name)}</strong><span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
+            'city',
+            est.id,
+            '',
+            'aria-label="' + esc(label) + '"',
+          )}
+          ${errands.length || envoyBadge ? `<div class="pips">${envoyBadge}${errands.length ? R.pips(errands, button).replace(/^<div class="pips">|<\/div>$/g, '') : ''}</div>` : ''}
+        </div>`
+      })
+      .join(''),
+  )
+
+  const { lap, target, miles, missing, log } = voyage(game)
+  const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'
+  const voyagePct = target ? Math.min(100, (miles / islands[target].miles) * 100) : 100
+  const renown = G.earned(game).length
+  const hasVault = !!correspondents?.providers?.includes('obsidian')
+  const scanWarn = correspondents?.errors?.length
+    ? `<div data-key="ath-banner" class="athenaeumBanner frame" role="status"><p>Vault unavailable — showing last scan${correspondents.lastSuccess ? ' from ' + new Date(correspondents.lastSuccess * 1000).toLocaleDateString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' }) : ''}. Personal studies still work offline.</p><div class="row">${button('rescan-notes', i('repeat', 15) + 'Rescan notes', 'secondary')}${button('connections', 'Manage vaults', 'text', 'vault')}</div></div>`
+    : !estates.length
+      ? `<div data-key="ath-banner" class="athenaeumBanner frame">${advisorBar('hartley', D.pages.athenaeum(0))}<div class="row">${button('connections', i('book', 15) + 'Connect a vault', 'gold', 'vault')}${button('new-project', i('plus', 15) + 'Start a personal study', 'secondary', 'study:0')}</div></div>`
+      : ''
+  morphChildren(
+    $('#hud'),
+    `
+    <div data-key="hud-region" class="region frame">
+      ${ib('prev', 'left', 'Previous region')}${button('regions', i('book', 18) + 'The Athenaeum', 'mapTitle', '', 'Choose region · The Athenaeum')}${ib('next', 'right', 'Next region')}
+    </div>
+    <div data-key="hud-athenaeum" class="athenaeumBar frame">
+      ${button('rescan-notes', i('repeat', 15) + '<span>Rescan notes</span>', '', '', 'Rescan connected vaults')}
+      ${button('new-project', i('plus', 15) + '<span>New study</span>', 'gold', 'study', 'Start a personal study')}
+      ${button('connections', i('book', 15) + '<span>' + (hasVault ? 'Vaults' : 'Connect vault') + '</span>', '', 'vault')}
+      ${estates.length ? button('estates', i('tasks', 15) + '<span>Estates (' + estates.length + ')</span>', '', '', 'View and pin all Estates') : ''}
+    </div>
+    ${scanWarn}
+    <div data-key="hud-economy" class="economy frame">
+      ${button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')}
+      ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
+      ${lanterns()}
+      ${defensesPill()}
+    </div>
+    <div data-key="hud-camera" class="camera frame">
+       ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
+       ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
+    </div>
+    ${turnPanel(plan, next)}
+    ${watchLink()}
+    ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
+    <div data-key="hud-dock" class="turnDock">
+      <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
+      ${dock()}
+    </div>
+    ${button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"')}
+  `,
+  )
+  fx.syncCounters($('#hud'))
+  syncAudio()
+  renderTimer()
+}
+
 function renderWorld(remember = true) {
   renderTop()
   if (remember && !dialog.open) visits.remember(game)
   marvels.refresh()
   $('#world').classList.toggle('atSea', !!state.sea)
+  $('#world').classList.toggle('inAthenaeum', !!state.athenaeum)
   sundown()
   // News can land while the player writes. Bring the numbers up to date and leave the entry alone.
   const tally = $('#reckoning')
   if (tally && evening === G.slotFor(game).day) morphChildren(tally, E.reckoning({ game, crest, projectName, standing: tonight() }))
   if (state.sea) return seaWorld()
+  if (state.athenaeum) return athenaeumWorld()
   const region = game.region,
     map = G.maps[region],
     idx = G.season(game)
@@ -1836,7 +2134,7 @@ for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel'])
   document.addEventListener(kind, () => (stirred = Date.now()), { capture: true, passive: true })
 function finale() {
   if (!game || !(campaign?.over || C.unsung(game))) return
-  const away = dialog.open || state.page !== 'world' || state.sea || document.hidden || !document.hasFocus()
+  const away = dialog.open || state.page !== 'world' || state.sea || state.athenaeum || document.hidden || !document.hasFocus()
   const occupied = undoGame || busy || saveBlock || game.timer || $('#notice.visible, .ceremony, .siting')
   if (away || occupied || Date.now() - stirred < 4000) return
   if (campaign?.over) save()
@@ -1851,8 +2149,9 @@ function locationOf(id) {
   return idx < 0 ? '' : G.maps[Math.floor(idx / 6)].name
 }
 function options(current, all = false) {
+  const mapped = (id) => !!locationOf(id) || (game.athenaeumPins || []).includes(id)
   const list = [...projects.values()].sort(
-    (a, b) => Number(!!locationOf(b.id)) - Number(!!locationOf(a.id)) || a.name.localeCompare(b.name),
+    (a, b) => Number(mapped(b.id)) - Number(mapped(a.id)) || a.name.localeCompare(b.name),
   )
   return (
     (all ? option('', 'All projects', current) : '') +
@@ -1882,10 +2181,18 @@ const found = (values) => {
     .split(/\s+/)
     .every((word) => haystack.includes(word))
 }
-const sourceLink = (t) =>
-  t.source === 'github' && /^https:\/\/github\.com\//.test(t.url)
-    ? `<a class="link" href="${esc(t.url)}" target="_blank" rel="noreferrer">GitHub ${esc(t.ref)} ${i('out', 14)}</a>`
-    : esc(t.ref || 'Meridian')
+const sourceLink = (t) => {
+  if (t.source === 'github' && /^https:\/\/github\.com\//.test(t.url))
+    return `<a class="link" href="${esc(t.url)}" target="_blank" rel="noreferrer">GitHub ${esc(t.ref)} ${i('out', 14)}</a>`
+  if (t.source === 'notes') {
+    const href = obsidianLink(t.uri)
+    const label = t.noteTitle || t.ref || 'Obsidian vault'
+    return href
+      ? `<a class="link" href="${esc(href)}">${esc(label)} ${i('out', 14)}</a>`
+      : esc(label)
+  }
+  return esc(t.ref || 'Meridian')
+}
 const projectLink = (p) =>
   p.repo
     ? `<a href="https://github.com/${esc(p.repo)}" rel="noreferrer" target="_blank">${esc(p.repo)} ${i('out', 14)}</a>`
@@ -1978,6 +2285,9 @@ const POPUP_PAGES = new Set([
   'new-project',
   'connections',
   'copy',
+  'choose-estate',
+  'pin-estate',
+  'charter-pick',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
@@ -2012,13 +2322,18 @@ function show() {
     if (key !== 'town') {
       cleanup = animate(
         stage.querySelector('canvas'),
-        state.sea ? 'sea' : game.region,
+        state.sea ? 'sea' : state.athenaeum ? 'athenaeum' : game.region,
         state.sea ? 0 : G.season(game),
       )
       if (location.hash.startsWith('#city/'))
-        history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
+        history.replaceState(
+          null,
+          '',
+          state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search,
+        )
     }
   }
+  if (key === 'athenaeum') return switchAthenaeum(true)
   if (realmTitles[key]) {
     if (linkedRealm(location.hash) !== key)
       history.pushState({ realm: key, sea: !!state.sea, realmOrigin: location.hash }, '', '#' + key)
@@ -2026,8 +2341,16 @@ function show() {
     // with the realm frame, including when revisiting it with browser Forward.
     // After reload there is no panel stack, so let the link itself reopen.
     state.realmOrigin = state.stack.length && history.state?.realm === key ? history.state.realmOrigin : undefined
-  } else if (linkedRealm(location.hash) && !state.stack.some((s) => realmTitles[s.page])) {
-    history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
+  } else if (
+    linkedRealm(location.hash) &&
+    !state.stack.some((s) => realmTitles[s.page]) &&
+    !(state.athenaeum && location.hash === '#athenaeum')
+  ) {
+    history.replaceState(
+      null,
+      '',
+      state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search,
+    )
   }
   renderTop()
   if (key === 'town') {
@@ -2145,7 +2468,7 @@ function show() {
   }
   if (key === 'world') {
     if (location.hash === '#sessions')
-      history.replaceState(null, '', state.sea ? '#explore' : location.pathname + location.search)
+      history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
     sundown()
@@ -2153,10 +2476,12 @@ function show() {
     // The notice that opened a page may be gone. Keep the keyboard on the map.
     if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
     syncAudio()
-    if (!state.sea) {
+    if (!state.sea && !state.athenaeum) {
       drawCities()
       drawMist()
       drawSieges()
+    } else if (state.athenaeum) {
+      renderWorld(false)
     }
     visits.remember(game)
     fx.syncCounters($('#hud'))
@@ -2249,8 +2574,10 @@ function show() {
     return
   }
   if (key === 'desk') return deskPage()
-  if (['sessions', 'dispatch', 'cleanup', 'roadmap', 'envoy', 'follow'].includes(key)) {
+  if (['sessions', 'dispatch', 'cleanup', 'roadmap', 'envoy', 'follow', 'charter', 'critique'].includes(key)) {
     if (key === 'follow' && !follow) return back()
+    if (key === 'charter' && !charterDraft) return back()
+    if (key === 'critique' && !critiqueDraft) return back()
     if (key === 'cleanup' && !inventory.projects.some((p) => p.id === id && p.path)) return back()
     if (key === 'roadmap' && !roads.get(id)) return back()
     const task = key === 'dispatch' ? tasks.get(id) : null
@@ -2260,8 +2587,11 @@ function show() {
     page('Sessions', '<div id="sessions"></div>', 'sessions', 'Agents')
     dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', button('morning', i('letter', 16) + '<span>Morning dispatch</span>', 'small morningLink', '', 'Morning dispatch'))
     closeSessions = openSessions($('#sessions'), {
-      projects: inventory.projects,
-      project: envoy?.project || task?.project || (key === 'follow' ? follow.project : id),
+      projects: sessionProjects(),
+      project:
+        envoy?.project ||
+        task?.project ||
+        (key === 'follow' ? follow.project : key === 'critique' ? critiqueDraft.project : id),
       thread: envoy?.thread,
       suggested: taskList().find(canDispatch)?.project,
       draft:
@@ -2269,17 +2599,29 @@ function show() {
           ? cleanupBrief(projects.get(id))
           : key === 'roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
-            : '',
-      handoff: key === 'follow' ? { ...handoffFor(), job: follow } : handoffFor(task),
+            : key === 'charter'
+              ? charterDraft.draft
+              : '',
+      handoff:
+        key === 'follow'
+          ? { ...handoffFor(), job: follow }
+          : key === 'critique'
+            ? { ...handoffFor(), job: critiqueDraft }
+            : handoffFor(task),
       esc, crest,
     })
     return
   }
+  if (key === 'charter-pick') return charterPickPage()
+  if (key === 'estate') return estatePage(id)
+  if (key === 'estates') return estatesPage()
+  if (key === 'choose-estate') return chooseEstatePage(+id)
+  if (key === 'pin-estate') return pinEstatePage(id)
   if (key === 'projects' || key === 'choose') return projectPage(key)
   if (key === 'leagues' || key === 'league' || key === 'new-league') return leaguePage(key, id)
   if (realmTitles[key]) {
     if (key === 'foreign') foreignPage()
-    else athenaeumPage()
+    else return switchAthenaeum(true)
     if (!dialog.contains(document.activeElement)) dialog.querySelector('.heading button')?.focus()
     return
   }
@@ -2289,19 +2631,21 @@ function show() {
   if (key === 'edit' || key === 'new') return taskForm(key === 'edit' ? tasks.get(id) : null, id)
   if (key === 'layout') return page(...layoutPanel(layoutWorld(), draftLayout))
   if (key === 'regions' || key === 'pin') return regionPage(key, id)
-  if (key === 'new-project')
+  if (key === 'new-project') {
+    const isStudy = id === 'study' || id.startsWith('study:')
     return page(
-      id === 'study' ? 'New personal study' : 'Found a city',
+      isStudy ? 'New personal study' : 'Found a city',
       form(
         key,
         entry('Project name', 'name', '', 'required autofocus maxlength="65"') +
           entry('What would success look like?', 'goal', '', 'maxlength="240"') +
-          (id === 'study' ? '<p>Your study will appear in The Athenaeum without using a city slot.</p>' :
+          (isStudy ? '<p>Your study will appear on The Athenaeum grounds without using a city slot.</p>' :
           `<p>Create a personal project in Meridian. ${id === '' ? 'You can place it on any map.' : 'It will go up on the spot you picked.'}</p>`) +
-          submit(id === 'study' ? 'Create study' : 'Create project'),
+          submit(isStudy ? 'Create study' : 'Create project'),
         id,
       ),
     )
+  }
   if (key === 'dispatch-form') return dispatchFormPage(id)
   if (key === 'chronicle') return chronicle()
   if (key === 'council') return councilPage()
@@ -2327,6 +2671,7 @@ function projectPage(key) {
     active: 'With open tasks',
     personal: 'Personal',
   }
+  const codingCount = [...projects.values()].filter((p) => !p.estate).length
   page(
     key === 'choose' ? 'Settle a project' : 'Projects',
     row(
@@ -2340,7 +2685,7 @@ function projectPage(key) {
       (key === 'projects' ? frontierNote() : '') +
       '<div id="result"></div>',
     'wide',
-    projects.size + ' projects · ' + slots().filter(Boolean).length + ' mapped',
+    codingCount + ' projects · ' + slots().filter(Boolean).length + ' mapped',
   )
   results()
 }
@@ -2382,6 +2727,7 @@ function leaguePage(key, id) {
   if (key === 'new-league') {
     const draft = displayedLeagues.find((item) => item.key === id)
     const memberChecks = [...projects.values()]
+      .filter((p) => !p.estate)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(
         (p) =>
@@ -2514,71 +2860,309 @@ function foreignPage() {
     `${count(ports.length, 'port')} · ${count(courtTotal, 'PR')} at court${repliesTotal ? ' · ' + repliesTotal + ' needing reply' : ''}`,
   )
 }
-function athenaeumPage() {
+function renderEstateItem(t) {
+  const planned = game.plan.includes(t.id)
+  const vaultItem = t.source === 'notes'
+  const noteHref = vaultItem ? obsidianLink(t.uri) : ''
+  const focusing = game.timer?.id === t.id
+  const envoy = envoyOf(t.id)
+  const metaParts = [
+    t.noteTitle || t.ref || statuses[t.status],
+    envoy ? 'With an agent · ' + phases[envoy.phase].name : '',
+  ]
+    .filter(Boolean)
+    .map(esc)
+    .join(' · ')
+  const dueHtml = t.due
+    ? `<span class="${t.due <= G.today() ? 'due' : ''}"> · due ${esc(t.due)}</span>`
+    : ''
+  const left = vaultItem
+    ? button('task', i('book', 14), 'box', t.id, 'Open item details · ' + t.title)
+    : button('toggle', '', 'box', t.id, 'Mark complete · ' + t.title)
+  return `<li>
+    ${left}
+    <div class="itemBody">${button(
+      'task',
+      `<strong>${esc(t.title)}</strong><small>${metaParts}${dueHtml}</small>`,
+      'tasktitle',
+      t.id,
+    )}</div>
+    <div class="itemActions">
+      ${noteHref ? `<a class="btn text" href="${esc(noteHref)}">${i('out', 13)} Open note</a>` : ''}
+      ${ib(
+        focusing ? 'stop' : 'focus',
+        'clock',
+        focusing ? 'Stop focus' : 'Focus · ' + t.title,
+        t.id,
+        'slotbutton' + (focusing ? ' chosen' : ''),
+        16,
+      )}
+      ${
+        envoy
+          ? ib('envoy', 'sessions', 'Open session · ' + t.title, t.id, 'slotbutton chosen', 16)
+          : canDispatch(t)
+            ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', 16)
+            : ''
+      }
+      ${button(
+        planned ? 'unplan' : 'plan',
+        i(planned ? 'flag' : 'plus', 15),
+        'slotbutton ' + (planned ? 'chosen' : ''),
+        t.id,
+        planned ? 'Remove from turn' : 'Add to turn',
+      )}
+    </div>
+  </li>`
+}
+
+function estatePage(id) {
+  const est = estatesOf(game, correspondents).find((e) => e.id === id)
+  if (!est) return go('world')
+  const standing = estateStanding(est, game, correspondents, Date.now(), tasks)
+  const el = light.get(est.id)
+  const stages = realms.athenaeum.stages
+  const stageArt = stages[Math.min(standing.stage.tier, stages.length - 1)]
+  const nextStage = ESTATE_STAGES[standing.stage.tier + 1]
+  const progressText = nextStage
+    ? `${standing.completions} / ${standing.stage.next} to ${nextStage.name}`
+    : 'Grand Archive · highest stage'
+  const padIdx = (game.athenaeumPins || []).indexOf(est.id)
+  const padLabel = padIdx >= 0 ? 'Garden pad ' + (padIdx + 1) : 'Off the map'
+  const estErrands = errandsOf(est.id)
+  const openList = sorted.filter((t) => t.project === est.id && active(t) && !isErrand(t))
+  const estInquiries = (correspondents?.inquiries || []).filter((inq) => inq.estate === est.id)
+  const kept = waivedList(game, est.id)
+
+  const errandsHtml = estErrands.length
+    ? `<h3>Errands</h3><div class="errands">${estErrands
+        .map((t) => R.errandCard(t, game.plan.includes(t.id), G.reward(game, t), button, esc))
+        .join('')}</div>`
+    : el?.stage === 'resting'
+      ? '<p class="subtle">A resting Estate posts no errands and sends no tribute.</p>'
+      : padIdx < 0
+        ? '<p class="subtle">Place this Estate on The Athenaeum grounds to post its errands and send tribute.</p>'
+        : `<p class="contented">${i('check', 17)}The study is in order.</p>`
+
+  const openHtml = openList.length
+    ? `<h3>Open items (${openList.length})</h3><ul class="estateItems">${openList
+        .slice(0, 10)
+        .map(renderEstateItem)
+        .join('')}</ul>${
+        openList.length > 10
+          ? `<details class="extras"><summary>Show ${openList.length - 10} more</summary><ul class="estateItems">${openList
+              .slice(10)
+              .map(renderEstateItem)
+              .join('')}</ul></details>`
+          : ''
+      }`
+    : `<p class="subtle">${
+        est.source === 'obsidian'
+          ? 'No open checkboxes in this Estate right now.'
+          : 'No open tasks yet. Add one above.'
+      }</p>`
+
+  const inquiriesHtml = estInquiries.length
+    ? `<details class="extras" open><summary>Inquiries &amp; drafts (${estInquiries.length})</summary><ul class="waivedList">${estInquiries
+        .slice(0, 12)
+        .map((inq) => {
+          const href = obsidianLink(inq.uri)
+          return `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${
+            inq.project ? ' → ' + esc(projectName(inq.project)) : ''
+          }</span>${href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''}${
+            est.source === 'obsidian' && est.vault
+              ? button('critique-inquiry', 'Critique', 'small', inq.id)
+              : ''
+          }${button('charter-note', 'Charter', 'small', `${inq.id}|${inq.project || ''}`)}</li>`
+        })
+        .join('')}</ul></details>`
+    : ''
+
+  const keptHtml = kept.length
+    ? `<details class="extras waivedBox"><summary>Left alone (${kept.length})</summary><ul class="waivedList">${kept
+        .map(
+          (w) =>
+            `<li><span>${esc(w.label)}</span>${button('unwaive', 'Watch again', 'text', w.key ? w.id + '|' + w.key : w.id)}</li>`,
+        )
+        .join('')}</ul></details>`
+    : ''
+
+  const body = `<div class="estateProfile">
+      <img src="art/realms/${stageArt}.webp" alt="" draggable="false">
+      <div>
+        <strong>${esc(standing.stage.name)}</strong>
+        <span>${esc(progressText)} · ${count(standing.studyDays, 'study-day')}</span>
+        <span>${est.source === 'obsidian' ? count(est.noteCount, 'note') + ' · ' : ''}${count(standing.openTasks.length, 'open item')}</span>
+      </div>
+      ${ib('pin-estate', 'pin', 'Place on Athenaeum grounds', est.id)}
+    </div>
+    ${est.goal ? `<p>${esc(est.goal)}</p>` : ''}
+    <div class="standing ${el?.stage || ''}">
+      <div><strong>${R.mood(el)}</strong><span class="subtle">${esc(padLabel)}</span></div>
+      ${el ? R.rhythmPicker(est.id, el, option) : ''}
+    </div>
+    ${row(
+      est.source === 'personal' ? button('new', i('plus', 15) + 'Add task', 'gold', est.id) : '',
+      est.source === 'obsidian' ? button('rescan-notes', i('repeat', 15) + 'Rescan notes', 'secondary') : '',
+      button('pin-estate', i('map', 15) + (padIdx >= 0 ? 'Move pad' : 'Place on grounds'), 'secondary', est.id),
+    )}
+    ${errandsHtml}
+    ${openHtml}
+    ${inquiriesHtml}
+    ${keptHtml}`
+
+  page(est.name, body, 'side', 'The Athenaeum · ' + padLabel)
+}
+
+function estatesPage() {
   const estates = estatesOf(game, correspondents)
-  const upkeepList = knowledgeUpkeep(correspondents, game)
-  const inquiries = correspondents?.inquiries || []
   const standings = estates.map((est) => estateStanding(est, game, correspondents, Date.now(), tasks))
-  const sites = estates.map((est, index) => ({ name: est.name, tier: standings[index].stage.tier, stage: standings[index].stage.name }))
-  const estateCards = estates
+  const sites = estates.map((est, index) => ({
+    name: est.name,
+    tier: standings[index].stage.tier,
+    stage: standings[index].stage.name,
+  }))
+  const pins = game.athenaeumPins || []
+  const cards = estates
     .map((est, index) => {
       const s = standings[index]
-      const estUpkeep = upkeepList.filter((u) => u.estate === est.id)
-      const itemList = (items) => `<ul class="waivedList">${items.map((t) =>
-        `<li><span>${esc(t.title)}${t.due ? ' · due ' + esc(t.due) : ''}</span>${studyAction(t)}</li>`,
-      ).join('')}</ul>`
-      const tasksHtml = s.openTasks.length ? itemList(s.openTasks.slice(0, 8)) +
-        (s.openTasks.length > 8 ? `<details><summary>Show ${s.openTasks.length - 8} more</summary>${itemList(s.openTasks.slice(8))}</details>` : '') : ''
-      const upkeepHtml = estUpkeep.length
-        ? `<ul class="waivedList">${estUpkeep
-            .slice(0, 6)
-            .map(
-              (u) =>
-                `<li><span>${esc(u.kind.replace('_', ' '))} · ${esc(u.title)} (${u.days}d)</span>${button(
-                  'keep-note',
-                  'Keep',
-                  'text',
-                  `${est.id}|${u.kind}|${u.itemKey}`,
-                )}</li>`,
-            )
-            .join('')}</ul>`
-        : ''
-      return `<article data-estate="${esc(est.id)}" class="card realmSite ${s.lightStage}" tabindex="-1">
+      const el = light.get(est.id)
+      const padIdx = pins.indexOf(est.id)
+      const padText = padIdx >= 0 ? 'Garden pad ' + (padIdx + 1) : 'Off the map'
+      const estErrands = errandsOf(est.id)
+      return `<article data-estate="${esc(est.id)}" class="card realmSite ${el?.stage || s.lightStage}" tabindex="-1">
         ${siteBadge('athenaeum', sites[index], index)}
         <div>
           <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
-          <span>${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}</span>
-          ${est.source === 'personal' ? row(button('new', i('plus', 15) + 'Add task', 'secondary', est.id)) : ''}
-          ${tasksHtml}${upkeepHtml}
+          <span>${esc(padText)} · ${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}${el ? ' · ' + esc(R.mood(el)) : ''}</span>
+          ${estErrands.length ? `<small>${count(estErrands.length, 'active errand')}</small>` : ''}
+          ${row(
+            button('estate', 'Open desk', 'secondary', est.id),
+            button('pin-estate', padIdx >= 0 ? 'Move pad' : 'Place on grounds', 'text', est.id),
+          )}
         </div>
       </article>`
     })
     .join('')
+
+  const inquiries = correspondents?.inquiries || []
   const inquiryHtml = inquiries.length
-    ? `<details class="extras" open><summary>Inquiries &amp; linked notes (${inquiries.length})</summary><ul class="waivedList">${inquiries
+    ? `<details class="extras"><summary>Inquiries &amp; linked notes (${inquiries.length})</summary><ul class="waivedList">${inquiries
         .slice(0, 15)
-        .map(
-          (inq) =>
-            `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${inq.project ? ' → ' + esc(projectName(inq.project)) : ''}</span>${
-              inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
-            }${inq.project ? button('charter-note', 'Charter into city', 'small', `${inq.id}|${inq.project}`) : ''}</li>`,
-        )
+        .map((inq) => {
+          const href = obsidianLink(inq.uri)
+          const est = estates.find((e) => e.id === inq.estate)
+          return `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${
+            inq.project ? ' → ' + esc(projectName(inq.project)) : ''
+          }</span>${href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''}${
+            est?.source === 'obsidian' && est.vault ? button('critique-inquiry', 'Critique', 'small', inq.id) : ''
+          }${button('charter-note', 'Charter', 'small', `${inq.id}|${inq.project || ''}`)}</li>`
+        })
         .join('')}</ul></details>`
     : ''
-  return page(
-    'The Athenaeum',
+
+  page(
+    'Athenaeum Estates',
     studyDesk(standings, correspondents) +
       row(
         button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
-        button('new-project', i('plus', 16) + (estates.length ? 'New personal study' : 'Start a personal study'), 'gold', 'study'),
-        button('connections', correspondents?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault', 'secondary', 'vault'),
+        button(
+          'new-project',
+          i('plus', 16) + (estates.length ? 'New personal study' : 'Start a personal study'),
+          'gold',
+          'study',
+        ),
+        button(
+          'connections',
+          correspondents?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault',
+          'secondary',
+          'vault',
+        ),
       ) +
-      realmMap('athenaeum', sites) +
       (estates.length ? advisorBar('hartley', D.pages.athenaeum(estates.length)) : '') +
-      (estateCards ? `<div class="realmList">${estateCards}</div>` : '') +
+      (cards ? `<div class="realmList">${cards}</div>` : '') +
       inquiryHtml,
     'wide',
-    `${count(estates.length, 'estate')} · ${count(upkeepList.length, 'upkeep note')}`,
+    `${count(estates.length, 'estate')} · ${pins.filter(Boolean).length} of ${G.ATHENAEUM_SLOTS} on grounds`,
+  )
+}
+
+function chooseEstatePage(slot) {
+  const estates = estatesOf(game, correspondents)
+  const pins = game.athenaeumPins || []
+  const cards = estates
+    .filter((est) => pins[slot] !== est.id)
+    .map((est) => {
+      const s = estateStanding(est, game, correspondents, Date.now(), tasks)
+      const currentPad = pins.indexOf(est.id)
+      const where = currentPad >= 0 ? `Currently on pad ${currentPad + 1} (swaps)` : 'Off the map'
+      return button(
+        'seat-estate',
+        crest(est.id, 19) +
+          `<div><h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3><span>${esc(where)} · ${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}</span></div>`,
+        'card',
+        `${est.id}|${slot}`,
+      )
+    })
+    .join('')
+  page(
+    `Choose an Estate for garden pad ${slot + 1}`,
+    row(button('new-project', i('plus', 16) + 'Start a personal study', 'gold', `study:${slot}`)) +
+      (cards ? `<div class="cards">${cards}</div>` : empty('No other Estates available to place here.')),
+    'detail',
+    'The Athenaeum',
+  )
+}
+
+function pinEstatePage(estateId) {
+  const est = estatesOf(game, correspondents).find((e) => e.id === estateId)
+  if (!est) return back()
+  const pins = game.athenaeumPins || Array(G.ATHENAEUM_SLOTS).fill(null)
+  const buttons = Array.from({ length: G.ATHENAEUM_SLOTS }, (_, slot) => {
+    const occupant = pins[slot]
+    const here = occupant === estateId
+    return button(
+      'seat-estate',
+      `<strong>Garden pad ${slot + 1}</strong><small>${
+        here ? 'Current spot' : occupant ? esc(projectName(occupant)) + ' (swap)' : 'Open pad'
+      }</small>`,
+      here ? 'chosen' : '',
+      `${estateId}|${slot}`,
+      '',
+      here ? 'disabled' : '',
+    )
+  }).join('')
+  page(
+    'Place ' + est.name,
+    `<p>Choose which garden pad on The Athenaeum grounds holds ${esc(est.name)}. Pinned Estates post errands and send tribute.</p><div class="estatePadGrid">${buttons}</div>`,
+    'detail',
+    'The Athenaeum',
+  )
+}
+
+function charterPickPage() {
+  if (!charterDraft) return back()
+  const localProjects = inventory.projects
+    .filter((p) => p.path)
+    .sort((a, b) => Number(!!locationOf(b.id)) - Number(!!locationOf(a.id)) || a.name.localeCompare(b.name))
+  const cards = localProjects
+    .map((p) =>
+      button(
+        'charter-target',
+        crest(p.id, 19) +
+          `<div><h3>${esc(p.name)}</h3><span>${esc(locationOf(p.id) || p.group)} · ${esc(p.path)}</span></div>`,
+        'card',
+        p.id,
+      ),
+    )
+    .join('')
+  page(
+    'Charter into a city',
+    `<p>Choose which coding city should receive <strong>${esc(charterDraft.inquiry.title)}</strong>. Sessions will open with a drafted charter brief referencing your note.</p>` +
+      (cards
+        ? `<div class="cards">${cards}</div>`
+        : empty('Connect a local Git repository in Settings to charter notes into a coding city.')),
+    'detail',
+    'The Athenaeum',
   )
 }
 function frontierNote() {
@@ -2609,6 +3193,7 @@ function projectCards() {
   }
   const list = [...projects.values()].filter(
     (p) =>
+      !p.estate &&
       found([p.name, p.path, p.repo, p.goal]) &&
       {
         all: true,
@@ -2721,12 +3306,12 @@ function notesDrawer(id) {
   if (!linked.length) return ''
   return `<details class="extras"><summary>Notes &amp; Inquiries (${linked.length})</summary><ul class="waivedList">${linked
     .slice(0, 8)
-    .map(
-      (inq) =>
-        `<li><span>${esc(inq.title)} · ${esc(inq.kind)}</span>${
-          inq.uri ? `<a class="btn text" href="${esc(inq.uri)}">Open note</a>` : ''
-        }${button('charter-note', 'Charter', 'small', `${inq.id}|${id}`)}</li>`,
-    )
+    .map((inq) => {
+      const href = obsidianLink(inq.uri)
+      return `<li><span>${esc(inq.title)} · ${esc(inq.kind)}</span>${
+        href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''
+      }${button('charter-note', 'Charter', 'small', `${inq.id}|${id}`)}</li>`
+    })
     .join('')}</ul></details>`
 }
 function upkeep(p) {
@@ -2829,7 +3414,7 @@ function results() {
           .filter((p) => found([p.name, p.group]))
           .sort((a, b) => Number(b.name.toLowerCase() === term) - Number(a.name.toLowerCase() === term))
           .slice(0, 4)
-          .map((p) => button('city', crest(p.id, 14) + esc(p.name), 'small', p.id))
+          .map((p) => button(p.estate ? 'estate' : 'city', crest(p.id, 14) + esc(p.name), 'small', p.id))
           .join('')
       : ''
   result.innerHTML =
@@ -2865,24 +3450,35 @@ function handoffNote(t) {
 function taskRow(t, picking = false, note = '') {
   const planned = game.plan.includes(t.id),
     done = t.status === 'done',
-    locked = t.status === 'blocked'
+    locked = t.status === 'blocked',
+    vaultNote = t.source === 'notes'
   return `<div class="taskrow ${t.status}">
     ${
       t.archived
         ? ib('restore', 'repeat', 'Restore', t.id)
-        : button(
-            'toggle',
-            done ? i('check', 14) : locked ? i('lock', 14) : isErrand(t) ? i(kinds[t.kind].icon, 14) : '',
-            'box',
-            t.id,
-            isErrand(t)
-              ? 'Check the repository'
-              : done
-                ? 'Reopen task'
-                : locked
-                  ? 'See blockers'
-                  : 'Mark complete',
-          )
+        : vaultNote
+          ? button(
+              'task',
+              done ? i('check', 14) : i('book', 14),
+              'box',
+              t.id,
+              done ? 'Completed in Obsidian' : 'Open note item',
+            )
+          : button(
+              'toggle',
+              done ? i('check', 14) : locked ? i('lock', 14) : isErrand(t) ? i(kinds[t.kind].icon, 14) : '',
+              'box',
+              t.id,
+              isErrand(t)
+                ? isKnowledgeErrand(t)
+                  ? 'Rescan your vault'
+                  : 'Check the repository'
+                : done
+                  ? 'Reopen task'
+                  : locked
+                    ? 'See blockers'
+                    : 'Mark complete',
+            )
     }
     ${button(
       'task',
@@ -2920,19 +3516,22 @@ function errandPage(t) {
   const done = t.status === 'done'
   const planned = game.plan.includes(t.id)
   const kept = keptOf(game, t.id)
+  const kErrand = isKnowledgeErrand(t)
   const check = !done
-    ? errandCheck(
-        game,
-        t.id,
-        survey,
-        projects,
-        watch.viewer,
-        Date.now(),
-        signals,
-        inventory?.portfolio,
-        inventory?.supplyLines ?? null,
-        inventory?.supplyUnread ?? null,
-      )
+    ? kErrand
+      ? knowledgeErrandCheck(game, t.id, correspondents, Date.now(), tasks)
+      : errandCheck(
+          game,
+          t.id,
+          survey,
+          projects,
+          watch.viewer,
+          Date.now(),
+          signals,
+          inventory?.portfolio,
+          inventory?.supplyLines ?? null,
+          inventory?.supplyUnread ?? null,
+        )
     : null
   const { items, extra } = evidenceItems(
     t.kind,
@@ -2940,7 +3539,12 @@ function errandPage(t) {
     Date.now(),
     kept,
     signals?.cities?.[t.project],
-    { project: t.project, supplyLines: inventory?.supplyLines || [], lights: light },
+    {
+      project: t.project,
+      supplyLines: inventory?.supplyLines || [],
+      lights: light,
+      correspondents,
+    },
   )
   const parts = G.payout(game, t)
   const ideas = sorted
@@ -2964,36 +3568,52 @@ function errandPage(t) {
       ${done ? '' : `<span class="bounty" title="${esc(parts.map(([k, v]) => k + ' ' + v).join(' + '))}">+${gold}${coin}</span>`}</div>
     ${
       done
-        ? '<p>Done. The city thanks you.</p>'
+        ? kErrand
+          ? '<p>Done. The Estate is tended.</p>'
+          : '<p>Done. The city thanks you.</p>'
         : `${envoyOf(t.id) ? handoffNote(t) : ''}${closeout}${row(
             button('copy', i('copy', 16) + 'Copy brief', closeout ? 'secondary' : 'gold', t.id),
             envoyOf(t.id) ? '' : dispatchButton(t),
-            button('check', i('search', 16) + (scouting ? 'Looking…' : 'Check now'), 'secondary', t.id),
+            button(
+              'check',
+              i(kErrand ? 'repeat' : 'search', 16) +
+                (kErrand ? 'Rescan notes' : scouting ? 'Looking…' : 'Check now'),
+              'secondary',
+              t.id,
+            ),
             button(planned ? 'unplan' : 'plan', i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'), 'secondary', t.id),
           )}
       ${ideas.length && t.kind === 'quiet' ? `<h3>Somewhere to start</h3>${ideas.map((x) => taskRow(x)).join('')}` : ''}
       ${
         items.length
-          ? `<h3>What the surveyor saw</h3><ul class="evidence">${items
-              .map(
-                (item) =>
-                  `<li><span>${esc(item.text)}</span>${
-                    item.key && check?.canKeep
-                      ? button('keep', 'Keep', 'text', t.id + '|' + item.key, 'Leave this item alone in future surveys')
-                      : ''
-                  }</li>`,
-              )
+          ? `<h3>${kErrand ? 'What Meridian saw in your vault' : 'What the surveyor saw'}</h3><ul class="evidence">${items
+              .map((item) => {
+                const href = kErrand ? obsidianLink(item.uri) : ''
+                return `<li><span>${esc(item.text)}</span>${
+                  href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''
+                }${
+                  item.key && check?.canKeep
+                    ? button('keep', 'Keep', 'text', t.id + '|' + item.key, 'Leave this item alone in future surveys')
+                    : ''
+                }</li>`
+              })
               .join('')}${extra ? `<li class="subtle">and ${extra} more</li>` : ''}</ul>`
           : ''
       }
       <h3>How it clears</h3><p>${esc(t.clears)} ${
-        ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
-          ? 'Meridian checks GitHub, OSV.dev and package signals and pays once the fix is confirmed. Use Check now to re-verify immediately.'
-          : t.kind === 'secret'
-            ? 'Meridian reads the repository and GitHub’s alerts, and pays you once neither shows a secret. Use Check now to re-verify immediately.'
-            : 'Meridian reads the repository when you come back to this window and pays you once Git confirms the work.'
+        kErrand
+          ? 'Meridian reads your vault read-only when you press Rescan notes or return to this window, and pays once the notes confirm the work.'
+          : ['cve', 'ci', 'cran', 'prs', 'issues'].includes(t.kind)
+            ? 'Meridian checks GitHub, OSV.dev and package signals and pays once the fix is confirmed. Use Check now to re-verify immediately.'
+            : t.kind === 'secret'
+              ? 'Meridian reads the repository and GitHub’s alerts, and pays you once neither shows a secret. Use Check now to re-verify immediately.'
+              : 'Meridian reads the repository when you come back to this window and pays you once Git confirms the work.'
       }${check?.canKeep ? ' Use Keep on any item you mean to leave alone so it does not come back.' : ''}</p>
-      ${row(focusButton(t), button('city', 'Go to project', 'text', t.project), button('waive', check?.canKeep ? 'Leave these be' : 'Leave it be', 'text', t.id))}`
+      ${row(
+        focusButton(t),
+        kErrand ? button('estate', 'Go to Estate', 'text', t.project) : button('city', 'Go to project', 'text', t.project),
+        button('waive', check?.canKeep ? 'Leave these be' : 'Leave it be', 'text', t.id),
+      )}`
     }`,
     'detail',
     projectName(t.project) + ' · Errand',
@@ -3005,62 +3625,92 @@ function taskPage(t) {
   if (isErrand(t)) return errandPage(t)
   const done = t.status === 'done',
     locked = t.status === 'blocked',
-    planned = game.plan.includes(t.id)
+    planned = game.plan.includes(t.id),
+    vaultNote = t.source === 'notes',
+    estProject = G.isEstate(game, t.project, correspondents),
+    noteHref = vaultNote ? obsidianLink(t.uri) : ''
   const links = t.waiting.map((id) => tasks.get(id)).filter(Boolean)
   const gate = G.externalGate(t, tasks)
   const reason = gate && gate !== t.clearance ? gate : links.length ? '' : 'Manual review'
+  const primaryActions = vaultNote
+    ? row(
+        noteHref ? `<a class="btn gold" href="${esc(noteHref)}">${i('book', 16)} Open note</a>` : '',
+        done ? '' : button('rescan-notes', i('repeat', 15) + 'Rescan notes', noteHref ? 'secondary' : 'gold'),
+        done
+          ? ''
+          : button(
+              planned ? 'unplan' : 'plan',
+              i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'),
+              'secondary',
+              t.id,
+            ),
+      )
+    : t.archived
+      ? button('restore', 'Restore task', 'gold', t.id)
+      : row(
+          locked
+            ? links.length
+              ? ''
+              : button('clear', 'Confirm prerequisites met', 'secondary', t.id)
+            : button(
+                'toggle',
+                done
+                  ? 'Reopen task'
+                  : i('check', 16) +
+                      'Complete' +
+                      (G.reward(game, t) ? ' · +' + G.reward(game, t) + ' gold' : ''),
+                'gold',
+                t.id,
+              ),
+          done || locked
+            ? ''
+            : button(
+                planned ? 'unplan' : 'plan',
+                i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'),
+                'secondary',
+                t.id,
+              ),
+          button('edit', i('edit', 15) + 'Edit', 'secondary', t.id),
+        )
   const details = `<div class="meta">${chip(statuses[t.status])}${chip(t.priority || 'Normal priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + t.due) : ''}${planned ? chip('This turn') : ''}</div>
     <div class="subtle path">${sourceLink(t)}${t.mergedPR && projects.get(t.project)?.repo ? ` · <a href="https://github.com/${esc(projects.get(t.project).repo)}/pull/${esc(t.mergedPR)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)} ${i('out', 14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
     ${pullLinks(t)}
     ${t.hasOpenChildren && !done ? '<p class="subtle">Finish the open sub-issues first. This parent stays out of dispatch.</p>' : ''}
     ${locked ? `<div class="warning">${i('lock', 15)} Waiting for<br>${esc(reason)}${links.map((x) => button('task', esc(projectName(x.project) + ' · ' + x.title), 'text dependency', x.id)).join('')}</div>` : ''}
-    ${
-      t.archived
-        ? button('restore', 'Restore task', 'gold', t.id)
-        : row(
-            locked
-              ? links.length
-                ? ''
-                : button('clear', 'Confirm prerequisites met', 'secondary', t.id)
-              : button(
-                  'toggle',
-                  done
-                    ? 'Reopen task'
-                    : i('check', 16) +
-                        'Complete' +
-                        (G.reward(game, t) ? ' · +' + G.reward(game, t) + ' gold' : ''),
-                  'gold',
-                  t.id,
-                ),
-            done || locked
-              ? ''
-              : button(
-                  planned ? 'unplan' : 'plan',
-                  i('flag', 16) + (planned ? 'Remove from turn' : 'Add to turn'),
-                  'secondary',
-                  t.id,
-                ),
-            button('edit', i('edit', 15) + 'Edit', 'secondary', t.id),
-          )
-    }
+    ${primaryActions}
     ${done || locked || t.archived ? '' : handoffNote(t)}
     ${J.belongs(t, [campaign, ...C.campaigns(game, tasks, inventory)])}
-    ${row(envoyOf(t.id) ? '' : dispatchButton(t), copyButton(t), locked || done || t.archived ? '' : focusButton(t), button('city', 'Go to project', 'text', t.project))}
+    ${row(
+      envoyOf(t.id) ? '' : dispatchButton(t),
+      copyButton(t),
+      locked || done || t.archived ? '' : focusButton(t),
+      estProject
+        ? button('estate', 'Go to Estate', 'text', t.project)
+        : button('city', 'Go to project', 'text', t.project),
+    )}
     ${t.unlocks.length ? `<details class="unlocks"><summary>Opens up ${t.unlocks.length} ${t.unlocks.length === 1 ? 'task' : 'tasks'}</summary>${t.unlocks.map((id) => button('task', esc(projectName(tasks.get(id).project) + ' · ' + tasks.get(id).title), 'text dependency', id)).join('')}</details>` : ''}
     ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
     ${t.memo ? `<h3>My notes</h3><p class="notes">${esc(t.memo)}</p>` : ''}
     ${t.checklist?.length ? `<h3>Checklist</h3><div class="checks">${t.checklist.map((c, n) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-n="${n}" ${c.done ? 'checked' : ''}> <span>${esc(c.text)}</span></label>`).join('')}</div>` : ''}
-    <div class="subtle">Changes stay in Meridian. ${!t.archived ? button('archive', 'Archive', 'text', t.id) : ''}</div>`
+    ${
+      vaultNote
+        ? '<div class="subtle">Read from your Obsidian vault. Check this item off in Obsidian, then press Rescan notes to earn gold and grow the Estate.</div>'
+        : `<div class="subtle">Changes stay in Meridian. ${!t.archived ? button('archive', 'Archive', 'text', t.id) : ''}</div>`
+    }`
   page(t.title, details, 'detail', projectName(t.project))
 }
 function taskForm(t, id) {
-  const pid = t?.project || id || game.pins[game.region][0]
+  const studyDefault =
+    state.athenaeum &&
+    (game.athenaeumPins || []).find((x) => x && projects.get(x)?.source !== 'obsidian')
+  const pid = t?.project || id || studyDefault || game.pins[game.region][0]
   const deps = sorted.filter(
     (x) => x !== t && !isErrand(x) && (active(x) || x.id === t?.dependency),
   )
   if (t?.dependency && !tasks.has(t.dependency))
     deps.push({ id: t.dependency, project: 'Missing', title: t.dependency })
   const manual = !t || t.source === 'manual'
+  const isEstateTarget = G.isEstate(game, pid, correspondents)
   page(
     t ? 'Edit task' : 'New task',
     form(
@@ -3072,7 +3722,9 @@ function taskForm(t, id) {
         'required maxlength="320" autofocus placeholder="What needs doing?"',
       ) +
         (manual ? field('Project', `<select required name="project">${options(pid)}</select>`) : '') +
-        (t || state.stack.at(-1)?.page === 'athenaeum' ? '' : button('cleanup-template', 'Repo cleanup', 'secondary')) +
+        (t || isEstateTarget || ['athenaeum', 'estate', 'estates'].includes(state.stack.at(-1)?.page)
+          ? ''
+          : button('cleanup-template', 'Repo cleanup', 'secondary')) +
         (t ? '' : '<details class="extras"><summary>Priority, due date, notes and more</summary>') +
         row(
           field(
@@ -3203,7 +3855,7 @@ let nightfall = false, fell = ''
 function openEvening() {
   if (!G.closedDay(game) && !G.closable(game)) return
   const { day } = G.slotFor(game)
-  if (dialog.open || state.sea || nightfall || fell === day || G.closedDay(game) || reducedMotion()) return go('review')
+  if (dialog.open || state.sea || state.athenaeum || nightfall || fell === day || G.closedDay(game) || reducedMotion()) return go('review')
   fell = day
   nightfall = true
   renderWorld()
@@ -3304,7 +3956,7 @@ async function connectionsPage(source) {
 }
 
 let noteScan = 0
-async function rescanNotes() {
+async function rescanNotes({ announce = false } = {}) {
   const ticket = ++noteScan
   const feed = await api('correspondents', {}).catch(() => null)
   if (ticket !== noteScan) return
@@ -3315,9 +3967,43 @@ async function rescanNotes() {
   const known = new Set(correspondents?.estates?.map((e) => e.id))
   correspondents = feed
   const studies = applyAthenaeum(game, feed)
-  if (studies.length) {
-    markProgress({ studies: studies.filter((e) => known.has(e.project)) })
+  recalculate()
+  const { cleared, changed: errandsChanged } = applyKnowledgeErrands(game, feed, Date.now(), tasks)
+  const paidStudies = studies.filter((e) => e.kind === 'complete')
+  const wins = [...paidStudies, ...cleared]
+  const landed = wins.length ? sail(game) : []
+  pendingLandfalls.push(...landed)
+  if (studies.length || cleared.length || errandsChanged) {
+    if (wins.length || studies.length) {
+      markProgress({
+        wins,
+        studies: studies.filter((e) => e.kind === 'study' && known.has(e.project)),
+        landed,
+      })
+    }
+    recalculate()
+    settleNights()
     save()
+  }
+  renderWorld()
+  if (announce) {
+    if (cleared.length) {
+      announceCleared(cleared, landed)
+    } else if (paidStudies.length) {
+      const gold = paidStudies.reduce((sum, e) => sum + (e.gold || 0), 0)
+      if (!moments.pending()) sound.play('complete', { gold })
+      for (const eid of new Set(paidStudies.map((e) => e.project))) {
+        celebrate(
+          eid,
+          paidStudies.filter((e) => e.project === eid).reduce((sum, e) => sum + (e.gold || 0), 0),
+        )
+      }
+      const label =
+        paidStudies.length === 1
+          ? `${projectName(paidStudies[0].project)} · ${paidStudies[0].title}`
+          : count(paidStudies.length, 'note item') + ' completed'
+      notify(label + (gold ? ' · +' + gold + ' gold' : ''))
+    }
   }
   return feed.errors?.length ? 'Vault scan incomplete.' : ''
 }
@@ -3360,7 +4046,7 @@ async function editConnection(el, fields) {
     if (el.isConnected) {
       back()
       dialog.querySelector(`[data-act="connections"][data-id="${source}"]`)?.focus({ preventScroll: true })
-    } else if (['settings', 'athenaeum', 'foreign'].includes(state.page)) show()
+    } else if (['settings', 'athenaeum', 'estate', 'estates', 'foreign'].includes(state.page)) show()
     notify(message)
   } catch (err) {
     const message = committed ? 'Connection saved. Reload Meridian to refresh the realm.' : err.message
@@ -3415,7 +4101,9 @@ function update(what = 'show') {
 }
 function travel(n) {
   state.sea = false
-  if (location.hash === '#explore') history.replaceState(null, '', location.pathname + location.search)
+  state.athenaeum = false
+  if (location.hash === '#explore' || location.hash === '#athenaeum')
+    history.replaceState(null, '', location.pathname + location.search)
   game.region = (n + G.maps.length) % G.maps.length
   sound.play('travel')
   update('map')
@@ -3433,13 +4121,15 @@ function move(pid, idx) {
   notify(projectName(pid) + ' is on the map')
 }
 function celebrate(pid, amount, { label = '', grand = false } = {}) {
-  const slot = game.pins[game.region].indexOf(pid)
+  const slot = state.athenaeum
+    ? (game.athenaeumPins || []).indexOf(pid)
+    : game.pins[game.region].indexOf(pid)
   if (slot < 0) return
   if (dialog.open || state.sea) {
     fx.queue({ kind: 'city', pid, amount, label, grand })
     return
   }
-  const [x, y] = G.maps[game.region].sites[slot]
+  const [x, y] = state.athenaeum ? realms.athenaeum.sites[slot] : G.maps[game.region].sites[slot]
   // Float the good news over the city, clear of the builders at its feet.
   fx.cityBurst(stage, [x, y - 11], { amount, label, grand })
   if (amount > 0) goldArc(stage, [x, y - 7], $('#hud [data-key="res-gold"]'), amount >= 25 ? 5 : 3)
@@ -3451,6 +4141,24 @@ function newLandmark(project) {
   return stage?.[0] === total ? projectName(project) + ' · ' + stage[1] : ''
 }
 async function inspect(t) {
+  if (isKnowledgeErrand(t)) {
+    notify('Scanning your vault…')
+    const warn = await rescanNotes({ announce: true })
+    const after = tasks.get(t.id)
+    if (!after || after.status === 'done') {
+      if (dialog.open) state.page === 'task' ? back() : show()
+      return
+    }
+    if (dialog.open) show()
+    const check = knowledgeErrandCheck(game, t.id, correspondents, Date.now(), tasks)
+    return notify(
+      warn ||
+        check?.error ||
+        (check?.removed > 0 && check.canKeep
+          ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
+          : 'Not yet. ' + t.clears),
+    )
+  }
   notify('Looking at ' + projectName(t.project) + '…')
   const remote = SIGNAL_KINDS.includes(t.kind)
   await refreshErrands([t.project], remote ? [t.project] : [])
@@ -3485,6 +4193,25 @@ async function verifyErrand(id) {
   if (!t || !isErrand(t)) return
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
+  if (isKnowledgeErrand(t)) {
+    const warn = await rescanNotes({ announce: true })
+    const after = tasks.get(id)
+    if (!after || after.status === 'done') {
+      if (stayDesk) showDesk(next)
+      else if (state.page === 'task') back()
+      else if (dialog.open) show()
+      return
+    }
+    if (dialog.open) show()
+    const check = knowledgeErrandCheck(game, id, correspondents, Date.now(), tasks)
+    return notify(
+      warn ||
+        check?.error ||
+        (check?.removed > 0 && check.canKeep
+          ? 'Progress found. Keep the remaining items to finish, or clear the rest.'
+          : 'Not yet. ' + t.clears),
+    )
+  }
   const remote = SIGNAL_KINDS.includes(t.kind)
   await refreshErrands([t.project], remote ? [t.project] : [])
   const { cleared, landed } = reckon(true, { announce: false })
@@ -3524,19 +4251,21 @@ function keepErrand(id, keys = null) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const { cleared, waived, kept, changed } = keepItems(
-    game,
-    id,
-    keys,
-    survey,
-    projects,
-    watch.viewer,
-    Date.now(),
-    signals,
-    inventory?.portfolio,
-    inventory?.supplyLines ?? null,
-    inventory?.supplyUnread ?? null,
-  )
+  const { cleared, waived, kept, changed } = isKnowledgeErrand(t)
+    ? keepKnowledgeErrandItems(game, id, keys, correspondents, Date.now(), tasks)
+    : keepItems(
+        game,
+        id,
+        keys,
+        survey,
+        projects,
+        watch.viewer,
+        Date.now(),
+        signals,
+        inventory?.portfolio,
+        inventory?.supplyLines ?? null,
+        inventory?.supplyUnread ?? null,
+      )
   if (!changed) return false
   const landed = cleared.length ? sail(game) : []
   pendingLandfalls.push(...landed)
@@ -3575,17 +4304,15 @@ function waiveErrand(id) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const city = t && survey?.cities?.[t.project]
-  const signal = t && signals?.cities?.[t.project]
-  if (
-    !waive(game, id, city, signal, {
-      supplyLines: inventory?.supplyLines ?? null,
-      supplyUnread: inventory?.supplyUnread ?? null,
-      lights: light,
-      projects,
-    })
-  )
-    return
+  const ok = isKnowledgeErrand(t)
+    ? waiveKnowledgeErrand(game, id, correspondents)
+    : waive(game, id, t && survey?.cities?.[t.project], t && signals?.cities?.[t.project], {
+        supplyLines: inventory?.supplyLines ?? null,
+        supplyUnread: inventory?.supplyUnread ?? null,
+        lights: light,
+        projects,
+      })
+  if (!ok) return
   const keptList = Array.isArray(game.waived?.[id]) ? game.waived[id] : null
   if (stayDesk) {
     save()
@@ -3602,6 +4329,7 @@ function waiveErrand(id) {
 function toggle(t, { stayDesk = false } = {}) {
   if (!t) return
   if (t.status === 'blocked') return go('task', t.id)
+  if (t.source === 'notes') return notify('Check this item off in Obsidian, then press Rescan notes.')
   if (isErrand(t)) return inspect(t)
   // The result message owns one undo. A new action invalidates it before saving.
   const prior = structuredClone(game)
@@ -3762,10 +4490,12 @@ async function handle(a, id) {
       if (!event) return
       if (event.kind === 'market') return go('town', event.id)
       if (event.kind === 'landfall') return go('island', String(event.id))
-      const estate = event.kind === 'study'
-      go(estate ? 'athenaeum' : 'chart')
-      const attr = estate ? 'estate' : 'seal'
-      const target = [...dialog.querySelectorAll(`[data-${attr}]`)].find((node) => node.dataset[attr] === event.id)
+      if (event.kind === 'study') {
+        switchAthenaeum(true)
+        return go('estate', event.id)
+      }
+      go('chart')
+      const target = [...dialog.querySelectorAll('[data-seal]')].find((node) => node.dataset.seal === event.id)
       target?.focus({ preventScroll: true })
       return target?.scrollIntoView({ block: 'center' })
     }
@@ -3799,6 +4529,7 @@ async function handle(a, id) {
       const kind = tasks.get(id)?.source === 'errand' ? 'errand' : 'task'
       if (state.page === 'desk') state.id = nextOnDesk(id)
       delete game.envoys?.[id]
+      if (id.startsWith('inquiry:')) delete game.copies[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
       return notify(`Session detached. The ${kind} stays open.`)
@@ -3831,6 +4562,7 @@ async function handle(a, id) {
         inventory?.supplyLines ?? null,
         inventory?.supplyUnread ?? null,
       )
+      applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
       save()
       renderWorld()
       show()
@@ -3868,11 +4600,52 @@ async function handle(a, id) {
       return $('.setupNav [aria-current]')?.focus()
     case 'check-agents':
       return loadDestinations()
+    case 'athenaeum':
+      return switchAthenaeum(true)
+    case 'seat-estate': {
+      const cut = id.lastIndexOf('|')
+      if (cut < 0) return
+      const estId = id.slice(0, cut)
+      const slot = Number(id.slice(cut + 1))
+      if (!pinEstate(game, estId, slot)) return go('world')
+      applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
+      save()
+      switchAthenaeum(true)
+      return notify(`${projectName(estId)} placed on garden pad ${slot + 1}`)
+    }
+    case 'critique-inquiry': {
+      const inq = (correspondents?.inquiries || []).find((x) => x.id === id)
+      const est = inq && estatesOf(game, correspondents).find((e) => e.id === inq.estate)
+      if (!inq || !est || est.source !== 'obsidian' || !est.vault) return
+      critiqueDraft = {
+        id: inq.id,
+        task: {
+          id: inq.id,
+          project: est.id,
+          source: 'notes',
+          title: inq.title,
+          ref: inq.ref || '',
+          noteTitle: inq.title,
+          uri: inq.uri || '',
+        },
+        project: est.id,
+        lane: 'scout',
+        why: 'Read-only vault critique',
+        mode: 'scout',
+        briefs: { scout: critiqueBrief(inq, est) },
+        worktree: false,
+      }
+      return go('critique', est.id)
+    }
     case 'rescan-notes': {
-      const warning = await rescanNotes()
+      const before = game.history.length
+      const warning = await rescanNotes({ announce: true })
       if (warning === undefined) return
-      if (['athenaeum', 'settings'].includes(state.page)) show()
-      return notify(warning || (correspondents.providers.includes('obsidian') ? 'Notes rescanned' : 'No vault configured.'))
+      if (['estate', 'estates', 'task', 'settings', 'desk'].includes(state.page)) show()
+      if (game.history.length === before) {
+        notify(warning || (correspondents?.providers?.includes('obsidian') ? 'Notes rescanned' : 'No vault configured.'))
+      }
+      return
     }
     case 'keep-note': {
       const [estId, kind, ...rest] = id.split('|')
@@ -3888,17 +4661,12 @@ async function handle(a, id) {
       const inqId = id.slice(0, cut)
       const targetId = id.slice(cut + 1)
       const inq = (correspondents?.inquiries || []).find((x) => x.id === inqId)
-      const target = projects.get(targetId)
-      if (!inq || !target) return
-      const draft = charterBrief(inq, target)
-      try {
-        await navigator.clipboard.writeText(draft)
-        notify(`Charter brief copied for ${target.name}`, '', null, remark('charter', true))
-      } catch {
-        state.copyFallback = { name: `Charter · ${target.name}`, content: draft }
-        go('copy')
-      }
-      return
+      if (!inq) return
+      return openCharter(inq, targetId)
+    }
+    case 'charter-target': {
+      if (!charterDraft) return back()
+      return openCharter(charterDraft.inquiry, id, charterDraft.extraReport)
     }
     case 'campaign':
       held = null
@@ -4095,9 +4863,17 @@ async function handle(a, id) {
       state.folded = !state.folded
       return renderWorld()
     case 'prev':
-      return travel(game.region - 1)
+      return state.athenaeum
+        ? travel(G.maps.length - 1)
+        : game.region === 0
+          ? switchAthenaeum(true)
+          : travel(game.region - 1)
     case 'next':
-      return travel(game.region + 1)
+      return state.athenaeum
+        ? travel(0)
+        : game.region === G.maps.length - 1
+          ? switchAthenaeum(true)
+          : travel(game.region + 1)
     case 'travel':
       return travel(+id)
     case 'layout':
@@ -4124,7 +4900,14 @@ async function handle(a, id) {
       if (undoLayout(game)) update()
       return
     case 'locate': {
+      if (G.isEstate(game, id, correspondents)) {
+        switchAthenaeum(true)
+        const pad = (game.athenaeumPins || []).indexOf(id)
+        if (pad >= 0) center(realms.athenaeum.sites[pad])
+        return
+      }
       const index = slots().indexOf(id)
+      if (index < 0) return go('city', id)
       travel(Math.floor(index / 6))
       return center(G.maps[game.region].sites[index % 6])
     }
@@ -4241,7 +5024,15 @@ async function handle(a, id) {
     case 'copy-plan': {
       const content =
         a === 'copy'
-          ? brief(t, projects, tasks, survey, { stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
+          ? isKnowledgeTask(t)
+            ? handoffFor(t).job.briefs.scout
+            : brief(t, projects, tasks, survey, {
+                stance: light.get(t.project)?.stance,
+                kept: keptOf(game, t.id),
+                signals,
+                supplyLines: inventory?.supplyLines || [],
+                lights: light,
+              })
           : a === 'copy-roadmap'
             ? roadmapBrief(projects.get(id), roads.get(id), openWork(id))
             : turnBrief(game, projects, tasks, survey, (id) => light.get(id)?.stance || 'sovereign', signals)
@@ -4291,6 +5082,7 @@ async function handle(a, id) {
     case 'embark':
       if (!embark(game)) return
       state.sea = true
+      state.athenaeum = false
       sound.play('sea')
       update('map')
       shipCenter()
@@ -4310,6 +5102,7 @@ async function handle(a, id) {
     case 'retry':
       return save()
     default:
+      if (a === 'city' && G.isEstate(game, id, correspondents)) return go('estate', id)
       if (a === 'city') sound.play('city')
       go(a, id)
   }
@@ -4379,7 +5172,9 @@ dialog.addEventListener('change', (e) => {
     ;(game.rhythms ||= {})[el.dataset.rhythm] = el.value
     recalculate()
     reckon(true)
+    applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
     save()
+    renderWorld()
     show()
   } else if (el.dataset.stance) {
     if (['sovereign', 'allied', 'foreign'].includes(el.value)) {
@@ -4428,20 +5223,25 @@ dialog.addEventListener('submit', (e) => {
   if (el.dataset.form === 'new-project') {
     const key = 'personal:' + crypto.randomUUID()
     if (!data.name.trim()) return notify('Please enter a project name.')
+    const isStudy = id === 'study' || id.startsWith('study:')
     game.custom.push({
       id: key,
       name: data.name.trim(),
       goal: data.goal.trim(),
       group: 'Personal',
+      ...(isStudy ? { study: true } : {}),
       founded: Date.now(),
     })
-    save()
-    renderWorld()
-    if (id === 'study') {
-      back()
-      if (state.page !== 'athenaeum') go('athenaeum')
+    if (isStudy) {
+      if (id.startsWith('study:')) pinEstate(game, key, Number(id.slice(6)))
+      else ensureAthenaeumPins(game, estatesOf(game, correspondents), correspondents)
+      save()
+      switchAthenaeum(true)
+      go('estate', key)
       return go('new', key)
     }
+    save()
+    renderWorld()
     // The opening lets a new player choose the ground before there is a project.
     if (id !== '' && !slots()[+id]) move(key, +id)
     return go('city', key, true)
@@ -4502,7 +5302,7 @@ document.addEventListener('keydown', (e) => {
       return
     }
     e.preventDefault()
-    return $('#result :is([data-act="athenaeum"],[data-act="city"],[data-act="settle"],[data-act="task"])')?.click()
+    return $('#result :is([data-act="athenaeum"],[data-act="estate"],[data-act="city"],[data-act="settle"],[data-act="task"])')?.click()
   }
   if (game && !dialog.open && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
@@ -4557,7 +5357,7 @@ const unseen = () => {
 async function playPrologue(first = false) {
   if (opening) return
   if (dialog.open) go('world')
-  if (state.sea) switchSea(false)
+  if (state.sea || state.athenaeum) switchSea(false)
   hush()
   dismissNotice()
   const from = game.region
@@ -4654,6 +5454,13 @@ async function start() {
     collect(true)
     G.roll(game)
     recalculate()
+    if (correspondents && !correspondents.errors?.length) {
+      const { changed } = applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
+      if (changed) {
+        recalculate()
+        store(true)
+      }
+    }
     camera(stage)
     bindWorldToys({
       stage,
@@ -4674,13 +5481,14 @@ async function start() {
       })
     }
     const realm = linkedRealm(location.hash)
-    state.sea = location.hash === '#explore' || !!(realm && history.state?.sea)
+    state.athenaeum = realm === 'athenaeum'
+    state.sea = location.hash === '#explore' || !!(realm && realm !== 'athenaeum' && history.state?.sea)
     const city = linkedCity()
     const briefLink = location.hash.startsWith('#brief/')
-    renderWorld(!realm && !city && !briefLink && location.hash !== '#sessions')
+    renderWorld(!(realm && realm !== 'athenaeum') && !city && !briefLink && location.hash !== '#sessions')
     if (location.hash === '#prologue') playPrologue()
     else if (!location.hash && unseen()) playPrologue(true)
-    if (realm) go(realm)
+    if (realm && realm !== 'athenaeum') go(realm)
     else if (city) go('town', city)
     else if (briefLink) openLinkedBrief()
     else if (location.hash === '#sessions') go('sessions')
@@ -4713,6 +5521,7 @@ async function start() {
       if (!dialog.open) visits.remember(game)
       poll()
       patrol()
+      if (settled()) rescanNotes({ announce: true })
     }
     window.addEventListener('blur', leave)
     window.addEventListener('focus', returnToGame)
@@ -4725,7 +5534,8 @@ async function start() {
         state.stack.length = leaving.depth
         return restorePanel(leaving.page)
       }
-      if (realm) go(realm)
+      if (realm === 'athenaeum') switchAthenaeum(true)
+      else if (realm) go(realm)
       else if (id) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()
       else if (location.hash.startsWith('#brief/')) openLinkedBrief()

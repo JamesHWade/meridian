@@ -13,10 +13,14 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
   const context = canvas.getContext('2d')
   if (!context) return () => {}
   const isSea = regionIndex === 'sea' || Number(regionIndex) >= maps.length
+  const isNamedRealm = typeof regionIndex === 'string' && regionIndex !== 'sea'
   const region = isSea ? maps.length : clamp(Number(regionIndex) || 0, 0, maps.length - 1) | 0
   const season = clamp(Number(seasonIndex) || 0, 0, seasonPalettes.length - 1) | 0
-  const atmo = atmosphereFor(isSea ? 'sea' : region)
-  const random = randomizer((region + 1) * 7919 + (season + 1) * 104729)
+  const atmo = atmosphereFor(isNamedRealm ? regionIndex : isSea ? 'sea' : region)
+  const seedKey = isNamedRealm
+    ? [...regionIndex].reduce((n, c) => n + c.charCodeAt(0), 17)
+    : region + 1
+  const random = randomizer(seedKey * 7919 + (season + 1) * 104729)
   const palette = seasonPalettes[season]
   const [glints, motes, sparkles, flocks] = [[], [], [], []]
   let [width, height, unit, elapsed, last, frame] = [1, 1, 1, 0, 0, null]

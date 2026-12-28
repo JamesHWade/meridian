@@ -46,7 +46,7 @@ function highlight(event, dialog) {
   const key = CSS.escape(String(event.id))
   const target = {
     market: `.site .city[data-id="${key}"] .plate`,
-    study: `[data-estate="${key}"] .realmBadge`,
+    study: `[data-estate="${key}"] .estateBuilding, [data-estate="${key}"] .realmBadge`,
     seal: `[data-seal="${key}"] img`,
     landfall: `.isle[data-id="${key}"] .harbour`,
   }[event.kind]

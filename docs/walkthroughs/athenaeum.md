@@ -1,6 +1,6 @@
 # Knowledge work in The Athenaeum
 
-**Draft for approval.** This walks through moving The Athenaeum from a modal list onto the world map as a fourth full-screen region, with playable Estates, knowledge errands, read-only agent briefs, and daily-turn rewards. Examples below use an invented realm (Estates: Field Notes, Essays, Reading List, Research; cities: Tidepool, Harbor Ledger).
+**Approved and built.** This walks through moving The Athenaeum from a modal list onto the world map as a fourth full-screen region, with playable Estates, knowledge errands, read-only agent briefs, and daily-turn rewards. Examples below use an invented realm (Estates: Field Notes, Essays, Reading List, Research; cities: Tidepool, Harbor Ledger).
 
 Knowledge work follows the same daily rhythm as coding work, without taking any of the 18 city slots or writing to your vault. You step into The Athenaeum on the main map, open an Estate, put a draft or note task on today's turn, send a read-only agent when you want feedback, and collect proven progress in the Morning report and evening close.
 
@@ -14,7 +14,7 @@ Knowledge work follows the same daily rhythm as coding work, without taking any 
 
 ## 1. Arrive in The Athenaeum
 
-You reach The Athenaeum three ways: choose **Knowledge** in the top bar, step past Skyreach with the region arrows (`Crownlands → Sunward Coast → Skyreach → The Athenaeum`), or open **World atlas → The Athenaeum** (`#athenaeum`).
+You reach The Athenaeum three ways: choose **Knowledge** in the top bar, step past The Azure Coast with the region arrows (`The Crownlands → The Skyreach → The Azure Coast → The Athenaeum`), or open **World atlas → The Athenaeum** (`#athenaeum`).
 
 Instead of opening a modal window, the main map switches to the painted Athenaeum grounds with animated water light and sparkles. The top bar, gold action button, and bottom turn dock stay in view.
 
