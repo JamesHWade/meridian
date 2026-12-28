@@ -15,6 +15,7 @@ import {
   evidenceItems,
   kinds,
   mergedVulns,
+  supplyAccounted,
   supplyDriftEntries,
   supplyInconclusiveKeys,
 } from './errands.mjs'
@@ -296,7 +297,7 @@ export function dependentCount(projectId, supplyLines = []) {
 
 const ms = (seconds) => seconds * 1000
 
-function resupplyUnread(projectId, supplyUnread, errand = null, keptList = null, supplyLines = null) {
+function resupplyUnread({ project: projectId, projects, supplyUnread, errand, keptList }, supplyLines) {
   const unread =
     supplyUnread instanceof Set ? supplyUnread : new Set(Array.isArray(supplyUnread) ? supplyUnread : [])
   if (unread.size) {
@@ -313,30 +314,17 @@ function resupplyUnread(projectId, supplyUnread, errand = null, keptList = null,
     }
   }
   if (errand && Array.isArray(supplyLines)) {
+    const seen = Array.isArray(errand.seen) ? errand.seen : []
     const inconclusive = supplyInconclusiveKeys(projectId, supplyLines)
-    if (inconclusive.size) {
-      const seen = Array.isArray(errand.seen) ? errand.seen : []
-      if (!seen.length || seen.some((key) => inconclusive.has(key))) return true
-    }
+    if (inconclusive.size && (!seen.length || seen.some((key) => inconclusive.has(key)))) return true
+    if (!supplyAccounted(projectId, seen, supplyLines, projects)) return true
   }
   return false
 }
 
 function hasSource(kind, city, signal, supplyLines = null, supplyCtx = null) {
   if (kind === 'resupply') {
-    if (!Array.isArray(supplyLines)) return false
-    if (
-      supplyCtx &&
-      resupplyUnread(
-        supplyCtx.project,
-        supplyCtx.supplyUnread,
-        supplyCtx.errand,
-        supplyCtx.keptList,
-        supplyLines,
-      )
-    )
-      return false
-    return true
+    return Array.isArray(supplyLines) && !(supplyCtx && resupplyUnread(supplyCtx, supplyLines))
   }
   if (kind === 'detritus') return !!city?.detritus && !city.error
   if (kind === 'conflicts') return !!city?.conflicts && !city.error
@@ -732,7 +720,7 @@ export function applySurvey(
       if (!isPinned && kind !== 'envoy_reply') continue
       const id = errandId(project, kind)
       const e = errands[id]
-      if (!hasSource(kind, city, signal, supplyLines, { project, supplyUnread, errand: e, keptList: waived[id] }))
+      if (!hasSource(kind, city, signal, supplyLines, { project, projects, supplyUnread, errand: e, keptList: waived[id] }))
         continue
       const light = lights(game, survey, new Map([[project, allProjects.get(project)]]), owner, now, portfolio).get(project)
       // Repositories owned by someone else don't draft maintainer alerts for you.
@@ -847,15 +835,15 @@ export function errandCheck(
   const reward = G.reward(game, t, now)
   const city = survey?.cities?.[e.project]
   const signal = signals?.cities?.[e.project]
-  const supplyCtx = { project: e.project, supplyUnread, errand: e, keptList: game?.waived?.[id] }
+  const supplyCtx = { project: e.project, projects, supplyUnread, errand: e, keptList: game?.waived?.[id] }
   if (!hasSource(e.kind, city, signal, supplyLines, supplyCtx)) {
     const err =
       LOCAL_KINDS.has(e.kind) && city?.error
         ? city.error
         : e.kind === 'resupply' &&
             Array.isArray(supplyLines) &&
-            resupplyUnread(e.project, supplyUnread, e, game?.waived?.[id], supplyLines)
-          ? 'Could not read project manifest.'
+            resupplyUnread(supplyCtx, supplyLines)
+          ? 'This scan couldn’t read every manifest this errand needs.'
           : ''
     return {
       loading: !err,
@@ -921,7 +909,7 @@ export function keepItems(
     return { cleared: [], waived: false, kept: 0, changed: false }
   const city = survey?.cities?.[e.project]
   const signal = signals?.cities?.[e.project]
-  if (!hasSource(e.kind, city, signal, supplyLines, { project: e.project, supplyUnread, errand: e, keptList: game?.waived?.[id] }))
+  if (!hasSource(e.kind, city, signal, supplyLines, { project: e.project, projects, supplyUnread, errand: e, keptList: game?.waived?.[id] }))
     return { cleared: [], waived: false, kept: 0, changed: false }
   const waived = (game.waived ||= {})
   const owner = household(projects, viewer)

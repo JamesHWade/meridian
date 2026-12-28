@@ -736,6 +736,40 @@ test('resupply errands do not clear when consumer or upstream manifest is unread
   assert.ok(game.errands['errand:app/resupply'] && !game.errands['errand:app/resupply'].done)
 })
 
+test('resupply pays only when a scan shows the pin was dealt with', () => {
+  const published = (id, name) => ({ id, name: id, repo: 'player/' + id, path: id, packages: [{ ecosystem: 'npm', name, version: '1.2.0' }] })
+  const core = published('core', 'Core-Lib')
+  const tools = published('tools', 'tools-lib')
+  const app = { id: 'app', name: 'App', repo: 'player/app', path: 'app' }
+  const map = (...list) => new Map(list.map((p) => [p.id, p]))
+  const everyone = map(core, tools, app)
+  const line = (from, name, declaredVersion = '1.0.0') => ({
+    from, to: 'app', kind: 'dependency', ecosystem: 'npm', package: name, declaredVersion, upstreamVersion: '1.2.0', manifest: 'package.json', source: 'manifest',
+  })
+  const survey = { cities: { core: tidy(), tools: tidy(), app: tidy() } }
+  const both = [line('core', 'Core-Lib'), line('tools', 'tools-lib')]
+  const later = (projects, lines, start = both) => {
+    const game = G.initial({ projects: [core, tools, app], tasks: [] })
+    applySurvey(game, survey, everyone, 'player', NOW, null, null, start, [])
+    assert.equal(game.errands['errand:app/resupply'].left, start.length)
+    const { gold } = game
+    const check = errandCheck(game, 'errand:app/resupply', survey, projects, 'player', NOW + 1000, null, null, lines, [])
+    const { cleared } = applySurvey(game, survey, projects, 'player', NOW + 1000, null, null, lines, [])
+    const { done } = game.errands['errand:app/resupply'] || {}
+    assert.equal(check.ready, !!done, 'the desk says the same')
+    assert.equal(cleared.length > 0, game.gold > gold)
+    return { paid: game.gold > gold, open: !done, error: check.error }
+  }
+  const held = { paid: false, open: true, error: 'This scan couldn’t read every manifest this errand needs.' }
+  assert.deepEqual(later(map({ ...app, path: '' }), []), held, 'a scan that found nothing proves nothing')
+  assert.deepEqual(later(map(app), []), held, 'nor does one without the upstream projects')
+  assert.deepEqual(later(map(core, tools), []), held, 'nor one without the project itself')
+  assert.deepEqual(later(map(core, app), [line('core', 'Core-Lib', '1.2.0')]), held, 'one pin was updated, but the other is unknown')
+  assert.deepEqual(later(everyone, []), { paid: true, open: false, error: '' }, 'both were read, and neither pin is there')
+  assert.deepEqual(later(everyone, [line('core', 'Core-Lib', '1.2.0')]), { paid: true, open: false, error: '' }, 'one updated and one removed')
+  assert.deepEqual(later(everyone, [line('tools', 'tools-lib')]), { paid: false, open: true, error: '' }, 'one still to do')
+})
+
 test('resupply respects constraint semantics regardless of clause order and drops without pay when upstream turns foreign', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],

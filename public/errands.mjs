@@ -606,6 +606,22 @@ export function specExcludes(declaredSpec, upstreamVersion) {
   return evaluateSpec(declaredSpec, upstreamVersion).excluded
 }
 
+// A pin that isn't in the scan was removed only if the scan read both projects.
+// Otherwise nobody looked. Keys are the ones an errand was posted for.
+export function supplyAccounted(projectId, keys, supplyLines, projects) {
+  const listed = new Set(
+    supplyLines
+      .filter((line) => line?.to === projectId && line.source === 'manifest' && line.package)
+      .map((line) => `${line.from}:${line.package.toLowerCase()}`),
+  )
+  if (!keys.length) return listed.size > 0
+  const read = !!projects?.get(projectId)?.path
+  const published = new Set(
+    [...(projects?.values() || [])].flatMap((p) => (p.packages || []).map((pkg) => `${p.id}:${pkg.name.toLowerCase()}`)),
+  )
+  return keys.every((key) => listed.has(key) || (read && published.has(key)))
+}
+
 export function supplyInconclusiveKeys(projectId, supplyLines = []) {
   const keys = new Set()
   if (!projectId || !Array.isArray(supplyLines)) return keys
