@@ -5,7 +5,16 @@ import { gitCleanup } from './cleanup.mjs'
 // work is done.
 export const DAY = 24 * 60 * 60 * 1000
 export const MAX_SHOWN = 12
-export const ITEM_KINDS = new Set(['idle', 'loose', 'unsent', 'detritus', 'cve', 'resupply'])
+export const KNOWLEDGE_ERRAND_KINDS = new Set(['cooling_draft', 'open_followups', 'loose_inbox'])
+export const ITEM_KINDS = new Set([
+  'idle',
+  'loose',
+  'unsent',
+  'detritus',
+  'cve',
+  'resupply',
+  ...KNOWLEDGE_ERRAND_KINDS,
+])
 
 // How many old branches an errand asks for, five at most. The goal can't say,
 // because it rises whenever another branch grows old.
@@ -40,7 +49,10 @@ export const kinds = {
     story: (e, now) => `No sign of you for ${count(days(e.tended, now), 'day')}. The mist came in behind you.`,
     reason: (e, now) => count(days(e.tended, now), 'day') + ' quiet',
     done: (e, now) => `Ended ${count(days(e.tended, now), 'quiet day')}`,
-    clears: () => 'Commit to any branch, merge a PR or finish a task here.',
+    clears: (e) =>
+      e?.estate
+        ? 'Check off a note item, finish a study task, or tend a draft here.'
+        : 'Commit to any branch, merge a PR or finish a task here.',
     advice:
       'Find one small, finished improvement that is worth shipping on its own. Prefer a ready task or an open issue. If the project should stop, say so and explain why.',
   },
@@ -371,6 +383,7 @@ export function errandTask(id, e, now) {
     project: e.project,
     source: 'errand',
     kind: e.kind,
+    ...(e.estate ? { estate: true } : {}),
     tier: e.kind === 'cve' ? (e.critical ? 4 : 3) : kind.tier || 0,
     defense: DEFENSE_KINDS.has(e.kind),
     title: e.done ? kind.done(e, e.done) : kind.title(e),
@@ -756,6 +769,25 @@ export function detritusEntries(city) {
 // What the survey or signals actually saw, in words an agent or person can check.
 export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
   const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
+  if (KNOWLEDGE_ERRAND_KINDS.has(kind)) {
+    if (!extraContext?.correspondents) {
+      return { items: [{ key: '', text: kinds[kind].story() }], extra: 0 }
+    }
+    const raw = (extraContext.correspondents.signals || []).filter(
+      (s) => s && s.kind === kind && (!extraContext.project || s.estate === extraContext.project),
+    )
+    const open = skip ? raw.filter((s) => !skip.has(s.ref || s.id)) : raw
+    return {
+      items: open.slice(0, MAX_SHOWN).map((s) => ({
+        key: s.ref || s.id,
+        text: `${s.title || s.ref}${s.ref ? ' (' + s.ref + ')' : ''} · ${s.days}d${s.count ? ' · ' + count(s.count, 'item') : ''}`,
+        uri: s.uri || '',
+        ref: s.ref || '',
+        title: s.title || '',
+      })),
+      extra: Math.max(0, open.length - MAX_SHOWN),
+    }
+  }
   if (kind === 'resupply') {
     const raw = supplyDriftEntries(extraContext?.project, extraContext?.supplyLines, extraContext?.lights)
     const open = skip ? raw.filter((x) => !skip.has(x.key)) : raw

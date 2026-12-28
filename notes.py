@@ -214,7 +214,9 @@ class ObsidianVaultProvider:
             configured_estates = list(vault.get("estates") or ())
             estate_map: dict[str, dict[str, Any]] = {}
 
-            def ensure_estate(eid: str, ename: str, folder: str) -> dict[str, Any]:
+            def ensure_estate(
+                eid: str, ename: str, folder: str, *, configured: bool = False
+            ) -> dict[str, Any]:
                 if eid not in estate_map:
                     estate_map[eid] = {
                         "id": eid,
@@ -222,21 +224,29 @@ class ObsidianVaultProvider:
                         "source": "obsidian",
                         "vault": vault_id,
                         "folder": folder,
+                        "configured": configured,
                         "noteCount": 0,
                         "lastTouched": 0,
                     }
+                elif configured:
+                    estate_map[eid]["configured"] = True
                 return estate_map[eid]
 
             for cfg in configured_estates:
                 eid = f"athenaeum:{vault_id}/{cfg['id']}"
-                ensure_estate(eid, str(cfg["name"]), str(cfg["folder"]).strip("/"))
+                ensure_estate(
+                    eid, str(cfg["name"]), str(cfg["folder"]).strip("/"), configured=True
+                )
 
             def estate_for_rel(rel: str) -> dict[str, Any]:
                 for cfg in configured_estates:
                     folder = str(cfg["folder"]).strip("/")
                     if rel == folder or rel.startswith(folder + "/"):
                         return ensure_estate(
-                            f"athenaeum:{vault_id}/{cfg['id']}", str(cfg["name"]), folder
+                            f"athenaeum:{vault_id}/{cfg['id']}",
+                            str(cfg["name"]),
+                            folder,
+                            configured=True,
                         )
                 folder_key = rel.split("/", 1)[0] if "/" in rel else ""
                 top = folder_key or vault_name
@@ -244,7 +254,7 @@ class ObsidianVaultProvider:
                 digest = hashlib.sha256(folder_key.encode("utf-8")).hexdigest()[:8]
                 auto_id = f"~{slug}-{digest}" if slug else f"~{digest}"
                 return ensure_estate(
-                    f"athenaeum:{vault_id}/{auto_id}", top, folder_key
+                    f"athenaeum:{vault_id}/{auto_id}", top, folder_key, configured=False
                 )
 
             note_count = 0
@@ -336,6 +346,7 @@ class ObsidianVaultProvider:
                             {
                                 "id": tid,
                                 "estate": estate["id"],
+                                "vault": vault_id,
                                 "title": task_text,
                                 "status": "done" if done else "todo",
                                 "due": due or str(meta.get("due") or ""),
@@ -379,6 +390,7 @@ class ObsidianVaultProvider:
                             {
                                 "id": f"inquiry:{vault_id}/{rel}",
                                 "estate": estate["id"],
+                                "vault": vault_id,
                                 "project": linked_projects[0] if linked_projects else "",
                                 "projects": linked_projects,
                                 "leagues": linked_leagues,
@@ -399,6 +411,7 @@ class ObsidianVaultProvider:
                             {
                                 "id": f"cooling_draft:{vault_id}/{rel}",
                                 "estate": estate["id"],
+                                "vault": vault_id,
                                 "kind": "cooling_draft",
                                 "title": title,
                                 "ref": rel,
@@ -412,6 +425,7 @@ class ObsidianVaultProvider:
                             {
                                 "id": f"open_followups:{vault_id}/{rel}",
                                 "estate": estate["id"],
+                                "vault": vault_id,
                                 "kind": "open_followups",
                                 "title": title,
                                 "count": open_in_note,
@@ -430,6 +444,7 @@ class ObsidianVaultProvider:
                             {
                                 "id": f"loose_inbox:{vault_id}/{rel}",
                                 "estate": estate["id"],
+                                "vault": vault_id,
                                 "kind": "loose_inbox",
                                 "title": title,
                                 "ref": rel,

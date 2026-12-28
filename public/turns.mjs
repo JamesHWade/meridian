@@ -1,5 +1,5 @@
 import { dayBefore, dayEnd, dayOf, HOUR, isDay, midnightDay } from './calendar.mjs'
-import { countOn, date, level } from './game.mjs'
+import { countOn, date, estateTier, isEstate, level } from './game.mjs'
 import { rules } from './rules.mjs'
 
 // A turn is one real day, and it settles itself.
@@ -139,26 +139,46 @@ function standingAt(game, slot, lights, postures) {
     }))
   }
   const cozy = game.peril === 'cozy'
-  return game.pins
+  const cityPins = game.pins
     .flat()
     .filter((id) => id && lights?.has(id))
     .map((id) => ({ id, stage: lights.get(id).stage, posture: cozy ? 'calm' : postures?.get(id)?.state || 'calm' }))
+  const seen = new Set(cityPins.map((c) => c.id))
+  const estatePins = (game.athenaeumPins || [])
+    .filter((id) => id && !seen.has(id) && lights?.has(id))
+    .map((id) => ({
+      id,
+      stage: lights.get(id).stage,
+      posture: 'calm',
+      estate: true,
+      tier: lights.get(id).tier,
+    }))
+  return [...cityPins, ...estatePins]
 }
 
-// Lit cities send tribute when a day ends. Mist stops the caravans but takes
-// nothing away. In standard peril mode, a besieged or raided city also halts
-// tribute until defended, and a strained city sends half. A day with nothing
-// finished in it has nothing to celebrate.
+// Lit cities and Estates send tribute when a day ends. Mist stops the caravans
+// but takes nothing away. In standard peril mode, a besieged or raided city also
+// halts tribute until defended, and a strained city sends half. A day with
+// nothing finished in it has nothing to celebrate.
 export function tribute(game, lights, postures = null, slot = slotFor(game)) {
   const past = slot.rec && !slot.before
   const wins = winsOf(game, slot)
-  const cities = standingAt(game, slot, lights, postures).map(({ id, stage, posture }) => {
-    const height = level(game, id, past ? (e) => dayFor(game, e) <= slot.day : undefined)
-    const full = rules.tributeBase + Math.min(rules.tributeMost, height)
+  const cities = standingAt(game, slot, lights, postures).map(({ id, stage, posture, estate, tier }) => {
+    const isEst = estate || !!lights?.get(id)?.estate || isEstate(game, id)
+    let full
+    if (isEst) {
+      const stageTier = tier ?? lights?.get(id)?.tier ?? estateTier(game, id, past ? slot.day : '')
+      full = rules.tributeBase + stageTier
+    } else {
+      const height = level(game, id, past ? (e) => dayFor(game, e) <= slot.day : undefined)
+      full = rules.tributeBase + Math.min(rules.tributeMost, height)
+    }
     let gold = stage === 'lit' ? full : stage === 'fading' ? Math.ceil(full / 2) : 0
-    if (posture === 'besieged' || posture === 'raided') gold = 0
-    else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
-    return { id, stage, posture, gold }
+    if (!isEst) {
+      if (posture === 'besieged' || posture === 'raided') gold = 0
+      else if (posture === 'strained' && stage === 'lit') gold = Math.ceil(full / 2)
+    }
+    return { id, stage, posture, gold, ...(isEst ? { estate: true } : {}) }
   })
   const awake = cities.filter((c) => c.stage !== 'resting')
   const radiant =

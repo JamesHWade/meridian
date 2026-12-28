@@ -95,6 +95,11 @@ Thinking through [[core-lib|Core Library]] upgrades and [[Verse Suite]].
     estates = {e["id"]: e for e in frag["estates"]}
     assert "athenaeum:main/strategy" in estates
     assert estates["athenaeum:main/strategy"]["noteCount"] == 1
+    assert estates["athenaeum:main/strategy"]["configured"] is True
+    inbox_estates = [e for eid, e in estates.items() if eid != "athenaeum:main/strategy"]
+    assert inbox_estates and inbox_estates[0]["configured"] is False
+    assert all(t["vault"] == "main" for t in frag["tasks"])
+    assert all(s["vault"] == "main" for s in frag["signals"])
 
     tasks = {t["title"]: t for t in frag["tasks"]}
     assert "Not a real task inside a code fence" not in tasks

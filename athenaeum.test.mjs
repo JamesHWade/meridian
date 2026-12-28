@@ -1,15 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import * as M from './public/morning.mjs'
 import {
   applyAthenaeum,
+  applyKnowledgeErrands,
   charterBrief,
+  critiqueBrief,
+  ensureAthenaeumPins,
   estatesOf,
+  estateLights,
+  estateRhythm,
   estateStanding,
+  keepKnowledgeErrandItems,
   keepKnowledgeItem,
+  knowledgeErrandCheck,
   knowledgeUpkeep,
   linkedNotesFor,
+  pinEstate,
+  triageBrief,
+  waiveKnowledgeErrand,
 } from './public/athenaeum.mjs'
+import { applySurvey } from './public/upkeep.mjs'
+import { errandId } from './public/errands.mjs'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.parse('2026-06-15T12:00:00Z')
@@ -145,4 +158,318 @@ test('applyAthenaeum keeps save payload compact even for a 20,000-checkbox vault
   const afterEdit = estateStanding(feed.estates[0], migrated, editedFeed, NOW + DAY)
   assert.equal(afterEdit.completions, 20000)
   assert.equal(afterEdit.studyDays, 500)
+})
+
+test('first-scan baseline and older saves pay zero retroactive gold, then newly checked boxes pay tapered gold', () => {
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  const startGold = game.gold
+  const historical = Array.from({ length: 500 }, (_, i) => ({
+    id: `note:v/Field/old.md#${i}`,
+    estate: 'athenaeum:v/field',
+    vault: 'v',
+    title: `Old item ${i}`,
+    status: 'done',
+    updatedAt: Math.floor((NOW - 30 * DAY) / 1000),
+  }))
+  const firstFeed = {
+    estates: [
+      {
+        id: 'athenaeum:v/field',
+        name: 'Field Notes',
+        source: 'obsidian',
+        vault: 'v',
+        folder: 'Field',
+        configured: true,
+        noteCount: 10,
+        lastTouched: Math.floor(NOW / 1000),
+      },
+    ],
+    tasks: historical,
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+
+  // First scan establishes zero-gold baseline.
+  const base = applyAthenaeum(game, firstFeed, NOW)
+  assert.equal(base.length, 1)
+  assert.equal(game.gold, startGold)
+  assert.equal(game.study['athenaeum:v/field'].baselined, true)
+
+  // Older save lacking `baselined` flag migrates safely with baselined=true and zero windfall.
+  const olderSave = JSON.parse(JSON.stringify(game))
+  delete olderSave.study['athenaeum:v/field'].baselined
+  const migrated = G.migrate(olderSave)
+  assert.equal(migrated.study['athenaeum:v/field'].baselined, true)
+  assert.equal(applyAthenaeum(migrated, firstFeed, NOW).length, 0)
+  assert.equal(migrated.gold, startGold)
+
+  // Checking off 4 new vault boxes pays tapered 10 + 10 + 10 + 5 = 35 gold once.
+  const fourNew = Array.from({ length: 4 }, (_, i) => ({
+    id: `note:v/Field/today.md#${i}`,
+    estate: 'athenaeum:v/field',
+    vault: 'v',
+    title: `Secret new note ${i}`,
+    status: 'done',
+    updatedAt: Math.floor((NOW + i * 60_000) / 1000),
+  }))
+  const nextFeed = { ...firstFeed, tasks: [...historical, ...fourNew] }
+  const earnedEntries = applyAthenaeum(migrated, nextFeed, NOW + 5 * 60_000)
+  assert.equal(earnedEntries.length, 4)
+  assert.equal(migrated.gold, startGold + 35)
+  assert.equal(applyAthenaeum(migrated, nextFeed, NOW + 10 * 60_000).length, 0)
+  assert.equal(migrated.gold, startGold + 35)
+
+  // Unplanned vault prose stays out of save.json, and study-days stay separate from coding city-days.
+  assert.ok(!JSON.stringify(migrated).includes('Secret new note'))
+  assert.equal(G.days(migrated), 0)
+})
+
+test('planning a vault task pays planned bonus on rescan, clears timer, and refuses manual completion', () => {
+  const now = Date.now()
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  const feed = {
+    estates: [
+      {
+        id: 'athenaeum:v/essays',
+        name: 'Essays',
+        source: 'obsidian',
+        vault: 'v',
+        folder: 'Essays',
+        configured: true,
+        noteCount: 3,
+        lastTouched: Math.floor(now / 1000),
+      },
+    ],
+    tasks: [
+      {
+        id: 'note:v/Essays/ch3.md#0',
+        estate: 'athenaeum:v/essays',
+        vault: 'v',
+        title: 'Outline chapter 3',
+        status: 'todo',
+        due: '',
+        ref: 'Essays/ch3.md',
+        noteTitle: 'Chapter 3',
+        uri: 'obsidian://open?vault=Notes&file=Essays/ch3.md',
+        updatedAt: Math.floor(now / 1000),
+      },
+    ],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+
+  // Baseline empty estate on scan 1.
+  applyAthenaeum(game, feed, now)
+  const { tasks } = G.catalog({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] }, game, now, feed)
+  const noteTask = tasks.get('note:v/Essays/ch3.md#0')
+  assert.ok(noteTask)
+  assert.equal(noteTask.source, 'notes')
+
+  // Vault tasks cannot be manually checked off inside Meridian, but can be planned and focused.
+  assert.equal(G.complete(game, noteTask), false)
+  assert.equal(G.plan(game, noteTask), true)
+  game.timer = { id: noteTask.id, until: now + 25 * 60_000, duration: 25 }
+
+  const beforeGold = game.gold
+  const doneAt = now + 60_000
+  const doneFeed = {
+    ...feed,
+    tasks: [{ ...feed.tasks[0], status: 'done', updatedAt: Math.floor(doneAt / 1000) }],
+  }
+  const credited = applyAthenaeum(game, doneFeed, doneAt)
+  assert.equal(credited.length, 1)
+  assert.equal(game.gold, beforeGold + 15) // 10 task + 5 planned bonus
+  assert.equal(game.timer, null)
+  assert.equal(game.changes[noteTask.id]?.status, 'done')
+
+  // Turn rollover drops the finished planned vault task from carryover.
+  G.turnOver(game)
+  assert.equal(game.plan.includes(noteTask.id), false)
+})
+
+test('knowledge errands post, prove clearance, respect Keep waivers, survive Git survey, and pause on failed scan', () => {
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  const feed = {
+    estates: [
+      {
+        id: 'athenaeum:v/field',
+        name: 'Field Notes',
+        source: 'obsidian',
+        vault: 'v',
+        folder: 'Field',
+        configured: true,
+        noteCount: 5,
+        lastTouched: Math.floor(NOW / 1000),
+      },
+    ],
+    tasks: [],
+    inquiries: [],
+    signals: [
+      {
+        id: 'cooling_draft:v/Field/a.md',
+        estate: 'athenaeum:v/field',
+        vault: 'v',
+        kind: 'cooling_draft',
+        title: 'Sensor drift',
+        ref: 'Field/a.md',
+        uri: 'obsidian://open?vault=Notes&file=Field/a.md',
+        days: 24,
+      },
+      {
+        id: 'cooling_draft:v/Field/b.md',
+        estate: 'athenaeum:v/field',
+        vault: 'v',
+        kind: 'cooling_draft',
+        title: 'Old outline',
+        ref: 'Field/b.md',
+        uri: 'obsidian://open?vault=Notes&file=Field/b.md',
+        days: 22,
+      },
+    ],
+    activity: [],
+  }
+
+  const first = applyKnowledgeErrands(game, feed, NOW)
+  const eid = errandId('athenaeum:v/field', 'cooling_draft')
+  assert.deepEqual(first.posted, [eid])
+  assert.equal(game.athenaeumPins[0], 'athenaeum:v/field')
+
+  // Git survey for coding cities must NOT wipe knowledge errands.
+  applySurvey(game, { cities: { tidepool: { last: Math.floor(NOW / 1000), loose: { count: 0 }, unsent: { count: 0 }, idle: { count: 0 }, behind: 0, remote: true } } }, new Map([['tidepool', { id: 'tidepool', name: 'Tidepool' }]]), '', NOW)
+  assert.ok(game.errands[eid])
+
+  // Check returns note URIs and allows per-item Keep.
+  const check = knowledgeErrandCheck(game, eid, feed, NOW)
+  assert.equal(check.items.length, 2)
+  assert.equal(check.items[0].uri, 'obsidian://open?vault=Notes&file=Field/a.md')
+  assert.equal(check.canKeep, true)
+
+  // Failed/incomplete scan must NOT clear or pay errands.
+  const failedFeed = { ...feed, signals: [], errors: ['Vault unavailable'] }
+  const failed = applyKnowledgeErrands(game, failedFeed, NOW + DAY)
+  assert.equal(failed.cleared.length, 0)
+  assert.ok(game.errands[eid] && !game.errands[eid].done)
+
+  // Keeping all items without clearing any real draft waives with 0 gold.
+  const goldBeforeWaive = game.gold
+  const keptAll = keepKnowledgeErrandItems(game, eid, null, feed, NOW)
+  assert.equal(keptAll.waived, true)
+  assert.equal(keptAll.cleared.length, 0)
+  assert.equal(game.gold, goldBeforeWaive)
+  assert.equal(game.errands[eid], undefined)
+
+  // Re-posting on a fresh estate, fixing 1 draft in Obsidian and keeping the 2nd pays once!
+  delete game.waived[eid]
+  applyKnowledgeErrands(game, feed, NOW)
+  assert.ok(game.errands[eid])
+  const oneFixedFeed = { ...feed, signals: [feed.signals[1]] }
+  applyKnowledgeErrands(game, oneFixedFeed, NOW + DAY)
+  const afterOne = knowledgeErrandCheck(game, eid, oneFixedFeed, NOW + DAY)
+  assert.equal(afterOne.removed, 1)
+  assert.equal(afterOne.remainingCount, 1)
+
+  const goldBeforePartial = game.gold
+  const finish = keepKnowledgeErrandItems(game, eid, ['Field/b.md'], oneFixedFeed, NOW + DAY)
+  assert.equal(finish.cleared.length, 1)
+  assert.ok(game.gold > goldBeforePartial)
+  assert.equal(game.errands[eid].done, NOW + DAY)
+})
+
+test('Estate rhythms, tribute, suggestion cap, pin swapping, morning views, and read-only briefs work together', () => {
+  const game = G.initial({
+    projects: [
+      { id: 'tidepool', name: 'Tidepool' },
+      { id: 'harbor', name: 'Harbor Ledger' },
+    ],
+    tasks: [],
+  })
+  game.custom.push({ id: 'study:reading', name: 'Reading List', group: 'Personal', study: true, founded: NOW })
+  const feed = {
+    estates: [
+      { id: 'athenaeum:v/field', name: 'Field Notes', source: 'obsidian', vault: 'v', configured: true, noteCount: 4, lastTouched: Math.floor(NOW / 1000) },
+      { id: 'athenaeum:v/~archive-1234', name: 'Archive', source: 'obsidian', vault: 'v', configured: false, noteCount: 20, lastTouched: Math.floor((NOW - 90 * DAY) / 1000) },
+    ],
+    tasks: [
+      { id: 'note:v/Field/a.md#0', estate: 'athenaeum:v/field', title: 'Draft notes', status: 'todo', updatedAt: Math.floor(NOW / 1000) },
+      { id: 'note:v/Field/a.md#1', estate: 'athenaeum:v/field', title: 'Polish figures', status: 'todo', updatedAt: Math.floor(NOW / 1000) },
+    ],
+    inquiries: [],
+    signals: [],
+    activity: [],
+  }
+  const estates = estatesOf(game, feed)
+  ensureAthenaeumPins(game, estates, feed)
+  assert.equal(pinEstate(game, 'study:reading', 0), true)
+  assert.equal(game.athenaeumPins[0], 'study:reading')
+
+  // Auto-discovered folder with 0 open tasks defaults to resting; configured estate defaults to monthly.
+  assert.equal(estateRhythm(estates.find((e) => e.id === 'athenaeum:v/~archive-1234'), game, 0), 'resting')
+  assert.equal(estateRhythm(estates.find((e) => e.id === 'athenaeum:v/field'), game, 2), 'monthly')
+
+  // Tribute includes lit Estates at 2 + stageTier, and resting Estates send 0.
+  game.study = { 'athenaeum:v/field': { total: 6, days: ['2026-06-15'], olderDays: 0, seen: '', last: NOW, baselined: true } }
+  const elights = estateLights(game, estates, feed, NOW)
+  assert.equal(elights.get('athenaeum:v/field').tier, 3) // Scriptorium
+  assert.equal(elights.get('athenaeum:v/~archive-1234').stage, 'resting')
+
+  // Finish one coding task so the day has work and tribute pays.
+  const { tasks } = G.catalog(
+    {
+      projects: [
+        { id: 'tidepool', name: 'Tidepool' },
+        { id: 'harbor', name: 'Harbor Ledger' },
+      ],
+      tasks: [
+        { id: 't1', project: 'tidepool', title: 'Fix sync', status: 'todo', source: 'local' },
+        { id: 't2', project: 'harbor', title: 'Ship check', status: 'todo', source: 'local' },
+        { id: 't3', project: 'tidepool', title: 'Trim logs', status: 'todo', source: 'local' },
+      ],
+    },
+    game,
+    NOW,
+    feed,
+  )
+  // Suggestion cap: at most 1 knowledge task suggested when coding tasks are waiting.
+  const suggested = G.suggest(game, tasks, 3)
+  assert.equal(suggested.length, 3)
+  assert.ok(suggested.filter((t) => t.source === 'notes' || G.isEstate(game, t.project)).length <= 1)
+
+  G.complete(game, tasks.get('t1'))
+  const allLights = new Map([
+    ['tidepool', { stage: 'lit' }],
+    ['harbor', { stage: 'lit' }],
+    ...elights,
+  ])
+  const trib = G.tribute(game, allLights)
+  const fieldRow = trib.cities.find((c) => c.id === 'athenaeum:v/field')
+  const archiveRow = trib.cities.find((c) => c.id === 'athenaeum:v/~archive-1234')
+  assert.equal(fieldRow.gold, 5) // 2 base + 3 Scriptorium tier
+  assert.equal(archiveRow.gold, 0) // resting
+
+  // Morning dayPage renders an Estate task using estateVista cleanly.
+  const dayHtml = M.dayPage({
+    game,
+    tasks,
+    slots: ['note:v/Field/a.md#0', 't2', 't3'],
+    crest: () => '<i></i>',
+    projectName: (id) => id,
+    short: (t) => t.title,
+    light: allLights,
+  }).body
+  assert.match(dayHtml, /estateVista/)
+  assert.match(dayHtml, /athenaeum\.webp/)
+
+  // Read-only briefs never instruct editing the vault.
+  const crit = critiqueBrief({ title: 'Sensor drift', ref: 'Field/a.md', kind: 'draft' }, { name: 'Field Notes' })
+  assert.match(crit, /Critique draft · Sensor drift/)
+  assert.match(crit, /Do not modify any file in the Obsidian vault/)
+  const tri = triageBrief('loose_inbox', [{ ref: 'Inbox/raw.md', title: 'Raw' }], { name: 'Inbox' })
+  assert.match(tri, /Triage loose inbox notes/)
+  assert.match(tri, /Do not move, edit, or delete/)
+  const ch = charterBrief({ title: 'Sensor drift', ref: 'Field/a.md' }, { name: 'Tidepool', path: 'tidepool' }, 'Key findings')
+  assert.match(ch, /Critique notes/)
+  assert.match(ch, /Key findings/)
+  assert.equal(waiveKnowledgeErrand(game, 'missing', feed), false)
 })
