@@ -7,7 +7,7 @@ Meridian's history-of-science catalog pairs real industrial and scientific break
 - **Six ages, thirty-six breakthroughs** (`public/breakthroughs.json` and `public/breakthroughs.mjs`). Each entry includes a one-sentence hook, a concrete science nugget, a one-minute story (~185–250 words) covering global origins as well as harms and overlooked contributors, a next-morning check question, a daily-agent-free **Spark**, and two or more verified sources (at least one free to read).
 - **Planned vs. proposed unlocks**: 8 unlocks come directly from issues `#97`, `#107`, and `#108` (`status: "planned"`): the Golden Age starter six (`paper` through `blast-furnace`), `argand-lamp` (`shared_light`), and `submarine-telegraph` (`shared_cargo`). The other 28 unlocks are marked `status: "proposed"` for maintainer review before `#96` ships.
 - **Original artwork** (`public/art/breakthroughs/`): 36 full-bleed `1024 × 576` WebP plates painted with Nano Banana 3 using `council-hall.webp` and `isle-0.webp` as style references. Every painting depicts tools, apparatus, and places rather than portraits of real people. Exact prompts are recorded in [ART.md](../ART.md#history-of-science-breakthroughs).
-- **Original music** (`public/audio/breakthroughs/`): six seamless `-18 LUFS` era loops (`founding.mp3` through `legends.mp3`) plus a `-15 LUFS` unveiling cue (`breakthrough-fanfare.mp3`). Instrumentation and Co-op Lyria 4 upgrade prompts live in [MUSIC.md](../MUSIC.md#history-of-science).
+- **Original music** (`public/audio/breakthroughs/`): six seamless `-18 LUFS` era loops (`founding.mp3` through `legends.mp3`) plus a `-15 LUFS` unveiling cue (`breakthrough-fanfare.mp3`), generated with OpenAI Sound via Codex and mastered with `master_music.py`. Exact prompts and measured levels live in [MUSIC.md](../MUSIC.md#history-of-science).
 - **Private story packs (`#99`)**: `validateStoryPack()` in `public/breakthroughs.mjs` validates the JSON-only story-pack format so a group can load local stories without running executable code, inventing arbitrary unlocks, or linking unsafe URLs.
 
 ## Ages at a glance
@@ -1594,4 +1594,4 @@ Before wiring these entries into `#96` and `#97`, confirm:
 - [ ] Non-European origins, harms, and overlooked contributors read accurately and without editorial moralizing.
 - [ ] Each `public/art/breakthroughs/*.webp` plate checked at full size and card size in daylight and dusk (no text, no portraits, clear silhouette).
 - [ ] Proposed unlocks and sparks outside `#97`, `#107`, and `#108` approved, adjusted, or swapped.
-- [ ] Era loops and unveiling fanfare auditioned at game volume (or upgraded with the Co-op Lyria 4 prompts in [MUSIC.md](../MUSIC.md#history-of-science)).
+- [ ] Era loops and unveiling fanfare auditioned at game volume (OpenAI Sound prompts and mastering notes live in [MUSIC.md](../MUSIC.md#history-of-science)).

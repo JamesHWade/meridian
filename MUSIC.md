@@ -124,46 +124,64 @@ Useful follow-ups:
 
 ## History of science
 
-The six ages of breakthroughs in `public/breakthroughs.json` have six matching era loops and one unveiling fanfare in `public/audio/breakthroughs/`. Like `overture.mp3` and `anthem.mp3`, the bundled MP3s are acoustic chamber stand-ins composed in code, rendered stem by stem through macOS CoreAudio's General MIDI DLS sound bank, mixed with stereo hall reverb and tail-wrap looping, and loudness-matched with FFmpeg (`-18 LUFS` for loops, `-15 LUFS` for the fanfare). Replacing any file with a Co-op Lyria 4 recording takes one prompt below and no code changes.
+The six ages of breakthroughs in `public/breakthroughs.json` have six matching era loops and one unveiling fanfare in `public/audio/breakthroughs/`. All seven recordings were generated with OpenAI Sound (via Codex `generate_audio`) and mastered locally with `master_music.py` into 48 kHz stereo 128 kbps MP3 files: 3.5-second equal-power tail-to-head loop crossfades normalized to `-18 LUFS` for the six age tracks, and single-gain `-15 LUFS` leveling with natural decay for `breakthrough-fanfare.mp3`.
 
-| File | Where it plays | Key and meter | Length | Stand-in ensemble |
-| --- | --- | --- | --- | --- |
-| `founding.mp3` | Age of Founding (3000 BCE – 750 CE) | D Dorian, 6/8 | 39.6 s | Plucked oud/nylon guitar, harp, cello drone, soft chamber strings, bamboo panflute, wooden flute, gentle hand drum |
-| `golden.mp3` | The Golden Age (750 – 1700) | D major, 6/8 | 37.4 s | Celtic harp, lute, cello, soft strings, wooden flute, celesta accents |
-| `lanterns.mp3` | Age of Lanterns (1770 – 1830) | G major / E minor, 3/4 | 40.3 s | Harp waltz, warm clarinet, wooden flute, French horn, cello, chamber strings, celesta |
-| `sails.mp3` | Age of Sails (1830 – 1860) | A Mixolydian, 6/8 | 37.0 s | Nylon guitar, harp, rolling cello, French horn, wooden flute, clarinet, strings |
-| `stars.mp3` | Age of Stars (1860 – 1945) | F major / D minor, 4/4 | 43.2 s | Felt-like piano, wooden marimba, wooden flute, warm clarinet, French horn, cello, strings |
-| `legends.mp3` | Age of Legends (1945 – today) | G Lydian, 4/4 | 42.0 s | Harp, vibraphone, celesta, wooden flute, clarinet, cello, sustained strings |
-| `breakthrough-fanfare.mp3` | One-shot cue when a breakthrough completes | D major, one-shot | 7.3 s | Sweeping harp arpeggio into strings, French horn, flute, celesta, and glockenspiel |
+To re-master raw takes placed in `.private/music-raw/breakthroughs/`, run:
 
-### Co-op Lyria 4 upgrade prompts
+```sh
+python3 master_music.py --input .private/music-raw/breakthroughs --output public/audio/breakthroughs
+```
 
-Attach `trailer/stems/score.wav` as an instrumental reference so every age stays inside Meridian's acoustic family. Master downloaded takes with `python3 master_music.py` (`-18 LUFS` seamless loop for the six age tracks; single-gain `-15 LUFS` one-shot for the fanfare).
+| File | Where it plays | Key and meter | Length | Loudness | True peak |
+| --- | --- | --- | --- | --- | --- |
+| `founding.mp3` | Age of Founding (Ancient world) | D Dorian, 6/8 | 55.7 s | −17.6 LUFS | −3.2 dBTP |
+| `golden.mp3` | The Golden Age (about 750 to 1700) | D major, 6/8 | 55.4 s | −17.8 LUFS | −4.6 dBTP |
+| `lanterns.mp3` | Age of Lanterns (about 1770 to 1830) | G major / E minor, 3/4 | 59.4 s | −17.2 LUFS | −2.4 dBTP |
+| `sails.mp3` | Age of Sails (about 1830 to 1860) | A Mixolydian, 6/8 | 50.2 s | −18.0 LUFS | −4.2 dBTP |
+| `stars.mp3` | Age of Stars (about 1860 to 1945) | F major, 4/4 | 60.0 s | −18.0 LUFS | −6.3 dBTP |
+| `legends.mp3` | Age of Legends (1945 to today) | G Lydian, 4/4 | 48.0 s | −18.0 LUFS | −5.6 dBTP |
+| `breakthrough-fanfare.mp3` | One-shot cue when a breakthrough completes | D major, one-shot | 8.7 s | −15.5 LUFS | −3.7 dBTP |
+
+### OpenAI Sound prompts
 
 #### `public/audio/breakthroughs/founding.mp3` — Age of Founding
 
-> Purely instrumental cozy strategy game study music evoking ancient workshops of salt pans, bronze foundries, and sunlit limestone kilns, about 2 minutes long. Warm D-Dorian 6/8 chamber pulse with resonant plucked oud and nylon-string lute ostinato, open fifth cello drone, breathy low wooden flute and bamboo panflute trading sparse lyrical phrases, warm Celtic harp harmonics, and a soft frame drum pulse. Tactile, sunlit, calm, and focused for reading and working. Plenty of breathing room between phrases. No vocals, no dramatic war drums, no brass blasts, and resolve gently to an open D-Dorian chord for seamless looping.
+*`seconds: 66.5`, `seed: 742010`. Mastered to a rhythmically aligned 55.7 s loop.*
+
+> Original instrumental chamber loop for reading in a cozy strategy game. Ancient salt pans, bronze foundries, glassworks and limestone kilns in morning sun. D Dorian, gentle 6/8 at 69 dotted beats per minute. A tactile repeating plucked oud and nylon lute figure over a resonant open fifth cello drone. Breathy low wooden flute and bamboo panflute trade calm lyrical phrases with long rests. Warm harp harmonics and a very soft frame drum under the pulse. Clear intimate acoustic stereo, steady quiet dynamics. First and last two bars share the same open D drone and plucking pattern for a seamless loop, no fade or finale. No vocals, lyrics, choir, speech, sound effects, electronics or heavy hits.
 
 #### `public/audio/breakthroughs/golden.mp3` — The Golden Age
 
-> Purely instrumental cozy fantasy strategy music for scholars' workshops of papermaking, printing presses, brass clocks, and ground glass lenses, about 2 minutes long. Sunlit D-major 6/8 folk-chamber theme closely related to the attached reference, led by rippling Celtic harp, fingerpicked lute, lyrical wooden flute, warm sustained cello, soft strings, and sparse celesta glints. Curious, warm, unhurried, and comforting while reading. No vocals, no percussion, no sudden swells, and return softly to D major for seamless looping.
+*`seconds: 66.5`, `seed: 742011`. Mastered to a 55.4 s loop after trimming a brief chirping passage.*
+
+> Original instrumental folk chamber loop for a cozy strategy game. Sunlight across paper, brass clocks and ground lenses in a scholar's printing workshop. D major, lilting 6/8 at 69 dotted beats per minute. Rippling Celtic harp and softly fingerpicked lute keep time. A lyrical wooden flute plays an inquisitive tune with breathing room over warm sustained cello and soft chamber strings. A few delicate celesta glints answer the flute. Unhurried and peaceful for reading. Clear intimate acoustic stereo, even gentle dynamics. First and last two bars share the same D major harp pattern and cello for a seamless loop, no fade or finale. No vocals, lyrics, choir, speech, percussion, electronics or sound effects.
 
 #### `public/audio/breakthroughs/lanterns.mp3` — Age of Lanterns
 
-> Purely instrumental cozy chamber music for candlelit late-eighteenth-century laboratories, brass balances, Argand lamps, and early steam workshops, about 2 minutes long. Unhurried G-major and E-minor 3/4 classical chamber waltz led by delicate broken harp arpeggios, warm singing clarinet and wooden flute trading inquisitive phrases, soft French horn warmth, expressive cello, and sparse celesta notes like glinting glassware. Intimate, thoughtful, and calm for reading. No vocals, no snare drums, no heavy orchestral climax, resolving cleanly back to G major for seamless looping.
+*`seconds: 66.5`, `seed: 742012`. Mastered to a 59.4 s loop.*
+
+> Original purely instrumental classical chamber waltz for a cozy strategy game. A candlelit Enlightenment laboratory with an Argand lamp, brass balance and early steam engine. Gentle 3/4, quarter note 103 bpm, G major wandering into E minor and back. Broken harp arpeggios and expressive cello outline each turn. Warm clarinet and wooden flute trade short inquisitive phrases with restful pauses. Soft French horn harmonies, sparse celesta sparkles. Intimate acoustic stereo, thoughtful and quiet, steady dynamics for reading. First and last two bars share the same G major harp figure and cello for a seamless loop, no fade or finale. No vocals, lyrics, choir, speech, percussion, electronics or sound effects.
 
 #### `public/audio/breakthroughs/sails.mp3` — Age of Sails
 
-> Purely instrumental cozy maritime chamber music for nineteenth-century cable ships, coastal ports, dye houses, and ironworks, about 2 minutes long. Buoyant A-Mixolydian 6/8 rolling ocean-swell lilt played by fingerpicked nylon guitar, harp swells, warm swaying cello bass, mellow wooden flute and clarinet melodies, distant French horn harmonies, and gentle chamber strings. Optimistic, rhythmic without haste, and easy to concentrate under. No vocals, no sea-shanty shouting, no heavy percussion, returning gracefully to A Mixolydian for seamless looping.
+*`seconds: 59.5` (default seed). Mastered to a rhythmically aligned 50.2 s loop.*
+
+> Original purely instrumental acoustic chamber loop for a cozy strategy game. A cable ship slips past sunlit dye houses, steelworks and green trial fields. Buoyant maritime 6/8 in A Mixolydian, about 69 dotted-quarter beats per minute. Fingerpicked nylon guitar rocks over a warm swaying cello bass. Harp swells, mellow wooden flute and clarinet trade short lilting phrases, with distant French horn harmonies and gentle chamber strings. A to G to D back to A. Optimistic, unhurried, space to think. Intimate clean stereo, even dynamics. First and last 3.5 seconds share the same open A guitar and cello pattern, continuous pulse for seamless looping. No fade or final cadence. No vocals, lyrics, choir, speech, drums, electronics, trailer hits or sound effects.
 
 #### `public/audio/breakthroughs/stars.mp3` — Age of Stars
 
-> Purely instrumental cozy modern-classical chamber music for turn-of-the-century laboratories of periodic tables, electrolytic towers, and sterile glass fermenters, about 2 minutes long. Clear, hopeful F-major 4/4 pulse driven by warm felt piano arpeggios and soft wooden marimba patterns, with lyrical flute and clarinet lines floating over cello, gentle French horn, and chamber strings. Orderly, bright, and meditative without mechanical harshness. No vocals, no synth drums, no loud peaks, settling back onto a warm F-major chord for seamless looping.
+*`seconds: 63.5` (default seed). Mastered to a 60.0 s loop.*
+
+> Original purely instrumental modern classical chamber loop for a cozy strategy game. Morning light on periodic tables, electrolytic towers and glass penicillin fermenters. Hopeful F major, steady 4/4 at 80 bpm. Warm felt piano arpeggios interlock with soft wooden marimba patterns. Lyrical wooden flute and warm clarinet float above cello, gentle French horn and soft chamber strings. F major through D minor and B flat back to F. Orderly, bright, meditative, breathing space between phrases. Intimate clean acoustic stereo, rounded attacks, even dynamics. First and last 3.5 seconds share the same flowing F major piano figure for seamless looping. No fade or final cadence. No vocals, lyrics, choir, speech, drums, electronics, trailer hits or sound effects.
 
 #### `public/audio/breakthroughs/legends.mp3` — Age of Legends
 
-> Purely instrumental luminous contemporary chamber minimalism for cleanrooms, solar terraces, desalination halls, and green-chemistry labs, about 2 minutes long. Airy G-Lydian 4/4 crystalline pulse played by concert harp, warm vibraphone, delicate celesta accents, breathy wooden flute and warm clarinet over sustained chamber strings and quiet cello. Spacious, sunlit, serene, and forward-looking for deep focus. No vocals, no electronic beat, no abrupt drops, resolving calmly to G Lydian for seamless looping.
+*`seconds: 67.5` (default seed). Mastered to a rhythmically aligned 48.0 s loop.*
+
+> Original purely instrumental contemporary chamber minimalism for a cozy strategy game. Sunlit silicon cleanrooms, desalination halls and solar terraces. Luminous G Lydian, steady 4/4 at 60 bpm. Airy concert harp ripples against soft warm vibraphone, delicate celesta accents. Breathy wooden flute and warm clarinet exchange spacious phrases over sustained chamber strings and quiet cello. G major to A over a G pedal, C sharp glinting, returning to G. Serene, quietly moving, deep focus. Intimate clean acoustic stereo, even dynamics. First and last 3.5 seconds share the same gentle G harp pulse and open strings for seamless looping. No fade or final cadence. No vocals, lyrics, choir, speech, drums, electronics, trailer hits or sound effects.
 
 #### `public/audio/breakthroughs/breakthrough-fanfare.mp3` — Breakthrough unveiling
 
-> Purely instrumental short celebration cue for completing a scientific breakthrough in a cozy strategy game, about 7 seconds long, in D major. Begins immediately with an ascending sunlit Celtic harp arpeggio, blooms through warm G-major and A-major harmonies on chamber strings, mellow French horn, and soaring wooden flute, and arrives cleanly at 2.6 seconds on a radiant open D-major chord accented by celesta and one delicate glockenspiel shimmer that rings out naturally to silence. No vocals, no drum kit, no cinematic trailer hits, no fade-out cut short.
+*`seconds: 8.2`, `seed: 742013` (take 2, paired with a rising harp pickup from the Lanterns recording and single-gain `-15 LUFS` mastering to 8.7 s).*
+
+> Original purely instrumental D major chamber fanfare for a scientific discovery in a cozy strategy game. Start with SOLO Celtic harp, the first 0.8 seconds a quick clear sweep of plucked strings rising from low to high. Only then do warm chamber strings, mellow French horn and soaring wooden flute enter, blooming through G major then A major. At 2.6 seconds resolve together on a radiant open D major chord with celesta and one delicate glockenspiel shimmer. Release that chord and let only the acoustic resonance ring down naturally into silence. Joyful and triumphant at 96 bpm, intimate clear stereo recording. No vocals, lyrics, choir, speech, drums, electronics or trailer hits.
