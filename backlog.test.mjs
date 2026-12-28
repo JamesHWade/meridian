@@ -68,6 +68,22 @@ test('a project says how much open work it has and where each part was read', ()
   assert.match(table, /<td>3<\/td><td>1<\/td>/)
 })
 
+test('a project on a host Meridian cannot read says what is missing and stays playable', () => {
+  const host = { kind: 'azure', name: 'Azure DevOps', key: 'dev.azure.com/fjord/tide%20pool/quay', reads: false }
+  const quay = { id: 'port', name: 'Quay', path: 'quay', repo: '', host }
+  const { inventory, tasks } = setup([ticket(1)], { projects: [quay] })
+  const b = backlog(quay, tasks, inventory, 'player')
+  assert.equal(summary(b, quay), '1 ticket · Azure DevOps not read')
+  assert.match(b.notes[0], /^Azure DevOps hosts this project, .*Pull requests, issues and checks from there are missing/)
+  assert.ok(!notesView(b).includes('fjord'))
+  assert.match(notesView(backlog({ ...quay, host: { ...host, name: '<b>' } }, tasks, inventory, '')), /&lt;b&gt; hosts/)
+  assert.equal(overdue(quay, inventory, 'player'), false)
+  // GitHub projects, local ones and older inventories have nothing to explain.
+  const readable = { ...port, host: { kind: 'github', name: 'GitHub', key: 'github.com/player/port', reads: true } }
+  for (const p of [readable, reef, { ...reef, host: null }])
+    assert.ok(!backlog(p, tasks, inventory, 'player').notes.some((n) => /hosts this project/.test(n)))
+})
+
 test('issues refresh for your own projects, and for others only once you ask', () => {
   const now = Date.parse('2026-12-22T18:00:00Z')
   const at = (hours) => ({ synced: { port: new Date(now - hours * HOUR).toISOString(), cove: new Date(now - hours * HOUR).toISOString() } })

@@ -30,7 +30,7 @@ if __package__:
         cloudflare,
         connections,
         correspondents,
-        github_issues,
+        hosts,
         inventory,
         notes,
         reviews,
@@ -45,7 +45,7 @@ else:
     import cloudflare
     import connections
     import correspondents
-    import github_issues
+    import hosts
     import inventory
     import notes
     import reviews
@@ -63,6 +63,7 @@ MAX_JSON_BYTES = 4 * 1024 * 1024
 SAVE_NAME = "save.json"
 SAVE_BACKUP_NAME = "save.json.bak"
 GITHUB_CACHE_NAME = "github.json"
+PROJECTS_NAME = "projects.json"
 
 # Browsers enforce the MIME type of modules and stylesheets. Local file
 # associations (particularly the Windows registry) can override these.
@@ -103,15 +104,28 @@ class MeridianState:
         self.data = Path(data).expanduser()
         self.data.mkdir(parents=True, exist_ok=True)
         self._scanner = scanner or (
-            lambda root: inventory.scan(root, **inventory.portfolio(self.data))
+            lambda root: inventory.scan(
+                root, **inventory.portfolio(self.data), known=self._known
+            )
         )
-        self._fetcher = fetcher or github_issues.fetch
+        self._fetcher = fetcher or hosts.open_work
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
         self._inventory: dict[str, Any] | None = None
         self._scanned_at: str | None = None
         self._github: dict[str, dict[str, Any]] = {}
         self._errors: dict[str, str] = {}
+        # Which project each id belongs to, so its progress stays its own.
+        self._known: dict[str, dict[str, str]] = {}
+        self._keep_known = True
+        try:
+            self._known = inventory.known_projects(
+                json.loads((self.data / PROJECTS_NAME).read_text(encoding="utf-8"))
+            )
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            self._keep_known = False  # Leave a damaged file for the player.
         try:
             stored = json.loads(
                 (self.data / GITHUB_CACHE_NAME).read_text(encoding="utf-8")
@@ -147,6 +161,20 @@ class MeridianState:
         self._inventory = self._scanner(self.root)
         if not self._inventory.get("scanUnavailable"):
             self._scanned_at = _now()
+            self._remember(self._inventory["projects"])
+
+    def _remember(self, projects: list[Mapping[str, Any]]) -> None:
+        known = inventory.remember(self._known, projects)
+        if known == self._known:
+            return
+        self._known = known
+        if self._keep_known:
+            try:
+                self._write_json_atomic(
+                    self.data / PROJECTS_NAME, {"version": 1, "projects": known}
+                )
+            except OSError:
+                pass  # The game still opens. The next change tries again.
 
     def _merged(self) -> dict[str, Any]:
         if self._inventory is None:
@@ -157,10 +185,14 @@ class MeridianState:
         synced, truncated = {}, []
         for project in projects:
             key, repo = project["id"], project["repo"]
+            identity = hosts.key_of(project)
             cached = self._github.get(key)
-            if not repo or not isinstance(cached, dict):
+            if not hosts.reader(project) or not isinstance(cached, dict):
                 continue
+            # Older caches name only the GitHub repository.
             if cached.get("repo", repo) != repo:
+                continue
+            if cached.get("key", identity) != identity:
                 continue
             tasks.extend(cached["tasks"])
             efforts.extend(cached.get("efforts", []))
@@ -168,7 +200,12 @@ class MeridianState:
             if cached.get("truncated"):
                 truncated.append(key)
         return {
-            "projects": projects,
+            "projects": [
+                {**p, "host": {**p["host"], "reads": hosts.reader(p) is not None}}
+                if p.get("host")
+                else p
+                for p in projects
+            ],
             "tasks": tasks,
             "efforts": efforts,
             "synced": synced,
@@ -204,7 +241,9 @@ class MeridianState:
         with self._lock:
             self._scan()
             selected = [
-                p for p in self._inventory["projects"] if p["id"] in ids and p["repo"]
+                p
+                for p in self._inventory["projects"]
+                if p["id"] in ids and hosts.reader(p)
             ]
             if not selected:
                 return self._merged()
@@ -217,6 +256,7 @@ class MeridianState:
                 self._errors.pop(key, None)
                 self._github[key] = {
                     "repo": project["repo"],
+                    "key": hosts.key_of(project),
                     "synced": _now(),
                     "truncated": key in result["truncated"],
                     "tasks": [t for t in result["tasks"] if t["project"] == key],

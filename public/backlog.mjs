@@ -32,13 +32,21 @@ export function overdue(p, inventory, viewer, now = Date.now()) {
   return read ? now - read > 60 * 60000 : owned(p, viewer)
 }
 
+const unreadable = (p) => p.host?.reads === false
+
+// A project on a host Meridian can't read is still played from its checkout.
+function unread(p) {
+  if (!unreadable(p)) return ''
+  return `${p.host.name} hosts this project, and Meridian can’t read it yet. Pull requests, issues and checks from there are missing, and merges there don’t finish tasks or earn gold. Local commits, .scratch tickets and sessions still work, and you can mark tasks done yourself.`
+}
+
 export function backlog(p, tasks, inventory, viewer) {
   const list = [...tasks.values()].filter((t) => t.project === p.id && open(t))
   const tickets = list.filter((t) => t.source === 'local')
   const issues = list.filter((t) => t.source === 'github').length
   const from = inventory.sources?.[p.id]
   const read = inventory.synced[p.id]
-  const notes = []
+  const notes = [unread(p)].filter(Boolean)
   if (from?.branch)
     notes.push(
       from.behind
@@ -63,8 +71,8 @@ export function backlog(p, tasks, inventory, viewer) {
 }
 
 export function summary({ tickets, issues, read }, p) {
-  const github = p.repo ? (read ? plural(issues, 'GitHub issue') : 'GitHub not read') : ''
-  const said = [plural(tickets, 'ticket'), github].filter(Boolean).join(' · ')
+  const hosted = unreadable(p) ? p.host.name + ' not read' : p.repo ? (read ? plural(issues, 'GitHub issue') : 'GitHub not read') : ''
+  const said = [plural(tickets, 'ticket'), hosted].filter(Boolean).join(' · ')
   return said[0].toUpperCase() + said.slice(1)
 }
 

@@ -11,8 +11,10 @@ from typing import Any
 
 if __package__:
     from . import inventory
+    from .identity import on_github
 else:
     import inventory
+    from identity import on_github
 
 
 _GH_TIMEOUT_SECONDS = 20
@@ -40,9 +42,10 @@ _BLOCKED_LABELS = frozenset({"blocked", "needs-info", "wontfix"})
 
 # GitHub repository names are deliberately narrower than a generic path.  In
 # particular, do not let a URL, an extra path component, or an option-like
-# value reach ``gh``.
+# value reach ``gh``.  An owner never has a dot, so an address on another host,
+# such as ``dev.azure.com/team``, is not a repository name either.
 _REPO_PATTERN = re.compile(
-    r"[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?"
+    r"[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?"
 )
 _PART_OF_RE = re.compile(
     r"^\W*part of\s+(?P<repo>[\w.-]+/[\w.-]+)?#(?P<number>\d+)", re.I | re.M
@@ -170,6 +173,10 @@ def _validated_projects(
         seen_ids.add(project_id)
 
         repo = project.get("repo")
+        # Never name a project from another host to GitHub.
+        if repo and not on_github(project):
+            errors[project_id] = "this project is not on GitHub"
+            continue
         if not isinstance(repo, str) or _REPO_PATTERN.fullmatch(repo) is None:
             errors[project_id] = "invalid repository; expected owner/name"
             continue
