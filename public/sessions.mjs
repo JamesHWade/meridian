@@ -31,6 +31,14 @@ export const effortLevels = (efforts, provider, model) =>
 export const sessionMode = (project, jobMode = '') =>
   project?.estate && project?.vault ? 'scout' : jobMode || 'build'
 
+export function chooseSessionBackend(catalog, { vault = false, preferred = '', selected = '' } = {}) {
+  if (vault && !selected) {
+    const allowed = catalog.filter((b) => b.capabilities?.vaultReadOnly || b.id === 'manual')
+    return chooseBackend(allowed, allowed.some((b) => b.id === preferred) ? preferred : '')
+  }
+  return chooseBackend(catalog, preferred, selected)
+}
+
 export function dispatchable(task, projects) {
   if (
     !task ||
@@ -759,11 +767,17 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           if ((selected && destination(selected) === 'desktop') || (!selected && backend === 'desktop'))
             catalog.push({ id: 'desktop', name: 'Desktop reports', state: 'ready' })
           if (!backend && isVault() && !selected) {
-            const directCatalog = catalog.filter((b) => b.capabilities?.vaultReadOnly || b.id === 'copy')
-            const pref = preferredBackend()
-            backend = chooseBackend(directCatalog, directCatalog.some((b) => b.id === pref) ? pref : '')
+            backend = chooseSessionBackend(catalog, {
+              vault: true,
+              preferred: preferredBackend(),
+              selected,
+            })
           } else {
-            backend = chooseBackend(catalog, backend || preferredBackend(), selected)
+            backend = chooseSessionBackend(catalog, {
+              vault: false,
+              preferred: backend || preferredBackend(),
+              selected,
+            })
           }
         }
         host = await connect(request, backend, choices, action === 'launch' ? 'launch' : 'status')

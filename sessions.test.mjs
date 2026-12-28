@@ -4,6 +4,7 @@ import { cleanupBrief, cleanupSteps } from './public/cleanup.mjs'
 import { turnBrief } from './public/brief.mjs'
 import {
   agentSelection,
+  chooseSessionBackend,
   dispatchable,
   draftError,
   effortLevels,
@@ -209,4 +210,17 @@ test('dispatchable admits vault-backed knowledge tasks and errands while excludi
   assert.equal(sessionMode(projects.get('athenaeum:v/essays'), ''), 'scout')
   assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'build'), 'build')
   assert.equal(sessionMode({ id: 'tidepool', path: '/repos/tidepool' }, 'scout'), 'scout')
+
+  const backends = [
+    { id: 't3', state: 'ready', capabilities: {} },
+    { id: 'claude', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'codex', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'custom-cli', state: 'ready', capabilities: { vaultReadOnly: false } },
+    { id: 'manual', state: 'ready', capabilities: {} },
+  ]
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'manual' }), 'manual')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'codex' }), 'codex')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 't3' }), 'claude')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'custom-cli' }), 'claude')
+  assert.equal(chooseSessionBackend(backends, { vault: false, preferred: 't3' }), 't3')
 })

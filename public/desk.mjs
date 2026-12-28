@@ -9,6 +9,9 @@ import { pages } from './dialogue.mjs'
 export const isKnowledgeTask = (t) =>
   !!(t && (t.source === 'notes' || t.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)))
 
+export const isScoutDesk = (e) =>
+  !!(e && e.task?.source !== 'errand' && (e.mode === 'scout' || isKnowledgeTask(e.task)))
+
 export function obsidianLink(url) {
   try {
     const { protocol, host, href } = new URL(url)
@@ -164,21 +167,23 @@ export function verdict({ state, counts: n = {}, more } = {}) {
 export function sendBack({ task, notes = '', facts, scout = false, check = null }) {
   const pull = facts?.pull
   const errand = task?.source === 'errand'
+  const knowledge = isKnowledgeTask(task)
+  const readOnly = scout || knowledge
   const open = (task.checklist || []).filter((c) => !c.done).map((c) => '- ' + said(c.text))
   const failed = (facts?.checks?.failed || []).map((c) => '- ' + said(c.name))
   const remaining = errand && !pull ? (check?.remaining || []).map((line) => '- ' + said(line)) : []
   return [
-    scout
+    readOnly
       ? 'I read your report and need more before I decide.'
       : errand && !pull
         ? 'This is not done yet. Keep going in this checkout.'
         : `This is not ready yet. Keep going on the same branch${pull ? ` and update PR #${pull.number}` : ''}.`,
-    !scout && open.length && 'I could not confirm:\n' + open.join('\n'),
-    remaining.length && 'The repository still shows:\n' + remaining.join('\n'),
+    !readOnly && open.length && 'I could not confirm:\n' + open.join('\n'),
+    remaining.length && `${knowledge ? 'The vault' : 'The repository'} still shows:\n` + remaining.join('\n'),
     failed.length && 'These checks failed:\n' + failed.join('\n'),
     pull?.mergeable === 'no' && `The branch conflicts with ${said(pull.base) || 'its base'}.`,
     notes.trim() && 'My notes:\n' + notes.trim(),
-    !scout && 'When you are done, say how you checked each point.',
+    !readOnly && 'When you are done, say how you checked each point.',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -399,14 +404,6 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
       <p>${t.ref ? `Source note: <code>${plain(t.ref)}</code>. ` : ''}Read-only vault session — apply edits in your notes, charter findings into a city, or mark reviewed when done.</p>
       ${noteHref ? `<p><a class="link" href="${esc(noteHref)}">Open note in Obsidian</a></p>` : ''}`
   }
-  if (scout && !own.length) {
-    const body = !proposed
-      ? '<p class="hush">Waiting for the report…</p>'
-      : proposed.length
-        ? `<ul class="proposed">${proposed.map((text) => `<li>${inline(text)}</li>`).join('')}</ul>`
-        : '<p>The scout didn’t propose one. You can still build from its report.</p>'
-    return `<div class="deskHead"><h2>Proposed finish line</h2></div>${body}`
-  }
   if (t.source === 'errand') {
     const tally = check?.ready
       ? `<span class="tally all" role="status">${i('check', 15)}Verified</span>`
@@ -439,6 +436,14 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
           .join('')}${check.extra ? `<li class="hush">and ${check.extra} more</li>` : ''}</ul>`
       : ''
     return `${head}${lead}${list}`
+  }
+  if (scout && !own.length) {
+    const body = !proposed
+      ? '<p class="hush">Waiting for the report…</p>'
+      : proposed.length
+        ? `<ul class="proposed">${proposed.map((text) => `<li>${inline(text)}</li>`).join('')}</ul>`
+        : '<p>The scout didn’t propose one. You can still build from its report.</p>'
+    return `<div class="deskHead"><h2>Proposed finish line</h2></div>${body}`
   }
   const head = `<div class="deskHead"><h2>Finish line</h2>${own.length ? '<span class="tally" role="status"></span>' : ''}</div>`
   if (own.length)
@@ -486,7 +491,7 @@ export function openDesk({
   const t = { ...e.task, checklist: (e.task.checklist || []).map((c) => ({ ...c })) }
   const knowledge = isKnowledgeTask(t)
   const errand = t.source === 'errand'
-  const scout = e.mode === 'scout' || (knowledge && !errand)
+  const scout = isScoutDesk({ ...e, task: t })
   const kept = shelf.get(e.thread) || { opened: new Set(), notes: '' }
   shelf.set(e.thread, kept)
   const touch = matchMedia('(pointer: coarse)').matches
@@ -509,8 +514,8 @@ export function openDesk({
     title,
     `<div class="deskBody" tabindex="-1">
       <section class="deskFinish" aria-label="Finish line"></section>
-      <div class="deskRail"><section class="deskChecks" aria-label="${errand ? 'Repository check' : 'Checks'}"></section>
-      ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
+      <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section>
+      ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout || knowledge ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
       <section class="deskReport" aria-label="The agent’s report"></section>
       <section class="deskChange" aria-label="The change"></section>
     </div><div class="deskFoot"></div>`,
@@ -672,7 +677,7 @@ export function openDesk({
         const { thread, messages, error } = await request('show', { project: e.project, thread: e.thread })
         return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch, resumable: thread?.resumable }
       }),
-      scout || fill('facts', () => read(e, stop.signal)),
+      scout || knowledge || fill('facts', () => read(e, stop.signal)),
       errand && resurvey ? resurvey(manual).catch(() => {}) : null,
     ])
     if (closed || turn !== serial) return

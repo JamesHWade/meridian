@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
-  finishView, clearDesk,
+  finishView, clearDesk, isScoutDesk,
 } from './public/desk.mjs'
 
 const file = (path, group = 'then', extra = {}) => ({
@@ -330,6 +330,18 @@ test('knowledge sessions and vault errands offer read-only review, Obsidian link
   }
   assert.match(checksView({ errand: true, check: vaultCheck }), /Vault check/)
   assert.match(checksView({ errand: true, check: { ...vaultCheck, ready: true } }), /Verified in vault/)
-  const vaultFinish = finishView({ source: 'errand', kind: 'cooling_draft', clears: vaultCheck.clears }, { check: vaultCheck })
+  const vaultErrandTask = { source: 'errand', kind: 'cooling_draft', estate: true, clears: vaultCheck.clears, checklist: [] }
+  const vaultFinish = finishView(vaultErrandTask, { scout: true, check: vaultCheck })
   assert.match(vaultFinish, /Open note/)
+  assert.match(vaultFinish, /data-desk="keep"/)
+  assert.doesNotMatch(vaultFinish, /Proposed finish line|build from its report/)
+  assert.equal(isScoutDesk({ mode: 'scout', task: vaultErrandTask }), false)
+  assert.equal(isScoutDesk(noteSession), true)
+  const vaultFollowUp = sendBack({
+    task: vaultErrandTask,
+    scout: false,
+    check: { remaining: ['Draft (Essays/draft.md) · 24d'] },
+  })
+  assert.match(vaultFollowUp, /The vault still shows:\n- Draft \(Essays\/draft\.md\) · 24d/)
+  assert.doesNotMatch(vaultFollowUp, /Keep going in this checkout/)
 })
