@@ -258,6 +258,7 @@ class ObsidianVaultProvider:
                 )
 
             note_count = 0
+            vault_capped = False
             unreadable_notes = 0
             unreadable_dirs = 0
 
@@ -277,10 +278,11 @@ class ObsidianVaultProvider:
                     and not (Path(dirpath) / d).is_junction()
                 )
                 for fname in sorted(filenames):
-                    if note_count >= MAX_NOTES_PER_VAULT:
-                        break
                     if not fname.lower().endswith((".md", ".markdown")):
                         continue
+                    if note_count >= MAX_NOTES_PER_VAULT:
+                        vault_capped = True
+                        break
                     fpath = Path(dirpath) / fname
                     if fpath.is_symlink():
                         continue
@@ -289,7 +291,11 @@ class ObsidianVaultProvider:
                         if not real.is_relative_to(root):
                             continue
                         st = real.stat()
+                        rel = real.relative_to(root).as_posix()
                         if st.st_size > MAX_NOTE_BYTES:
+                            estate_for_rel(rel).setdefault("skippedRefs", []).append(
+                                rel
+                            )
                             continue
                         text = real.read_text(encoding="utf-8", errors="replace")
                     except (OSError, RuntimeError):
@@ -297,7 +303,6 @@ class ObsidianVaultProvider:
                         continue
 
                     note_count += 1
-                    rel = real.relative_to(root).as_posix()
                     mtime = int(st.st_mtime)
                     age_days = max(0, int((now - mtime) / DAY))
                     meta, body = _parse_frontmatter(text)
@@ -464,6 +469,9 @@ class ObsidianVaultProvider:
                                 }
                             )
 
+            if vault_capped:
+                for est in estate_map.values():
+                    est["capped"] = True
             if unreadable_dirs:
                 errors.append(
                     f"Vault '{vault_id}' could not read {unreadable_dirs} folder(s)"

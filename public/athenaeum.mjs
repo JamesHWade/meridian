@@ -575,11 +575,18 @@ function knowledgeSignalView(kind, estateId, correspondents, kept, tracked = [])
   const raw = (correspondents?.signals || []).filter(
     (s) => s && s.estate === estateId && s.kind === kind,
   )
+  const est = (correspondents?.estates || []).find((x) => x && x.id === estateId)
+  const skipped = new Set((est?.skippedRefs || []).filter((ref) => typeof ref === 'string' && ref))
+  const complete = !est?.capped
   const allNames = new Set(raw.map((s) => s.ref || s.id))
-  if (Array.isArray(tracked) && tracked.length && (kind === 'open_followups' || kind === 'loose_inbox')) {
-    const present = activeNoteRefs(kind, estateId, correspondents)
+  if (Array.isArray(tracked) && tracked.length) {
+    const present =
+      kind === 'open_followups' || kind === 'loose_inbox'
+        ? activeNoteRefs(kind, estateId, correspondents)
+        : null
     for (const key of tracked) {
-      if (key && present.has(key)) allNames.add(key)
+      if (!key) continue
+      if (skipped.has(key) || (present && present.has(key))) allNames.add(key)
     }
   }
   const items = [...allNames].filter((key) => !kept || !kept.has(key))
@@ -591,7 +598,7 @@ function knowledgeSignalView(kind, estateId, correspondents, kept, tracked = [])
     count: items.length,
     rawCount: allNames.size,
     allNames,
-    complete: true,
+    complete,
     oldestDays: open.length ? Math.max(...open.map((s) => s.days || 0)) : 0,
   }
 }
@@ -726,11 +733,16 @@ export function applyKnowledgeErrands(game, correspondents = null, now = Date.no
 
       if (e) {
         const removed = knowledgeRemovedCount(e, view)
-        if (awake && (view.rawCount === 0 || (view.count === 0 && removed > 0))) {
+        if (!awake) {
+          dropKnowledgeErrand(game, id)
+          changed = true
+        } else if (!view.complete) {
+          // A capped vault scan cannot prove clearance; hold existing errand unchanged.
+        } else if (view.rawCount === 0 || (view.count === 0 && removed > 0)) {
           const amount = view.count === 0 && view.rawCount > 0 && removed > 0 ? removed : null
           cleared.push(clearKnowledgeErrand(game, id, e, now, amount))
           changed = true
-        } else if (!awake || view.count === 0) {
+        } else if (view.count === 0) {
           dropKnowledgeErrand(game, id)
           changed = true
         } else {
@@ -820,7 +832,7 @@ export function knowledgeErrandCheck(game, id, correspondents = null, now = Date
   const kept = keptOf(game, id)
   const view = knowledgeSignalView(e.kind, e.project, correspondents, kept, e.seen || [])
   const removed = knowledgeRemovedCount(e, view)
-  const ready = awake && (view.rawCount === 0 || (view.count === 0 && removed > 0))
+  const ready = awake && view.complete && (view.rawCount === 0 || (view.count === 0 && removed > 0))
   const { items: sigItems, extra } = evidenceItems(e.kind, null, now, kept, null, {
     project: e.project,
     correspondents,
@@ -843,11 +855,11 @@ export function knowledgeErrandCheck(game, id, correspondents = null, now = Date
     remaining,
     items,
     extra,
-    canKeep: KNOWLEDGE_ERRAND_KINDS.has(e.kind) && view.count > 0,
-    complete: true,
+    canKeep: KNOWLEDGE_ERRAND_KINDS.has(e.kind) && view.complete && view.count > 0,
+    complete: view.complete,
     reward,
     clears: t.clears,
-    error: '',
+    error: view.complete ? '' : 'Vault note limit reached; cannot verify clearance automatically.',
   }
 }
 

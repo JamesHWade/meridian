@@ -683,3 +683,45 @@ test('historical estateTier excludes post-cutoff baseline study imports', () => 
   const current = estateLights(game, estatesOf(game, feed), feed, today, null, false)
   assert.equal(current.get(estId)?.tier, 3)
 })
+
+test('oversized skipped notes and capped vault scans never clear or pay knowledge errands', () => {
+  const game = G.initial({ projects: [], tasks: [] })
+  const estId = 'athenaeum:v/essays'
+  const feed = {
+    estates: [
+      { id: estId, name: 'Essays', source: 'obsidian', vault: 'v', configured: true, noteCount: 1, lastTouched: Math.floor((NOW - 25 * DAY) / 1000) },
+    ],
+    tasks: [
+      { id: 'note:v/Essays/huge.md#0', estate: estId, title: 'Unchecked', status: 'todo', ref: 'Essays/huge.md', updatedAt: Math.floor((NOW - 25 * DAY) / 1000) },
+    ],
+    inquiries: [],
+    signals: [
+      { id: 'open_followups:v/Essays/huge.md', estate: estId, kind: 'open_followups', title: 'Huge', ref: 'Essays/huge.md', days: 25 },
+    ],
+    activity: [],
+  }
+  applyKnowledgeErrands(game, feed, NOW)
+  const eid = errandId(estId, 'open_followups')
+  assert.ok(game.errands[eid])
+  const goldBefore = game.gold
+
+  // Note grows past MAX_NOTE_BYTES: body skipped -> skippedRefs records it, errand must NOT clear or pay.
+  feed.tasks = []
+  feed.signals = []
+  feed.estates[0].skippedRefs = ['Essays/huge.md']
+  const oversized = applyKnowledgeErrands(game, feed, NOW + 1000)
+  assert.equal(oversized.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.ok(!game.errands[eid].done)
+
+  // Vault hits MAX_NOTES_PER_VAULT cap: capped=true holds errand without clearing or paying.
+  feed.estates[0].skippedRefs = []
+  feed.estates[0].capped = true
+  const capped = applyKnowledgeErrands(game, feed, NOW + 2000)
+  assert.equal(capped.cleared.length, 0)
+  assert.equal(game.gold, goldBefore)
+  assert.ok(!game.errands[eid].done)
+  const chk = knowledgeErrandCheck(game, eid, feed, NOW + 2000)
+  assert.equal(chk.complete, false)
+  assert.equal(chk.ready, false)
+})

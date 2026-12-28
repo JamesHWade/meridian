@@ -410,3 +410,35 @@ def test_inbox_estate_records_current_inbox_refs_even_when_recently_touched(
     assert frag["estates"][0]["inboxRefs"] == ["Inbox/clipping.md"]
 
 
+def test_oversized_and_capped_vault_scans_report_coverage_limits(
+    tmp_path: Path, monkeypatch
+) -> None:
+    vault = tmp_path / "Vault"
+    (vault / "Essays").mkdir(parents=True)
+    big = vault / "Essays" / "huge.md"
+    big.write_text("- [ ] Unchecked\n" + ("x" * (notes.MAX_NOTE_BYTES + 10)), encoding="utf-8")
+    small1 = vault / "Essays" / "a.md"
+    small2 = vault / "Essays" / "b.md"
+    small1.write_text("# A\n", encoding="utf-8")
+    small2.write_text("# B\n", encoding="utf-8")
+    cfg = {
+        "vaults": (
+            {
+                "id": "main",
+                "path": str(vault),
+                "estates": ({"id": "essays", "name": "Essays", "folder": "Essays"},),
+            },
+        )
+    }
+    monkeypatch.setattr(notes, "MAX_NOTES_PER_VAULT", 1)
+    frag = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    est = frag["estates"][0]
+    assert est.get("capped") is True
+    monkeypatch.setattr(notes, "MAX_NOTES_PER_VAULT", 5000)
+    frag2 = notes.ObsidianVaultProvider(cfg).collect(projects=[], leagues=[], now=NOW)
+    est2 = frag2["estates"][0]
+    assert est2["skippedRefs"] == ["Essays/huge.md"]
+    assert not est2.get("capped")
+
+
+
