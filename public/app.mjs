@@ -572,15 +572,22 @@ function announceCleared(cleared, landed, prior = null) {
   )
 }
 
-// Pay every day that has ended. It takes a survey or vault scan to know which lights were on.
+// Pay every day that has ended once standing is known for every pinned city and vault Estate.
+function standingReady() {
+  const needsSurvey = slots().some(Boolean)
+  const needsVault = (game.athenaeumPins || []).some((id) => id && id.startsWith('athenaeum:'))
+  if (needsSurvey && !survey) return false
+  if (needsVault && (!correspondents || correspondents.errors?.length)) return false
+  return !!survey || !!correspondents
+}
 function settleNights() {
-  if (!survey && !correspondents) return []
+  if (!standingReady()) return []
   const nights = G.settleDays(game, stood)
   if (nights.length) trimPlan()
   return nights
 }
 const stood = (day) => {
-  if (!survey && !correspondents) return null
+  if (!standingReady()) return null
   const base = survey
     ? standingOn(game, day, { survey, projects, viewer: watch.viewer, portfolio: inventory?.portfolio, posture })
     : { lights: new Map(), postures: posture }
@@ -1618,7 +1625,7 @@ function dock() {
   if (offer === 'closed')
     return button('review', medal + '<span class="next">Day closed</span>' + i('check', 20), 'endturn closed', '', 'Day closed · Open today’s entry')
   const { gold, tribute } = G.due(game, G.slotFor(game), tonight() || {})
-  const income = gold + (survey || correspondents ? tribute.gold : 0)
+  const income = gold + (standingReady() ? tribute.gold : 0)
   return button(
     'review',
     medal + 'Close the day ' + (income ? `<span class="income">+${income}</span>` : i('right', 20)),
