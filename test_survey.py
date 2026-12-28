@@ -19,6 +19,10 @@ def git(path: Path, *args: str, days: float = 0, author: str = ME) -> None:
         **os.environ,
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
+        # A commit can start maintenance that removes its lock mid-snapshot.
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "maintenance.auto",
+        "GIT_CONFIG_VALUE_0": "false",
         "GIT_AUTHOR_NAME": "Someone",
         "GIT_AUTHOR_EMAIL": author,
         "GIT_AUTHOR_DATE": when,
