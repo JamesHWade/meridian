@@ -290,3 +290,12 @@ test('a merge still counts when its ticket left the open list first', () => {
   G.change(game, task(inventory, game, ticket.id), { status: 'todo' })
   assert.equal(task(inventory, game, ticket.id).status, 'todo', 'reopening it here stands')
 })
+
+test('work from another host is never paid as the GitHub work it resembles', () => {
+  const { inventory, game } = setup()
+  const gold = game.gold
+  assert.deepEqual(applyActivity(game, inventory, [event({ host: 'azure' })]), [])
+  assert.equal(game.gold, gold)
+  assert.equal(task(inventory, game, 'gh:Owner/Repo#41').status, 'todo')
+  assert.equal(applyActivity(game, inventory, [event({ host: 'azure' }), event()]).length, 1)
+})

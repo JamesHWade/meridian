@@ -4,6 +4,9 @@ import { rules } from './rules.mjs'
 const lower = (s) => (typeof s === 'string' ? s.toLowerCase() : '')
 const valid = (e) =>
   e &&
+  // Other hosts are kept in the journal until there are rules for paying them.
+  // They must never be paid as the GitHub work with the same name and number.
+  (e.host || 'github') === 'github' &&
   ['pr', 'issue'].includes(e.kind) &&
   typeof e.personal === 'boolean' &&
   typeof e.title === 'string' &&
@@ -66,6 +69,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
   // A ticket can leave the open list before its merge is noticed.
   const closed = new Map(inventory.closed?.map((t) => [t.id, t]))
   for (const s of tickets) {
+    if (s.host) continue
     const t = tasks.get(s.id) || closed.get(s.id)
     const receipt = receipts.get('gh:' + lower(s.repo) + '#' + s.pr)
     if (

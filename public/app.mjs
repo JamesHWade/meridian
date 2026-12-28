@@ -65,6 +65,7 @@ import * as J from './journey.mjs'
 import * as D from './dialogue.mjs'
 import { advisorBar, aside, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
+import * as hostWatch from './watch.mjs'
 import * as E from './evening.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
@@ -440,26 +441,15 @@ let pendingLandfalls = []
 let polling = false
 let nextPoll, appliedCheck
 
-function activityText() {
-  if (!watch.enabled) return 'Background checks off'
-  if (watch.paused) return 'GitHub paused'
-  if (watch.running) return 'Checking GitHub…'
-  if (watch.errors.length) return 'GitHub needs attention'
-  if (!watch.checked) return 'Connecting to GitHub…'
-  return (
-    'Synced ' + new Date(watch.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  )
-}
-
 function watchControls() {
   lastCount = game.history.length
   const automatic = G.earned(game).filter((e) => ['pr', 'issue'].includes(e.origin))
   const merges = automatic.filter((e) => e.origin === 'pr').length
   const cleared = new Set(automatic.flatMap((e) => e.links || [])).size
-  return `<div class="watchBox"><h3>${i('branch', 17)} GitHub ${watch.viewer ? '· ' + esc(watch.viewer) : ''}</h3>
- <div class="subtle">${esc(activityText())} · ${merges} merged · ${automatic.length - merges} closed${cleared ? ' · ' + cleared + ' tickets cleared' : ''}</div>
- <div class="subtle">${lastRefresh(watch.lastSuccess || (!watch.errors.length && watch.checked), 600000)}</div>
- ${watch.errors.length ? '<p class="due">GitHub unavailable. Check the host connection and sign-in.</p>' : ''}
+  return `<div class="watchBox"><h3>${i('branch', 17)} ${esc(hostWatch.accounts(watch))}</h3>
+ <div class="subtle">${esc(hostWatch.activityText(watch))} · ${merges} merged · ${automatic.length - merges} closed${cleared ? ' · ' + cleared + ' tickets cleared' : ''}</div>
+ <div class="subtle">${lastRefresh(hostWatch.lastHeard(watch) || (!watch.errors.length && watch.checked), 600000)}</div>
+ ${watch.errors.length ? `<p class="due">${esc(hostWatch.unavailable(watch))}</p>` : ''}
  ${watch.enabled ? row(watch.paused ? '' : button('watch', 'Check now', 'small', 'check', '', watch.running ? 'disabled' : ''), button('watch', watch.paused ? 'Resume' : 'Pause', 'small', watch.paused ? 'resume' : 'pause')) : ''}</div>`
 }
 
@@ -1155,7 +1145,7 @@ async function patrol() {
 
 async function poll(action) {
   if (polling && !action) return
-  const priorStatus = activityText()
+  const priorStatus = hostWatch.activityText(watch)
   const ticket = ++pollSerial
   polling = true
   clearTimeout(nextPoll)
@@ -1194,7 +1184,7 @@ async function poll(action) {
         }
       }
     }
-    if (action && !watch.running) notify(activityText())
+    if (action && !watch.running) notify(hostWatch.activityText(watch))
   } catch {
     watch = {
       ...watch,
@@ -1207,7 +1197,7 @@ async function poll(action) {
       if (
         dialog.open &&
         ['settings', 'chronicle'].includes(state.page) &&
-        (action || priorStatus !== activityText() || lastCount !== game.history.length)
+        (action || priorStatus !== hostWatch.activityText(watch) || lastCount !== game.history.length)
       ) {
         if (state.page === 'chronicle' && lastCount !== game.history.length) {
           const pos = $('.content').scrollTop
@@ -1223,7 +1213,7 @@ async function poll(action) {
         }
       }
       const badge = $('.watchLink')
-      if (badge && (action || priorStatus !== activityText())) badge.outerHTML = watchLink()
+      if (badge && (action || priorStatus !== hostWatch.activityText(watch))) badge.outerHTML = watchLink()
       nextPoll = setTimeout(() => poll(), watch.running ? 2500 : 20000)
     }
   }
@@ -1242,14 +1232,14 @@ function watchLink() {
       : watch.running
         ? 'Syncing…'
         : total
-          ? total + ' from GitHub'
-          : 'GitHub'
+          ? `${total} from ${hostWatch.followed(watch)}`
+          : hostWatch.followed(watch)
   return button(
     'chronicle',
     `<b class="lamp ${paused ? 'off' : warn ? 'warn' : ''}"></b><span>${name}</span>`,
     'watchLink frame',
     '',
-    activityText() + ' · View Chronicle',
+    hostWatch.activityText(watch) + ' · View Chronicle',
   )
 }
 
@@ -1687,13 +1677,10 @@ function reportPage() {
   if (!story) return go('world')
   const next = M.stepOf(game)
   const leads = ['council', 'plan'].includes(next) && !state.stack.length
-  const heard = watch.lastSuccess && new Date(watch.lastSuccess).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })
   stepPage(leads ? 'report' : '', {
     ...M.reportPage({
       game, story, chosen: state.id, crest, projectName, light,
-      quiet: watch.enabled && watch.errors.length
-        ? `GitHub isn’t answering${heard ? '. It last did on ' + heard : ''}. Anything it reports later will arrive as late news.`
-        : '',
+      quiet: hostWatch.silence(watch),
     }),
     foot: leads
       ? M.nextButton(next, 'autofocus') + button('close', 'Skip to the map', 'text')

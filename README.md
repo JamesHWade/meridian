@@ -437,7 +437,7 @@ Every project can keep open work in two places, and Meridian counts both. A city
 
 If the same work is written down in both places, it appears twice. Close one of them.
 
-**Other hosts.** Meridian recognizes projects on Azure DevOps and other Git hosts, but can only read GitHub so far. Those projects play as local ones: commits, `.scratch` tickets and sessions count, and you mark tasks done yourself. The city's panel says what is missing.
+**Other hosts.** Meridian recognizes projects on Azure DevOps and other Git hosts, but can only read GitHub so far. Those projects play as local ones: commits, `.scratch` tickets and sessions count, and you mark tasks done yourself. The city's panel says what is missing. The watch keeps a separate sign-in and place in the journal for each host it can read, so a problem with one never holds up another.
 
 ## Your portfolio
 

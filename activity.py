@@ -1,4 +1,4 @@
-"""Read-only GitHub watch. The journal survives closed tabs and is independent of the game save."""
+"""Read-only watch over merged work. The journal survives closed tabs and is independent of the game save."""
 
 from __future__ import annotations
 
@@ -9,58 +9,72 @@ from pathlib import Path
 
 if __package__:
     from . import hosts
+    from .identity import GITHUB
 else:
     import hosts
+    from identity import GITHUB
 
 
 def stamp(when: dt.datetime) -> str:
     return when.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _account() -> dict:
+    """Where reading one host has got to, and whose account it follows."""
+    since = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+    return {"viewer": "", "checked": None, "since": stamp(since)}
+
+
+def _is_account(value) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("since"), str)
+        and isinstance(value.get("viewer"), str)
+    )
+
+
 class Watch:
-    def __init__(
-        self, state, fetch=None, tickets=None, host: hosts.CodeHost = hosts.HOSTS[0]
-    ):
-        # One journal follows one account, so each watch reads one host.
-        self.host = host
+    """Follow the player's merged work on every host that can be read.
+
+    Each host has its own sign-in, so each keeps its own account and place in
+    the journal, and one that fails never holds up another. GitHub's are at the
+    top of the file, where journals written before there were others have them.
+    """
+
+    def __init__(self, state, readers=None):
         self.state = state
+        self.hosts = tuple(hosts.HOSTS if readers is None else readers)
         self.path = Path(state.data) / "activity.json"
-        self.fetch = fetch or host.merged
-        self.tickets = tickets or host.finished_tickets
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.running = False
         self.enabled = False
-        self.errors = []
+        self.damaged = False
+        self.fresh = _account()  # Fixed now, so a host that starts late misses nothing.
+        self.errors = {}  # What went wrong, by host.
         try:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
             if (
-                not isinstance(self.data, dict)
+                not _is_account(self.data)
                 or not isinstance(self.data.get("events"), list)
-                or not isinstance(self.data.get("since"), str)
-                or not isinstance(self.data.get("viewer"), str)
                 or not isinstance(self.data.get("paused"), bool)
                 or not isinstance(self.data.get("tickets", []), list)
+                or not isinstance(self.data.get("accounts", {}), dict)
+                or not all(map(_is_account, self.data.get("accounts", {}).values()))
             ):
                 raise ValueError("invalid journal")
         except FileNotFoundError:
-            self.data = {
-                "events": [],
-                "tickets": [],
-                "viewer": "",
-                "checked": None,
-                "since": stamp(dt.datetime.now(dt.UTC) - dt.timedelta(days=1)),
-                "paused": False,
-            }
+            self.data = {"events": [], "tickets": [], **self.fresh, "paused": False}
         except (OSError, ValueError, TypeError):
             # Never overwrite a damaged journal. The task manager still works.
+            self.damaged = True
             self.data = {"events": [], "paused": True}
-            self.errors = [
+            self.errors[""] = [
                 "Activity journal unreadable. Check the local activity.json file."
             ]
 
     def start(self):
-        if self.errors:
+        if self.damaged:
             return
         self.enabled = True
         threading.Thread(target=self._loop, name="meridian-watch", daemon=True).start()
@@ -73,9 +87,25 @@ class Watch:
 
     def status(self):
         with self.lock:
+            accounts = [(host, self._account(host)) for host in self.hosts]
             return {
                 **self.data,
-                "errors": self.errors,
+                # The browser looks for new work whenever this changes.
+                "checked": max(
+                    (a["checked"] for _, a in accounts if a.get("checked")),
+                    default=None,
+                ),
+                "hosts": [
+                    {
+                        "name": host.name,
+                        "viewer": account["viewer"],
+                        "lastSuccess": account.get("lastSuccess"),
+                        "failing": bool(self.errors.get(host.kind)),
+                    }
+                    for host, account in accounts
+                    if account["viewer"] or self.errors.get(host.kind)
+                ],
+                "errors": [e for found in self.errors.values() for e in found],
                 "enabled": self.enabled,
                 "running": self.running,
                 "interval": 300,
@@ -96,124 +126,168 @@ class Watch:
         self.state._write_json_atomic(self.path, data)
         self.data = data
 
+    def _account(self, host):
+        if host.kind != GITHUB:
+            return self.data.get("accounts", {}).get(host.kind, self.fresh)
+        return self.data if "viewer" in self.data else self.fresh
+
+    def _keep(self, host, events, tickets, **account):
+        """Write a host's new work and its place together, or neither."""
+        if host.kind != GITHUB:
+            old = self.data.get("accounts", {})
+            account = {"accounts": {**old, host.kind: {**self._account(host), **account}}}
+        self._store(events=events, tickets=tickets, **account)
+
     def check(self):
         with self.lock:
             if self.running or self.data["paused"]:
                 return
             self.running = True
-            since = self.data["since"]
-        began = dt.datetime.now(dt.UTC)
         try:
-            portfolio = self.state.inventory_response()
-            projects = [p for p in portfolio["projects"] if self.host.owns(p)]
-            seen_repos = {p["repo"].lower() for p in projects}
-            for wp in (portfolio.get("portfolio") or {}).get("watchports") or []:
-                repo = str(wp.get("repo") or "").strip().lower()
-                if not repo or repo in seen_repos:
-                    continue
-                seen_repos.add(repo)
-                projects.append(
-                    {
-                        "id": f"watchport:{repo}",
-                        "name": str(wp.get("name") or repo.split("/")[-1]),
-                        "repo": repo,
-                        "watchport": True,
-                    }
-                )
-            if not projects:
+            projects, tasks = self._realm()
+            mine = [(h, [p for p in projects if h.owns(p)]) for h in self.hosts]
+            if not any(own for _, own in mine):
+                names = " or ".join(host.name for host in self.hosts)
                 with self.lock:
-                    self.errors = [
-                        "No GitHub repositories found. Rescan projects in Settings."
-                    ]
+                    self.errors = {
+                        "": [
+                            f"No {names} repositories found. Rescan projects in Settings."
+                        ]
+                    }
                 return
-            # Do not keep strangers' activity from upstream checkouts. We only
-            # need their issue closures for tasks already in this portfolio.
-            game = self.state.load_save()["game"] or {}
-            tasks = {
-                # A fetch can close a ticket here before its merge is noticed.
-                **{t["id"]: t for t in portfolio.get("closed", [])},
-                **game.get("copies", {}),
-                **{t["id"]: t for t in portfolio["tasks"]},
-            }
-            watched = {task_id.lower() for task_id in tasks}
-            result = self.fetch(projects, since)
-            # Even if a ticket lookup fails, keep advancing search independently.
-            # Retry unseen PRs from the journal even after the search window moves.
-            inspected = set(self.data.get("inspected", []))
-            candidates = {key(e): e for e in self.data["events"] + result["events"]}
-            pending = [
-                e
-                for k, e in candidates.items()
-                if e["kind"] == "pr" and e["personal"] and k not in inspected
-            ]
-            snapshots, issues = [], []
-            if (
-                pending
-                and result.get("viewer")
-                and (
-                    not self.data["viewer"]
-                    or self.data["viewer"].lower() == result["viewer"].lower()
-                )
-            ):
-                snapshots, issues = self.tickets(
-                    projects,
-                    list(tasks.values()),
-                    pending,
-                )
             with self.lock:
-                if self.data["paused"]:
-                    return
-                if not result.get("viewer"):
-                    self.errors = [
-                        "GitHub unavailable. Check gh authentication and network access."
-                    ]
-                    return
-                if (
-                    self.data["viewer"]
-                    and self.data["viewer"].lower() != result["viewer"].lower()
-                ):
-                    self.errors = [
-                        "GitHub account changed. Sign in as "
-                        + self.data["viewer"]
-                        + " to resume."
-                    ]
-                    return
-                log = {key(e): e for e in self.data["events"]}
-                for e in result["events"]:
-                    k = key(e)
-                    if not e["personal"] and k not in watched:
-                        continue
-                    # A later re-closure may confirm credit, never erase it.
-                    if k not in log or (e["personal"] and not log[k]["personal"]):
-                        log[k] = e
-                tickets = {t["id"]: t for t in self.data.get("tickets", [])}
-                for t in snapshots:
-                    if t["id"] not in tickets or t["at"] >= tickets[t["id"]]["at"]:
-                        tickets[t["id"]] = t
-                if not issues:
-                    inspected.update(key(e) for e in pending)
-                self.errors = result["errors"] + issues
-                # Retry partial windows whole. Successful polls overlap to
-                # tolerate GitHub's search index delay and clock skew.
-                cursor = max(since, stamp(began - dt.timedelta(minutes=30)))
-                self._store(
-                    tickets=list(tickets.values()),
-                    inspected=sorted(inspected),
-                    events=sorted(log.values(), key=lambda e: e["at"]),
-                    viewer=result["viewer"],
-                    checked=stamp(began),
-                    lastSuccess=self.data.get("lastSuccess") if self.errors else stamp(began),
-                    since=since if result["errors"] else cursor,
-                )
+                # Forget problems with a host that has no projects left.
+                asked = {host.kind for host, own in mine if own}
+                self.errors = {k: v for k, v in self.errors.items() if k in asked}
+            for host, own in mine:
+                if own:
+                    self._check_host(host, own, tasks)
         except Exception:
             with self.lock:
-                self.errors = [
-                    "Activity check failed. Retrying automatically with the previous journal."
-                ]
+                self.errors = {"": [_FAILED]}
         finally:
             with self.lock:
                 self.running = False
 
+    def _realm(self):
+        """Every project to follow, and every task its work could finish."""
+        portfolio = self.state.inventory_response()
+        projects = list(portfolio["projects"])
+        seen_repos = {p["repo"].lower() for p in projects if p.get("repo")}
+        for wp in (portfolio.get("portfolio") or {}).get("watchports") or []:
+            repo = str(wp.get("repo") or "").strip().lower()
+            if not repo or repo in seen_repos:
+                continue
+            seen_repos.add(repo)
+            projects.append(
+                {
+                    "id": f"watchport:{repo}",
+                    "name": str(wp.get("name") or repo.split("/")[-1]),
+                    "repo": repo,
+                    "watchport": True,
+                }
+            )
+        game = self.state.load_save()["game"] or {}
+        return projects, {
+            # A fetch can close a ticket here before its merge is noticed.
+            **{t["id"]: t for t in portfolio.get("closed", [])},
+            **game.get("copies", {}),
+            **{t["id"]: t for t in portfolio["tasks"]},
+        }
+
+    def _check_host(self, host, projects, tasks):
+        try:
+            errors = self._read(host, projects, tasks)
+        except Exception:
+            errors = [_FAILED]
+        with self.lock:
+            self.errors[host.kind] = errors
+
+    def _read(self, host, projects, tasks):
+        """Bring one host's journal up to date, and say what went wrong."""
+        with self.lock:
+            if self.data["paused"]:
+                return self.errors.get(host.kind, [])
+            account = dict(self._account(host))
+            known = [e for e in self.data["events"] if _host_of(e) == host.kind]
+        since, viewer = account["since"], account["viewer"]
+        began = dt.datetime.now(dt.UTC)
+        result = host.merged(projects, since)
+        who = result.get("viewer")
+        found = result["events"]
+        if host.kind != GITHUB:
+            found = [{**e, "host": host.kind} for e in found]
+        same = not viewer or bool(who) and viewer.lower() == who.lower()
+        # Even if a ticket lookup fails, keep advancing search independently.
+        # Retry unseen PRs from the journal even after the search window moves.
+        inspected = set(account.get("inspected", []))
+        candidates = {key(e): e for e in known + found}
+        pending = [
+            e
+            for k, e in candidates.items()
+            if e["kind"] == "pr" and e["personal"] and k not in inspected
+        ]
+        snapshots, issues = [], []
+        if pending and who and same:
+            snapshots, issues = host.finished_tickets(
+                projects, list(tasks.values()), pending
+            )
+        with self.lock:
+            if self.data["paused"]:
+                return self.errors.get(host.kind, [])
+            if not who:
+                return [
+                    f"{host.name} unavailable. Check your sign-in and network access."
+                ]
+            if not same:
+                return [
+                    f"{host.name} account changed. Sign in as {viewer} to resume."
+                ]
+            # Do not keep strangers' activity from upstream checkouts. We only
+            # need their issue closures for tasks already in this portfolio.
+            watched = {task_id.lower() for task_id in tasks}
+            log = {key(e): e for e in self.data["events"]}
+            for e in found:
+                k = key(e)
+                if not e["personal"] and k not in watched:
+                    continue
+                # A later re-closure may confirm credit, never erase it.
+                if k not in log or (e["personal"] and not log[k]["personal"]):
+                    log[k] = e
+            tickets = {t["id"]: t for t in self.data.get("tickets", [])}
+            for t in snapshots:
+                if host.kind != GITHUB:
+                    t = {**t, "host": host.kind}
+                if t["id"] not in tickets or t["at"] >= tickets[t["id"]]["at"]:
+                    tickets[t["id"]] = t
+            if not issues:
+                inspected.update(key(e) for e in pending)
+            errors = result["errors"] + issues
+            # Retry partial windows whole. Successful polls overlap to
+            # tolerate a search index's delay and clock skew.
+            cursor = max(since, stamp(began - dt.timedelta(minutes=30)))
+            self._keep(
+                host,
+                sorted(log.values(), key=lambda e: e["at"]),
+                list(tickets.values()),
+                inspected=sorted(inspected),
+                viewer=who,
+                checked=stamp(began),
+                lastSuccess=account.get("lastSuccess") if errors else stamp(began),
+                since=since if result["errors"] else cursor,
+            )
+            return errors
+
+
+_FAILED = "Activity check failed. Retrying automatically with the previous journal."
+
+
+def _host_of(event):
+    # Only GitHub's events are unmarked, as they were before other hosts.
+    return event.get("host") or GITHUB
+
 
 def key(event):
-    return f"gh:{event['repo'].lower()}#{event['number']}"
+    host = _host_of(event)
+    prefix = "gh" if host == GITHUB else host
+    return f"{prefix}:{event['repo'].lower()}#{event['number']}"
