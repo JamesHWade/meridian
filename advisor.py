@@ -271,7 +271,13 @@ def _resolve_backend(
 
 def _game_tasks(
     inventory_data: Mapping[str, Any], game: Mapping[str, Any]
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+) -> tuple[
+    dict[str, dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, str],
+    set[str],
+]:
     projects: dict[str, dict[str, Any]] = {
         str(p["id"]): dict(p)
         for p in [*(inventory_data.get("projects") or []), *(game.get("custom") or [])]
@@ -301,34 +307,55 @@ def _game_tasks(
     changes = game.get("changes") if isinstance(game.get("changes"), Mapping) else {}
     copies = game.get("copies") if isinstance(game.get("copies"), Mapping) else {}
     errands = game.get("errands") if isinstance(game.get("errands"), Mapping) else {}
-    source: dict[str, dict[str, Any]] = {}
+    open_source: dict[str, dict[str, Any]] = {}
+    all_source: dict[str, dict[str, Any]] = {}
+    closed_ids: set[str] = set()
     task_projects: dict[str, str] = {}
     for task in inventory_data.get("tasks") or []:
         if isinstance(task, Mapping) and isinstance(task.get("id"), str):
-            source[task["id"]] = dict(task)
+            open_source[task["id"]] = dict(task)
+            all_source[task["id"]] = dict(task)
             if isinstance(task.get("project"), str):
                 task_projects[task["id"]] = task["project"]
+    for task in inventory_data.get("closed") or []:
+        if isinstance(task, Mapping) and isinstance(task.get("id"), str):
+            tid = task["id"]
+            closed_ids.add(tid)
+            all_source.setdefault(tid, {**dict(task), "status": "done"})
+            if isinstance(task.get("project"), str):
+                task_projects.setdefault(tid, task["project"])
     for tid, copy in copies.items():
         if isinstance(copy, Mapping):
             if isinstance(copy.get("project"), str):
                 task_projects.setdefault(tid, copy["project"])
-            if tid not in source and copy.get("source") == "manual":
-                source[tid] = dict(copy)
+            all_source.setdefault(tid, dict(copy))
+            if tid not in open_source and copy.get("source") == "manual":
+                open_source[tid] = dict(copy)
     for eid, errand in errands.items():
         if isinstance(errand, Mapping) and isinstance(errand.get("project"), str):
             task_projects.setdefault(eid, errand["project"])
-    tasks: list[dict[str, Any]] = []
-    for tid, base in source.items():
+
+    all_tasks: dict[str, dict[str, Any]] = {}
+    done_ids: set[str] = set()
+    for tid, base in all_source.items():
         delta = changes.get(tid) if isinstance(changes.get(tid), Mapping) else {}
         merged = {**base, **delta}
         if isinstance(merged.get("project"), str):
             task_projects[tid] = merged["project"]
-        # Never carry player's private memo or local disk paths into advisor payloads.
         merged.pop("memo", None)
+        if tid in closed_ids and delta.get("status") != "todo":
+            merged["status"] = "done"
+        if merged.get("status") == "done":
+            done_ids.add(tid)
+        all_tasks[tid] = merged
+
+    tasks: list[dict[str, Any]] = []
+    for tid in open_source:
+        merged = all_tasks[tid]
         if merged.get("archived") or merged.get("status") == "done" or merged.get("missing"):
             continue
         tasks.append(merged)
-    return projects, tasks, task_projects
+    return projects, tasks, all_tasks, task_projects, done_ids
 
 
 def _compact_task(
@@ -336,6 +363,7 @@ def _compact_task(
     *,
     allowed_projects: set[str],
     task_projects: Mapping[str, str],
+    done_ids: set[str],
 ) -> dict[str, Any]:
     checks = [
         {"text": _clip(c.get("text"), 180), "done": bool(c.get("done"))}
@@ -348,10 +376,11 @@ def _compact_task(
     dep = t.get("dependency")
     if isinstance(dep, str) and dep and dep not in raw_blockers:
         raw_blockers.append(dep)
+    active_blockers = [bid for bid in raw_blockers if bid not in done_ids]
     in_scope_blockers = [
-        bid for bid in raw_blockers if task_projects.get(bid) in allowed_projects
+        bid for bid in active_blockers if task_projects.get(bid) in allowed_projects
     ]
-    external_blockers = len(raw_blockers) - len(in_scope_blockers)
+    external_blockers = len(active_blockers) - len(in_scope_blockers)
     return {
         "id": str(t["id"]),
         "project": str(t.get("project") or ""),
@@ -529,7 +558,7 @@ def _build_payload(
     correspondents: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     game = save_data.get("game") if isinstance(save_data.get("game"), Mapping) else {}
-    projects, open_tasks, task_projects = _game_tasks(inventory_data, game)
+    projects, open_tasks, all_tasks, task_projects, done_ids = _game_tasks(inventory_data, game)
     batches = _live_batches(game, watch, projects)
     envoys = game.get("envoys") if isinstance(game.get("envoys"), Mapping) else {}
     plan = [str(x) for x in (game.get("plan") or []) if isinstance(x, str)]
@@ -560,7 +589,12 @@ def _build_payload(
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
             "batches": [_compact_batch(b) for b in scoped_batches],
             "tasks": [
-                _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+                _compact_task(
+                    t,
+                    allowed_projects=selected,
+                    task_projects=task_projects,
+                    done_ids=done_ids,
+                )
                 for t in scoped_tasks
             ],
         }
@@ -596,27 +630,42 @@ def _build_payload(
             watch,
             watchports=watchports,
         )
-        # Collect finish lines from both host-linked issues and matching local tickets.
+        # Collect finish lines from host-linked issues and matching local tickets
+        # (including tickets already marked done/closed when their PR merged).
         nums = {int(n) for n in (pulls or []) if isinstance(n, int) and not isinstance(n, bool)}
+        watch_tickets = (watch.status() if watch else {}).get("tickets") or []
+        watch_ticket_ids = {
+            str(item.get("id") or "")
+            for item in watch_tickets
+            if isinstance(item, Mapping)
+            and item.get("project") == project_id
+            and item.get("pr") in nums
+            and isinstance(item.get("id"), str)
+        }
         linked = list(read.get("linked") or [])
         seen_links = {str(x.get("id") or "").lower() for x in linked}
-        for t in open_tasks:
+        for t in all_tasks.values():
             if t.get("project") != project_id:
                 continue
-            if t.get("mergedPR") in nums or any(
-                isinstance(p, Mapping) and p.get("number") in nums
-                for p in (t.get("openPulls") or [])
+            tid = str(t.get("id") or "")
+            if (
+                tid in watch_ticket_ids
+                or t.get("mergedPR") in nums
+                or any(
+                    isinstance(p, Mapping) and p.get("number") in nums
+                    for p in (t.get("openPulls") or [])
+                )
             ):
-                if str(t["id"]).lower() not in seen_links:
+                if tid.lower() not in seen_links:
                     linked.append(
                         {
-                            "id": t["id"],
+                            "id": tid,
                             "ref": str(t.get("ref") or ""),
                             "title": _clip(t.get("title"), 200),
                             "checklist": t.get("checklist") or [],
                         }
                     )
-                    seen_links.add(str(t["id"]).lower())
+                    seen_links.add(tid.lower())
         # Pack top ranked files within MAX_DIFF_BUDGET characters.
         files_out: list[dict[str, Any]] = []
         budget = MAX_DIFF_BUDGET
@@ -714,7 +763,12 @@ def _build_payload(
             "activeProjects": active_projects,
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
             "tasks": [
-                _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+                _compact_task(
+                    t,
+                    allowed_projects=selected,
+                    task_projects=task_projects,
+                    done_ids=done_ids,
+                )
                 for t in candidates
             ],
         }
@@ -749,7 +803,12 @@ def _build_payload(
             "roadmapText": road_text,
             "recentBatches": [_compact_batch(b) for b in recent_batches],
             "openTasks": [
-                _compact_task(t, allowed_projects={project_id}, task_projects=task_projects)
+                _compact_task(
+                    t,
+                    allowed_projects={project_id},
+                    task_projects=task_projects,
+                    done_ids=done_ids,
+                )
                 for t in proj_tasks
             ],
         }
@@ -843,7 +902,12 @@ def _build_payload(
         "lens": "connect",
         "projects": proj_list,
         "tasks": [
-            _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+            _compact_task(
+                t,
+                allowed_projects=selected,
+                task_projects=task_projects,
+                done_ids=done_ids,
+            )
             for t in scoped_tasks
         ],
         "inquiries": inquiries,

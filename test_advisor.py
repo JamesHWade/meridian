@@ -511,6 +511,86 @@ def test_batch_lens_accepts_watchport_projects(
     assert res["result"]["watchOut"][0]["path"] == "src/relay.py"
 
 
+def test_completed_local_ticket_supplies_batch_criteria_and_resolved_blocker_clears(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    # Local ticket was completed by PR #41 (recorded as done + mergedPR in game.changes),
+    # and a closed ticket also lives in inventory.closed via a watch ticket receipt.
+    save["game"]["changes"]["gh:harbor/tidepool#10"] = {
+        "status": "done",
+        "mergedPR": 41,
+        "memo": "TOP_SECRET_PRIVATE_MEMO_NEVER_SEND",
+    }
+    inv["closed"] = [
+        {
+            "id": "ticket:tidepool:02-relay",
+            "project": "tidepool",
+            "ref": ".scratch/relay/issues/02-relay.md",
+            "title": "Close relay ticket",
+            "checklist": [{"text": "Relay handles reconnect", "done": True}],
+        }
+    ]
+    # Moth #20 depended on Tidepool #10 (now done locally) -> should no longer appear blocked!
+    inv["tasks"][2]["blockedBy"] = ["gh:harbor/tidepool#10"]
+
+    class WatchWithTicket:
+        def status(self) -> dict[str, Any]:
+            return {
+                **watch.status(),
+                "tickets": [{"id": "ticket:tidepool:02-relay", "project": "tidepool", "pr": 41}],
+            }
+
+    monkeypatch.setattr(
+        reviews,
+        "read_batch",
+        lambda body, projects, root, w, watchports=None: {
+            "source": "batch",
+            "pulls": [{"number": 41, "title": "Add streaming calibration reader", "added": 20, "deleted": 1}],
+            "checks": {"state": "passed", "failed": [], "running": [], "counts": {"passed": 2}},
+            "problems": {},
+            "notes": [],
+            "linked": [],
+            "files": [
+                {
+                    "path": "src/calibration.py",
+                    "group": "first",
+                    "kind": "changed",
+                    "added": 20,
+                    "deleted": 1,
+                    "reasons": ["Defines what other code can use"],
+                    "patch": "@@ -1 +1 @@\n+def calibrate_logs(): pass\n+def reconnect_relay(): pass",
+                }
+            ],
+        },
+    )
+
+    batch_res = advisor.handle(
+        {"action": "run", "lens": "batch", "backend": "practice", "project": "tidepool", "pulls": [41]},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=WatchWithTicket(),
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+    )
+    criteria_texts = [c["text"] for c in batch_res["result"]["criteria"]]
+    assert "Calibration logs pass 24h run" in criteria_texts
+    assert "Relay handles reconnect" in criteria_texts
+
+    # Verify resolved blocker #10 is removed from Moth #20 so it is eligible in next-step picks.
+    next_res = advisor.handle(
+        {"action": "run", "lens": "next", "backend": "practice", "projects": ["moth"]},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=WatchWithTicket(),
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+    )
+    assert any(p["kind"] == "task" and p["id"] == "gh:harbor/moth#20" for p in next_res["result"]["picks"])
+
+
 def test_cli_runner_enforces_read_only_flags_and_empty_temp_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
