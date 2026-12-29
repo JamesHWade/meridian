@@ -180,7 +180,6 @@ def read_batch(
     if (
         not isinstance(raw_pulls, list)
         or not raw_pulls
-        or len(raw_pulls) > 200
         or any(
             isinstance(n, bool) or not isinstance(n, int) or n < 1
             for n in raw_pulls
@@ -189,8 +188,10 @@ def read_batch(
         raise ValueError("pulls must be a non-empty array of pull request numbers")
 
     wanted: list[int] = []
+    wanted_set: set[int] = set()
     for number in raw_pulls:
-        if number not in wanted:
+        if number not in wanted_set:
+            wanted_set.add(number)
             wanted.append(number)
 
     all_projects = list(projects)
@@ -245,7 +246,7 @@ def read_batch(
         ):
             continue
         number = event.get("number")
-        if number in wanted and number not in matched:
+        if number in wanted_set and number not in matched:
             matched[number] = event
 
     found_events = sorted(

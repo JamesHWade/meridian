@@ -1249,3 +1249,51 @@ def test_api_review_routes_batch_requests_and_keeps_diffs_out_of_journal(
     finally:
         app.shutdown()
         app.server_close()
+
+
+def test_read_batch_accepts_more_than_200_prs_and_bounds_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = [
+        {
+            "kind": "pr",
+            "project": "alpha",
+            "repo": "team/port",
+            "number": n,
+            "title": f"Chain PR #{n}",
+            "url": f"https://github.com/team/port/pull/{n}",
+            "at": f"2026-03-09T10:{n // 60:02d}:{n % 60:02d}Z",
+            "personal": True,
+        }
+        for n in range(1, 251)
+    ]
+
+    class FakeWatch:
+        def status(self) -> dict[str, Any]:
+            return {"events": events}
+
+    fetched: list[int] = []
+
+    def fake_facts(repo: str, num: int):
+        fetched.append(num)
+        return (
+            {"title": f"Chain PR #{num}", "state": "merged", "added": 2, "deleted": 0, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 1, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        )
+
+    monkeypatch.setattr(github_pulls, "facts", fake_facts)
+    monkeypatch.setattr(
+        github_pulls,
+        "files_page",
+        lambda repo, num, page: [file(f"src/f{num}.py", "@@ -1 +1 @@\n+x")] if page == 1 else [],
+    )
+    res = reviews.read_batch(
+        {"kind": "batch", "project": "alpha", "pulls": list(range(1, 251))},
+        [{"id": "alpha", "name": "Alpha", "repo": "team/port"}],
+        tmp_path,
+        FakeWatch(),
+    )
+    assert len(fetched) == reviews.MAX_BATCH_PRS
+    assert len(res["pulls"]) == 250
+    assert sum(1 for p in res["pulls"] if p.get("omitted")) == 250 - reviews.MAX_BATCH_PRS
+    assert any("left out" in note for note in res["notes"])
