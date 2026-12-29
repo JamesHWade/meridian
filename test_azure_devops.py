@@ -6,6 +6,7 @@ script elsewhere, so these also check how each system starts it.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import shlex
@@ -16,7 +17,7 @@ import pytest
 
 import azure_cli
 import hosts
-from activity import Watch
+from activity import Watch, stamp
 from identity import HostError, identify
 from server import MeridianState
 
@@ -357,6 +358,108 @@ def test_losing_the_connection_midway_keeps_the_work_already_found(az: Az, tmp_p
     assert [e["number"] for e in status["events"]] == [1]
     assert status["errors"] == ["Azure DevOps can’t be reached. Check your connection."]
     assert not status["accounts"]["azure"]["inspected"]
+
+
+def also(az: Az, *names: str) -> list[dict]:
+    """More repositories beside the quay, each with nothing completed."""
+    projects = []
+    for name in names:
+        rows = az.replies["fjord/_apis/git/repositories"]["value"]
+        repo = f"{len(rows):08d}-2222-4222-8222-222222222222"
+        az.replies["fjord/_apis/git/repositories"] = {
+            "value": [*rows, {"id": repo, "name": name, "project": {"id": AREA, "name": "Tide Pool"}}]
+        }
+        az.replies[pulls_of(repo)] = {"value": []}
+        projects.append(place(name))
+    return projects
+
+
+def pulls_of(repo: str) -> str:
+    return f"fjord/{AREA}/_apis/git/repositories/{repo}/pullrequests"
+
+
+def place(name: str) -> dict:
+    return {"id": name, "repo": "", "host": {"kind": "azure", "key": f"{ORG}/tide%20pool/{name}"}}
+
+
+def ago(**span) -> str:
+    return stamp(dt.datetime.now(dt.UTC) - dt.timedelta(**span))
+
+
+def test_a_repository_that_cannot_be_read_keeps_its_own_place(az: Az, tmp_path: Path) -> None:
+    cove = place("cove")
+    state = MeridianState(data=tmp_path / "data", scanner=lambda _: {"projects": [QUAY, cove], "tasks": []})
+    az.write()
+    watch = Watch(state)
+    began = watch.fresh["since"]
+    watch.check()
+    account = watch.data["accounts"]["azure"]
+    # The rest move on. Only the one that's missing stays where it was.
+    assert account["since"] > began
+    assert account["held"] == {cove["host"]["key"]: began}
+    assert "cove isn’t among" in watch.status()["errors"][0]
+
+    # It stays there while the others keep moving, across a restart.
+    watch = Watch(state)
+    watch.check()
+    assert watch.data["accounts"]["azure"]["held"] == {cove["host"]["key"]: began}
+
+    # When access returns, what merged in the meantime is still found.
+    also(az, "cove")
+    missed = stamp(dt.datetime.fromisoformat(began) + dt.timedelta(hours=1))
+    az.says(**{pulls_of("00000001-2222-4222-8222-222222222222"): {"value": [pull(9, closedDate=missed)]}})
+    az.write()
+    watch.check()
+    assert not watch.status()["errors"]
+    assert [e["number"] for e in watch.status()["events"]] == [9]
+    assert watch.data["accounts"]["azure"]["held"] == {}
+
+
+def test_a_journal_from_before_places_were_kept_is_read_from_where_it_got_to(az: Az, tmp_path: Path) -> None:
+    az.says(**{PULLS: {"value": [pull(1, closedDate=ago(days=3))]}})
+    az.write()
+    old = {"viewer": "me@example.com", "checked": ago(days=4), "since": ago(days=4)}
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "activity.json").write_text(
+        json.dumps({"events": [], "tickets": [], "viewer": "", "checked": None, "since": ago(days=1),
+                    "paused": False, "accounts": {"azure": old}}),
+        encoding="utf-8",
+    )
+    watch = Watch(MeridianState(data=tmp_path / "data", scanner=lambda _: {"projects": [QUAY], "tasks": []}))
+    watch.check()
+    assert not watch.damaged and not watch.status()["errors"]
+    assert [e["number"] for e in watch.status()["events"]] == [1]
+
+
+def test_one_outage_is_said_once_and_keeps_what_was_found(az: Az) -> None:
+    az.says(**{PULLS: {"value": [pull(1)]}})
+    others = also(az, *(f"cove-{n}" for n in range(20)))
+    for reply in list(az.replies):
+        if reply.endswith("/pullrequests") and reply != PULLS:
+            az.replies[reply] = {"fail": "Max retries exceeded"}
+    result = az.merged([QUAY, *others])
+    assert result["errors"] == ["Azure DevOps can’t be reached. Check your connection."]
+    assert [e["number"] for e in result["events"]] == [1]
+    assert result["unread"] == sorted(p["host"]["key"] for p in others)
+    # Once one finds the way shut, the rest don't try.
+    lists = [a for a in az.asked() if a[4:5] and a[4].endswith("/pullrequests")]
+    assert len(lists) < 10
+
+
+def test_the_same_trouble_in_many_places_is_one_line(az: Az) -> None:
+    others = also(az, "cove", "reef", "sound", "shoal")
+    for reply in list(az.replies):
+        if reply.endswith("/pullrequests"):
+            az.replies[reply] = {"fail": "ERROR: Internal Server Error"}
+    result = az.merged([QUAY, *others])
+    assert result["errors"] == ["quay, cove and 3 more: Azure DevOps did not answer. Meridian will try again."]
+    assert len(result["unread"]) == 5
+
+    gone = [place("atoll"), place("bight")]
+    assert az.merged(gone)["errors"] == [
+        "atoll and bight aren’t among the repositories me@example.com can open on Azure DevOps. "
+        "Check their addresses and your access."
+    ]
 
 
 @pytest.mark.parametrize(

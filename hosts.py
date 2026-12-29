@@ -51,6 +51,11 @@ class MergeHost(Protocol):
     def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
         """Work that merged or closed since a time, and who is signed in.
 
+        A host that can say which repositories it couldn't read in full names
+        their keys in ``unread``. Each keeps its own place, and its project
+        carries it as ``since`` next time. Without that list, any error holds
+        the whole host's place.
+
         Raise ``HostError`` when nothing could be read, in words for the player.
         """
 

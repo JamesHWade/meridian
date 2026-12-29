@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import threading
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -33,15 +34,37 @@ class Repository:
 
 
 def fetch(projects: list[dict], since: str) -> dict[str, Any]:
-    """Completed pull requests the player wrote or completed since a time."""
+    """Completed pull requests the player wrote or completed since a time.
 
-    start = dt.datetime.fromisoformat(since)
+    A project may carry its own ``since``. Repositories that couldn't be read in
+    full come back in ``unread``.
+    """
+
     viewer = azure_cli.account()
     events: dict[tuple[str, int], dict] = {}
     errors: list[str] = []
+    missing: list[str] = []
+    troubles: dict[str, list[str]] = {}  # What went wrong, and where.
+    unread: set[str] = set()
+    outage = ""
+    down = threading.Event()  # Nothing else will be answered this time.
+
+    def read(repository: Repository, start: dt.datetime, me: str):
+        if down.is_set():
+            return None
+        try:
+            return _completed(repository, start, me)
+        except Unavailable:
+            down.set()
+            raise
+
     wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
         for org, mine in wanted.items():
+            keys = [p["host"]["key"] for p in mine]
+            if outage:
+                unread.update(keys)
+                continue
             try:
                 me = _me(org)
                 found = _repositories(org)
@@ -49,27 +72,41 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                 raise
             except HostError as exc:
                 errors.append(_about(org, exc))
+                unread.update(keys)
                 continue
             jobs = {}
             for project in mine:
                 key = project["host"]["key"]
                 if repository := found.get(key):
-                    jobs[key] = pool.submit(_completed, repository, start, me)
+                    start = dt.datetime.fromisoformat(project.get("since", since))
+                    jobs[key] = pool.submit(read, repository, start, me)
                 else:
-                    errors.append(
-                        f"{_name(key)} isn’t among the repositories {viewer} can open on Azure DevOps. Check its address and your access."
-                    )
+                    unread.add(key)
+                    missing.append(_name(key))
             by_key = {p["host"]["key"]: p["id"] for p in mine}
             for key, job in jobs.items():
-                pulls, problem = job.result()
+                try:
+                    answer = job.result()
+                except Unavailable as exc:
+                    outage, answer = str(exc), None
+                if answer is None:
+                    unread.add(key)
+                    continue
+                pulls, problem = answer
                 if problem:
-                    errors.append(f"{_name(key)}: {problem}")
+                    unread.add(key)
+                    troubles.setdefault(problem, []).append(_name(key))
                 for number, pull in pulls.items():
                     events[key, number] = _event(pull, number, key, by_key[key])
+    # Each thing that went wrong is said once, however many places it touched.
+    if missing:
+        errors.append(_missing(missing, viewer))
+    errors.extend(f"{_listed(names)}: {problem}" for problem, names in troubles.items())
     return {
         "viewer": viewer,
         "events": sorted(events.values(), key=lambda e: e["at"], reverse=True),
-        "errors": errors,
+        "errors": [outage, *errors] if outage else errors,
+        "unread": sorted(unread),
     }
 
 
@@ -199,6 +236,8 @@ def _completed(
             if len(pulls) < PAGE:
                 return mine, problem
         return mine, "too many completed pull requests to read at once. Some may be missing."
+    except Unavailable:
+        raise  # It would be the same for every repository.
     except HostError as exc:
         return mine, str(exc)
 
@@ -268,6 +307,22 @@ def _about(org: str, problem: HostError) -> str:
     if isinstance(problem, (Denied, Missing)):
         return f"Your Azure sign-in can’t open the {org} organization. Check your access there, or sign in with the account that has it."
     return f"{org}: {problem}"
+
+
+def _listed(names: list[str]) -> str:
+    """A few names, and how many more."""
+
+    if len(names) > 3:
+        names = [*names[:2], f"{len(names) - 2} more"]
+    return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else names[0]
+
+
+def _missing(names: list[str], viewer: str) -> str:
+    one = len(names) == 1
+    return (
+        f"{_listed(names)} {'isn’t' if one else 'aren’t'} among the repositories {viewer} can open on Azure DevOps. "
+        f"Check {'its address' if one else 'their addresses'} and your access."
+    )
 
 
 def _who(pull: Mapping[str, Any], role: str) -> str:

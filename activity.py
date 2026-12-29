@@ -30,7 +30,15 @@ def _is_account(value) -> bool:
         isinstance(value, dict)
         and isinstance(value.get("since"), str)
         and isinstance(value.get("viewer"), str)
+        and isinstance(value.get("held", {}), dict)
+        and all(isinstance(v, str) for v in value.get("held", {}).values())
     )
+
+
+def _from(project: dict, held: dict) -> dict:
+    """A project whose place was held back is read from there."""
+    place = held.get(hosts.key_of(project))
+    return {**project, "since": place} if place else project
 
 
 class Watch:
@@ -219,8 +227,9 @@ class Watch:
             account = dict(self._account(host))
             known = [e for e in self.data["events"] if _host_of(e) == host.kind]
         since, viewer = account["since"], account["viewer"]
+        held = account.get("held", {})
         began = dt.datetime.now(dt.UTC)
-        result = host.merged(projects, since)
+        result = host.merged([_from(p, held) for p in projects], since)
         who = result.get("viewer")
         found = result["events"]
         if host.kind != GITHUB:
@@ -270,10 +279,24 @@ class Watch:
                     tickets[t["id"]] = t
             if not issues:
                 inspected.update(key(e) for e in pending)
-            errors = result["errors"] + issues
-            # Retry partial windows whole. Successful polls overlap to
-            # tolerate a search index's delay and clock skew.
+            errors = list(dict.fromkeys(result["errors"] + issues))
+            # Successful polls overlap to tolerate a search index's delay and
+            # clock skew.
             cursor = max(since, stamp(began - dt.timedelta(minutes=30)))
+            places = {}
+            unread = result.get("unread")
+            if unread is None:
+                # Retry partial windows whole.
+                if result["errors"]:
+                    cursor = since
+            else:
+                # A host that names what it couldn't read holds only those
+                # places, and the rest move on.
+                asked = {hosts.key_of(p) for p in projects}
+                places["held"] = {
+                    **{k: v for k, v in held.items() if k not in asked},
+                    **{k: held.get(k, since) for k in unread},
+                }
             self._keep(
                 host,
                 sorted(log.values(), key=lambda e: e["at"]),
@@ -282,7 +305,8 @@ class Watch:
                 viewer=who,
                 checked=stamp(began),
                 lastSuccess=account.get("lastSuccess") if errors else stamp(began),
-                since=since if result["errors"] else cursor,
+                since=cursor,
+                **places,
             )
             return errors
 
