@@ -31,6 +31,7 @@ else:
 TIMEOUT = 60
 MAX_STDOUT = 256 * 1024
 MAX_PROMPT_CHARS = 36_000
+MAX_DATA_CHARS = MAX_PROMPT_CHARS - 1200
 MAX_TASKS_SENT = 45
 MAX_BATCHES_SENT = 20
 MAX_DIFF_BUDGET = 16_000
@@ -212,6 +213,7 @@ def handle(
         "fields": list(LENSES[lens]["fields"]),
         "excluded": list(LENSES[lens]["excluded"]),
         "counts": meta["counts"],
+        **({"omitted": meta["omitted"]} if meta.get("omitted") else {}),
         "chars": len(prompt),
         "estimatedTokens": max(1, round(len(prompt) / 4)),
         "costNote": (
@@ -269,31 +271,64 @@ def _resolve_backend(
 
 def _game_tasks(
     inventory_data: Mapping[str, Any], game: Mapping[str, Any]
-) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    projects = {
-        str(p["id"]): p
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    projects: dict[str, dict[str, Any]] = {
+        str(p["id"]): dict(p)
         for p in [*(inventory_data.get("projects") or []), *(game.get("custom") or [])]
         if isinstance(p, Mapping) and isinstance(p.get("id"), str)
     }
+    cloned_repos = {
+        str(p.get("repo") or "").strip().lower()
+        for p in projects.values()
+        if p.get("repo")
+    }
+    portfolio = inventory_data.get("portfolio")
+    watchports = portfolio.get("watchports") if isinstance(portfolio, Mapping) else None
+    for wp in watchports or []:
+        if not isinstance(wp, Mapping):
+            continue
+        repo = str(wp.get("repo") or "").strip().lower()
+        if not repo or repo in cloned_repos:
+            continue
+        wp_id = f"watchport:{repo}"
+        if wp_id not in projects:
+            projects[wp_id] = {
+                "id": wp_id,
+                "name": str(wp.get("name") or repo.split("/")[-1]),
+                "repo": repo,
+                "watchport": True,
+            }
     changes = game.get("changes") if isinstance(game.get("changes"), Mapping) else {}
     copies = game.get("copies") if isinstance(game.get("copies"), Mapping) else {}
+    errands = game.get("errands") if isinstance(game.get("errands"), Mapping) else {}
     source: dict[str, dict[str, Any]] = {}
+    task_projects: dict[str, str] = {}
     for task in inventory_data.get("tasks") or []:
         if isinstance(task, Mapping) and isinstance(task.get("id"), str):
             source[task["id"]] = dict(task)
+            if isinstance(task.get("project"), str):
+                task_projects[task["id"]] = task["project"]
     for tid, copy in copies.items():
-        if tid not in source and isinstance(copy, Mapping) and copy.get("source") == "manual":
-            source[tid] = dict(copy)
+        if isinstance(copy, Mapping):
+            if isinstance(copy.get("project"), str):
+                task_projects.setdefault(tid, copy["project"])
+            if tid not in source and copy.get("source") == "manual":
+                source[tid] = dict(copy)
+    for eid, errand in errands.items():
+        if isinstance(errand, Mapping) and isinstance(errand.get("project"), str):
+            task_projects.setdefault(eid, errand["project"])
     tasks: list[dict[str, Any]] = []
     for tid, base in source.items():
         delta = changes.get(tid) if isinstance(changes.get(tid), Mapping) else {}
         merged = {**base, **delta}
+        if isinstance(merged.get("project"), str):
+            task_projects[tid] = merged["project"]
         # Never carry player's private memo or local disk paths into advisor payloads.
         merged.pop("memo", None)
         if merged.get("archived") or merged.get("status") == "done" or merged.get("missing"):
             continue
         tasks.append(merged)
-    return projects, tasks
+    return projects, tasks, task_projects
 
 
 def _compact_task(t: Mapping[str, Any]) -> dict[str, Any]:
@@ -344,7 +379,50 @@ def _selected_projects(
         chosen = {str(p) for p in raw if isinstance(p, str) and p in projects}
         if chosen:
             return chosen
-    return set(projects)
+    return {pid for pid, p in projects.items() if not p.get("watchport")}
+
+
+def _json_len(obj: Mapping[str, Any]) -> int:
+    return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+
+
+def _fit_payload(
+    payload: dict[str, Any],
+    trim_keys: tuple[str, ...],
+    budget: int = MAX_DATA_CHARS,
+) -> dict[str, int]:
+    """Trim structured list fields from the tail so DATA_JSON always fits as valid JSON."""
+
+    if _json_len(payload) <= budget:
+        return {}
+    omitted: dict[str, int] = {}
+    target = max(1000, budget - 120)
+    for key in reversed(trim_keys):
+        items = payload.get(key)
+        if not isinstance(items, list) or not items:
+            continue
+        if _json_len(payload) <= target:
+            break
+        original = len(items)
+        payload[key] = []
+        if _json_len(payload) > target:
+            omitted[key] = original
+            continue
+        lo, hi = 0, original
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            payload[key] = items[:mid]
+            if _json_len(payload) <= target:
+                lo = mid
+            else:
+                hi = mid - 1
+        payload[key] = items[:lo]
+        dropped = original - lo
+        if dropped:
+            omitted[key] = dropped
+    if omitted:
+        payload["omitted"] = omitted
+    return omitted
 
 
 def _live_batches(
@@ -432,7 +510,7 @@ def _build_payload(
     correspondents: Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     game = save_data.get("game") if isinstance(save_data.get("game"), Mapping) else {}
-    projects, open_tasks = _game_tasks(inventory_data, game)
+    projects, open_tasks, task_projects = _game_tasks(inventory_data, game)
     batches = _live_batches(game, watch, projects)
     envoys = game.get("envoys") if isinstance(game.get("envoys"), Mapping) else {}
     plan = [str(x) for x in (game.get("plan") or []) if isinstance(x, str)]
@@ -450,27 +528,36 @@ def _build_payload(
         scoped_batches = [
             b for b in batches if b.get("project") in selected
         ][:MAX_BATCHES_SENT]
+        scoped_plan = [tid for tid in plan if task_projects.get(tid) in selected]
         proj_list = [
             {"id": pid, "name": _clip(projects[pid].get("name") or pid, 80)}
             for pid in sorted(selected)
         ]
-        payload = {
+        payload: dict[str, Any] = {
             "lens": "next",
             "today": str(game.get("day") or ""),
-            "plan": plan,
+            "plan": scoped_plan,
             "projects": proj_list,
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
             "batches": [_compact_batch(b) for b in scoped_batches],
             "tasks": [_compact_task(t) for t in scoped_tasks],
         }
+        omitted = _fit_payload(payload, ("batches", "tasks"))
+        kept_tasks = {t["id"] for t in payload["tasks"]}
+        kept_batches = {b["id"] for b in payload["batches"] if b.get("id")}
         allow = {
             "projects": selected,
-            "tasks": {t["id"]: t for t in scoped_tasks},
-            "batches": {str(b.get("id") or ""): b for b in scoped_batches if b.get("id")},
+            "tasks": {t["id"]: t for t in scoped_tasks if t["id"] in kept_tasks},
+            "batches": {str(b.get("id") or ""): b for b in scoped_batches if b.get("id") in kept_batches},
         }
-        meta = {
+        meta: dict[str, Any] = {
             "projects": proj_list,
-            "counts": {"projects": len(proj_list), "batches": len(scoped_batches), "tasks": len(scoped_tasks)},
+            "counts": {
+                "projects": len(proj_list),
+                "batches": len(payload["batches"]),
+                "tasks": len(payload["tasks"]),
+            },
+            **({"omitted": omitted} if omitted else {}),
         }
         return payload, meta, allow
 
@@ -558,9 +645,10 @@ def _build_payload(
             ],
             "files": files_out,
         }
+        omitted = _fit_payload(payload, ("pulls", "linked", "files"))
         allow = {
             "projects": {project_id},
-            "files": {f["path"] for f in files_out if f["path"]},
+            "files": {f["path"] for f in payload["files"] if f.get("path")},
             "criteria": [
                 c["text"]
                 for x in payload["linked"]
@@ -572,9 +660,10 @@ def _build_payload(
             "projects": [{"id": project_id, "name": proj_name}],
             "counts": {
                 "pulls": len(payload["pulls"]),
-                "files": len(files_out),
+                "files": len(payload["files"]),
                 "criteria": len(allow["criteria"]),
             },
+            **({"omitted": omitted} if omitted else {}),
         }
         return payload, meta, allow
 
@@ -589,21 +678,33 @@ def _build_payload(
             and not t.get("awaiting")
             and t.get("status") in ("todo", "doing")
         ][:MAX_TASKS_SENT]
-        proj_list = [
-            {"id": pid, "name": _clip(projects[pid].get("name") or pid, 80)}
-            for pid in sorted({t.get("project") for t in candidates if t.get("project") in projects})
-        ]
+        scoped_plan = [tid for tid in plan if task_projects.get(tid) in selected]
+        active_projects = sorted(
+            {
+                str(e.get("project") or "")
+                for e in envoys.values()
+                if isinstance(e, Mapping) and str(e.get("project") or "") in selected
+            }
+        )
         payload = {
             "lens": "dispatch",
-            "plan": plan,
-            "activeProjects": sorted({str(e.get("project") or "") for e in envoys.values() if isinstance(e, Mapping) and e.get("project")}),
+            "plan": scoped_plan,
+            "activeProjects": active_projects,
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
             "tasks": [_compact_task(t) for t in candidates],
         }
-        allow = {"projects": selected, "tasks": {t["id"]: t for t in candidates}}
+        omitted = _fit_payload(payload, ("tasks",))
+        kept_ids = {t["id"] for t in payload["tasks"]}
+        kept_candidates = [t for t in candidates if t["id"] in kept_ids]
+        proj_list = [
+            {"id": pid, "name": _clip(projects[pid].get("name") or pid, 80)}
+            for pid in sorted({t.get("project") for t in kept_candidates if t.get("project") in projects})
+        ]
+        allow = {"projects": selected, "tasks": {t["id"]: t for t in kept_candidates}}
         meta = {
             "projects": proj_list,
-            "counts": {"projects": len(proj_list), "tasks": len(candidates)},
+            "counts": {"projects": len(proj_list), "tasks": len(kept_candidates)},
+            **({"omitted": omitted} if omitted else {}),
         }
         return payload, meta, allow
 
@@ -624,14 +725,17 @@ def _build_payload(
             "recentBatches": [_compact_batch(b) for b in recent_batches],
             "openTasks": [_compact_task(t) for t in proj_tasks],
         }
-        allow = {"projects": {project_id}, "tasks": {t["id"]: t for t in proj_tasks}}
+        omitted = _fit_payload(payload, ("recentBatches", "openTasks"))
+        kept_task_ids = {t["id"] for t in payload["openTasks"]}
+        allow = {"projects": {project_id}, "tasks": {t["id"]: t for t in proj_tasks if t["id"] in kept_task_ids}}
         meta = {
             "projects": [{"id": project_id, "name": proj_name}],
             "counts": {
                 "roadmapChars": len(road_text),
-                "batches": len(recent_batches),
-                "tasks": len(proj_tasks),
+                "batches": len(payload["recentBatches"]),
+                "tasks": len(payload["openTasks"]),
             },
+            **({"omitted": omitted} if omitted else {}),
         }
         return payload, meta, allow
 
@@ -672,14 +776,16 @@ def _build_payload(
             "batches": [_compact_batch(b) for b in recent_batches],
             "completions": recent_history,
         }
+        omitted = _fit_payload(payload, ("batches", "completions"))
         allow = {"projects": set(projects)}
         meta = {
             "projects": proj_list,
             "counts": {
                 "projects": len(proj_list),
-                "batches": len(recent_batches),
-                "completions": len(recent_history),
+                "batches": len(payload["batches"]),
+                "completions": len(payload["completions"]),
             },
+            **({"omitted": omitted} if omitted else {}),
         }
         return payload, meta, allow
 
@@ -711,18 +817,22 @@ def _build_payload(
         "tasks": [_compact_task(t) for t in scoped_tasks],
         "inquiries": inquiries,
     }
+    omitted = _fit_payload(payload, ("tasks", "inquiries"))
+    kept_task_ids = {t["id"] for t in payload["tasks"]}
+    kept_inq_ids = {inq["id"] for inq in payload["inquiries"]}
     allow = {
         "projects": selected,
-        "tasks": {t["id"]: t for t in scoped_tasks},
-        "inquiries": {inq["id"]: inq for inq in inquiries},
+        "tasks": {t["id"]: t for t in scoped_tasks if t["id"] in kept_task_ids},
+        "inquiries": {inq["id"]: inq for inq in inquiries if inq["id"] in kept_inq_ids},
     }
     meta = {
         "projects": proj_list,
         "counts": {
             "projects": len(proj_list),
-            "tasks": len(scoped_tasks),
-            "inquiries": len(inquiries),
+            "tasks": len(payload["tasks"]),
+            "inquiries": len(payload["inquiries"]),
         },
+        **({"omitted": omitted} if omitted else {}),
     }
     return payload, meta, allow
 
@@ -797,8 +907,6 @@ _SCHEMAS = {
 
 def _prompt(lens: str, payload: Mapping[str, Any]) -> str:
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    if len(data) > MAX_PROMPT_CHARS - 1200:
-        data = data[: MAX_PROMPT_CHARS - 1200]
     return (
         "You are a read-only planning advisor for Meridian, a personal project strategy game.\n"
         f"Task: {LENSES[lens]['title']}. {LENSES[lens]['description']}\n"

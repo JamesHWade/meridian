@@ -340,14 +340,82 @@ def test_preview_and_run_all_six_lenses_with_practice_advisor(
 
 def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path: Path) -> None:
     inv, save, watch, corr = _sample_world(tmp_path)
-    captured_prompt: list[str] = []
+    save["game"]["plan"] = ["gh:harbor/tidepool#10", "gh:harbor/moth#20", "gh:private-org/secret#99"]
+    save["game"]["envoys"] = {
+        "gh:harbor/moth#21": {"project": "moth", "thread": "t-moth"},
+        "gh:private-org/secret#1": {"project": "secret-project", "thread": "t-secret"},
+    }
+    captured_prompts: dict[str, str] = {}
+
+    def fake_runner(lens: str):
+        def _run(cmd: agent_commands.Command, prompt: str, model: str) -> str:
+            captured_prompts[lens] = prompt
+            if lens == "dispatch":
+                return json.dumps({"summary": "Scoped.", "adjustments": []})
+            return json.dumps({"summary": "Scoped.", "picks": [], "themes": []})
+        return _run
+
+    for lens in ("next", "dispatch"):
+        advisor.handle(
+            {"action": "run", "lens": lens, "backend": "claude", "projects": ["tidepool"]},
+            inventory_data=inv,
+            save_data=save,
+            root=tmp_path,
+            watch=watch,
+            correspondents=corr,
+            commands=_fake_commands(tmp_path),
+            runner=fake_runner(lens),
+        )
+        sent = captured_prompts[lens]
+        assert "tidepool" in sent
+        assert "gh:harbor/tidepool#10" in sent
+        assert "gh:harbor/moth#20" not in sent
+        assert '"moth"' not in sent
+        assert "secret-project" not in sent
+        assert "private-org" not in sent
+        assert "Fresh unpersisted moth PR" not in sent
+        assert "TOP_SECRET_PRIVATE_MEMO_NEVER_SEND" not in sent
+        assert str(tmp_path) not in sent
+
+
+def test_large_payload_trims_structured_entries_before_serialization(tmp_path: Path) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    # Build 45 tasks each with 10 long checklist items (~110 KB serialized if untrimmed).
+    inv["tasks"] = [
+        {
+            "id": f"gh:harbor/tidepool#{i}",
+            "project": "tidepool",
+            "title": f"Task {i}: " + ("calibration " * 10),
+            "ref": f"#{i}",
+            "source": "github",
+            "status": "todo",
+            "priority": "normal",
+            "notes": "Detail " * 35,
+            "checklist": [
+                {"text": f"Check {i}-{j}: " + ("verify tide sensor frame " * 6), "done": False}
+                for j in range(10)
+            ],
+        }
+        for i in range(1, 46)
+    ]
+    captured: list[str] = []
 
     def fake_runner(cmd: agent_commands.Command, prompt: str, model: str) -> str:
-        captured_prompt.append(prompt)
-        return json.dumps({"summary": "Scoped.", "picks": [], "themes": []})
+        captured.append(prompt)
+        # Try citing both a retained task (#1) and an omitted tail task (#45).
+        return json.dumps(
+            {
+                "summary": "Trimmed check",
+                "picks": [
+                    {"kind": "task", "id": "gh:harbor/tidepool#1", "project": "tidepool", "reason": "kept"},
+                    {"kind": "task", "id": "gh:harbor/tidepool#45", "project": "tidepool", "reason": "omitted"},
+                ],
+                "themes": [],
+            }
+        )
 
-    advisor.handle(
-        {"action": "run", "lens": "next", "backend": "claude", "projects": ["tidepool"]},
+    res = advisor.handle(
+        {"action": "run", "lens": "next", "backend": "claude"},
         inventory_data=inv,
         save_data=save,
         root=tmp_path,
@@ -356,13 +424,69 @@ def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path
         commands=_fake_commands(tmp_path),
         runner=fake_runner,
     )
-    assert len(captured_prompt) == 1
-    sent = captured_prompt[0]
-    assert "tidepool" in sent
-    assert "gh:harbor/moth#20" not in sent
-    assert "Fresh unpersisted moth PR" not in sent
-    assert "TOP_SECRET_PRIVATE_MEMO_NEVER_SEND" not in sent
-    assert str(tmp_path) not in sent
+    assert len(captured) == 1
+    prompt = captured[0]
+    assert len(prompt) <= advisor.MAX_PROMPT_CHARS
+    data_str = prompt.split("DATA_JSON:\n", 1)[1].strip()
+    parsed = json.loads(data_str)  # Must be valid, uncorrupted JSON
+    kept_count = len(parsed["tasks"])
+    assert 0 < kept_count < 45
+    assert parsed["omitted"] == {"tasks": 45 - kept_count}
+    assert res["preview"]["counts"]["tasks"] == kept_count
+    assert res["preview"]["omitted"] == {"tasks": 45 - kept_count}
+    # Validation allowlist matches retained entries only, dropping omitted tail task #45.
+    assert [p["id"] for p in res["result"]["picks"]] == ["gh:harbor/tidepool#1"]
+
+
+def test_batch_lens_accepts_watchport_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    inv["portfolio"] = {"watchports": [{"repo": "upstream/beacon", "name": "Beacon"}]}
+    seen_projects: list[str] = []
+
+    def fake_read_batch(body, projects, root, w, watchports=None):
+        seen_projects.append(body["project"])
+        assert watchports == [{"repo": "upstream/beacon", "name": "Beacon"}]
+        return {
+            "source": "batch",
+            "pulls": [{"number": 7, "title": "Fix beacon relay", "added": 8, "deleted": 2}],
+            "checks": {"state": "passed", "failed": [], "running": [], "counts": {"passed": 2}},
+            "problems": {},
+            "notes": [],
+            "linked": [],
+            "files": [
+                {
+                    "path": "src/relay.py",
+                    "group": "first",
+                    "kind": "changed",
+                    "added": 8,
+                    "deleted": 2,
+                    "reasons": ["Defines what other code can use"],
+                    "patch": "@@ -1 +1 @@\n+def relay(): pass",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(reviews, "read_batch", fake_read_batch)
+    res = advisor.handle(
+        {
+            "action": "run",
+            "lens": "batch",
+            "backend": "practice",
+            "project": "watchport:upstream/beacon",
+            "pulls": [7],
+        },
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=watch,
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+    )
+    assert seen_projects == ["watchport:upstream/beacon"]
+    assert res["preview"]["projects"] == [{"id": "watchport:upstream/beacon", "name": "Beacon"}]
+    assert res["result"]["watchOut"][0]["path"] == "src/relay.py"
 
 
 def test_cli_runner_enforces_read_only_flags_and_empty_temp_cwd(

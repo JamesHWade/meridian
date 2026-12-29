@@ -183,6 +183,7 @@ test('hostile strings in settings, preview, and all six advisor lenses stay esca
           description: bad,
           backend: { id: 'claude', name: bad, model: bad, state: 'missing', offline: false },
           counts: { tasks: 2 },
+          omitted: { tasks: 3, [bad]: 1 },
           estimatedTokens: 120,
           costNote: bad,
           fields: [bad],

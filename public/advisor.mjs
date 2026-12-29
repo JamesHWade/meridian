@@ -121,6 +121,16 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
       return words ? count(n, words[0], words[1]) : `${n} ${k.replace(/([A-Z])/g, ' $1').toLowerCase()}`
     })
     .join(' · ')
+  const omitted = Object.entries(preview?.omitted || {})
+    .filter(([, n]) => typeof n === 'number' && n > 0)
+    .map(([k, n]) => {
+      const words = COUNT_WORDS[k]
+      return `${words ? count(n, words[0], words[1]) : `${n} ${k}`} omitted for size`
+    })
+    .join(' · ')
+  const scopeLine = [counts || 'Ready', omitted, preview?.estimatedTokens ? `~${preview.estimatedTokens.toLocaleString('en')} tokens` : '']
+    .filter(Boolean)
+    .join(' · ')
   const projPicker = selectableProjects.length > 1
     ? `<div class="advScope"><strong>Projects included</strong><div class="advChecks">${selectableProjects
         .map(
@@ -144,7 +154,7 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
     ${notesToggle}
     <div class="advMeta">
       <div><strong>Agent</strong><span>${esc(preview?.backend?.name || 'Practice advisor')}${preview?.backend?.model ? ` · <code>${esc(preview.backend.model)}</code>` : ''}</span></div>
-      <div><strong>Scope</strong><span>${esc(counts || 'Ready')}${preview?.estimatedTokens ? ` · ~${preview.estimatedTokens.toLocaleString('en')} tokens` : ''}</span></div>
+      <div><strong>Scope</strong><span>${esc(scopeLine)}</span></div>
     </div>
     <p class="advCost">${esc(preview?.costNote || '')}</p>
     <details class="extras"><summary>What is sent and what stays out</summary>
