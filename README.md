@@ -119,6 +119,7 @@ Every open task shows who should take it next, with the reason on its page. Use 
 - **Build** hands over the task, its acceptance checks and a pointer to the full issue or ticket. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a local branch and no PR.
 - **Scout** asks a session to size up the work without changing anything and to end with a finish line. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
 - **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
+- **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Detach session** first. **Build from this** takes over from its own scout.
 - **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session intact.
 - When three sessions are waiting for you, a new build reminds you to review one first. You can still send it.
 
@@ -164,7 +165,7 @@ With T3 selected, the following options apply.
 
 - **New session** uses the provider, model, effort and workspace shown. Meridian remembers the last successfully started agent for this checkout in the current tab. **Effort** lists the levels the chosen model supports. **Default** leaves the choice to T3. The workspace still defaults by task type.
 - **Existing session** uses that thread’s agent, context and workspace. Select it in the list to bring your edited task along. **Send task** queues work if the agent is busy. Meridian checks for pending questions before dispatch because T3 treats a message as an answer when waiting. Resolve those questions in T3 or pick another session.
-- Reopening a sent task shows a link to its last destination. A failed send keeps the draft open. If T3 never confirms a new session for a task, Meridian looks for it before it starts another. For a reply or a session without a task, check T3 before retrying.
+- Reopening a sent task opens its session. A failed send keeps the draft open, or tells you if you have closed it. If T3 never confirms a new session for a task, the task shows **Check session**, and Meridian looks for it before it starts another. For a reply or a session without a task, check T3 before retrying.
 
 ### Set up and review T3 sessions
 

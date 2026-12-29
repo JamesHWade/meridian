@@ -32,6 +32,26 @@ _ABSENT = "T3 shows no session for it yet."
 Find = Callable[[float], "str | None"]
 
 
+def refuse_second(body: dict, game: object) -> None:
+    """A task has one session at a time, whichever window asks.
+
+    A window left open since before the task went out still offers to send it,
+    so the save has the last word. A build may follow its own scout, and says so
+    by naming the scout's session in `replaces`.
+    """
+    if body.get("action") not in ("start", "dispatch"):
+        return
+    envoys = game.get("envoys") if isinstance(game, dict) else None
+    task = body.get("task")
+    envoy = (
+        envoys.get(task) if isinstance(envoys, dict) and isinstance(task, str) else None
+    )
+    if isinstance(envoy, dict) and envoy.get("thread") != body.get("replaces"):
+        raise ValueError(
+            "This task already has a session. Reload Meridian to open it."
+        )
+
+
 @dataclass
 class _Start:
     project: str

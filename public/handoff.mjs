@@ -61,6 +61,8 @@ export const phases = {
   sent: { name: 'Sent' },
 }
 const order = Object.keys(phases)
+// A start counts from the click, before any agent has confirmed it.
+export const flights = { starting: 'Sending…', unsure: 'May have started' }
 
 export function phase(report) {
   if (!report) return 'sent'
