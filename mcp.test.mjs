@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { linkedBrief } from './public/sessions.mjs'
 import { bridge, localApi } from './integrations/meridian-mcp.mjs'
@@ -93,6 +94,19 @@ test('claims and reports only use explicit inbox operations', async () => {
     { backend: 'desktop', action: 'claim', project: 'p', task: 'open', mode: 'scout', version: 4 },
     { backend: 'desktop', action: 'report', project: 'p', thread: claim, message: 'A result' },
   ])
+})
+
+test('the bridge advertises the compass to compatible clients and embeds it in the quest board', async () => {
+  const { handle } = fixture(false)
+  const initialize = async (protocolVersion) => (await handle(rpc('initialize', { protocolVersion }))).result.serverInfo
+  const png = (file) => 'data:image/png;base64,' + readFileSync(file, 'base64')
+  const { icons } = await initialize('2025-11-25')
+  assert.ok(icons)
+  assert.deepEqual(icons, [{ src: png('public/favicon-32.png'), mimeType: 'image/png', sizes: ['32x32'] }])
+  assert.equal((await initialize('2025-06-18')).icons, undefined)
+  const { resources: [board] } = (await handle(rpc('resources/list'))).result
+  const { contents } = (await handle(rpc('resources/read', { uri: board.uri }))).result
+  assert.ok(contents[0].text.includes(`src="${png('public/art/compass-192.png')}"`))
 })
 
 test('the board is the only resource and the bridge cannot change host', async () => {

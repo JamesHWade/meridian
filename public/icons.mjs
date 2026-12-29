@@ -84,6 +84,7 @@ export function icon(name, size = 20) {
     '"/></svg>'
   )
 }
+export const meridianIcon = '<img class="meridianIcon" src="art/compass-192.png" width="192" height="192" alt="">'
 export const coin = '<span class="coin" aria-hidden="true">✦</span>'
 export const gem = '<span class="gem" aria-hidden="true"></span>'
 export function sun() {

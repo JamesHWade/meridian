@@ -28,7 +28,7 @@ Meridian looks for checkouts in the **Projects** folder under your home director
 2. On macOS, open **Play Meridian.command**. On Windows or Linux, stop any existing game and use the commands below in two terminals from the Meridian folder. Start the game first. Make sure the `tailscale` command is on your PATH.
 3. The first time, Tailscale may show a link for turning on HTTPS. Approve it and wait for the address. Open that address on your phone and add it to your Home Screen.
 
-If your Home Screen still shows an **M**, reopen the game in your phone’s browser and add it again. Look for the gold compass before removing the old shortcut. Both open the same game.
+If your Home Screen still shows an **M** or the old compass on navy, reopen the game in your phone’s browser and add it again. Look for the gold compass on ivory before removing the old shortcut. Both open the same game.
 
 | System | Start the game | Share it from the second terminal |
 | --- | --- | --- |
