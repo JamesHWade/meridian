@@ -487,15 +487,13 @@ A radiant golden-hour solar engineering terrace overlooking rolling emerald hill
 
 ## Home Screen compass
 
-The phone icons use the same [gold compass](public/art/compass.svg) as the top bar. A navy border leaves room for round icons. To export the three PNGs again with librsvg, run this from the project root.
+Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Keep the supplied square PNGs intact. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
 
-```sh
-for size in 180 192 512; do
-  inset=$(( (size + 9) / 10 ))
-  out="public/art/compass-$size.png"
-  if [ "$size" = 180 ]; then out="public/apple-touch-icon.png"; fi
-  rsvg-convert -b '#102232' --page-width "$size" --page-height "$size" \
-    --left "$inset" --top "$inset" --width "$((size - 2 * inset))" \
-    public/art/compass.svg -o "$out"
-done
-```
+| Export | Where it appears |
+| --- | --- |
+| [32 px](public/favicon-32.png) | Browser tabs and desktop clients that show the server icon |
+| [180 px](public/apple-touch-icon.png) | Apple Home Screen |
+| [192 px](public/art/compass-192.png) and [512 px](public/art/compass-512.png) | Launcher icons with room for a circular mask. The game and quest board also use the 192 px copy. |
+| [1024 px](public/art/compass-1024.png) | Large previews and launchers that use the full square |
+
+The trailer still uses the [earlier compass](public/art/compass.svg). The opening has its own needle that follows the pointer.

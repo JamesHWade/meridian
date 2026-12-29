@@ -3,7 +3,7 @@ import { startComparison, themePanel, choose, askOnce, addFromTheme } from './th
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
 import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
-import { icon as i, coin, gem, sun } from './icons.mjs'
+import { icon as i, coin, gem, meridianIcon, sun } from './icons.mjs'
 import { esc, button, ib, option, morphChildren } from './dom.mjs'
 import { createAudio } from './audio.mjs'
 import { createMoments, milestones } from './moments.mjs'
@@ -1378,7 +1378,7 @@ function renderTop() {
   morphChildren(
     $('#top'),
     `
-   ${button('world', '<img width="49" height="49" src="art/compass.svg" alt=""><span>Meridian</span>', 'brand', '', 'Meridian home', 'data-key="brand"')}
+   ${button('world', meridianIcon + '<span>Meridian</span>', 'brand', '', 'Meridian home', 'data-key="brand"')}
    ${nav.html}
    <div data-key="tools" class="tools">${button('new', i('plus', 17) + '<span>New task</span>', 'new', '', 'New task', 'data-key="tool-new"')}
    ${button('sound', i(game.sound ? 'sound' : 'mute', 19), 'bare', '', game.sound ? 'Mute sound' : 'Enable sound', 'data-key="tool-sound"')}

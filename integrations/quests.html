@@ -9,6 +9,7 @@
   main { border:1px solid #bca06b; border-radius:12px; overflow:hidden; background:radial-gradient(ellipse at 90% 0%,#204657,transparent 65%) }
   header, nav, button.quest { display:flex; gap:12px; align-items:center; padding:14px 18px }
   header { border-bottom:1px solid #f4d99442 }
+  header img { border-radius:22% }
   h1 { font:600 24px/1.2 Georgia,serif; margin:2px 0 }
   small, #count { font-size:12px; color:#c1d6dd }
   header small { font-weight:700; color:#ffda90; letter-spacing:2.4px }
@@ -40,11 +41,7 @@
 </style>
 <main>
   <header>
-    <svg width="44" height="50" viewBox="0 0 44 50" fill="none" aria-hidden="true">
-      <path d="M2 8 22 2 42 8 39 32 22 48 5 32Z" fill="#204963" stroke="#f0c878" stroke-width="2"/>
-      <path d="m22 7 3 12 10 4-10 3-3 14-3-14-10-3 10-4Z" fill="#ffda90"/>
-      <path d="m22 7 3 12-3 4-3 3 3 14Z" fill="#fff7db"/>
-    </svg>
+    <img src="../public/art/compass-192.png" width="44" height="44" alt="">
     <div><small>MERIDIAN</small><h1>Quest board</h1></div><span id="count"></span>
   </header>
   <nav aria-label="Filter quests"></nav>

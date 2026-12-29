@@ -148,9 +148,12 @@ a {
   margin-right: 10px;
   text-shadow: 0 2px 2px #03121e;
 }
+.meridianIcon {
+  border-radius: 22%;
+  height: auto;
+}
 .brand img {
   width: clamp(38px, 3.4vw, 49px);
-  height: auto;
   transition: 0.8s transform;
 }
 .brand:hover img {

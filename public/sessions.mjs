@@ -1,5 +1,5 @@
 import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
-import { icon } from './icons.mjs'
+import { icon, meridianIcon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
 import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
@@ -535,7 +535,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     $('.threadList').replaceChildren()
     const box = $('.conversation')
     const intro = (title, text, actions = '') => {
-      box.innerHTML = `<div class="sessionIntro"><img src="art/compass.svg" alt=""><h2>${title}</h2><p>${text}</p>${actions}</div>`
+      box.innerHTML = `<div class="sessionIntro">${meridianIcon}<h2>${title}</h2><p>${text}</p>${actions}</div>`
     }
     if (!host) return intro('Connecting', 'Looking for agents on this computer…')
     if (!connected()) {

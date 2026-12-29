@@ -1,7 +1,8 @@
 {
   "name": "Meridian",
   "icons": [
-    { "src": "art/compass-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "art/compass-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "art/compass-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "art/compass-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "art/compass-1024.png", "sizes": "1024x1024", "type": "image/png", "purpose": "any" }
   ]
 }
