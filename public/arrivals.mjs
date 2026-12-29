@@ -1,3 +1,4 @@
+import { syncBatches } from './batches.mjs'
 import * as G from './game.mjs'
 import { rules } from './rules.mjs'
 
@@ -107,5 +108,6 @@ export function applyActivity(game, inventory, events, tickets = []) {
     }
     G.change(game, t, change)
   }
+  syncBatches(game, inventory, events, { dayOn: (time) => G.dayOn(game, time) })
   return awarded
 }

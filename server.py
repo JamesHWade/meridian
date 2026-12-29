@@ -746,22 +746,34 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, result)
             elif path == "/api/review":
                 inventory_data = self.app.state.inventory_response()
-                targets, vaults = self._session_targets(inventory_data)
-                if vaults:
-                    result = reviews.read(
+                if body.get("kind") == "batch":
+                    watchports = (inventory_data.get("portfolio") or {}).get(
+                        "watchports"
+                    ) or []
+                    result = reviews.read_batch(
                         body,
-                        targets,
+                        inventory_data["projects"],
                         self.app.state.root,
-                        self.app.sessions,
-                        vault_roots=vaults,
+                        self.app.watch,
+                        watchports=watchports,
                     )
                 else:
-                    result = reviews.read(
-                        body,
-                        targets,
-                        self.app.state.root,
-                        self.app.sessions,
-                    )
+                    targets, vaults = self._session_targets(inventory_data)
+                    if vaults:
+                        result = reviews.read(
+                            body,
+                            targets,
+                            self.app.state.root,
+                            self.app.sessions,
+                            vault_roots=vaults,
+                        )
+                    else:
+                        result = reviews.read(
+                            body,
+                            targets,
+                            self.app.state.root,
+                            self.app.sessions,
+                        )
                 self._json(HTTPStatus.OK, result)
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))

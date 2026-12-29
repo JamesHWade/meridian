@@ -35,6 +35,8 @@ else:
 TIMEOUT = 20
 PAGE = 100
 MAX_FILES = 300
+MAX_BATCH_PRS = 15
+MAX_BATCH_RAW_FILES = 600
 MAX_LINES = 400
 MAX_WIDTH = 400
 MAX_PATCH = 64 * 1024
@@ -121,6 +123,8 @@ def pull_request(pull: Mapping[str, Any], repos: set[str]) -> dict[str, Any]:
         "notes": [],
         "problems": {},
     }
+    if host:
+        result["host"] = {"kind": host.kind, "name": host.name}
     if not host or not found or found.key not in repos or found.number != number:
         problem = "This pull request is in a repository this checkout doesn’t use, so Meridian did not read it."
         return {**result, "problems": {"checks": problem, "files": problem}}
@@ -149,6 +153,656 @@ def pull_request(pull: Mapping[str, Any], repos: set[str]) -> dict[str, Any]:
     except HostError as exc:
         result["problems"]["files"] = str(exc)
     return result
+
+
+# ------------------------------------------------------------ merged batches
+
+
+def read_batch(
+    body: Mapping[str, Any],
+    projects: list[dict],
+    root: Path,
+    watch: Any,
+    *,
+    watchports: list[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Read one merged batch verified against the server's activity journal.
+
+    The browser names a project and pull request numbers. The server checks its
+    own activity journal and project identity so a page can never read outside
+    the player's portfolio.
+    """
+
+    project_id = body.get("project")
+    raw_pulls = body.get("pulls")
+    if not isinstance(project_id, str) or not project_id:
+        raise ValueError("project must be a non-empty string")
+    if (
+        not isinstance(raw_pulls, list)
+        or not raw_pulls
+        or len(raw_pulls) > 200
+        or any(
+            isinstance(n, bool) or not isinstance(n, int) or n < 1
+            for n in raw_pulls
+        )
+    ):
+        raise ValueError("pulls must be a non-empty array of pull request numbers")
+
+    wanted: list[int] = []
+    for number in raw_pulls:
+        if number not in wanted:
+            wanted.append(number)
+
+    all_projects = list(projects)
+    seen_ids = {p.get("id") for p in all_projects}
+    for wp in watchports or []:
+        repo = str(wp.get("repo") or "").strip().lower()
+        wp_id = f"watchport:{repo}"
+        if repo and wp_id not in seen_ids:
+            all_projects.append(
+                {
+                    "id": wp_id,
+                    "name": str(wp.get("name") or repo.split("/")[-1]),
+                    "repo": repo,
+                    "watchport": True,
+                }
+            )
+            seen_ids.add(wp_id)
+
+    project = next((p for p in all_projects if p.get("id") == project_id), None)
+    if project is None:
+        raise ValueError("This project is not in your portfolio.")
+
+    host = hosts.reader(project)
+    if host is None:
+        host_info = project.get("host") if isinstance(project.get("host"), Mapping) else None
+        host_name = str(host_info.get("name") or "This host") if host_info else "This project"
+        problem = f"{host_name} pull requests can’t be read yet."
+        return {
+            "source": "batch",
+            "host": dict(host_info) if host_info else None,
+            "pulls": [{"number": n, "url": "", "title": "", "read": False} for n in wanted],
+            "linked": [],
+            "files": [],
+            "notes": [],
+            "checks": {"state": "unknown", "failed": [], "running": [], "counts": {"failed": 0, "running": 0, "passed": 0, "skipped": 0}, "unreadPrs": wanted},
+            "problems": {"checks": problem, "files": problem},
+        }
+
+    if project.get("path"):
+        repos = own_repos(checkout(root, all_projects, project_id), project)
+    else:
+        repos = {hosts.key_of(project)} - {""}
+
+    events = (watch.status() if watch else {}).get("events") or []
+    matched: dict[int, Mapping[str, Any]] = {}
+    for event in events:
+        if (
+            not isinstance(event, Mapping)
+            or event.get("kind") != "pr"
+            or event.get("project") != project_id
+            or (event.get("host") or "github") != host.kind
+        ):
+            continue
+        number = event.get("number")
+        if number in wanted and number not in matched:
+            matched[number] = event
+
+    found_events = sorted(
+        matched.values(),
+        key=lambda e: (str(e.get("at") or ""), int(e["number"])),
+    )
+    missing = [n for n in wanted if n not in matched]
+    return batch(found_events, repos, missing=missing, host_fallback=host)
+
+
+def batch(
+    pulls: list[Mapping[str, Any]],
+    repos: set[str],
+    *,
+    missing: list[int] | None = None,
+    host_fallback: hosts.CodeHost | None = None,
+) -> dict[str, Any]:
+    """Read a batch of merged pull requests through their code host.
+
+    Very large batches fetch page 1 of each read pull request before deeper
+    pages, rank all fetched files so the riskiest come first, trim diffs in
+    reading order, and say what was left out. Unread or missing pull requests
+    never count as good news.
+    """
+
+    missing_nums = list(missing or [])
+    verified: list[tuple[Mapping[str, Any], hosts.CodeHost, hosts.Pull]] = []
+    rejected: list[tuple[Mapping[str, Any], str]] = []
+    host_used: hosts.CodeHost | None = host_fallback
+
+    for item in pulls:
+        number = item.get("number")
+        url = str(item.get("url") or "")
+        host, found = hosts.find_pull(url)
+        if not host or not found or found.key not in repos or found.number != number:
+            rejected.append(
+                (
+                    item,
+                    "This pull request is in a repository this checkout doesn’t use, so Meridian did not read it.",
+                )
+            )
+            continue
+        if host_used is None:
+            host_used = host
+        elif host.kind != host_used.kind:
+            rejected.append(
+                (item, "This pull request is on a different host from the rest of the batch.")
+            )
+            continue
+        verified.append((item, host, found))
+
+    host_name = host_used.name if host_used else "the host"
+    host_meta = {"kind": host_used.kind, "name": host_used.name} if host_used else None
+
+    if not verified:
+        pr_rows = [
+            {
+                "number": item.get("number"),
+                "url": "",
+                "title": str(item.get("title") or "")[:400],
+                "at": str(item.get("at") or ""),
+                "read": False,
+            }
+            for item, _ in rejected
+        ] + [
+            {"number": n, "url": "", "title": "", "at": "", "read": False, "missing": True}
+            for n in missing_nums
+        ]
+        problem = (
+            rejected[0][1]
+            if rejected
+            else "Meridian could not find these pull requests in the activity journal."
+        )
+        return {
+            "source": "batch",
+            **({"host": host_meta} if host_meta else {}),
+            "pulls": pr_rows,
+            "linked": [],
+            "files": [],
+            "notes": [],
+            "checks": {
+                "state": "unknown",
+                "failed": [],
+                "running": [],
+                "counts": {"failed": 0, "running": 0, "passed": 0, "skipped": 0},
+                "unreadPrs": [r["number"] for r in pr_rows if isinstance(r.get("number"), int)],
+            },
+            "problems": {"checks": problem, "files": problem},
+        }
+
+    # For a very large batch, read the newest MAX_BATCH_PRS pull requests and
+    # leave older ones listed with links so nothing silently disappears.
+    omitted_verified = verified[:-MAX_BATCH_PRS] if len(verified) > MAX_BATCH_PRS else []
+    to_read = verified[-MAX_BATCH_PRS:] if len(verified) > MAX_BATCH_PRS else verified
+
+    facts_results: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    facts_errors: dict[int, str] = {}
+    files_by_pr: dict[int, list[dict[str, Any]]] = {}
+    files_errors: dict[int, str] = {}
+
+    workers = min(6, max(2, len(to_read) * 2))
+    with ThreadPoolExecutor(workers) as pool:
+        facts_futs = {
+            found.number: pool.submit(host.checks, found)
+            for _, host, found in to_read
+        }
+        files_futs = {
+            found.number: pool.submit(host.changes, found, 1)
+            for _, host, found in to_read
+        }
+        for _, _, found in to_read:
+            try:
+                facts_results[found.number] = facts_futs[found.number].result()
+            except HostError as exc:
+                facts_errors[found.number] = str(exc)
+            try:
+                files_by_pr[found.number] = list(files_futs[found.number].result())
+            except HostError as exc:
+                files_errors[found.number] = str(exc)
+
+    # Round-robin deeper file pages across PRs so one giant PR can't starve others.
+    raw_total = sum(len(rows) for rows in files_by_pr.values())
+    more_pages = [
+        (host, found, 2)
+        for _, host, found in to_read
+        if found.number in files_by_pr and len(files_by_pr[found.number]) >= host.page
+    ]
+    while more_pages and raw_total < MAX_BATCH_RAW_FILES:
+        next_round: list[tuple[hosts.CodeHost, hosts.Pull, int]] = []
+        for host, found, page in more_pages:
+            if raw_total >= MAX_BATCH_RAW_FILES or page > MAX_FILES // max(1, host.page):
+                break
+            try:
+                rows = host.changes(found, page)
+            except HostError as exc:
+                files_errors[found.number] = str(exc)
+                continue
+            files_by_pr[found.number].extend(rows)
+            raw_total += len(rows)
+            if len(rows) >= host.page:
+                next_round.append((host, found, page + 1))
+        more_pages = next_round
+
+    multi = len(verified) + len(rejected) + len(missing_nums) > 1
+    pull_rows: list[dict[str, Any]] = []
+    check_entries: list[dict[str, Any]] = []
+    per_pr_files: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    linked_map: dict[str, dict[str, Any]] = {}
+    linked_unread = False
+    unfetched_files = 0
+    total_added = 0
+    total_deleted = 0
+
+    for item, _, found in omitted_verified:
+        number = found.number
+        url = str(item.get("url") or "")
+        pull_rows.append(
+            {
+                "number": number,
+                "url": url,
+                "title": str(item.get("title") or "")[:400],
+                "at": str(item.get("at") or ""),
+                "read": False,
+                "omitted": True,
+            }
+        )
+        check_entries.append({"number": number, "url": url, "omitted": True})
+
+    for item, _, found in to_read:
+        number = found.number
+        url = str(item.get("url") or "")
+        about, pr_checks = facts_results.get(number, ({}, None))
+        check_err = facts_errors.get(number, "")
+        file_err = files_errors.get(number, "")
+        pr_files = files_by_pr.get(number)
+
+        added = (
+            about["added"]
+            if type(about.get("added")) is int and about["added"] >= 0
+            else (sum(_int(f.get("added")) for f in pr_files if isinstance(f, Mapping)) if pr_files else 0)
+        )
+        deleted = (
+            about["deleted"]
+            if type(about.get("deleted")) is int and about["deleted"] >= 0
+            else (sum(_int(f.get("deleted")) for f in pr_files if isinstance(f, Mapping)) if pr_files else 0)
+        )
+        changed = (
+            about["changed"]
+            if type(about.get("changed")) is int and about["changed"] >= 0
+            else (len(pr_files) if pr_files is not None else 0)
+        )
+        total_added += added
+        total_deleted += deleted
+        if pr_files is not None and changed > len(pr_files):
+            unfetched_files += changed - len(pr_files)
+
+        pr_problems = {}
+        if check_err:
+            pr_problems["checks"] = check_err
+        if file_err:
+            pr_problems["files"] = file_err
+
+        row: dict[str, Any] = {
+            "number": number,
+            "url": url,
+            "title": str(about.get("title") or item.get("title") or "")[:400],
+            "body": str(about.get("body") or ""),
+            "state": str(about.get("state") or "merged"),
+            "base": str(about.get("base") or ""),
+            "branch": str(about.get("branch") or ""),
+            "added": added,
+            "deleted": deleted,
+            "changed": changed,
+            "at": str(item.get("at") or ""),
+            "read": not (check_err and file_err),
+            **({"problems": pr_problems} if pr_problems else {}),
+        }
+        pull_rows.append(row)
+        check_entries.append(
+            {
+                "number": number,
+                "url": url,
+                "checks": pr_checks,
+                "checks_error": check_err,
+                "omitted": False,
+            }
+        )
+        if pr_files is not None:
+            per_pr_files.append((row, pr_files))
+        if about.get("linkedUnread"):
+            linked_unread = True
+        for link in about.get("linked") or []:
+            if not isinstance(link, Mapping):
+                continue
+            key = str(link.get("id") or link.get("url") or link.get("ref") or "").lower()
+            if not key:
+                continue
+            if key not in linked_map:
+                linked_map[key] = {
+                    "id": str(link.get("id") or ""),
+                    "ref": str(link.get("ref") or ""),
+                    "title": str(link.get("title") or "")[:400],
+                    "url": str(link.get("url") or ""),
+                    "state": str(link.get("state") or ""),
+                    "checklist": list(link.get("checklist") or []),
+                    "notes": str(link.get("notes") or ""),
+                    "prs": [number],
+                }
+            elif number not in linked_map[key]["prs"]:
+                linked_map[key]["prs"].append(number)
+
+    for item, reason in rejected:
+        number = item.get("number")
+        pull_rows.append(
+            {
+                "number": number,
+                "url": "",
+                "title": str(item.get("title") or "")[:400],
+                "at": str(item.get("at") or ""),
+                "read": False,
+                "problems": {"checks": reason, "files": reason},
+            }
+        )
+        if isinstance(number, int):
+            check_entries.append({"number": number, "url": "", "checks_error": reason, "omitted": False})
+
+    for number in missing_nums:
+        reason = f"PR #{number} is no longer in the activity journal, so Meridian could not read it."
+        pull_rows.append(
+            {
+                "number": number,
+                "url": "",
+                "title": "",
+                "at": "",
+                "read": False,
+                "missing": True,
+                "problems": {"checks": reason, "files": reason},
+            }
+        )
+        check_entries.append({"number": number, "url": "", "checks_error": reason, "omitted": False})
+
+    combined_checks, checks_problem = _combine_checks(check_entries, host_name, multi)
+    combined_files = _combine_files(per_pr_files)
+    ranked_files = rank(combined_files)
+    omitted_files = max(0, len(ranked_files) - MAX_FILES)
+    kept_files = ranked_files[:MAX_FILES]
+    shown_files, trim_notes = trim(kept_files)
+
+    notes: list[str] = []
+    if omitted_verified:
+        omitted_n = len(omitted_verified)
+        notes.append(
+            f"Read the {len(to_read)} newest of {len(verified)} pull requests; "
+            f"{omitted_n} older {'pull request was' if omitted_n == 1 else 'pull requests were'} "
+            f"left out for size. See them on {host_name}."
+        )
+    if unfetched_files:
+        notes.append(
+            f"{unfetched_files:,} more {'file was' if unfetched_files == 1 else 'files were'} "
+            f"not fetched from {host_name}. See the rest on {host_name}."
+        )
+    if omitted_files:
+        notes.append(
+            f"Showing the {len(kept_files)} highest-priority files of {len(ranked_files):,} fetched; "
+            f"{omitted_files:,} lower-priority {'file was' if omitted_files == 1 else 'files were'} left out."
+        )
+    notes.extend(trim_notes)
+
+    problems: dict[str, str] = {}
+    if checks_problem:
+        problems["checks"] = checks_problem
+    file_problems: list[str] = []
+    if files_errors:
+        unique_errors = list(dict.fromkeys(files_errors.values()))
+        if len(files_errors) == len(to_read) and len(unique_errors) == 1:
+            file_problems.append(unique_errors[0])
+        else:
+            for number, err in files_errors.items():
+                file_problems.append(f"PR #{number}: {err}" if multi else err)
+    if rejected:
+        file_problems.append(rejected[0][1])
+    if missing_nums:
+        refs = ", ".join(f"#{n}" for n in missing_nums[:5])
+        more = f" and {len(missing_nums) - 5} more" if len(missing_nums) > 5 else ""
+        file_problems.append(
+            f"{'Pull request' if len(missing_nums) == 1 else 'Pull requests'} {refs}{more} "
+            "could not be found in the activity journal."
+        )
+    if file_problems:
+        problems["files"] = " ".join(file_problems)
+    if linked_unread:
+        problems["linked"] = f"Linked issues could not be read from {host_name}."
+
+    return {
+        "source": "batch",
+        **({"host": host_meta} if host_meta else {}),
+        "pulls": pull_rows,
+        "linked": list(linked_map.values()),
+        "checks": combined_checks,
+        "files": shown_files,
+        "added": total_added,
+        "deleted": total_deleted,
+        "changed": len(ranked_files) + unfetched_files,
+        "notes": notes,
+        "problems": problems,
+    }
+
+
+_HUNK_RE = re.compile(r"^(@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)(.*)$", re.MULTILINE)
+
+
+def _tag_patch(patch: str, number: int) -> str:
+    def replace(match: re.Match[str]) -> str:
+        tail = match.group(2).strip()
+        return f"{match.group(1)} PR #{number} · {tail}" if tail else f"{match.group(1)} PR #{number}"
+
+    return _HUNK_RE.sub(replace, patch)
+
+
+def _combine_files(
+    per_pr: list[tuple[dict[str, Any], list[dict[str, Any]]]]
+) -> list[dict[str, Any]]:
+    """Combine changed files across pull requests in chronological order."""
+
+    by_path: dict[str, dict[str, Any]] = {}
+    for pr_meta, files in per_pr:
+        number = pr_meta["number"]
+        pr_url = pr_meta["url"]
+        for raw in files:
+            if not isinstance(raw, Mapping):
+                continue
+            path = str(raw.get("path") or "")
+            if not path:
+                continue
+            was = str(raw.get("was") or "")
+            kind = str(raw.get("kind") or "changed")
+            added = _int(raw.get("added"))
+            deleted = _int(raw.get("deleted"))
+            patch = str(raw.get("patch") or "")
+            binary = bool(raw.get("binary"))
+            anchor = str(raw.get("anchor") or "")
+            file_url = str(raw.get("url") or "")
+            pr_ref = {
+                "number": number,
+                "url": pr_url,
+                "anchor": anchor,
+                **({"fileUrl": file_url} if file_url else {}),
+            }
+            patch_entry = (number, patch, binary, added + deleted)
+
+            # Follow renames across PRs inside the same batch.
+            if was and was in by_path and path != was and path not in by_path:
+                carried = by_path.pop(was)
+                carried["path"] = path
+                if not carried["was"]:
+                    carried["was"] = was
+                if carried["kind"] != "added":
+                    carried["kind"] = "renamed"
+                by_path[path] = carried
+
+            if path not in by_path:
+                by_path[path] = {
+                    "path": path,
+                    "was": was,
+                    "kind": kind,
+                    "added": added,
+                    "deleted": deleted,
+                    "anchor": anchor,
+                    **({"url": file_url} if file_url else {}),
+                    "prs": [pr_ref],
+                    "_patches": [patch_entry],
+                }
+                continue
+
+            entry = by_path[path]
+            entry["added"] += added
+            entry["deleted"] += deleted
+            if kind == "deleted":
+                entry["kind"] = "deleted"
+            elif entry["kind"] != "added" and kind == "renamed":
+                entry["kind"] = "renamed"
+                if was and not entry["was"]:
+                    entry["was"] = was
+            if anchor:
+                entry["anchor"] = anchor
+            if file_url:
+                entry["url"] = file_url
+            if not any(ref["number"] == number for ref in entry["prs"]):
+                entry["prs"].append(pr_ref)
+            entry["_patches"].append(patch_entry)
+
+    combined: list[dict[str, Any]] = []
+    for entry in by_path.values():
+        patches = entry.pop("_patches")
+        if len(patches) == 1:
+            _, patch, binary, _ = patches[0]
+            partial = False
+        else:
+            parts = [_tag_patch(p, n) for n, p, _, _ in patches if p]
+            patch = "\n".join(parts)
+            binary = not patch and all(b for _, _, b, _ in patches)
+            partial = any(not p and not b and sz > 0 for _, p, b, sz in patches)
+        combined.append(
+            {
+                **entry,
+                "patch": patch,
+                "binary": binary,
+                **({"partial": True} if partial else {}),
+            }
+        )
+    return combined
+
+
+def _combine_checks(
+    entries: list[dict[str, Any]], host_name: str, multi: bool
+) -> tuple[dict[str, Any], str]:
+    """Combine checks across a batch without ever turning missing data into a pass."""
+
+    failed: list[dict[str, Any]] = []
+    running: list[dict[str, Any]] = []
+    failed_count = 0
+    running_count = 0
+    passed = 0
+    skipped = 0
+    more = False
+    unread_prs: list[int] = []
+    no_check_prs: list[int] = []
+    read_count = 0
+    errors: list[tuple[int, str]] = []
+    omitted_count = 0
+
+    for entry in entries:
+        number = entry["number"]
+        url = entry.get("url") or ""
+        if entry.get("omitted"):
+            omitted_count += 1
+            unread_prs.append(number)
+            continue
+        err = entry.get("checks_error") or ""
+        if err:
+            unread_prs.append(number)
+            errors.append((number, err))
+            continue
+        checks = entry.get("checks")
+        state = checks.get("state") if isinstance(checks, Mapping) else ""
+        if state not in ("failed", "running", "passed", "none"):
+            unread_prs.append(number)
+            errors.append((number, f"Checks could not be read from {host_name}."))
+            continue
+        read_count += 1
+        counts = checks.get("counts") if isinstance(checks.get("counts"), Mapping) else {}
+        pr_failed = checks.get("failed") if isinstance(checks.get("failed"), list) else []
+        pr_running = checks.get("running") if isinstance(checks.get("running"), list) else []
+        failed_count += max(_int(counts.get("failed")), len(pr_failed))
+        running_count += max(_int(counts.get("running")), len(pr_running))
+        passed += _int(counts.get("passed"))
+        skipped += _int(counts.get("skipped"))
+        more = more or bool(checks.get("more"))
+        for item in pr_failed:
+            if isinstance(item, Mapping):
+                failed.append(
+                    {**item, **({"pr": number, "pullUrl": url} if multi else {})}
+                )
+        for item in pr_running:
+            if isinstance(item, Mapping):
+                running.append(
+                    {**item, **({"pr": number, "pullUrl": url} if multi else {})}
+                )
+        if state == "none":
+            no_check_prs.append(number)
+
+    if failed_count > 0:
+        state = "failed"
+    elif unread_prs or read_count == 0:
+        state = "unknown"
+    elif running_count > 0:
+        state = "running"
+    elif passed > 0:
+        state = "passed"
+    else:
+        state = "none"
+
+    parts: list[str] = []
+    if errors:
+        unique = list(dict.fromkeys(err for _, err in errors))
+        if len(errors) == len(entries) and len(unique) == 1:
+            parts.append(unique[0])
+        else:
+            for number, err in errors[:3]:
+                parts.append(f"PR #{number}: {err}" if multi else err)
+            if len(errors) > 3:
+                parts.append(f"and {len(errors) - 3} more could not be read.")
+    if omitted_count:
+        parts.append(
+            f"Checks for {omitted_count} older {'pull request were' if omitted_count == 1 else 'pull requests were'} left out for size."
+        )
+    result: dict[str, Any] = {
+        "state": state,
+        "failed": failed[:20],
+        "running": running[:20],
+        "counts": {
+            "failed": failed_count,
+            "running": running_count,
+            "passed": passed,
+            "skipped": skipped,
+        },
+        "more": more,
+    }
+    if unread_prs:
+        result["unreadPrs"] = unread_prs
+    if no_check_prs:
+        result["noCheckPrs"] = no_check_prs
+    return result, " ".join(parts)
+
+
+def _int(value: Any) -> int:
+    return value if type(value) is int and value >= 0 else 0
 
 
 # ------------------------------------------------------------ local branches

@@ -30,6 +30,12 @@ _QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     title body state isDraft mergeable reviewDecision
     additions deletions changedFiles baseRefName headRefName
+    closingIssuesReferences(first: 20) {
+      nodes {
+        number title url body state
+        repository { nameWithOwner }
+      }
+    }
     commits(last: 1) { nodes { commit { statusCheckRollup {
       contexts(first: 100) {
         nodes {
@@ -61,12 +67,13 @@ def facts(repo: str, number: int) -> tuple[dict[str, Any], dict[str, Any]]:
         )
     # A token can be allowed to read the pull request and not its checks.
     commit = (_at(data, "commits", "nodes") or [None])[-1]
-    refused = any(
-        "statusCheckRollup" in (error.get("path") or [])
-        for error in payload.get("errors") or []
-        if isinstance(error, Mapping)
+    errors = [e for e in (payload.get("errors") or []) if isinstance(e, Mapping)]
+    refused = any("statusCheckRollup" in (e.get("path") or []) for e in errors)
+    linked_refused = any(
+        "closingIssuesReferences" in (e.get("path") or []) for e in errors
     )
-    return {
+    linked = _linked_issues(data.get("closingIssuesReferences"), repo)
+    about: dict[str, Any] = {
         "title": _text(data.get("title"))[:400],
         "body": _text(data.get("body"))[:MAX_BODY],
         "state": _text(data.get("state")).lower(),
@@ -82,11 +89,57 @@ def facts(repo: str, number: int) -> tuple[dict[str, Any], dict[str, Any]]:
         "added": _number(data.get("additions")),
         "deleted": _number(data.get("deletions")),
         "changed": _number(data.get("changedFiles")),
-    }, (
+    }
+    if linked:
+        about["linked"] = linked
+    if linked_refused:
+        about["linkedUnread"] = True
+    return about, (
         {"state": "unknown"}
         if refused
         else checks(_at(commit, "commit", "statusCheckRollup", "contexts"))
     )
+
+
+def _linked_issues(connection: Any, repo: str) -> list[dict[str, Any]]:
+    """Issues closed by a pull request, with their finish lines."""
+
+    nodes = _at(connection, "nodes")
+    linked: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for node in nodes if isinstance(nodes, list) else []:
+        if not isinstance(node, Mapping):
+            continue
+        number = node.get("number")
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            continue
+        target = _text(_at(node, "repository", "nameWithOwner"))
+        if target and not github_issues._REPO_PATTERN.fullmatch(target):
+            target = ""
+        owner_repo = target or repo
+        issue_id = github_issues._issue_id(node, repo)
+        key = issue_id.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        ref = f"#{number}" if owner_repo.casefold() == repo.casefold() else f"{owner_repo}#{number}"
+        url = (
+            github_url(node.get("url"))
+            or f"https://github.com/{owner_repo}/issues/{number}"
+        )
+        body = _text(node.get("body"))[:MAX_BODY]
+        linked.append(
+            {
+                "id": issue_id,
+                "ref": ref,
+                "title": _text(node.get("title"))[:400],
+                "url": url,
+                "state": _text(node.get("state")).lower(),
+                "checklist": github_issues._finish_line(body),
+                "notes": github_issues._excerpt(body),
+            }
+        )
+    return linked
 
 
 # What GitHub calls it, and what it means for someone about to merge.

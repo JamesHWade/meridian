@@ -1,6 +1,7 @@
 // Pure HTML modal panels extracted from app.mjs so view templates stay easy to
 // read, test, and evolve without bloating the application controller.
 
+import { batchDeskId } from './batches.mjs'
 import * as G from './game.mjs'
 import { canUndoLayout } from './layout.mjs'
 import { destinations } from './destinations.mjs'
@@ -122,6 +123,21 @@ export function regionPanel({ key, id, game, projectName, previews = {} }) {
 }
 
 export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '' }) {
+  const batchByPr = new Map()
+  for (const b of game.batches || []) {
+    for (const pr of b.prs || []) {
+      if (pr.url) batchByPr.set(pr.url, b)
+      if (b.host === 'github' && b.repo) batchByPr.set(`gh:${b.repo.toLowerCase()}#${pr.number}`, b)
+    }
+  }
+  const batchStatus = (b) =>
+    b.status === 'light_accept'
+      ? 'Light accept'
+      : b.status === 'judged'
+        ? b.verdict === 'problem'
+          ? 'Found a problem'
+          : 'Accepted'
+        : 'Waiting on review desk'
   return [
     'Chronicle',
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
@@ -130,15 +146,15 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
     ${G.earned(game).length ? row(button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary'), game.rise.was ? button('report', i('sun', 17) + ' Read the last report', 'secondary') : '') : ''}
     ${
       game.history
-        .map(
-          (
-            e,
-          ) => `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
-      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}</small>
+        .map((e) => {
+          const batch = e.origin === 'pr' ? batchByPr.get(e.url) || batchByPr.get(String(e.task || '').toLowerCase()) : null
+          return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
+      ${batch ? ' ' + button('desk', batch.status === 'open' ? 'Judge batch' : 'Open batch', 'text', batchDeskId(batch.id)) : ''}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
-      ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`,
-        )
+      ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`
+        })
         .join('') || empty('Your chronicle begins when you finish a task or build a wonder.')
     }
       ${row(G.closedDay(game) || G.closable(game) ? button('review', G.closedDay(game) ? 'Day closed' : 'Close the day', 'gold') : '', button('export', i('download', 16) + 'Download save', 'secondary'))}`,
