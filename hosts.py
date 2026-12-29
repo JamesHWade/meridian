@@ -1,8 +1,9 @@
 """What Meridian reads from the places projects are hosted.
 
-:class:`CodeHost` is everything a host has to answer. GitHub is the first. To
-add another, write a class with the same methods and list it in ``HOSTS``.
-Every method only reads.
+:class:`CodeHost` is everything a host has to answer. To add one, write a class
+with the same methods and list it in ``HOSTS``. A host that can only answer
+:class:`MergeHost` so far belongs in ``FOLLOWED``, and everything else about its
+projects is reported as unread. Every method only reads.
 """
 
 from __future__ import annotations
@@ -14,20 +15,22 @@ from typing import Any, Protocol
 
 if __package__:
     from . import (
+        azure_activity,
         github_activity,
         github_issues,
         github_pulls,
         github_signals,
         github_tickets,
     )
-    from .identity import GITHUB, on_github
+    from .identity import AZURE, GITHUB, on_github
 else:
+    import azure_activity
     import github_activity
     import github_issues
     import github_pulls
     import github_signals
     import github_tickets
-    from identity import GITHUB, on_github
+    from identity import AZURE, GITHUB, on_github
 
 
 @dataclass(frozen=True)
@@ -36,24 +39,32 @@ class Pull:
     number: int
 
 
-class CodeHost(Protocol):
+class MergeHost(Protocol):
+    """Enough for merged work to grow a city."""
+
     kind: str
     name: str
-    page: int  # How many changed files one page holds.
 
     def owns(self, project: Mapping[str, Any]) -> bool:
         """Whether this host can be asked about a project."""
 
-    def pull(self, url: str) -> Pull | None:
-        """The pull request an address on this host names."""
-
     def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
-        """Work that merged or closed since a time, and who is signed in."""
+        """Work that merged or closed since a time, and who is signed in.
+
+        Raise ``HostError`` when nothing could be read, in words for the player.
+        """
 
     def finished_tickets(
         self, projects: list[dict], tasks: list[dict], merges: list[dict]
     ) -> tuple[list[dict], list[str]]:
         """Local tickets those merges finished."""
+
+
+class CodeHost(MergeHost, Protocol):
+    page: int  # How many changed files one page holds.
+
+    def pull(self, url: str) -> Pull | None:
+        """The pull request an address on this host names."""
 
     def open_work(self, projects: list[dict]) -> dict[str, Any]:
         """Open issues or work items, as tasks."""
@@ -126,12 +137,35 @@ class GitHub:
         return pull.key.partition("/")[2]
 
 
+class AzureDevOps:
+    kind = AZURE
+    name = "Azure DevOps"
+
+    def owns(self, project: Mapping[str, Any]) -> bool:
+        host = project.get("host")
+        return isinstance(host, Mapping) and host.get("kind") == AZURE
+
+    def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
+        return azure_activity.fetch(projects, since)
+
+    def finished_tickets(
+        self, projects: list[dict], tasks: list[dict], merges: list[dict]
+    ) -> tuple[list[dict], list[str]]:
+        return azure_activity.tickets(projects, tasks, merges)
+
+
 HOSTS: tuple[CodeHost, ...] = (GitHub(),)
+FOLLOWED: tuple[MergeHost, ...] = (*HOSTS, AzureDevOps())
 
 
 def reader(project: Mapping[str, Any]) -> CodeHost | None:
     """The host that can be read for this project, if Meridian supports it."""
     return next((host for host in HOSTS if host.owns(project)), None)
+
+
+def follows(project: Mapping[str, Any]) -> bool:
+    """Whether merged work there grows a city, even if nothing else is read."""
+    return any(host.owns(project) for host in FOLLOWED)
 
 
 def key_of(project: Mapping[str, Any]) -> str:

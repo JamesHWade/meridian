@@ -9,10 +9,10 @@ from pathlib import Path
 
 if __package__:
     from . import hosts
-    from .identity import GITHUB
+    from .identity import GITHUB, HostError
 else:
     import hosts
-    from identity import GITHUB
+    from identity import GITHUB, HostError
 
 
 def stamp(when: dt.datetime) -> str:
@@ -43,7 +43,7 @@ class Watch:
 
     def __init__(self, state, readers=None):
         self.state = state
-        self.hosts = tuple(hosts.HOSTS if readers is None else readers)
+        self.hosts = tuple(hosts.FOLLOWED if readers is None else readers)
         self.path = Path(state.data) / "activity.json"
         self.lock = threading.Lock()
         self.wake = threading.Event()
@@ -101,6 +101,12 @@ class Watch:
                         "viewer": account["viewer"],
                         "lastSuccess": account.get("lastSuccess"),
                         "failing": bool(self.errors.get(host.kind)),
+                        # GitHub's keep the one line the page already shows.
+                        **(
+                            {}
+                            if host.kind == GITHUB
+                            else {"problems": list(self.errors.get(host.kind, []))}
+                        ),
                     }
                     for host, account in accounts
                     if account["viewer"] or self.errors.get(host.kind)
@@ -198,6 +204,8 @@ class Watch:
     def _check_host(self, host, projects, tasks):
         try:
             errors = self._read(host, projects, tasks)
+        except HostError as exc:
+            errors = [str(exc)]
         except Exception:
             errors = [_FAILED]
         with self.lock:

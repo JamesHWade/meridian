@@ -76,6 +76,12 @@ test('a project on a host Meridian cannot read says what is missing and stays pl
   assert.equal(summary(b, quay), '1 ticket · Azure DevOps not read')
   assert.match(b.notes[0], /^Azure DevOps hosts this project, .*Pull requests, issues and checks from there are missing/)
   assert.ok(!notesView(b).includes('fjord'))
+  const followed = { ...quay, host: { ...host, merges: true } }
+  const f = backlog(followed, tasks, inventory, 'player')
+  assert.equal(summary(f, followed), '1 ticket · Azure DevOps work items not read')
+  assert.match(f.notes[0], /completed pull requests from Azure DevOps.*earn gold.*can’t read work items or checks/)
+  const own = { ...quay, host: { kind: 'other', name: 'Azure DevOps Server', key: 'x/_git/y', reads: false, merges: false } }
+  assert.match(backlog(own, tasks, inventory, 'player').notes[0], /Azure DevOps Server.*only the cloud service/)
   assert.match(notesView(backlog({ ...quay, host: { ...host, name: '<b>' } }, tasks, inventory, '')), /&lt;b&gt; hosts/)
   assert.equal(overdue(quay, inventory, 'player'), false)
   // GitHub projects, local ones and older inventories have nothing to explain.

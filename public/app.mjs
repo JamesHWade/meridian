@@ -1230,7 +1230,7 @@ async function poll(action) {
           const text =
             earned.length === 1
               ? landmark || projectName(earned[0].project) + ' · ' + earned[0].title
-              : earned.length + ' GitHub completions'
+              : earned.length + ' completions'
           notify(
             text + ' · +' + totalGold + ' gold',
             (landmark ? button('town', visitLabel(deeds(earned[0].project)), 'small', earned[0].project) : '') +
@@ -1246,7 +1246,7 @@ async function poll(action) {
     watch = {
       ...watch,
       running: false,
-      errors: ['Could not reach the local GitHub watch. Retrying automatically.'],
+      errors: ['Could not reach the local activity watch. Retrying automatically.'],
     }
   } finally {
     if (ticket === pollSerial) {

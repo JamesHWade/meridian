@@ -15,8 +15,16 @@ export function activityText(watch) {
   return 'Synced ' + new Date(watch.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-export const unavailable = (watch) =>
-  watch.errors.length ? `${named(failing(watch))} unavailable. Check the host connection and sign-in.` : ''
+// A host that can say what went wrong does. The rest get one line between them.
+export function unavailable(watch) {
+  if (!watch.errors.length) return ''
+  const told = failing(watch).filter((h) => h.problems?.length)
+  const rest = failing(watch).filter((h) => !h.problems?.length)
+  return [
+    ...(rest.length || !told.length ? [`${named(rest)} unavailable. Check the host connection and sign-in.`] : []),
+    ...told.map((h) => `${h.name}: ${h.problems.join(' ')}`),
+  ].join(' ')
+}
 
 export const accounts = (watch) =>
   (watch.hosts?.length ? watch.hosts : [{ name: 'GitHub', viewer: watch.viewer }])

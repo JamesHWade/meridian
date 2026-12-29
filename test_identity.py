@@ -158,6 +158,8 @@ def test_an_unread_host_is_a_local_project_that_says_so(tmp_path: Path) -> None:
         "name": "Azure DevOps",
         "key": QUAY_KEY,
         "reads": False,
+        # Its completed pull requests are followed all the same.
+        "merges": True,
     }
     assert projects["port"]["host"]["reads"] is True
     assert state.refresh(["quay", "cove"])["errors"] == {}

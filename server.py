@@ -207,7 +207,14 @@ class MeridianState:
                 truncated.append(key)
         return {
             "projects": [
-                {**p, "host": {**p["host"], "reads": hosts.reader(p) is not None}}
+                {
+                    **p,
+                    "host": {
+                        **p["host"],
+                        "reads": hosts.reader(p) is not None,
+                        "merges": hosts.follows(p),
+                    },
+                }
                 if p.get("host")
                 else p
                 for p in projects

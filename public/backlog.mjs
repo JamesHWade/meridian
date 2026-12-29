@@ -39,6 +39,10 @@ const unreadable = (p) => p.host?.reads === false
 // A project on a host Meridian can't read is still played from its checkout.
 function unread(p) {
   if (!unreadable(p)) return ''
+  if (p.host.merges)
+    return `Meridian reads completed pull requests from ${p.host.name}. The ones you wrote or completed earn gold and finish matching .scratch tickets. It can’t read work items or checks there yet, so mark other tasks done yourself.`
+  if (p.host.name === 'Azure DevOps Server')
+    return 'This project looks like it’s on Azure DevOps Server, your organization’s own copy. The Azure command-line tool reads only the cloud service, so Meridian can’t follow pull requests here. Local commits, .scratch tickets and sessions still work, and you can mark tasks done yourself.'
   return `${p.host.name} hosts this project, and Meridian can’t read it yet. Pull requests, issues and checks from there are missing, and merges there don’t finish tasks or earn gold. Local commits, .scratch tickets and sessions still work, and you can mark tasks done yourself.`
 }
 
@@ -73,7 +77,7 @@ export function backlog(p, tasks, inventory, viewer) {
 }
 
 export function summary({ tickets, issues, read }, p) {
-  const hosted = unreadable(p) ? p.host.name + ' not read' : p.repo ? (read ? plural(issues, 'GitHub issue') : 'GitHub not read') : ''
+  const hosted = unreadable(p) ? p.host.name + (p.host.merges ? ' work items' : '') + ' not read' : p.repo ? (read ? plural(issues, 'GitHub issue') : 'GitHub not read') : ''
   const said = [plural(tickets, 'ticket'), hosted].filter(Boolean).join(' · ')
   return said[0].toUpperCase() + said.slice(1)
 }

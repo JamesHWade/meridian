@@ -1,22 +1,32 @@
-import { syncBatches } from './batches.mjs'
+import { eventHost, projectHost, syncBatches } from './batches.mjs'
 import * as G from './game.mjs'
 import { rules } from './rules.mjs'
 
 const lower = (s) => (typeof s === 'string' ? s.toLowerCase() : '')
+const AZURE_REPO = /^dev\.azure\.com(\/[^/\s]+){3}$/
 const valid = (e) =>
   e &&
-  // Other hosts are kept in the journal until there are rules for paying them.
-  // They must never be paid as the GitHub work with the same name and number.
-  (e.host || 'github') === 'github' &&
-  ['pr', 'issue'].includes(e.kind) &&
+  // Work from any other host waits in the journal until there are rules for
+  // paying it. It must never be paid as GitHub work with the same name.
+  (eventHost(e) === 'github'
+    ? ['pr', 'issue'].includes(e.kind) && /^[\w.-]+\/[\w.-]+$/.test(e.repo)
+    : eventHost(e) === 'azure' && e.kind === 'pr' && AZURE_REPO.test(e.repo)) &&
   typeof e.personal === 'boolean' &&
   typeof e.title === 'string' &&
   typeof e.url === 'string' &&
   e.number > 0 &&
   Number.isSafeInteger(e.number) &&
   typeof e.at === 'string' &&
-  Number.isFinite(Date.parse(e.at)) &&
-  /^[\w.-]+\/[\w.-]+$/.test(e.repo)
+  Number.isFinite(Date.parse(e.at))
+
+// Where a project is read from, in the words its host's events use.
+const homeOf = (p) => lower(projectHost(p) === 'github' ? p?.repo : p?.host?.key)
+
+// One receipt per piece of work. Azure DevOps numbers pull requests across a
+// whole organization, so renaming a repository can't pay for one again.
+const refOf = (host, repo, number) =>
+  (host === 'azure' ? lower(repo).split('/').slice(0, 2).join('/') : lower(repo)) + '#' + number
+const receiptOf = (host, repo, number) => (host === 'github' ? 'gh:' : host + ':') + refOf(host, repo, number)
 
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
@@ -28,10 +38,11 @@ export function applyActivity(game, inventory, events, tickets = []) {
   const receipts = new Map(G.earned(game).map((e) => [lower(e.task), e]))
   const awarded = []
   for (const e of events.filter(valid).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-    if (lower(projects.get(e.project)?.repo) !== lower(e.repo)) continue
-    const ref = lower(e.repo) + '#' + e.number
-    const id = 'gh:' + ref,
-      key = e.kind + ':' + ref
+    const host = eventHost(e)
+    const home = projects.get(e.project)
+    if (projectHost(home) !== host || homeOf(home) !== lower(e.repo)) continue
+    const id = receiptOf(host, e.repo, e.number),
+      key = e.kind + ':' + refOf(host, e.repo, e.number)
     const t = e.kind === 'issue' ? issues.get(id) : null
     if ((t && t.project !== e.project) || (!e.personal && !t)) continue
     const seen = game.arrivals?.[key]
@@ -49,7 +60,8 @@ export function applyActivity(game, inventory, events, tickets = []) {
     if (e.personal && !receipts.has(id)) {
       const gold = G.reward(game, t || { id, project: e.project }, time)
       game.gold += gold
-      const title = `${e.kind === 'pr' ? 'Merged' : 'Closed'} #${e.number} · ${e.title}`
+      const done = host === 'azure' ? 'Completed' : e.kind === 'pr' ? 'Merged' : 'Closed'
+      const title = `${done} #${e.number} · ${e.title}`
       G.record(game, 'complete', title, {
         time,
         project: e.project,
@@ -70,15 +82,16 @@ export function applyActivity(game, inventory, events, tickets = []) {
   // A ticket can leave the open list before its merge is noticed.
   const closed = new Map(inventory.closed?.map((t) => [t.id, t]))
   for (const s of tickets) {
-    if (s.host) continue
+    const host = eventHost(s)
     const t = tasks.get(s.id) || closed.get(s.id)
-    const receipt = receipts.get('gh:' + lower(s.repo) + '#' + s.pr)
+    const receipt = receipts.get(receiptOf(host, s.repo, s.pr))
     if (
       !t ||
       t.source !== 'local' ||
       t.ref !== s.ref ||
       t.project !== s.project ||
-      lower(projects.get(t.project)?.repo) !== lower(s.repo) ||
+      projectHost(projects.get(t.project)) !== host ||
+      homeOf(projects.get(t.project)) !== lower(s.repo) ||
       receipt?.origin !== 'pr' ||
       receipt.project !== t.project ||
       t.mergedPR === s.pr

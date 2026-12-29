@@ -29,9 +29,20 @@ def fetch(
 
     errors: list[str] = []
     repos = dict(github_issues._validated_projects(projects)[0])
-    local = {}
     if not isinstance(tasks, list):
         return [], ["tasks must be a list"]
+    local = local_tickets(tasks, repos)
+    pending = personal_merges(events, local, repos, errors)
+    if not pending:
+        return [], errors
+    changed = _changed_files(pending, errors)
+    return _read_tickets(changed, local, errors), errors
+
+
+def local_tickets(tasks: list[dict], repos: Mapping[str, str]) -> dict[str, list[dict]]:
+    """Tickets a merge could finish, by project."""
+
+    local: dict[str, list[dict]] = {}
     for task in tasks:
         if not isinstance(task, Mapping) or task.get("source") != "local":
             continue
@@ -45,14 +56,10 @@ def fetch(
         ):
             continue
         local.setdefault(project, []).append(task)
-    pending = _personal_merges(events, local, repos, errors)
-    if not pending:
-        return [], errors
-    changed = _changed_files(pending, errors)
-    return _read_tickets(changed, local, errors), errors
+    return local
 
 
-def _personal_merges(events, local, repos, errors):
+def personal_merges(events, local, repos, errors):
     if not isinstance(events, list):
         _add(errors, "events must be a list")
         return []
@@ -176,22 +183,29 @@ def _changed_files(pending, errors):
     return changed
 
 
-def _read_tickets(changed, local, errors):
-    candidates: dict[tuple[str, str], dict[str, Any]] = {}
+def candidates(changed, local):
+    """Tickets whose own file a pull request changed."""
+
+    found: dict[tuple[str, str], dict[str, Any]] = {}
     for pr in changed.values():
         for event in pr["events"]:
             for task in local.get(event["project"], []):
                 if task["ref"] in pr["paths"]:
                     key = (pr["repo"].casefold(), task["ref"])
-                    candidates.setdefault(
+                    found.setdefault(
                         key, {"repo": pr["repo"], "path": task["ref"], "items": []}
                     )["items"].append((task, pr, event))
-    if not candidates:
+    return found
+
+
+def _read_tickets(changed, local, errors):
+    found = candidates(changed, local)
+    if not found:
         return []
 
     specs = [
         {"alias": f"file{i}", "repo": item["repo"], "path": item["path"]}
-        for i, item in enumerate(candidates.values())
+        for i, item in enumerate(found.values())
     ]
     data, alias_errors = _query(*_object_query(specs), errors)
     if data is None:
@@ -211,10 +225,10 @@ def _read_tickets(changed, local, errors):
         if isinstance(obj, Mapping) and isinstance(obj.get("text"), str):
             texts[(spec["repo"].casefold(), spec["path"])] = obj["text"]
 
-    return _snapshots(candidates, texts)
+    return snapshots(found, texts)
 
 
-def _snapshots(candidates, texts):
+def snapshots(candidates, texts):
     latest: dict[str, tuple[datetime, int, dict[str, Any]]] = {}
     for key, item in candidates.items():
         body = texts.get(key)

@@ -15,6 +15,7 @@ from urllib.parse import quote, unquote, urlsplit
 GITHUB = "github"
 AZURE = "azure"
 OTHER = "other"
+SERVER = "Azure DevOps Server"
 _NAMES = {GITHUB: "GitHub", AZURE: "Azure DevOps"}
 _SCP = re.compile(r"(?P<user>[^/@]+)@(?P<host>[^/:]+):(?P<path>.+)")
 _AZURE_ORG = re.compile(r"(?P<org>[^.]+)\.visualstudio\.com")
@@ -39,10 +40,19 @@ class Identity:
         """GitHub's ``owner/name``. Other hosts have no such name."""
         return self.key.partition("/")[2] if self.kind == GITHUB else ""
 
+    @property
+    def on_server(self) -> bool:
+        """A company's own Azure DevOps, which the cloud's tools can't read."""
+        return (
+            self.kind == OTHER
+            and "_git" in self.key.split("/")[1:-1]
+            and not self.host.endswith((".azure.com", ".visualstudio.com"))
+        )
+
     def public(self) -> dict[str, str]:
         return {
             "kind": self.kind,
-            "name": _NAMES.get(self.kind, self.host),
+            "name": SERVER if self.on_server else _NAMES.get(self.kind, self.host),
             "key": self.key,
         }
 
