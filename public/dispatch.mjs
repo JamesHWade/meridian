@@ -3,7 +3,7 @@ import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, 
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
-import { groupName, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
+import { groupName, named, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
 import { buildHold, flights, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
 import { advisorBar } from './cast.mjs'
@@ -447,6 +447,9 @@ export function createMorning(app) {
   const doubts = new Set()
   // Today's list, while a group chosen from a theme has the page.
   let beneath = null
+  // The groups T3 already has, and whether some projects didn't answer.
+  let theirs = [],
+    partial = false
 
   const run = createRun({
     start,
@@ -496,31 +499,47 @@ export function createMorning(app) {
     if (list?.gathered) reset()
     beneath = { list, marks: [...marks] }
     marks.clear()
-    const { id, name, outcome, rows, later } = gathered
+    const { id, name, outcome, into, rows, later } = gathered
     list = {
       gathered, later, day: app.world().day, back: [], own: '', note: '', passed: new Set(), touched: true, why: new Map(),
       pools: { send: [], scout: [], self: [], why: new Map() },
       rows: rows.map((id) => ({ id, lane: laneOf(id) })),
-      group: { id, name, outcome, ids: new Set(rows) },
+      group: { id, name, outcome, into, ids: new Set(rows) },
     }
   }
 
   // Only T3 has groups. Any other destination sends the same tasks on their own.
   const grouping = () => (backend === 't3' && list?.group) || null
-  const formed = (g) => app.world().game.groups?.[g.id]
-  // T3 matches the name exactly, so the first session settles it, even one that
-  // may or may not have started.
+  // `into` is a group T3 already has, when the player chose one.
+  const formed = (g) => named(app.world().game, (g.into || g).id)
+  // The player may have renamed a group in T3 since it was last used here. That
+  // answer can come between two starts, so `held` is what the first one was told.
+  const known = (g) => g.held || theirs.find((x) => x.id === (g.into || g).id) || g.into
+  // Every member needs the same name, so the first session settles it, even one
+  // that may or may not have started.
   const settledName = (g) =>
-    formed(g)?.name || [...notes().values()].find((n) => n.group?.id === g.id)?.group.name || (run.under && groupName(g.name))
+    known(g)?.name || formed(g)?.name || [...notes().values()].find((n) => n.group?.id === g.id)?.group.name
   const members = (g) => list.rows.filter((r) => g.ids.has(r.id))
+  const begun = (g) => members(g).some((r) => ['sent', 'unsure'].includes(marks.get(r.id)?.state))
+  const groupFixed = (g) => (g.into ? !!run.under || begun(g) : !!settledName(g))
+  // Keep one name and icon for the sessions sent on this visit, and for any that
+  // are tried again. If none went, the player can still change them.
+  function hold(g) {
+    g.held ||= { name: settledName(g) || groupName(g.name), icon: iconFor(g) }
+  }
+  const iconFor = (g) => (known(g) || formed(g))?.icon
   function groupTrouble() {
     const g = grouping()
+    if (g?.into) return members(g).length ? '' : 'Tick the tasks to add, or choose Don’t group.'
     if (!g || formed(g)) return ''
-    if (new Set(members(g).map((r) => task(r.id).project)).size < 2)
-      return list.gathered
-        ? 'A group needs tasks in two projects. Send this one from its own page.'
-        : 'Tick tasks from at least two projects, or choose Don’t group.'
-    return groupName(g.name) ? '' : 'Name the group first.'
+    if (new Set(members(g).map((r) => task(r.id).project)).size > 1) return groupName(g.name) ? '' : 'Name the group first.'
+    if (list.gathered)
+      return theirs.length
+        ? 'A new group needs tasks in two projects. Choose a group from T3 Code, or send this task from its own page.'
+        : 'A group needs tasks in two projects. Send this one from its own page.'
+    return theirs.length
+      ? 'A new group needs tasks from two projects. Tick more, or choose a group from T3 Code.'
+      : 'Tick tasks from at least two projects, or choose Don’t group.'
   }
   // What one task's session is told about the group, and what the save keeps.
   function membership(id) {
@@ -528,13 +547,15 @@ export function createMorning(app) {
     if (!g?.ids.has(id)) return null
     const { game } = app.world()
     const name = settledName(g) || groupName(g.name)
-    const outcome = g.outcome || name
+    const icon = iconFor(g)
+    const outcome = g.outcome || formed(g)?.outcome || name
+    const shared = { id: (g.into || g).id, name, outcome, ...(icon !== undefined && { icon }) }
     const mates = [...new Set([...(formed(g)?.sent || []), ...members(g).map((r) => r.id)])].filter((x) => x !== id && task(x))
     const others = mates.map((x) => ({ title: task(x).title, project: app.projectName(task(x).project), done: task(x).status === 'done' }))
     return {
-      id: g.id, name, outcome,
+      ...shared,
       title: name + ' · ' + task(id).title,
-      text: sharedNote({ id: g.id, name, outcome }, others),
+      text: sharedNote(shared, others),
       tasks: [...mates.filter((x) => !game.envoys?.[x] && task(x).status !== 'done'), ...(list.later || []).filter((x) => x.follows).map((x) => x.id)],
     }
   }
@@ -586,7 +607,7 @@ export function createMorning(app) {
     if (job?.mode === 'build') {
       const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
       // Tasks in one group go out together on purpose.
-      const together = new Set(group ? [...(game.groups?.[group.id]?.sent || []), ...(list.group?.ids || [])] : [])
+      const together = new Set(group ? [...(named(game, group.id)?.sent || []), ...(list.group?.ids || [])] : [])
       const outTasks = new Set([...Object.keys(game.envoys || {}), ...pending].filter((x) => !together.has(x)))
       const outProjects = new Set(
         [...outTasks].map((tid) => tasks.get(tid)?.project || game.envoys?.[tid]?.project).filter(Boolean),
@@ -730,12 +751,33 @@ export function createMorning(app) {
       if (ticket !== search) return
       host = next
       trouble = ''
+      if (root && backend === 't3' && host.state === 'ready') seek(ticket)
     } catch (err) {
       if (ticket !== search) return
       host = null
       trouble = err.message
     }
     draw()
+  }
+
+  // Ask T3 for its groups while the page is already in use. An older server or a
+  // failure offers none, and a new group still works.
+  async function seek(ticket) {
+    const reply = await app.request('groups').catch(() => null)
+    if (ticket !== search || !Array.isArray(reply?.groups)) return
+    theirs = reply.groups
+    partial = !!reply.partial
+    const g = list?.group
+    if (g?.into && !groupFixed(g)) {
+      const now = theirs.find((x) => x.id === g.into.id)
+      if (!now && !partial) app.notify(`“${g.into.name}” is no longer in T3 Code. Choose a group again.`)
+      if (now || !partial) goInto(now)
+    }
+    if (root) draw()
+  }
+  function goInto(group) {
+    list.group.into = group || null
+    if (list.gathered) list.gathered.into = list.group.into
   }
 
   function settings(target = { backend, host }) {
@@ -806,7 +848,11 @@ export function createMorning(app) {
       app.leave()
       return reset()
     }
-    if (!(await run.send(ids, again))) return
+    const group = grouping()
+    if (group) hold(group)
+    const went = await run.send(ids, again)
+    if (group && !begun(group)) group.held = null
+    if (!went) return
     settle()
     draw()
     if (!root) {
@@ -956,13 +1002,32 @@ export function createMorning(app) {
     if (!g) return ''
     if (!grouping())
       return list.gathered ? '' : '<p data-key="group" class="morningGroup">Groups need T3 Code, so these go out on their own.</p>'
-    const name = settledName(g)
-    if (name) return `<p data-key="group" class="morningGroup">Goes into <strong>${esc(name)}</strong> in T3 Code.</p>`
-    return `<div data-key="group" class="morningGroup"><label>Group name<input type="text" data-key="groupName" data-group-name maxlength="${NAME_LIMIT}" autocomplete="off" placeholder="What should they achieve together?" value="${esc(g.name)}"></label>
-      ${list.gathered ? '' : `<div class="row"><small>Tick the tasks that belong together. T3 Code shows their sessions as one group.</small>${act('ungroup', 'Don’t group', 'text')}</div>`}</div>`
+    if (groupFixed(g))
+      return `<p data-key="group" class="morningGroup">Goes into <strong>${esc(settledName(g))}</strong> in T3 Code.</p>`
+    const { into } = g
+    // A project that didn't answer can hide the group already chosen.
+    const groups = into && !theirs.some((x) => x.id === into.id) ? [into, ...theirs] : theirs
+    const choice = groups.length
+      ? `<label data-key="groupInto">Group<select data-group-into><option value="">New group</option><optgroup label="Already in T3 Code">${groups
+          .map((x) => `<option value="${esc(x.id)}" ${x.id === into?.id ? 'selected' : ''}>${esc(x.name + ' · ' + whereabouts(x))}</option>`)
+          .join('')}</optgroup></select></label>`
+      : ''
+    const name = into
+      ? ''
+      : `<label data-key="groupLabel">Group name<input type="text" data-key="groupName" data-group-name maxlength="${NAME_LIMIT}" autocomplete="off" placeholder="What should they achieve together?" value="${esc(g.name)}"></label>`
+    const hint = [
+      !list.gathered && (into ? 'Tick the tasks to add.' : 'Tick the tasks that belong together. T3 Code shows their sessions as one group.'),
+      partial && 'Some projects didn’t answer, so a group may be missing.',
+    ].filter(Boolean).join(' ')
+    return `<div data-key="group" class="morningGroup">${choice}${name}
+      ${hint || !list.gathered ? `<div data-key="groupHint" class="row"><small>${hint}</small>${list.gathered ? '' : act('ungroup', 'Don’t group', 'text')}</div>` : ''}</div>`
   }
+  // Two groups can share a name, so say where this one is.
+  const whereabouts = ({ projects }) =>
+    projects.length > 2 ? projects.length + ' projects' : projects.map((id) => app.projectName(id)).join(' and ')
   const canGroup = () =>
-    !list.group && backend === 't3' && host?.state === 'ready' && new Set(unsent().map((r) => task(r.id).project)).size > 1
+    !list.group && backend === 't3' && host?.state === 'ready' &&
+    (theirs.length ? unsent().length > 0 : new Set(unsent().map((r) => task(r.id).project)).size > 1)
 
   function laterView() {
     if (!list.later?.length) return ''
@@ -994,6 +1059,8 @@ export function createMorning(app) {
   }
   const laneOf = (id) => (app.job(id).mode === 'scout' ? 'scout' : 'send')
 
+  const joining = (several, where) =>
+    several ? `These join ${where}. Each gets a session of its own.` : `This one joins ${where}. It gets a session of its own.`
   function greeting() {
     if (run.under) return 'Sending them out one at a time. You can close this and carry on.'
     if (finished() && list.gathered)
@@ -1013,8 +1080,8 @@ export function createMorning(app) {
     if (list.gathered)
       return !list.rows.length
         ? 'None of these can go right now.'
-        : formed(list.group)
-          ? 'This one joins the others. It gets a session of its own.'
+        : list.group.into || formed(list.group)
+          ? joining(list.rows.length > 1, list.group.into ? 'your group in T3 Code' : 'the others')
           : 'These belong together, so I’ll send them as one group. Each project still gets a session of its own.'
     if (!list.rows.length)
       return list.passed.size
@@ -1271,7 +1338,13 @@ export function createMorning(app) {
         draw()
         return look()
       }
-      const { agent: field, skill, id, member } = e.target.dataset
+      const { agent: field, skill, id, member, groupInto } = e.target.dataset
+      if (groupInto !== undefined) {
+        e.stopPropagation()
+        goInto(theirs.find((x) => x.id === e.target.value))
+        says = list.group.into ? 'Adding to ' + list.group.into.name : 'A new group'
+        return draw()
+      }
       if (member) {
         e.stopPropagation()
         list.group.ids[e.target.checked ? 'add' : 'delete'](member)
@@ -1313,7 +1386,10 @@ export function createMorning(app) {
       // The turn panel still shows what was true before the page opened. A page
       // that is only being drawn again is back by then, and keeps its group.
       setTimeout(() => {
-        if (!root && !run.under && list?.gathered) reset()
+        if (!root && !run.under) {
+          if (list?.gathered) reset()
+          else if (list?.group) list.group.held = null
+        }
         // The next page may still be a dialog, with the map behind it.
         app.refresh(true)
       })

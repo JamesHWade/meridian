@@ -403,6 +403,37 @@ def _states(
         }
 
 
+def _groups(cli: T3CLI, links: Mapping[str, tuple[str, bool]]) -> dict:
+    """The groups T3 shows across these projects, most recently used first."""
+
+    def read(project: str) -> list[dict] | None:
+        try:
+            return cli.list_groups(links[project][0])
+        except T3Error:
+            return None
+
+    members: dict[str, list[tuple[str, dict]]] = {}
+    partial = False
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for project, rows in zip(links, pool.map(read, links)):
+            # A project that didn't answer could be hiding a group.
+            partial = partial or rows is None
+            for row in rows or []:
+                members.setdefault(row["id"], []).append((project, row))
+    groups = []
+    for threads in members.values():
+        # A rename reaches one thread at a time. Go by the thread used last.
+        threads.sort(key=lambda item: item[1]["updatedAt"], reverse=True)
+        groups.append(
+            {
+                **threads[0][1],
+                "projects": list(dict.fromkeys(project for project, _ in threads)),
+            }
+        )
+    groups.sort(key=lambda group: group["updatedAt"], reverse=True)
+    return {"groups": groups, "partial": partial}
+
+
 class Sessions:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -498,6 +529,8 @@ class Sessions:
         if action == "states":
             cli = T3CLI(program, self.home)
             return {"threads": _states(cli, links, body.get("threads"))}
+        if action == "groups":
+            return _groups(T3CLI(program, self.home), links)
 
         project = body.get("project")
         path = checkout(self.root, projects, project)

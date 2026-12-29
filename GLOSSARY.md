@@ -13,7 +13,7 @@ One agent's conversation about a piece of work.
 _Avoid_: Turn, working session
 
 **Group**:
-Sessions in different projects that share an outcome. T3 Code shows them together, and each is still judged on its own.
+Sessions that share an outcome, usually in different projects. T3 Code shows them together, and each is still judged on its own. A new one starts with work in two projects, and any task can join one T3 Code already has.
 _Avoid_: Bundle, league, campaign
 
 **Batch**:

@@ -140,6 +140,7 @@ When related tasks sit in different projects, you can send them with one approva
 
 - **From a theme**, choose **Send together** when at least two of its tasks are ready in different projects. Name the group, leave tasks out, read the briefs and choose the agent. Tasks that can't go yet are listed with the reason.
 - **From Morning dispatch**, choose **Group related tasks**, name the group and tick at least two rows in different projects. The rest of the list goes out as usual.
+- **Into a group T3 Code already has**, pick it under **Group** on either page. One task is enough. The list covers groups with a thread in a project Meridian reads, and leaves out groups whose threads are all settled. Meridian only reads your groups. The new sessions join with the group's own name and icon.
 - **Later**, a task that was waiting offers **Send with** and the group's name on its page once it's ready.
 
 Each brief ends with the shared outcome, the titles of the other tasks and their projects, and a step that asks the agent to put its own session in the group. **One project's task title therefore appears in another project's brief.** The brief tells the agent to keep it out of commits, issues and pull requests. Read the brief before sending if a title is private.
