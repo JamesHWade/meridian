@@ -38,6 +38,7 @@ if __package__:
         signals,
         survey,
         tailnet,
+        themes,
     )
     from .desktop_inbox import desktop_claim
 else:
@@ -53,6 +54,7 @@ else:
     import signals
     import survey
     import tailnet
+    import themes
     from desktop_inbox import desktop_claim
 
 DEFAULT_HOST = "127.0.0.1"
@@ -611,6 +613,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(
                     HTTPStatus.OK, self._correspondents(), head_only=head_only
                 )
+            elif path == "/api/themes":
+                self._json(HTTPStatus.OK, {"opus": themes.available()}, head_only=head_only)
             elif path == "/api/inventory":
                 self._json(
                     HTTPStatus.OK,
@@ -692,6 +696,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/survey",
             "/api/sessions",
             "/api/review",
+            "/api/themes",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
@@ -699,7 +704,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             path == "/api/connections"
             and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
         ) or (
-            path in ("/api/sessions", "/api/review")
+            path in ("/api/sessions", "/api/review", "/api/themes")
             and (
                 not self.headers.get("Origin")
                 or self.headers.get("X-Meridian-Sessions") != "1"
@@ -721,6 +726,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Could not update the host portfolio.")
                     return
                 self._json(HTTPStatus.OK, result)
+            elif path == "/api/themes":
+                self._json(HTTPStatus.OK, themes.compare(body))
             elif path == "/api/sessions":
                 inventory_data = self.app.state.inventory_response()
                 if body.get("action") in ("claim", "report") and self._proxied():
@@ -796,6 +803,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             message = {
                 "/api/sessions": "Could not contact the agent.",
                 "/api/review": "Could not read this change.",
+                "/api/themes": "Couldn’t compare these tasks.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
