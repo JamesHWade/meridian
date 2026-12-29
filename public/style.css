@@ -37,7 +37,8 @@
   --line: #b0986347;
   --muted: #aebec7;
   --base: #102232;
-  --top: 72px;
+  --bar-height: 72px;
+  --top: calc(var(--bar-height) + env(safe-area-inset-top));
   --pad: 26px;
   --panel: linear-gradient(145deg, #172d3cfb, #091722fa 90%);
   --shadow: 0 3px 12px #05111b66, 0 1px 3px #08141e99;
@@ -118,29 +119,38 @@ a {
   color: var(--gold);
   text-underline-offset: 3px;
 }
+/* Size the destinations to the space inside the phone's safe area. */
 #top {
+  container: header / inline-size;
   position: relative;
   z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   height: var(--top);
-  padding: 0 var(--pad);
+  --gutter: clamp(4px, 3vw - 8px, var(--pad));
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
   background: linear-gradient(180deg, #192e40, #0d1c2a 95%);
   border-bottom: 2px solid #ba9354;
   box-shadow:
     0 3px 14px #13243380,
     inset 0 -3px #09131d,
     inset 0 -4px #b792553d;
+  white-space: nowrap;
 }
 .brand {
-  font: 700 25px var(--serif);
+  font: 700 clamp(20px, 1.7vw, 25px) var(--serif);
   letter-spacing: 0.075em;
   color: var(--bright);
-  gap: 11px;
+  gap: 9px;
+  margin-right: 10px;
   text-shadow: 0 2px 2px #03121e;
 }
 .brand img {
+  width: clamp(38px, 3.4vw, 49px);
+  height: auto;
   transition: 0.8s transform;
 }
 .brand:hover img {
@@ -151,34 +161,33 @@ nav,
   display: flex;
   align-items: center;
   height: 100%;
-  gap: 8px;
 }
 nav {
-  gap: clamp(8px, 1.3vw, 26px);
+  flex: 1;
+  justify-content: space-evenly;
+  max-width: 1100px;
 }
 nav button {
-  gap: 9px;
-  font-size: 17px;
+  gap: 7px;
+  font-size: clamp(16px, 1.2vw, 17px);
   font-weight: 600;
-  letter-spacing: 0.015em;
   color: #d0d6d6;
   height: 100%;
   position: relative;
-  padding: 0 clamp(8px, 1vw, 20px);
+  padding: 0 clamp(5px, 2vw - 18px, 18px);
 }
 nav svg {
-  color: #c6c3b3;
+  color: #d2cbb8;
 }
-nav .active,
-nav button:hover {
+nav button[aria-current] {
   color: var(--bright);
-  background: linear-gradient(0deg, #bf8f3635, transparent 92%);
+  background: linear-gradient(0deg, #dfa53c38, transparent 95%);
 }
-nav .active svg,
+nav button[aria-current] svg,
 nav button:hover svg {
-  color: #efc879;
+  color: var(--gold);
 }
-nav .active::after {
+nav button[aria-current]::after {
   content: '';
   position: absolute;
   height: 3px;
@@ -187,7 +196,7 @@ nav .active::after {
   width: 100%;
   filter: drop-shadow(0 0 4px #ffc04570);
 }
-nav .active::before {
+nav button[aria-current]::before {
   content: '';
   position: absolute;
   transform: rotate(45deg);
@@ -197,6 +206,14 @@ nav .active::before {
   border: 2px solid #50412b;
   bottom: -5px;
   z-index: 1;
+}
+nav button:focus-visible {
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.tools .new:focus-visible {
+  outline: 2px solid var(--base);
+  outline-offset: -4px;
 }
 .bare,
 .guide {
@@ -211,10 +228,21 @@ nav .active::before {
   background-color: #eec7731e;
 }
 .tools {
-  gap: 5px;
+  position: relative;
+  padding-left: 12px;
+  flex: none;
+}
+.tools::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 62%;
+  width: 1px;
+  background: linear-gradient(transparent, var(--bronze), transparent);
 }
 .tools .bare {
-  width: 38px;
+  width: 44px;
+  height: 44px;
 }
 .tools svg {
   width: 21px;
@@ -250,6 +278,61 @@ nav .active::before {
   filter: brightness(1.09);
   color: #231a0b;
   transform: translateY(-1px);
+}
+/* Stack all labels together, then let the icons share a single row. */
+@container header (max-width: 1180px) {
+  nav button {
+    flex: 1;
+    flex-direction: column;
+    padding: 0;
+    gap: 3px;
+    font-size: 14px;
+  }
+}
+@container header (max-width: 985px) {
+  .brand span,
+  .tools .new span {
+    display: none;
+  }
+  .tools .new {
+    width: 40px;
+    border-radius: 9px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+  }
+}
+@container header (max-width: 725px) {
+  nav {
+    max-width: 472px;
+  }
+  nav button span {
+    display: none;
+  }
+  nav svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+@container header (max-width: 640px) {
+  .tools [data-act='sound'] {
+    display: none;
+  }
+  .tools {
+    padding-left: 7px;
+  }
+}
+@container header (max-width: 455px) {
+  .brand {
+    display: none;
+  }
+  .tools .new,
+  .tools .bare {
+    width: clamp(34px, 10cqi, 44px);
+  }
+  .tools .new {
+    height: clamp(34px, 10cqi, 40px);
+  }
 }
 #world {
   position: relative;
@@ -1595,7 +1678,7 @@ input[type='checkbox'] {
 @media (min-width: 1700px) {
   :root {
     --pad: 34px;
-    --top: 80px;
+    --bar-height: 80px;
   }
   .site {
     scale: 1.12;
@@ -1615,29 +1698,7 @@ input[type='checkbox'] {
 @media (max-width: 1150px) {
   :root {
     --pad: 18px;
-    --top: 66px;
-  }
-  .brand {
-    font-size: 21px;
-    gap: 7px;
-  }
-  .brand img {
-    width: 41px;
-  }
-  nav {
-    gap: 3px;
-  }
-  nav button {
-    gap: 7px;
-    padding: 0 10px;
-    font-size: 16px;
-  }
-  .tools {
-    gap: 1px;
-  }
-  .new {
-    margin-right: 6px;
-    padding: 0 9px;
+    --bar-height: 66px;
   }
   .city {
     font-size: 17px;
@@ -1719,21 +1780,6 @@ input[type='checkbox'] {
   :root {
     --pad: 14px;
   }
-  .tools .new span,
-  nav button span {
-    display: none;
-  }
-  .new {
-    width: 36px;
-    margin-right: 1px;
-  }
-  nav button {
-    width: 47px;
-  }
-  nav svg {
-    width: 22px;
-    height: 22px;
-  }
   .mapTitle {
     min-width: 126px;
     font-size: 13px;
@@ -1778,7 +1824,7 @@ input[type='checkbox'] {
 @media (max-height: 740px) {
   :root {
     --pad: 16px;
-    --top: 58px;
+    --bar-height: 58px;
   }
   .region,
   .economy,
@@ -1828,26 +1874,12 @@ input[type='checkbox'] {
 }
 @media (max-width: 680px) {
   :root {
-    --top: 57px;
+    --bar-height: 57px;
     --pad: 11px;
   }
-  .brand span,
-  .tools button[data-act='sound'],
   .guide,
   .craft span {
     display: none;
-  }
-  .brand img {
-    width: 40px;
-  }
-  .tools .new,
-  .tools .bare {
-    width: 34px;
-    height: 34px;
-  }
-  nav button {
-    width: 41px;
-    padding: 0;
   }
   .region,
   .economy {
@@ -2189,12 +2221,6 @@ dialog #save-error:not(:empty) {
   }
   .plan.folded .fold {
     padding-left: 0;
-  }
-  nav button {
-    width: 33px;
-  }
-  .tools .bare {
-    width: 30px;
   }
 }
 .routes,
@@ -2902,25 +2928,4 @@ body:has(#time) .routeList {
   .unlockHalo {
     display: none;
   }
-}
-
-/* Keep the study entrance named even in the compact navigation. */
-@media (max-width: 1340px) {
-  nav { gap: 2px; }
-  nav button { gap: 5px; padding: 0 6px; font-size: 16px; }
-}
-@media (max-width: 1080px) {
-  nav button { padding: 0 3px; flex-direction: column; gap: 3px; font-size: 13px; }
-  .tools .new span { display: none; }
-}
-@media (max-width: 940px) {
-  nav [data-act='athenaeum'] { width: 68px; }
-  nav [data-act='athenaeum'] span { display: block; }
-}
-@media (max-width: 470px) {
-  #top { padding: 0 5px; }
-  #top .brand { display: none; }
-  nav { flex: 1; gap: 0; }
-  nav button { flex: 1; min-width: 0; padding: 0; }
-  nav [data-act='athenaeum'] { flex: 0 0 65px; font-size: 12px; }
 }

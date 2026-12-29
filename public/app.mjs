@@ -14,7 +14,7 @@ import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
-import { knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
+import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
 import { connectionPanel, connectionRequest } from './connections.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
@@ -111,15 +111,6 @@ function syncAudio() {
 for (const evt of ['pointerdown', 'keydown']) {
   document.addEventListener(evt, () => sound.unlock(), { once: true, passive: true })
 }
-const tabs = [
-  ['world', 'map', 'World map'],
-  ['explore', 'compass', 'Explore'],
-  ['projects', 'cities', 'Projects'],
-  ['tasks', 'tasks', 'Tasks'],
-  ['athenaeum', 'quill', 'Knowledge'],
-  ['sessions', 'sessions', 'Sessions'],
-  ['chronicle', 'book', 'Chronicle'],
-]
 const statuses = { todo: 'To do', doing: 'In progress', blocked: 'Blocked', done: 'Done' }
 const sigils = ['star', 'tree', 'shield', 'branch', 'flask', 'anchor']
 const colors = ['#286093', '#177257', '#a43e36', '#966024', '#663f93', '#136977']
@@ -1314,24 +1305,15 @@ function renderTop() {
           ? 'athenaeum'
           : 'world'
       : state.page
-  const tab =
-    tabs.find(
-      (t) =>
-        t[0] ===
-        (['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow', 'charter', 'charter-pick', 'critique'].includes(current)
-          ? 'sessions'
-          : ['estate', 'estates', 'choose-estate', 'pin-estate'].includes(current)
-            ? 'athenaeum'
-            : current),
-    ) || tabs[0]
+  const nav = navigation(current)
   const title = current === 'connections' ? connectionTitle(state.id)
-    : realmTitles[current] || (current === 'settings' ? 'Settings' : tab[2])
+    : realmTitles[current] || (current === 'settings' ? 'Settings' : nav.title)
   if (!game.timer || realmTitles[current]) document.title = 'Meridian · ' + title
   morphChildren(
     $('#top'),
     `
    ${button('world', '<img width="49" height="49" src="art/compass.svg" alt=""><span>Meridian</span>', 'brand', '', 'Meridian home', 'data-key="brand"')}
-   <nav data-key="nav">${tabs.map(([key, ic, title]) => button(key, i(ic, 19) + '<span>' + title + '</span>', tab[0] === key ? 'active' : '', '', title, `data-key="nav-${key}"`)).join('')}</nav>
+   ${nav.html}
    <div data-key="tools" class="tools">${button('new', i('plus', 17) + '<span>New task</span>', 'new', '', 'New task', 'data-key="tool-new"')}
    ${button('sound', i(game.sound ? 'sound' : 'mute', 19), 'bare', '', game.sound ? 'Mute sound' : 'Enable sound', 'data-key="tool-sound"')}
    ${button('settings', i('settings', 19), 'bare', '', 'Settings and guide', 'data-key="tool-settings"')}</div>`,

@@ -1,7 +1,8 @@
+import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initial } from './public/game.mjs'
-import { knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
+import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
 import { regionPanel } from './public/panels.mjs'
 import { seaControls } from './public/sea.mjs'
 import { button, ib } from './public/dom.mjs'
@@ -100,4 +101,27 @@ test('the study desk offers setup, a specific item, or an honest scan status', (
     assert.match(studyDesk(quiet, feed), /incomplete/)
     assert.doesNotMatch(studyDesk(quiet, feed), /desk is clear|private path/)
   }
+})
+
+test('compact navigation treats every destination alike, including Knowledge', () => {
+  for (const file of readdirSync('public').filter((name) => name.endsWith('.css'))) {
+    const css = readFileSync('public/' + file, 'utf8')
+    const overrides = css.match(/\bnav\b[^{}]*\[data-act=[^{}]*\{[^}]*\b(?:display|width|flex)\s*:[^}]*\}/g)
+    assert.equal(overrides, null, file + ' gives one destination its own layout')
+  }
+})
+
+test('each destination keeps its accessible name and exactly one marks the current place', () => {
+  for (const page of ['world', 'explore', 'projects', 'tasks', 'athenaeum', 'sessions', 'chronicle', 'estate', 'desk']) {
+    const { title, html } = navigation(page)
+    const buttons = html.match(/<button [^>]+>/g)
+    assert.equal(buttons.length, 7)
+    for (const item of buttons) assert.match(item, /aria-label="[^"]+"/)
+    const active = buttons.filter((item) => item.includes('aria-current="page"'))
+    assert.equal(active.length, 1)
+    assert.ok(active[0].includes(`aria-label="${title}"`))
+    const expected = { estate: 'athenaeum', desk: 'sessions' }[page] || page
+    assert.ok(active[0].includes(`data-act="${expected}"`))
+  }
+  assert.equal(navigation('athenaeum').title, 'Knowledge')
 })

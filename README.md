@@ -441,7 +441,7 @@ If the same work is written down in both places, it appears twice. Close one of 
 
 ## Your portfolio
 
-Open **Knowledge** in the top bar, step past The Azure Coast with the region arrows, or visit `#athenaeum` to enter **The Athenaeum** as a fourth full-screen region on the world map. Up to five Estates sit on its garden pads without using any of the 18 coding city slots or changing your sea voyage.
+Open **Knowledge** (the quill in the top bar), step past The Azure Coast with the region arrows, or visit `#athenaeum` to enter **The Athenaeum** as a fourth full-screen region on the world map. Up to five Estates sit on its garden pads without using any of the 18 coding city slots or changing your sea voyage.
 
 - **Estates and personal studies.** Connect an Obsidian vault (or start a personal study without a vault) to seat up to five Estates on the grounds. Click an Estate to open its desk, plan vault checkboxes or personal tasks into today's three turn slots, run Focus timers, or change its rhythm. Auto-discovered vault folders with no open tasks start at rest so inactive folders stay quiet.
 - **Proven rewards and errands.** First-time vault scans establish a zero-gold baseline for old checked boxes. After that, checking off a vault task in Obsidian and pressing **Rescan notes** (or returning to the window) pays tapered gold (`10 / 5 / 2` per Estate per day), `+5` if planned, and a study-day that grows the Estate from Study to Grand Archive. Pinned awake Estates also post playable knowledge errands (cooling drafts, aging follow-ups, loose inbox notes, and returning to a quiet Estate) with **Open note** links and **Keep** waivers, and send evening tribute (`2` plus Estate tier). Study-days stay separate from coding city-days for Ages.
