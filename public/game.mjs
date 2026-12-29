@@ -1,4 +1,5 @@
 import { errandTask } from './errands.mjs'
+import { tidyBatches } from './batches.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { buildHold, handoff } from './handoff.mjs'
@@ -262,6 +263,7 @@ export function initial(inventory) {
     copies: {},
     plan: [],
     history: [],
+    batches: [],
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     athenaeumPins: Array(ATHENAEUM_SLOTS).fill(null),
@@ -288,6 +290,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.copies = game.copies && typeof game.copies === 'object' ? game.copies : {}
   game.plan = Array.isArray(game.plan) ? game.plan.slice(0, 3) : []
   game.history = Array.isArray(game.history) ? game.history : []
+  game.batches = tidyBatches(game.batches)
   game.built = Array.isArray(game.built)
     ? [...new Set(game.built.filter((i) => Number.isInteger(i) && i >= 0 && i < maps.length * 3))]
     : []

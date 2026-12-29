@@ -1,3 +1,4 @@
+import { settleBatches } from './batches.mjs'
 import { dayBefore, dayEnd, dayOf, HOUR, isDay, midnightDay } from './calendar.mjs'
 import { countOn, date, estateTier, isEstate, level } from './game.mjs'
 import { rules } from './rules.mjs'
@@ -100,6 +101,7 @@ export function turnOver(game) {
 // Turn the page once the day in play has passed.
 export function roll(game) {
   const today = dayOf()
+  settleBatches(game, today)
   if (!game.day || game.day === today) return null
   // No journey gains more than a day. The clock was wrong, so start from here.
   if (game.day > dayOf(Date.now() + 24 * HOUR)) game.day = today
@@ -212,6 +214,7 @@ export function due(game, slot = slotFor(game), { lights = null, postures = null
 // Pay every finished day what it's still due, oldest first. `standing` says how
 // the cities stood when a day ended, or nothing while that isn't known yet.
 export function settleDays(game, standing) {
+  settleBatches(game, slotFor(game).day)
   const paid = []
   const early = (rec) => !!rec.closed && rec.day >= dayOf()
   const owed = game.history

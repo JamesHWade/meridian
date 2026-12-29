@@ -833,3 +833,467 @@ def test_a_failed_review_says_what_to_do_and_gives_nothing_away(post) -> None:
     assert ask("slow") == (502, "T3 Code took too long to answer.")
     assert ask("gone")[0] == 400
     assert ask("bug") == (500, "Could not read this change.")
+
+
+# ------------------------------------------------------------ merged batches
+
+
+def test_github_facts_extracts_linked_issues_and_finish_lines(
+    github: dict[str, Any],
+) -> None:
+    issue = {
+        "number": 91,
+        "title": "Bring every merged batch to the review desk",
+        "url": "https://github.com/team/port/issues/91",
+        "state": "CLOSED",
+        "repository": {"nameWithOwner": "team/port"},
+        "body": "## Acceptance criteria\n- [ ] Group PRs within ten minutes\n- [x] Keep diffs out of saves\n",
+    }
+    github["facts"] = lambda: answer(
+        about(closingIssuesReferences={"nodes": [issue]})
+    )
+    result = reviews.pull_request(PULL, REPOS)
+    assert result["pull"]["linked"] == [
+        {
+            "id": "gh:team/port#91",
+            "ref": "#91",
+            "title": "Bring every merged batch to the review desk",
+            "url": "https://github.com/team/port/issues/91",
+            "state": "closed",
+            "checklist": [
+                {"text": "Group PRs within ten minutes", "done": False},
+                {"text": "Keep diffs out of saves", "done": True},
+            ],
+            "notes": "## Acceptance criteria - [ ] Group PRs within ten minutes - [x] Keep diffs out of saves",
+        }
+    ]
+
+
+def test_batch_combines_files_riskiest_first_checks_and_linked_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    facts_by_pr = {
+        10: (
+            {
+                "title": "Add workflow",
+                "body": "First in stack",
+                "state": "merged",
+                "added": 20,
+                "deleted": 2,
+                "changed": 2,
+                "linked": [
+                    {
+                        "id": "gh:team/port#42",
+                        "ref": "#42",
+                        "title": "Harden release",
+                        "url": "https://github.com/team/port/issues/42",
+                        "state": "closed",
+                        "checklist": [{"text": "Verify CI workflow", "done": True}],
+                        "notes": "",
+                    }
+                ],
+            },
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 3, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        ),
+        11: (
+            {
+                "title": "Touch auth and docs",
+                "body": "Second in stack",
+                "state": "merged",
+                "added": 15,
+                "deleted": 5,
+                "changed": 2,
+            },
+            {
+                "state": "failed",
+                "failed": [{"name": "lint", "url": "https://github.com/team/port/actions/runs/9", "word": "Failed"}],
+                "running": [],
+                "counts": {"passed": 1, "failed": 1, "running": 0, "skipped": 0},
+                "more": False,
+            },
+        ),
+    }
+    files_by_pr = {
+        10: [
+            file("README.md", edit(10)),
+            file("src/auth/login.py", "@@ -1 +1 @@\n+check_token()"),
+        ],
+        11: [
+            file(".github/workflows/release.yml", edit(5)),
+            file("src/auth/login.py", "@@ -5 +5 @@\n+verify_role()"),
+        ],
+    }
+
+    monkeypatch.setattr(github_pulls, "facts", lambda repo, num: facts_by_pr[num])
+    monkeypatch.setattr(
+        github_pulls, "files_page", lambda repo, num, page: files_by_pr[num] if page == 1 else []
+    )
+
+    pulls = [
+        {"number": 10, "url": "https://github.com/team/port/pull/10", "title": "Add workflow", "at": "2026-03-09T10:00:00Z"},
+        {"number": 11, "url": "https://github.com/team/port/pull/11", "title": "Touch auth and docs", "at": "2026-03-09T10:04:00Z"},
+    ]
+    result = reviews.batch(pulls, REPOS)
+    assert result["source"] == "batch"
+    assert result["host"] == {"kind": "github", "name": "GitHub"}
+    assert [f["path"] for f in result["files"]] == [
+        ".github/workflows/release.yml",
+        "src/auth/login.py",
+        "README.md",
+    ]
+    # Files touched by both PRs merge cleanly and carry links to both PRs.
+    login = next(f for f in result["files"] if f["path"] == "src/auth/login.py")
+    assert [p["number"] for p in login["prs"]] == [10, 11]
+    assert "PR #10" in login["patch"] and "PR #11" in login["patch"]
+    assert result["checks"]["state"] == "failed"
+    assert result["checks"]["failed"][0]["pr"] == 11
+    assert result["checks"]["counts"] == {"failed": 1, "running": 0, "passed": 4, "skipped": 0}
+    assert result["linked"][0]["id"] == "gh:team/port#42"
+    assert result["problems"] == {}
+
+
+def test_batch_follows_renames_and_notes_unchecked_prs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    facts_by_pr = {
+        1: (
+            {"title": "Edit old", "state": "merged", "added": 2, "deleted": 0, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 2, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        ),
+        2: (
+            {"title": "Rename", "state": "merged", "added": 1, "deleted": 0, "changed": 1},
+            {"state": "none", "failed": [], "running": [], "counts": {"passed": 0, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        ),
+    }
+    files_by_pr = {
+        1: [file("src/old.py", "@@ -1 +1 @@\n+a = 1")],
+        2: [file("src/new.py", "@@ -1 +1 @@\n+b = 2", was="src/old.py", kind="renamed")],
+    }
+    monkeypatch.setattr(github_pulls, "facts", lambda repo, num: facts_by_pr[num])
+    monkeypatch.setattr(
+        github_pulls, "files_page", lambda repo, num, page: files_by_pr[num] if page == 1 else []
+    )
+    pulls = [
+        {"number": 1, "url": "https://github.com/team/port/pull/1", "title": "Edit old", "at": "2026-03-09T10:00:00Z"},
+        {"number": 2, "url": "https://github.com/team/port/pull/2", "title": "Rename", "at": "2026-03-09T10:02:00Z"},
+    ]
+    result = reviews.batch(pulls, REPOS)
+    assert [f["path"] for f in result["files"]] == ["src/new.py"]
+    assert result["files"][0]["was"] == "src/old.py"
+    assert [p["number"] for p in result["files"][0]["prs"]] == [1, 2]
+    assert result["checks"]["state"] == "passed"
+    assert result["checks"]["noCheckPrs"] == [2]
+
+
+def test_very_large_batch_keeps_riskiest_files_first_and_says_what_was_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    total_prs = reviews.MAX_BATCH_PRS + 3
+    pulls = [
+        {
+            "number": n,
+            "url": f"https://github.com/team/port/pull/{n}",
+            "title": f"PR {n}",
+            "at": f"2026-03-09T10:{n:02d}:00Z",
+        }
+        for n in range(1, total_prs + 1)
+    ]
+
+    def fake_facts(repo: str, num: int):
+        return (
+            {"title": f"PR {num}", "state": "merged", "added": 100, "deleted": 0, "changed": 250 if num == total_prs - 1 else 25},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 2, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        )
+
+    def fake_files(repo: str, num: int, page: int):
+        if page > 1:
+            return []
+        if num == total_prs:
+            return [file("src/auth/secrets.py", '+API_KEY = "abcd1234efgh5678"')]
+        return [file(f"dist/pr{num}_f{i}.min.js", edit(2)) for i in range(25)]
+
+    monkeypatch.setattr(github_pulls, "facts", fake_facts)
+    monkeypatch.setattr(github_pulls, "files_page", fake_files)
+
+    result = reviews.batch(pulls, REPOS)
+    assert len(result["pulls"]) == total_prs
+    assert sum(1 for p in result["pulls"] if p.get("omitted")) == 3
+    # Even among >300 generated files, the risky file from the last PR lands first.
+    assert result["files"][0]["path"] == "src/auth/secrets.py"
+    assert result["files"][0]["group"] == "first"
+    assert len(result["files"]) == reviews.MAX_FILES
+    # Omitted PRs prevent checks from claiming "passed".
+    assert result["checks"]["state"] == "unknown"
+    assert result["checks"]["unreadPrs"] == [1, 2, 3]
+    joined_notes = " ".join(result["notes"])
+    assert f"Read the {reviews.MAX_BATCH_PRS} newest of {total_prs} pull requests" in joined_notes
+    assert "3 older pull requests were left out for size" in joined_notes
+    assert "lower-priority" in joined_notes
+    assert "not fetched" in joined_notes
+
+
+def test_partial_unread_batch_never_treats_missing_data_as_good_news(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_facts(repo: str, num: int):
+        if num == 2:
+            raise reviews.HostError("GitHub took too long to answer.")
+        return (
+            {"title": "OK", "state": "merged", "added": 2, "deleted": 0, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 3, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        )
+
+    def fake_files(repo: str, num: int, page: int):
+        if num == 2:
+            raise reviews.HostError("GitHub took too long to answer.")
+        return [file("src/app.py", edit(2))] if page == 1 else []
+
+    monkeypatch.setattr(github_pulls, "facts", fake_facts)
+    monkeypatch.setattr(github_pulls, "files_page", fake_files)
+
+    pulls = [
+        {"number": 1, "url": "https://github.com/team/port/pull/1", "title": "First", "at": "2026-03-09T10:00:00Z"},
+        {"number": 2, "url": "https://github.com/team/port/pull/2", "title": "Second", "at": "2026-03-09T10:02:00Z"},
+    ]
+    result = reviews.batch(pulls, REPOS)
+    assert result["checks"]["state"] == "unknown"
+    assert result["checks"]["unreadPrs"] == [2]
+    assert "PR #2" in result["problems"]["checks"]
+    assert "PR #2" in result["problems"]["files"]
+    assert [f["path"] for f in result["files"]] == ["src/app.py"]
+
+
+def test_batch_works_identically_for_second_host_and_verifies_activity_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hosts
+
+    azure_key = "dev.azure.com/fjord/tide%20pool/quay"
+
+    def azure_url(n: int) -> str:
+        return f"https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/{n}"
+
+    read_calls: list[str] = []
+
+    class FakeAzure:
+        kind, name, page = "azure", "Azure DevOps", 100
+
+        def owns(self, project):
+            return (project.get("host") or {}).get("kind") == self.kind
+
+        def pull(self, url):
+            if url.startswith("https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/"):
+                return hosts.Pull(azure_key, int(url.rsplit("/", 1)[1]))
+            return None
+
+        def checks(self, pull):
+            read_calls.append(f"checks:{pull.number}")
+            return (
+                {
+                    "title": f"Azure PR {pull.number}",
+                    "state": "merged",
+                    "added": 4,
+                    "deleted": 1,
+                    "changed": 1,
+                    "linked": [
+                        {
+                            "id": f"azure:{pull.number}",
+                            "ref": f"#{pull.number}",
+                            "title": f"Work item {pull.number}",
+                            "url": f"https://dev.azure.com/fjord/tide%20pool/_workitems/edit/{pull.number}",
+                            "checklist": [{"text": "Passes review", "done": True}],
+                        }
+                    ],
+                },
+                {"state": "passed", "failed": [], "running": [], "counts": {"passed": 2, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+            )
+
+        def changes(self, pull, page):
+            read_calls.append(f"changes:{pull.number}:{page}")
+            if page > 1:
+                return []
+            return [file("src/permissions.py", edit(4), url=azure_url(pull.number))]
+
+    monkeypatch.setattr(hosts, "HOSTS", (*hosts.HOSTS, FakeAzure()))
+    monkeypatch.setattr(github_issues, "_run_gh", pytest.fail)
+
+    quay_project = {
+        "id": "quay",
+        "name": "Quay",
+        "repo": "",
+        "host": {"kind": "azure", "name": "Azure DevOps", "key": azure_key},
+    }
+    watch_events = [
+        {"kind": "pr", "host": "azure", "project": "quay", "repo": azure_key, "number": 7, "title": "Azure PR 7", "url": azure_url(7), "at": "2026-03-09T10:00:00Z", "personal": True},
+        {"kind": "pr", "host": "azure", "project": "quay", "repo": azure_key, "number": 8, "title": "Azure PR 8", "url": azure_url(8), "at": "2026-03-09T10:03:00Z", "personal": True},
+    ]
+
+    class FakeWatch:
+        def status(self):
+            return {"events": watch_events}
+
+    # Asking for PRs [7, 8, 99]: 7 and 8 are verified in journal; 99 is NOT read and flags missing.
+    result = reviews.read_batch(
+        {"kind": "batch", "project": "quay", "pulls": [7, 8, 99]},
+        [quay_project],
+        tmp_path,
+        FakeWatch(),
+    )
+    assert result["host"] == {"kind": "azure", "name": "Azure DevOps"}
+    assert "checks:99" not in read_calls and "changes:99:1" not in read_calls
+    assert set(read_calls) == {"checks:7", "checks:8", "changes:7:1", "changes:8:1"}
+    assert result["files"][0]["path"] == "src/permissions.py"
+    assert result["files"][0]["group"] == "first"
+    assert result["checks"]["state"] == "unknown"
+    assert result["checks"]["unreadPrs"] == [99]
+    assert "#99" in result["problems"]["files"]
+    assert len(result["linked"]) == 2
+
+    # Valid verified pair [7, 8] reads cleanly with passing checks and zero diffs in watch_events.
+    clean = reviews.read_batch(
+        {"kind": "batch", "project": "quay", "pulls": [7, 8]},
+        [quay_project],
+        tmp_path,
+        FakeWatch(),
+    )
+    assert clean["checks"]["state"] == "passed"
+    assert clean["problems"] == {}
+    assert "patch" not in json.dumps(watch_events)
+
+
+def test_batch_route_on_unsupported_host_reports_unreadable_without_calling_github(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(github_issues, "_run_gh", pytest.fail)
+    unsupported = {
+        "id": "quay",
+        "name": "Quay",
+        "repo": "",
+        "host": {"kind": "azure", "name": "Azure DevOps", "key": "dev.azure.com/fjord/p/quay"},
+    }
+    result = reviews.read_batch(
+        {"kind": "batch", "project": "quay", "pulls": [7]},
+        [unsupported],
+        tmp_path,
+        None,
+    )
+    assert result["checks"]["state"] == "unknown"
+    assert "Azure DevOps pull requests can’t be read yet." in result["problems"]["checks"]
+    assert "Azure DevOps pull requests can’t be read yet." in result["problems"]["files"]
+
+
+def test_api_review_routes_batch_requests_and_keeps_diffs_out_of_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = server.MeridianServer(
+        ("127.0.0.1", 0),
+        server.MeridianRequestHandler,
+        root=tmp_path / "projects",
+        data=tmp_path / "data",
+        scanner=lambda root: {
+            "projects": [{"id": "alpha", "name": "Alpha", "repo": "team/port"}],
+            "tasks": [],
+        },
+        fetcher=lambda projects: {},
+    )
+    app.watch._store(
+        events=[
+            {
+                "kind": "pr",
+                "project": "alpha",
+                "repo": "team/port",
+                "number": 7,
+                "title": "Fix login",
+                "url": "https://github.com/team/port/pull/7",
+                "at": "2026-03-09T10:00:00Z",
+                "personal": True,
+            }
+        ]
+    )
+    monkeypatch.setattr(
+        github_pulls,
+        "facts",
+        lambda repo, num: (
+            {"title": "Fix login", "state": "merged", "added": 3, "deleted": 1, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 1, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        ),
+    )
+    monkeypatch.setattr(
+        github_pulls,
+        "files_page",
+        lambda repo, num, page: [file("src/login.py", "@@ -1 +1 @@\n+verify()")] if page == 1 else [],
+    )
+    threading.Thread(target=app.serve_forever, daemon=True).start()
+    try:
+        port = app.server_address[1]
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request(
+            "POST",
+            "/api/review",
+            json.dumps({"kind": "batch", "project": "alpha", "pulls": [7]}),
+            {
+                "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{port}",
+                "X-Meridian-Sessions": "1",
+            },
+        )
+        res = conn.getresponse()
+        payload = json.loads(res.read())
+        conn.close()
+        assert res.status == 200
+        assert payload["source"] == "batch"
+        assert payload["files"][0]["path"] == "src/login.py"
+        assert payload["checks"]["state"] == "passed"
+        journal_text = (tmp_path / "data" / "activity.json").read_text(encoding="utf-8")
+        assert "verify()" not in journal_text and "patch" not in journal_text
+    finally:
+        app.shutdown()
+        app.server_close()
+
+
+def test_read_batch_accepts_more_than_200_prs_and_bounds_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = [
+        {
+            "kind": "pr",
+            "project": "alpha",
+            "repo": "team/port",
+            "number": n,
+            "title": f"Chain PR #{n}",
+            "url": f"https://github.com/team/port/pull/{n}",
+            "at": f"2026-03-09T10:{n // 60:02d}:{n % 60:02d}Z",
+            "personal": True,
+        }
+        for n in range(1, 251)
+    ]
+
+    class FakeWatch:
+        def status(self) -> dict[str, Any]:
+            return {"events": events}
+
+    fetched: list[int] = []
+
+    def fake_facts(repo: str, num: int):
+        fetched.append(num)
+        return (
+            {"title": f"Chain PR #{num}", "state": "merged", "added": 2, "deleted": 0, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 1, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        )
+
+    monkeypatch.setattr(github_pulls, "facts", fake_facts)
+    monkeypatch.setattr(
+        github_pulls,
+        "files_page",
+        lambda repo, num, page: [file(f"src/f{num}.py", "@@ -1 +1 @@\n+x")] if page == 1 else [],
+    )
+    res = reviews.read_batch(
+        {"kind": "batch", "project": "alpha", "pulls": list(range(1, 251))},
+        [{"id": "alpha", "name": "Alpha", "repo": "team/port"}],
+        tmp_path,
+        FakeWatch(),
+    )
+    assert len(fetched) == reviews.MAX_BATCH_PRS
+    assert len(res["pulls"]) == 250
+    assert sum(1 for p in res["pulls"] if p.get("omitted")) == 250 - reviews.MAX_BATCH_PRS
+    assert any("left out" in note for note in res["notes"])

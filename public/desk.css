@@ -98,14 +98,14 @@ dialog.desk { width: min(1080px, 96vw); }
 .deskReport .deskFold .prose { padding: 4px 0 6px 19px; }
 
 /* A check that has not passed must never look like one that has. */
-.verdict { display: flex; gap: 12px; align-items: center; }
-.verdict strong { display: block; font-size: 17px; line-height: 1.25; color: #f3f1e8; }
-.verdict small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--muted); }
-.lampIcon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px dashed #8fa5b1; color: #b9c8cf; }
-.verdict.passed .lampIcon { border: 1.5px solid #7fd6c6; color: #0d2430; background: #7fd6c6; }
-.verdict.failed .lampIcon { border: 1.5px solid #ff9d76; color: #2b1108; background: #ff9d76; }
-.verdict.failed strong { color: #ffc3a6; }
-.verdict:is(.running, .wait) .lampIcon { border-color: #ffcf77; color: #ffcf77; }
+.deskChecks .verdict { display: flex; flex-wrap: nowrap; gap: 12px; align-items: center; padding: 0; background: none; }
+.deskChecks .verdict strong { display: block; font-size: 17px; line-height: 1.25; color: #f3f1e8; }
+.deskChecks .verdict small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--muted); }
+.deskChecks .verdict .lampIcon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px dashed #8fa5b1; color: #b9c8cf; }
+.deskChecks .verdict.passed .lampIcon { border: 1.5px solid #7fd6c6; color: #0d2430; background: #7fd6c6; }
+.deskChecks .verdict.failed .lampIcon { border: 1.5px solid #ff9d76; color: #2b1108; background: #ff9d76; }
+.deskChecks .verdict.failed strong { color: #ffc3a6; }
+.deskChecks .verdict:is(.running, .wait) .lampIcon { border-color: #ffcf77; color: #ffcf77; }
 .named, .signs { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; font-size: 15px; }
 .named li { overflow-wrap: anywhere; line-height: 1.3; }
 .named small { display: block; color: var(--muted); font-size: 13px; }
@@ -217,6 +217,33 @@ dialog.cleared .inner { height: auto; }
 .scouting .deskBody { grid-template-rows: auto 1fr; }
 .scouting .deskChange, .scouting .deskChecks { display: none; }
 
+/* Merged batches on the review desk. */
+.batchDesk .deskBody { grid-template-rows: auto 1fr; }
+.batchTasks { display: grid; gap: 12px; margin-top: 6px; }
+.batchTask { padding: 10px 13px; border-radius: 8px; background: #07182480; border: 1px solid #95b3c324; }
+.batchTaskHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 4px; }
+.batchTaskTitle { font-size: 16px; color: #f3f1e8; overflow-wrap: anywhere; }
+.batchPrTag { font-size: 13px; color: var(--muted); }
+.batchTaskHead > [data-act='task'] { margin-left: auto; font-size: 14px; }
+.batchPulls { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 6px; }
+.batchPulls li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 15px; overflow-wrap: anywhere; }
+.batchTag { font-size: 12.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; }
+.batchTag.warn { background: #6b512655; color: #ffdf9c; }
+.batchTag.bad { background: #8a332a55; color: #ffc3a6; }
+.batchOmit {
+  margin: 10px 0 12px;
+  padding: 10px 13px;
+  border-radius: 7px;
+  border-left: 3px solid #ffb95e;
+  background: #6b512633;
+  display: grid;
+  gap: 4px;
+}
+.batchOmit p { color: #ffdf9c; font-size: 14px; }
+.batchBodies { padding: 4px 0 6px 19px; display: grid; gap: 12px; }
+.batchBodies h4 { font-size: 15px; color: #ffebbf; margin: 0; }
+.batchHint { margin-right: auto; font-size: 14px; color: var(--muted); }
+
 @media (max-width: 800px) {
   .desk .inner { height: calc(94dvh - 12px); }
   .desk .heading { padding: 11px 12px; gap: 9px; }
@@ -242,6 +269,7 @@ dialog.cleared .inner { height: auto; }
   .desk .deskFoot { flex-wrap: wrap; gap: 9px; padding: 10px 14px 12px; }
   .deskFoot > * { flex: 1 1 0; min-width: max-content; padding-inline: 8px; }
   .deskFoot > [data-act='aside'] { margin: 0; justify-content: center; }
+  .deskFoot > .batchHint { flex-basis: 100%; margin: 0; text-align: center; }
   .deskFoot > .gold:nth-child(n + 3) { flex-basis: 100%; }
   .deskFoot.composing > * { min-width: 0; padding-inline: 0; }
   .deskFoot.composing textarea { height: 36dvh; }

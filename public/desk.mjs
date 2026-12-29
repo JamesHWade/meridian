@@ -44,8 +44,28 @@ export function githubLink(url) {
     return ''
   }
 }
+
+const AZURE_LEGACY = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.visualstudio\.com$/
+export function hostLink(url) {
+  try {
+    const { protocol, host, hostname, port, username, password, href } = new URL(url)
+    if (protocol !== 'https:' || username || password || port) return ''
+    if (host === 'github.com' || host === 'dev.azure.com' || AZURE_LEGACY.test(hostname)) return href
+    return ''
+  } catch {
+    return ''
+  }
+}
+
+function hostNameOf(facts, fallbackUrl = '') {
+  if (facts?.host?.name) return facts.host.name
+  const sample = fallbackUrl || facts?.pull?.url || facts?.pulls?.[0]?.url || ''
+  if (sample && !githubLink(sample) && hostLink(sample)) return 'Azure DevOps'
+  return 'GitHub'
+}
+
 const link = (url, label, cls = 'link') => {
-  const href = githubLink(url)
+  const href = hostLink(url)
   return href
     ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label} ${i('out', 14)}</a>`
     : `<span>${label}</span>`
@@ -64,7 +84,7 @@ function inline(text) {
     else if (bold) html += `<strong>${plain(bold)}</strong>`
     else if (bare) html += link(bare, plain(bare))
     // A link elsewhere keeps its address in view and is not made clickable.
-    else if (githubLink(url)) html += link(url, plain(label || url))
+    else if (hostLink(url)) html += link(url, plain(label || url))
     else html += plain(label) + (/^https?:/i.test(url) ? ` (${plain(url)})` : '')
   }
   return html + plain(text.slice(at))
@@ -150,17 +170,23 @@ const list = (...parts) => parts.filter(Boolean).join(' · ')
 
 // Say first whether the checks are a reason to wait. Unfinished, missing and
 // unreadable checks each get their own words, so none can pass for a pass.
-export function verdict({ state, counts: n = {}, more } = {}) {
+export function verdict({ state, counts: n = {}, more, unreadPrs = [] } = {}, hostName = 'GitHub') {
   const passed = n.passed && n.passed + ' passed'
   const skipped = n.skipped && n.skipped + ' skipped'
-  const rest = more && 'GitHub has more than Meridian read'
+  const rest = more && `${hostName} has more than Meridian read`
   if (state === 'failed')
     return [count(n.failed, 'check') + ' failed', list(n.running && n.running + ' not finished', passed, skipped, rest)]
   if (state === 'running') return [count(n.running, 'check') + ' not finished', list(passed, skipped, rest)]
   if (state === 'passed')
     return [n.passed === 1 ? 'The check passed' : more ? n.passed + ' checks passed' : `All ${n.passed} checks passed`, list(skipped, rest)]
   if (state === 'none') return ['No checks ran', skipped || 'Nothing has tested this pull request.']
-  return ['Checks can’t be read', 'Your GitHub login may not cover them.']
+  if (unreadPrs.length && (n.passed || n.running || n.skipped)) {
+    return [
+      'Checks incomplete',
+      list(passed, n.running && n.running + ' not finished', skipped, count(unreadPrs.length, 'pull request') + ' not read'),
+    ]
+  }
+  return ['Checks can’t be read', `Your ${hostName} login may not cover them.`]
 }
 
 // A first draft of what to say. The player edits it before it goes anywhere.
@@ -234,24 +260,69 @@ async function read(e, signal) {
   return result
 }
 
+async function readBatch(batch, signal) {
+  const response = await fetch('/api/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
+    body: JSON.stringify({
+      kind: 'batch',
+      project: batch.project,
+      pulls: (batch.prs || []).map((p) => p.number),
+    }),
+    signal,
+  })
+  if (response.status === 404) throw new Error('Restart Meridian to read this batch.')
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not read this batch.')
+  return result
+}
+
 // What was read, and notes in progress, last until the tab closes. None of it
 // goes into the save.
 const shelf = new Map()
+const batchShelf = new Map()
 const FOLDED = ['test', 'generated', 'lock']
 
 const size = (f) =>
   `<span class="lineCount">${f.added ? `<b class="plus">+${f.added.toLocaleString('en')}</b>` : ''}${f.deleted ? `<b class="less">−${f.deleted.toLocaleString('en')}</b>` : ''}</span>`
 
+function fileHostHref(pullUrl, anchor, fileUrl = '') {
+  if (fileUrl && hostLink(fileUrl)) return hostLink(fileUrl)
+  const gh = githubLink(pullUrl)
+  if (gh) return gh + '/files' + (/^[0-9a-f]{64}$/.test(anchor || '') ? '#diff-' + anchor : '')
+  return hostLink(pullUrl)
+}
+
 export function patchView(f, facts, notable) {
-  const page = githubLink(facts.pull?.url)
-  const there = page && page + '/files' + (/^[0-9a-f]{64}$/.test(f.anchor) ? '#diff-' + f.anchor : '')
+  const hostName = hostNameOf(facts)
+  let linksHtml = ''
+  if (Array.isArray(f.prs) && f.prs.length) {
+    if (f.prs.length === 1) {
+      const [pr] = f.prs
+      const there = fileHostHref(pr.url, pr.anchor || f.anchor, pr.fileUrl || f.url)
+      linksHtml = there ? link(there, 'Open on ' + hostNameOf(facts, pr.url)) : ''
+    } else {
+      const shownPrs = f.prs.slice(0, 4)
+      const rest = f.prs.length - shownPrs.length
+      linksHtml =
+        shownPrs
+          .map((pr) => {
+            const there = fileHostHref(pr.url, pr.anchor, pr.fileUrl)
+            return there ? link(there, `PR #${pr.number}`) : `<span>PR #${pr.number}</span>`
+          })
+          .join('') + (rest ? `<span class="hush">+${rest} more</span>` : '')
+    }
+  } else {
+    const there = fileHostHref(facts?.pull?.url, f.anchor, f.url)
+    linksHtml = there ? link(there, 'Open on ' + hostName) : ''
+  }
   const none = {
     binary: 'This file has no text to compare.',
     large: 'This diff is too large to show here.',
   }[f.shown]
   return `<div class="patchBar">${f.was ? `<span>Was ${name(f.was)}</span>` : ''}${
     notable ? `<button type="button" class="text" data-desk="note">${i('edit', 14)} Add a note</button>` : ''
-  }${there ? link(there, 'Open on GitHub') : ''}</div>${
+  }${linksHtml}</div>${
     none || !f.patch ? `<p>${none || 'No lines changed.'}</p>` : `<div class="diff">${diff(f.patch)}</div>`
   }${f.shown === 'cut' ? '<p>The rest of this diff is not shown here.</p>' : ''}`
 }
@@ -340,15 +411,42 @@ export function checksView({ facts, error, busy, errand = false, check = null })
         : 'Nothing has changed on disk yet. Leave it be if no change is needed.'
     return card('none', 'minus', vaultCheck ? 'Still open in vault' : 'Still open in Git', note)
   }
-  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', 'Asking GitHub…')
+  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', `Asking ${hostNameOf(facts)}…`)
+  if (facts.source === 'batch') {
+    const hostName = hostNameOf(facts)
+    if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
+    const [title, rawNote] = verdict(facts.checks, hostName)
+    const { state, failed = [], running = [], noCheckPrs = [], counts = {} } = facts.checks
+    const allUnread = state === 'unknown' && !counts.passed && !counts.running && !counts.skipped && !!facts.problems?.checks
+    const note = allUnread ? facts.problems.checks : rawNote
+    const line = (c) => {
+      const prHref = githubLink(c.pullUrl) ? c.pullUrl + '/checks' : hostLink(c.pullUrl)
+      const label = (c.pr ? `#${c.pr} · ` : '') + name(c.name)
+      return `<li>${link(hostLink(c.url) || prHref, label)}${c.word === 'Failed' ? '' : `<small>${esc(c.word)}</small>`}</li>`
+    }
+    const named = [...failed, ...running.filter((c) => c.word !== 'Running')]
+    const signs = [
+      !allUnread && facts.problems?.checks && ['bad', plain(facts.problems.checks)],
+      noCheckPrs.length && state === 'passed' && ['', 'No checks ran on ' + formatPrRefs(noCheckPrs)],
+    ].filter(Boolean)
+    const icon = { failed: 'cross', running: 'clock', passed: 'check', none: 'minus' }[state] || 'help'
+    return card(
+      state, icon, title, note,
+      `${named.length ? `<ul class="named">${named.map(line).join('')}</ul>` : ''}
+      ${signs.length ? `<ul class="signs">${signs.map(([mood, text]) => `<li class="${mood}">${text}</li>`).join('')}</ul>` : ''}
+      ${error ? `<p class="hush">Could not check again. ${esc(error)}</p>` : ''}`,
+    )
+  }
   const pull = facts.pull
   if (!pull)
     return card('none', 'minus', 'No pull request', 'Local work only. Review the report and change, then mark complete when done.')
   if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
-  const [title, note] = verdict(facts.checks)
+  const hostName = hostNameOf(facts)
+  const [title, note] = verdict(facts.checks, hostName)
   const { state, failed = [], running = [] } = facts.checks
   const page = githubLink(pull.url)
-  const line = (c) => `<li>${link(githubLink(c.url) || (page && page + '/checks'), name(c.name))}${c.word === 'Failed' ? '' : `<small>${esc(c.word)}</small>`}</li>`
+  const fallback = page ? page + '/checks' : hostLink(pull.url)
+  const line = (c) => `<li>${link(hostLink(c.url) || fallback, name(c.name))}${c.word === 'Failed' ? '' : `<small>${esc(c.word)}</small>`}</li>`
   // Name what went wrong or waits for the player. The rest is only a number.
   const named = [...failed, ...running.filter((c) => c.word !== 'Running')]
   const base = name(pull.base) || 'its base'
@@ -357,8 +455,8 @@ export function checksView({ facts, error, busy, errand = false, check = null })
     pull.state === 'closed' && ['bad', 'Closed without merging'],
     pull.state === 'open' && pull.mergeable === 'no' && ['bad', 'Conflicts with ' + base],
     pull.state === 'open' && pull.draft && ['', 'Still a draft'],
-    pull.decision === 'approved' && ['good', 'Approved on GitHub'],
-    pull.decision === 'changes' && ['bad', 'Changes requested on GitHub'],
+    pull.decision === 'approved' && ['good', `Approved on ${hostName}`],
+    pull.decision === 'changes' && ['bad', `Changes requested on ${hostName}`],
   ].filter(Boolean)
   const icon = { failed: 'cross', running: 'clock', passed: 'check', none: 'minus' }[state] || 'help'
   return card(
@@ -367,6 +465,16 @@ export function checksView({ facts, error, busy, errand = false, check = null })
     ${signs.length ? `<ul class="signs">${signs.map(([mood, text]) => `<li class="${mood}">${text}</li>`).join('')}</ul>` : ''}
     ${error ? `<p class="hush">Could not check again. ${esc(error)}</p>` : ''}`,
   )
+}
+
+function formatPrRefs(numbers) {
+  if (!numbers?.length) return ''
+  const shown = numbers.slice(0, 4).map((n) => '#' + n)
+  return numbers.length > 4
+    ? `${shown.join(', ')} and ${numbers.length - 4} more`
+    : shown.length === 1
+      ? 'PR ' + shown[0]
+      : 'PRs ' + shown.join(', ')
 }
 
 const retry = '<button type="button" class="small" data-desk="again">Try again</button>'
@@ -626,7 +734,7 @@ export function openDesk({
       session: button('envoy', 'Open session', 'gold', e.id),
       answer: button('envoy', 'Answer in the session', 'gold', e.id),
       build: `<button type="button" class="gold" data-desk="build" ${report()?.text ? '' : 'disabled'}>Build from this${checks ? ' · ' + count(checks, 'check') : ''}</button>`,
-      pull: pull && githubLink(pull.url) ? link(pull.url, 'Open pull request', 'gold') : '',
+      pull: pull && hostLink(pull.url) ? link(pull.url, 'Open pull request', 'gold') : '',
       complete: `<button type="button" class="gold" data-desk="complete">${i('check', 16)}Mark complete${goldText(reward)}</button>`,
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
       'keep-complete': `<button type="button" class="${c?.ready ? 'secondary' : 'gold'}" data-desk="keep-complete">${c?.ready ? 'Keep remaining & complete' : `Keep remaining & complete${goldText(c?.reward)}`}</button>`,
@@ -814,5 +922,270 @@ export function openDesk({
     window.removeEventListener('focus', returned)
     root.removeEventListener('toggle', toggled, true)
     root.onclick = root.oninput = root.onchange = root.onkeydown = null
+  }
+}
+
+// ------------------------------------------------------------ merged batches
+
+export function batchTitle(batch) {
+  const prs = batch?.prs || []
+  if (prs.length === 1) return prs[0].title || `PR #${prs[0].number}`
+  if (!prs.length) return 'Merged batch'
+  const nums =
+    prs.length <= 3
+      ? prs.map((p) => '#' + p.number).join(', ')
+      : `#${prs[0].number}–#${prs[prs.length - 1].number}`
+  return `${count(prs.length, 'merged pull request')} · ${nums}`
+}
+
+export function batchFinishView({
+  linked = [],
+  loading = false,
+  problems = {},
+  checked = new Set(),
+} = {}) {
+  const totalChecks = linked.reduce((n, t) => n + (t.checklist?.length || 0), 0)
+  const head = `<div class="deskHead"><h2>Linked tasks &amp; finish lines</h2>${totalChecks ? '<span class="tally" role="status"></span>' : ''}</div>`
+  if (linked.length) {
+    const cards = linked
+      .map((t, ti) => {
+        const refLabel = t.ref ? name(t.ref) + ' · ' : ''
+        const heading = t.url && hostLink(t.url)
+          ? link(t.url, refLabel + name(t.title), 'link batchTaskTitle')
+          : `<strong class="batchTaskTitle">${refLabel}${name(t.title)}</strong>`
+        const prTag = t.prs?.length ? `<span class="batchPrTag">${esc(formatPrRefs(t.prs))}</span>` : ''
+        const openBtn = t.inMeridian && t.id ? button('task', 'Open task', 'text', t.id) : ''
+        const checks = t.checklist?.length
+          ? `<div class="checks">${t.checklist
+              .map((c, n) => {
+                const key = `${ti}:${n}`
+                const isDone = c.done || checked.has(key)
+                const attrs = t.inMeridian && t.meridianChecklist && t.id
+                  ? `data-task="${esc(t.id)}" data-n="${n}"`
+                  : `data-batch-check="${esc(key)}"`
+                return `<label><input type="checkbox" ${attrs} ${isDone ? 'checked' : ''}> <span>${inline(c.text)}</span></label>`
+              })
+              .join('')}</div>`
+          : `<p class="hush">No finish line written on this task.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
+        return `<div class="batchTask"><div class="batchTaskHead">${heading}${prTag}${openBtn}</div>${checks}</div>`
+      })
+      .join('')
+    return `${head}${problems?.linked ? `<p class="caution">${esc(problems.linked)}</p>` : ''}<div class="batchTasks">${cards}</div>`
+  }
+  if (loading) return `${head}<p class="hush">Checking linked tasks…</p>`
+  if (problems?.linked || problems?.checks) {
+    return `${head}<p class="caution">${esc(problems.linked || problems.checks)}</p>`
+  }
+  return `${head}<p>No linked tasks or finish lines were found for this batch. Judge it by the pull requests and changed files below.</p>`
+}
+
+export function batchPullsView(batch, facts, opened = new Set()) {
+  const byNum = new Map((facts?.pulls || []).map((p) => [p.number, p]))
+  const rows = (batch?.prs || []).map((pr) => {
+    const live = byNum.get(pr.number) || {}
+    const url = live.url || pr.url || ''
+    const title = live.title || pr.title || ''
+    const label = `PR #${pr.number}${title ? ' · ' + name(title) : ''}`
+    const counts = live.added || live.deleted ? size({ added: live.added || 0, deleted: live.deleted || 0 }) : ''
+    const tag = live.omitted
+      ? '<span class="batchTag warn">Left out for size</span>'
+      : live.missing
+        ? '<span class="batchTag bad">Not in journal</span>'
+        : live.problems
+          ? '<span class="batchTag bad">Could not read</span>'
+          : ''
+    return `<li>${link(url, label)}${counts}${tag}</li>`
+  })
+  const showAll = rows.length <= 5
+  const visible = showAll ? rows : rows.slice(-5)
+  const earlier = showAll ? [] : rows.slice(0, -5)
+  const folded = earlier.length
+    ? `<details class="deskFold" data-key="/pulls" data-fold="/pulls" ${opened.has('/pulls') ? 'open' : ''}><summary>${count(earlier.length, 'earlier pull request')}</summary><ul class="batchPulls">${earlier.join('')}</ul></details>`
+    : ''
+  const bodies = (facts?.pulls || []).filter((p) => p.body && p.body.trim())
+  const descriptions = bodies.length
+    ? `<details class="deskFold" data-key="/about" data-fold="/about" ${opened.has('/about') ? 'open' : ''}><summary>${bodies.length === 1 ? 'Pull request description' : `Pull request descriptions (${bodies.length})`}</summary><div class="batchBodies">${bodies
+        .map(
+          (p) =>
+            `${bodies.length > 1 ? `<h4>PR #${p.number}${p.title ? ' · ' + name(p.title) : ''}</h4>` : ''}<div class="prose whole">${prose(p.body)}</div>`,
+        )
+        .join('')}</div></details>`
+    : ''
+  return `<ul class="batchPulls">${visible.join('')}</ul>${folded}${descriptions}`
+}
+
+export function batchChangeView({ batch, facts, error, opened = new Set() }) {
+  const total = facts?.changed ?? facts?.files?.length ?? 0
+  const lines = facts && size({ added: facts.added ?? 0, deleted: facts.deleted ?? 0 })
+  const head = `<div class="deskHead"><h2>The change</h2>${total ? `<span class="sum">${count(total, 'file')} ${lines}</span>` : ''}</div>`
+  const pullsHtml = batchPullsView(batch, facts, opened)
+  if (!facts) {
+    return (
+      head +
+      pullsHtml +
+      (error
+        ? `<div class="trouble"><p>${esc(error)}</p>${retry}</div>`
+        : '<p class="hush deskWait">Reading the batch…</p>')
+    )
+  }
+  const omitBanner = facts.notes?.length
+    ? `<div class="batchOmit" role="status">${facts.notes.map((line) => `<p>${esc(line)}</p>`).join('')}</div>`
+    : ''
+  const problem = facts.problems?.files
+  return `${head}${pullsHtml}${omitBanner}
+    ${problem ? `<div class="trouble"><p>${esc(problem)}</p>${retry}</div>` : ''}
+    ${facts.files?.length ? filesView(facts, opened, false) : problem ? '' : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}`
+}
+
+export function batchFoot(batch) {
+  if (batch.status === 'open') {
+    return `<span class="batchHint">Unjudged batches settle overnight as light accepts.</span><button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
+  }
+  const status =
+    batch.status === 'light_accept'
+      ? 'Settled overnight · Light accept'
+      : `Verdict recorded · ${batch.verdict === 'problem' ? 'Found a problem' : 'Accepted'}`
+  return `<span class="batchHint">${esc(status)}</span>${button('close', 'Back to the map', 'gold')}`
+}
+
+export function openBatchDesk({
+  page,
+  batch,
+  queue,
+  project,
+  crest,
+  stacked,
+  resolveLinked,
+  judge,
+}) {
+  const kept = batchShelf.get(batch.id) || { opened: new Set(), checked: new Set() }
+  batchShelf.set(batch.id, kept)
+  const stop = new AbortController()
+  let closed = false,
+    serial = 0,
+    busy = false
+
+  const deskId = 'batch:' + batch.id
+  const place = queue.findIndex((x) => x.id === deskId)
+  const next = queue[(place + 1) % queue.length]
+  const pager =
+    next && next.id !== deskId
+      ? `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
+      : ''
+  const status =
+    batch.status === 'light_accept'
+      ? 'Light accept'
+      : batch.status === 'judged'
+        ? batch.verdict === 'problem'
+          ? 'Found a problem'
+          : 'Accepted'
+        : 'Merged batch'
+  const title = batchTitle(batch)
+
+  page(
+    title,
+    `<div class="deskBody" tabindex="-1">
+      <section class="deskFinish" aria-label="Linked tasks and finish lines"></section>
+      <div class="deskRail"><section class="deskChecks" aria-label="Checks"></section></div>
+      <section class="deskChange" aria-label="The change"></section>
+    </div><div class="deskFoot"></div>`,
+    'desk batchDesk',
+    '',
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+  )
+
+  const root = document.querySelector('.deskBody').parentElement
+  const $ = (selector) => root.querySelector(selector)
+  const facts = () => kept.facts?.value
+
+  function tally() {
+    const box = $('.tally')
+    const boxes = root.querySelectorAll('.checks input')
+    if (!box || !boxes.length) return
+    const all = boxes.length
+    const done = root.querySelectorAll('.checks input:checked').length
+    box.classList.toggle('all', done === all)
+    box.innerHTML = done === all ? `${i('check', 15)}${all === 1 ? 'Verified' : `All ${all} verified`}` : `${done} of ${all} verified`
+  }
+
+  function paint() {
+    const within = root.contains(document.activeElement)
+    const live = facts()
+    const error = kept.facts?.error
+    const linked = resolveLinked(live?.linked || [])
+    morphChildren(
+      $('.deskFinish'),
+      batchFinishView({
+        batch,
+        linked,
+        loading: busy && !live,
+        problems: live?.problems || (error ? { checks: error } : {}),
+        checked: kept.checked,
+      }),
+    )
+    tally()
+    morphChildren($('.deskChecks'), checksView({ facts: live, error, busy }))
+    morphChildren($('.deskChange'), batchChangeView({ batch, facts: live, error, opened: kept.opened }))
+    morphChildren($('.deskFoot'), batchFoot(batch))
+    if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
+  }
+
+  async function load() {
+    const turn = ++serial
+    busy = true
+    paint()
+    const was = kept.facts?.value
+    let result
+    try {
+      result = { value: await readBatch(batch, stop.signal) }
+    } catch (err) {
+      if (closed) return
+      result = { value: was, error: err.message }
+    }
+    if (closed || turn !== serial) return
+    kept.facts = result
+    busy = false
+    kept.at = Date.now()
+    paint()
+  }
+
+  root.onclick = (event) => {
+    const el = event.target.closest('[data-desk]')
+    if (!el || el.disabled) return
+    const act = el.dataset.desk
+    if (act === 'again') load()
+    else if (act === 'verdict-accept') judge?.('accept')
+    else if (act === 'verdict-problem') judge?.('problem')
+  }
+  root.onchange = (event) => {
+    const key = event.target.dataset.batchCheck
+    if (key) kept.checked[event.target.checked ? 'add' : 'delete'](key)
+    if (key || event.target.dataset.task) tally()
+  }
+  const toggled = (event) => {
+    const el = event.target
+    const f = facts()?.files?.[+el.dataset.file]
+    const key = el.dataset.fold || f?.path
+    if (!key) return
+    kept.opened[el.open ? 'add' : 'delete'](key)
+    const box = f && el.querySelector('.patch')
+    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), false)
+  }
+  root.addEventListener('toggle', toggled, true)
+  const returned = () => {
+    if (!busy && Date.now() - (kept.at || 0) > 15000) load()
+  }
+  window.addEventListener('focus', returned)
+
+  paint()
+  $('.deskBody').scrollTop = kept.scroll || 0
+  load()
+  return () => {
+    closed = true
+    kept.scroll = $('.deskBody')?.scrollTop
+    stop.abort()
+    window.removeEventListener('focus', returned)
+    root.removeEventListener('toggle', toggled, true)
+    root.onclick = root.onchange = null
   }
 }

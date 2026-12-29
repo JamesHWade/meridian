@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  waiting, plain, githubLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
-  finishView, clearDesk, isScoutDesk,
+  waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
+  finishView, clearDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchChangeView, batchFoot,
 } from './public/desk.mjs'
 
 const file = (path, group = 'then', extra = {}) => ({
@@ -33,13 +33,13 @@ const hostile = [
 // attributes, and a link may only lead to GitHub.
 const TAGS = 'a b bdi button code details div h2 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
 const ATTRS =
-  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-n open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
-function safe(html, message) {
+  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-n data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
+function safe(html, message, allowedHost = /^https:\/\/(github\.com|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)\//) {
   const rest = html.replace(/<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*\/?>/g, (whole, end, tag, attrs) => {
     assert.ok(TAGS.includes(tag), `${message}: <${tag}> in ${whole}`)
     for (const [, key, value] of attrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
       assert.ok(ATTRS.includes(key), `${message}: ${key} in ${whole}`)
-      if (key === 'href') assert.match(value, /^https:\/\/github\.com\//, message)
+      if (key === 'href') assert.match(value, allowedHost, message)
       if (key === 'src') assert.match(value, /^art\//, message)
     }
     return ''
@@ -344,4 +344,150 @@ test('knowledge sessions and vault errands offer read-only review, Obsidian link
   })
   assert.match(vaultFollowUp, /The vault still shows:\n- Draft \(Essays\/draft\.md\) · 24d/)
   assert.doesNotMatch(vaultFollowUp, /Keep going in this checkout/)
+})
+
+test('hostLink allows GitHub and Azure DevOps pull requests and rejects unsafe addresses', () => {
+  assert.equal(hostLink('https://github.com/o/r/pull/5'), 'https://github.com/o/r/pull/5')
+  assert.equal(
+    hostLink('https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7'),
+    'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7',
+  )
+  assert.equal(
+    hostLink('https://fjord.visualstudio.com/tide/_git/quay/pullrequest/7'),
+    'https://fjord.visualstudio.com/tide/_git/quay/pullrequest/7',
+  )
+  for (const bad of [
+    'http://dev.azure.com/fjord/p/_git/r/pullrequest/7',
+    'https://dev.azure.com:8443/fjord',
+    'https://user@dev.azure.com/fjord',
+    'https://dev.azure.com.evil.example/fjord',
+    'https://a.b.visualstudio.com/x',
+    'https://evil.example/pull/1',
+    'javascript:alert(1)',
+  ]) {
+    assert.equal(hostLink(bad), '', bad)
+  }
+})
+
+test('merged batch views render linked finish lines, host links, omissions, and hostile text safely', () => {
+  const azureUrl = (n) => `https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/${n}`
+  const batch = {
+    id: 'azure:fjord/quay#10',
+    project: 'quay',
+    host: 'azure',
+    status: 'open',
+    prs: [
+      { number: 10, title: 'Harden auth', url: azureUrl(10), at: '2026-03-09T10:00:00Z' },
+      { number: 11, title: 'Add checks', url: azureUrl(11), at: '2026-03-09T10:05:00Z' },
+    ],
+  }
+  assert.equal(batchTitle(batch), '2 merged pull requests · #10, #11')
+  assert.equal(batchTitle({ prs: [batch.prs[0]] }), 'Harden auth')
+
+  const batchFacts = {
+    source: 'batch',
+    host: { kind: 'azure', name: 'Azure DevOps' },
+    pulls: [
+      { number: 10, title: 'Harden auth', url: azureUrl(10), added: 20, deleted: 4, body: 'Closed work item' },
+      { number: 11, title: 'Add checks', url: azureUrl(11), added: 5, deleted: 0, omitted: true },
+    ],
+    checks: {
+      state: 'unknown',
+      failed: [],
+      running: [],
+      counts: { failed: 0, running: 0, passed: 4, skipped: 0 },
+      unreadPrs: [11],
+    },
+    files: [
+      file('src/auth/login.ts', 'first', {
+        prs: [
+          { number: 10, url: azureUrl(10), anchor: '' },
+          { number: 11, url: azureUrl(11), anchor: '' },
+        ],
+      }),
+    ],
+    added: 25,
+    deleted: 4,
+    changed: 1,
+    notes: ['Read the 1 newest of 2 pull requests; 1 older pull request was left out for size. See them on Azure DevOps.'],
+    problems: { checks: 'Checks for 1 older pull request were left out for size.' },
+  }
+
+  // Partial / omitted checks never look like a pass.
+  const checksHtml = checksView({ facts: batchFacts })
+  assert.match(checksHtml, /class="verdict unknown"/)
+  assert.match(checksHtml, /Checks incomplete/)
+  assert.match(checksHtml, /1 pull request not read/)
+  assert.doesNotMatch(checksHtml, /class="verdict passed"/)
+
+  // Very large batch omission banner appears before files, and Azure links open where hosted.
+  const changeHtml = batchChangeView({ batch, facts: batchFacts, opened: new Set(['src/auth/login.ts']) })
+  assert.match(changeHtml, /class="batchOmit"/)
+  assert.ok(changeHtml.indexOf('left out for size') > 0)
+  assert.ok(changeHtml.indexOf('login.ts') > changeHtml.indexOf('left out for size'))
+  assert.match(changeHtml, /href="https:\/\/dev\.azure\.com\/fjord\/tide%20pool\/_git\/quay\/pullrequest\/10"/)
+  assert.match(changeHtml, /PR #10/)
+  assert.match(changeHtml, /Left out for size/)
+
+  // A batch where one PR passed and another had no checks notes the unchecked PR.
+  const mixedNone = checksView({
+    facts: {
+      ...batchFacts,
+      problems: {},
+      checks: { state: 'passed', failed: [], running: [], counts: { passed: 2 }, noCheckPrs: [11] },
+    },
+  })
+  assert.match(mixedNone, /No checks ran on PR #11/)
+
+  // Linked tasks and finish lines render with checkboxes and host links.
+  const finishHtml = batchFinishView({
+    linked: [
+      {
+        id: 'azure:42',
+        ref: '#42',
+        title: 'Audit sign-in',
+        url: 'https://dev.azure.com/fjord/tide%20pool/_workitems/edit/42',
+        inMeridian: false,
+        checklist: [{ text: 'Reject expired tokens', done: false }],
+        prs: [10],
+      },
+    ],
+  })
+  assert.match(finishHtml, /Audit sign-in/)
+  assert.match(finishHtml, /Reject expired tokens/)
+  assert.match(finishHtml, /data-batch-check="0:0"/)
+  assert.match(finishHtml, /href="https:\/\/dev\.azure\.com\/fjord\/tide%20pool\/_workitems\/edit\/42"/)
+
+  // Unread batch problem never pretends there were no linked tasks.
+  const unreadFinish = batchFinishView({ linked: [], problems: { checks: 'Azure DevOps did not answer.' } })
+  assert.match(unreadFinish, /Azure DevOps did not answer/)
+  assert.doesNotMatch(unreadFinish, /No linked tasks/)
+
+  // Batch footer shows Accept / Found a problem while open, and settled states afterward.
+  assert.match(batchFoot(batch), /data-desk="verdict-problem"[\s\S]*data-desk="verdict-accept"/)
+  assert.match(batchFoot({ status: 'light_accept' }), /Settled overnight · Light accept/)
+  assert.match(batchFoot({ status: 'judged', verdict: 'problem' }), /Verdict recorded · Found a problem/)
+
+  // Hostile strings across batch views stay text.
+  for (const bad of hostile) {
+    const badBatch = {
+      id: bad,
+      project: 'p',
+      host: 'github',
+      status: 'open',
+      prs: [{ number: 1, title: bad, url: bad, at: '2026-03-09T10:00:00Z' }],
+    }
+    const badFacts = {
+      ...batchFacts,
+      host: { kind: 'github', name: bad },
+      pulls: [{ number: 1, title: bad, url: bad, body: bad, problems: { files: bad } }],
+      files: [file(bad, 'first', { reasons: [bad], prs: [{ number: 1, url: bad, anchor: bad }] })],
+      notes: [bad],
+      problems: { checks: bad, files: bad, linked: bad },
+    }
+    safe(batchFinishView({ linked: [{ id: bad, ref: bad, title: bad, url: bad, notes: bad, checklist: [{ text: bad, done: false }], prs: [1] }], problems: { linked: bad } }), 'batch finish')
+    safe(batchPullsView(badBatch, badFacts, new Set(['/about', '/pulls'])), 'batch pulls')
+    safe(batchChangeView({ batch: badBatch, facts: badFacts, opened: new Set([bad]) }), 'batch change')
+    safe(checksView({ facts: badFacts, error: bad }), 'batch checks')
+  }
 })
