@@ -6,6 +6,11 @@ dialog.desk { width: min(1080px, 96vw); }
 .desk .content { display: flex; flex-direction: column; flex: 1; gap: 0; min-height: 0; padding: 0; overflow: hidden; }
 .deskPager { display: flex; align-items: center; gap: 9px; flex: none; color: var(--muted); font-size: 15px; }
 .desk .heading > .deskPager { flex: none; }
+/* The rest of a group, and where each part of it is. */
+.desk .deskShared, .desk .deskShared + .deskBody { margin: 0; }
+.deskShared { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; padding: 9px 25px; border-bottom: 1px solid var(--line); background: #12384066; color: var(--muted); font-size: 15px; }
+.deskShared strong { color: #9fe0d6; }
+.deskShared .text { min-height: 0; padding: 0; font-size: 15px; text-align: left; }
 
 .deskBody {
   display: grid;
@@ -251,6 +256,7 @@ dialog.cleared .inner { height: auto; }
   .desk .heading { align-items: flex-start; }
   .desk .heading h1 { font-size: 18px; line-height: 1.2; }
   .desk .heading > .deskPager { flex-direction: column-reverse; gap: 2px; font-size: 13px; }
+  .deskShared { padding: 8px 14px; font-size: 14px; }
   .deskBody { display: flex; flex-direction: column; background: none; }
   .deskBody > section, .deskChecks, .deskNotes { flex: none; padding: 15px 14px; border-right: 0; }
   .deskRail { display: contents; }

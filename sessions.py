@@ -381,7 +381,14 @@ def _states(
         return {
             thread: {
                 key: found[thread].get(key)
-                for key in ("status", "waiting", "updatedAt", "branch", "pull")
+                for key in (
+                    "status",
+                    "waiting",
+                    "updatedAt",
+                    "branch",
+                    "pull",
+                    "group",
+                )
             }
             if thread in found
             else {"missing": True}
@@ -533,6 +540,7 @@ class Sessions:
                         body.get("model"),
                         body.get("effort"),
                     ),
+                    title=body.get("title", ""),
                 ),
                 lambda since: cli.find_start(project_id, brief, since),
                 body.get("again") is True,

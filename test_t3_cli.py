@@ -55,6 +55,7 @@ def test_list_threads_uses_pinned_home_and_exposes_only_thread_fields(tmp_path: 
             "branch": "feature/x",
             "worktree": "/tmp/worktree",
             "pull": None,
+            "group": "",
         }
     ]
     command = run.call_args.args[0]
@@ -111,6 +112,7 @@ def test_show_normalizes_messages_and_error(tmp_path: Path):
             "branch": "",
             "worktree": "",
             "pull": None,
+            "group": "",
         },
         "messages": [
             {"role": "user", "text": "hello"},
@@ -160,6 +162,44 @@ def test_start_and_send_use_stdin_and_normalize_delivery(tmp_path: Path):
     assert first.args[0][7] == "--json"
     assert first.kwargs["input"] == "make a plan"
     assert second.kwargs["input"] == "continue"
+
+
+@pytest.mark.parametrize(
+    ("title", "flags"),
+    [
+        ("Crew lists · Export", ["--title", "Crew lists · Export"]),
+        ("  --worktree\nx\x00 ", ["--title", "worktree x"]),
+        ("a" * 400, ["--title", "a" * 200]),
+        ("", []),
+        (None, []),
+        (["--title"], []),
+    ],
+)
+def test_a_title_is_one_plain_line_and_never_a_flag(tmp_path: Path, title, flags):
+    with patch(
+        "t3_cli.subprocess.run", return_value=completed({"threadId": "thread-1"})
+    ) as run:
+        cli(tmp_path).start("p", "go", False, title=title)
+    assert run.call_args.args[0][1:] == [
+        *("thread", "start", "p", "-"),
+        *flags,
+        *("--json", "--base-dir", str(tmp_path / "t3-home")),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("group", "expected"),
+    [
+        ({"id": "crew", "name": "Crew lists", "icon": {}}, "crew"),
+        ({"id": 7}, ""),
+        ("crew", ""),
+        (None, ""),
+    ],
+)
+def test_a_thread_reports_the_group_it_is_in(tmp_path: Path, group, expected):
+    row = {"threadId": "one", "projectId": "p", "group": group}
+    with patch("t3_cli.subprocess.run", return_value=completed([row])):
+        assert cli(tmp_path).list_threads("p")[0]["group"] == expected
 
 
 def test_start_adds_a_model_option_only_beside_its_model(tmp_path: Path):

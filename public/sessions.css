@@ -209,6 +209,8 @@ dialog.sessions { width: min(1060px, 96vw); }
 .envoy small { flex: none; color: var(--muted); font-size: 13px; }
 .envoy.yours small { color: #ffdf9c; }
 .envoys p { padding: 2px 14px 4px; color: var(--muted); font-size: 13px; }
+.envoys .envoyGroup { display: flex; gap: 5px; white-space: nowrap; }
+.envoyGroup span { min-width: 0; overflow: hidden; color: #9fe0d6; text-overflow: ellipsis; }
 .order.sent .listed span, .order.sent .box { opacity: 0.72; }
 .order .listed small { flex: none; margin-left: auto; color: #9fe0d6; font-size: 13px; }
 /* With sessions above, the turn takes less room and leaves the city behind it in view. */

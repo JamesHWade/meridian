@@ -1,5 +1,5 @@
 import * as G from './game.mjs'
-import { startComparison, themePanel, choose, askOnce, addFromTheme } from './themes.mjs'
+import { startComparison, themePanel, choose, askOnce, addFromTheme, sendable, themeItems } from './themes.mjs'
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
 import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
@@ -14,6 +14,7 @@ import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
+import { groupName, groupOf, groupWaiting, join, mates, outings, sharedNote, strayed } from './groups.mjs'
 import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
@@ -825,7 +826,7 @@ async function hail() {
     }
     const was = new Map(before.map((e) => [e.id, e.phase]))
     const back = team().filter((e) => phases[e.phase].yours && was.get(e.id) === 'working')
-    if (dialog.open && state.page === 'morning') morning.draw()
+    if (dialog.open && ['morning', 'together'].includes(state.page)) morning.draw()
     else refreshSessions()
     if (back.length && !undoGame) {
       sound.play('landfall')
@@ -878,6 +879,19 @@ function handoffFor(task) {
     return critiqueBrief(t, est)
   }
   const build = (t) => sessionBrief(t, projects, tasks, survey, options(t))
+  // A session that takes over from a grouped one goes into the same group.
+  const following = (job) => {
+    const group = groupOf(game, job.id)
+    if (!group) return job
+    const others = mates(game, group, job.id, tasks).filter((m) => m.task)
+      .map((m) => ({ title: m.task.title, project: projectName(m.task.project), done: m.done }))
+    const note = '\n\n' + sharedNote(group, others)
+    return {
+      ...job,
+      title: group.name + ' · ' + job.task.title,
+      briefs: Object.fromEntries(Object.entries(job.briefs).map(([mode, text]) => [mode, text + note])),
+    }
+  }
   const scoutable = (t) =>
     isKnowledgeTask(t)
       ? knowledgeDraft(t)
@@ -919,12 +933,14 @@ function handoffFor(task) {
       if (e && statusReady(id, resent.get(id) || e.at))
         reports.set(id, { ...reports.get(id), missing: false, status, waiting, branch, observedAt: Date.now() })
     },
-    sent(id, thread, mode) {
+    sent(id, thread, mode, group) {
       const t = tasks.get(id) || (critiqueDraft?.id === id ? critiqueDraft.task : null)
       if (!t) return
       G.remember(game, t)
       checkedReturns.delete(id)
-      send(game, t, { thread, mode })
+      const into = destination(thread) === 't3' ? group || groupOf(game, id) : null
+      send(game, t, { thread, mode, group: into?.id })
+      join(game, id, into)
       reports.set(thread, { status: 'running' })
       save()
       renderWorld()
@@ -935,6 +951,7 @@ function handoffFor(task) {
     file: (id, thread) => morning.file(id, thread),
     aside(id) {
       delete game.envoys?.[id]
+      join(game, id)
       if (id.startsWith('inquiry:')) delete game.copies[id]
       save()
       renderWorld()
@@ -948,12 +965,12 @@ function handoffFor(task) {
       const t = tasks.get(id)
       // The build takes over from its scout, and from nothing else.
       const replaces = game.envoys?.[id]?.thread
-      return { ...jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) }), replaces }
+      return { ...following(jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) })), replaces }
     },
     review(id, thread) {
       const t = tasks.get(id)
       return {
-        ...jobOf(t, 'review', { review: reviewBrief({ ...t, memo: '' }, projects, tasks, thread) }),
+        ...following(jobOf(t, 'review', { review: reviewBrief({ ...t, memo: '' }, projects, tasks, thread) })),
         worktree: !!thread.branch,
       }
     },
@@ -1033,6 +1050,7 @@ function deskPage() {
     project: projectName(e.project),
     crest: crest(e.project, 22),
     stacked: state.stack.length > 0,
+    shared: sharedLine(e),
     reward: isErrand(e.task) || isKnowledgeTask(e.task) ? 0 : G.reward(game, e.task),
     check: () =>
       kErrand
@@ -1111,6 +1129,21 @@ function deskPage() {
     },
   })
 }
+// Each project merges on its own. Say what this one belongs with, and where the
+// others are, so the player can judge them in a sensible order.
+function sharedLine(e) {
+  const group = groupOf(game, e.id)
+  if (!group) return ''
+  const others = mates(game, group, e.id, tasks, team()).filter((m) => m.task)
+  const where = others.slice(0, 3).map((m) => {
+    const label = esc(projectName(m.task.project) + ' · ' + short(m.task))
+    const [act, said] = m.done ? ['task', 'done'] : !m.phase ? ['task', 'no longer followed']
+      : phases[m.phase].yours ? ['desk', phases[m.phase].name.toLowerCase()] : ['envoy', phases[m.phase].name.toLowerCase()]
+    return `${button(act, label, 'text', m.id)} <span>${said}</span>`
+  })
+  if (others.length > 3) where.push(`<span>and ${others.length - 3} more</span>`)
+  return `<p class="deskShared"><strong>${esc(group.name)}</strong>${where.map((x) => `<span>${x}</span>`).join('')}${strayed(e) ? '<span>Not grouped in T3</span>' : ''}</p>`
+}
 function nextOnDesk(id) {
   const ids = deskQueue().map((item) => item.id)
   const at = ids.indexOf(id)
@@ -1125,9 +1158,10 @@ function showDesk(id) {
 
 // Where a task went can change under any open screen. Leave a list alone while
 // the keyboard rests on one of its rows. The morning dispatch draws itself.
-function refreshSessions() {
-  if (!dialog.open) renderWorld()
-  else if (['tasks', 'pick', 'city'].includes(state.page)) {
+function refreshSessions(world = !dialog.open) {
+  if (world) renderWorld()
+  if (!dialog.open) return
+  if (['tasks', 'pick', 'city'].includes(state.page)) {
     if (!$('#result')?.contains(document.activeElement)) results()
   } else if (state.page === 'task' && dialog.querySelector('.sending')) show()
 }
@@ -1145,7 +1179,7 @@ async function currentSave() {
 const morning = createMorning({
   world: () => ({ game, tasks, projects, team: team(), supplyLines: inventory?.supplyLines || [], day: G.today() }),
   job: (id) => handoffFor(tasks.get(id)).job,
-  sent: (id, thread, mode) => handoffFor().sent(id, thread, mode),
+  sent: (id, thread, mode, group) => handoffFor().sent(id, thread, mode, group),
   request,
   short,
   projectName,
@@ -1164,6 +1198,7 @@ const morning = createMorning({
   current: currentSave,
   saved,
   leave: () => dismissModal(),
+  back,
   refresh: refreshSessions,
   depart: (ids) =>
     setTimeout(() => {
@@ -1173,6 +1208,49 @@ const morning = createMorning({
       fx.cheerFox()
     }, 200),
 })
+
+// Related tasks the player chose to send as one group, from a theme or later.
+let gathered = null
+const canGroup = (t) =>
+  canDispatch(t) && !t.awaiting && !game.envoys?.[t.id] && !morning.sending(t.id) && handoff(t).lane !== 'self'
+function gatherTheme(items) {
+  const group = items.map((i) => groupOf(game, i.task.id)).find(Boolean) || null
+  return { ready: sendable(items, canGroup, group), group }
+}
+function whyNotYet({ task: t, kind, reason }) {
+  if (game.envoys?.[t.id] || morning.sending(t.id)) return 'With an agent'
+  const waits = kind === 'waiting' && t.waiting?.map((id) => tasks.get(id)).filter(Boolean)
+  if (waits?.length) return 'Waiting for ' + waits.map((x) => projectName(x.project) + ' · ' + short(x)).join(', ')
+  if (['available', 'planned'].includes(kind)) return projects.get(t.project)?.path ? handoff(t).why : 'No local checkout'
+  return reason
+}
+function sendTogether(next) {
+  if (morning.busy()) return notify('Other tasks are still being sent. Try again when they’re away.')
+  gathered = next
+  go('together')
+}
+// Check the same things as adding a task, then open the page. Nothing is sent.
+async function sendTheme(index) {
+  const items = await freshTheme(() => themeItems(curator, themeWork(), index))
+  if (!items) return
+  const theme = curator.themes[index]
+  const { ready, group } = gatherTheme(items)
+  if (!ready.length) {
+    drawThemes(true)
+    return notify('These can’t go together any more. Check the current backlog.')
+  }
+  sendTogether({
+    ...(group || { id: crypto.randomUUID(), name: groupName(theme.outcome), outcome: theme.outcome }),
+    rows: ready.map((i) => i.task.id),
+    later: items.filter((i) => !ready.includes(i) && !(group && game.envoys?.[i.task.id]?.group === group.id))
+      .map((i) => ({ id: i.task.id, why: whyNotYet(i), follows: i.kind === 'waiting' })),
+  })
+}
+// A task that wasn't ready when its group went out can follow it later.
+function followButton(t) {
+  const group = canGroup(t) && groupWaiting(game, t.id)
+  return group ? button('send-with', i('sessions', 16) + 'Send with ' + esc(group.name), 'secondary', t.id) : ''
+}
 
 // The backlog moves while you play. Read the tickets again on every round, and
 // ask GitHub about mapped projects no more than twice an hour.
@@ -1525,6 +1603,11 @@ function envoyStrip(room) {
   const n = waitingEnvoys.length + batches.length
   const headLabel = batches.length && !list.length ? 'Review desk' : 'With agents'
   const shownEnvoys = waitingEnvoys.slice(0, room)
+  // A group takes the row of its member that's waiting, or one line while all
+  // are at work. It never makes the panel taller than one row.
+  const groups = outings(game, tasks, list)
+  const groupFor = (e) => groups.find((g) => g.id === e.group)
+  const standing = (g) => `${g.back} of ${g.total} back`
   const batchRoom = Math.max(0, room - shownEnvoys.length)
   const shownBatches = batches.slice(0, batchRoom)
   const batchSummary = (b) =>
@@ -1539,10 +1622,12 @@ function envoyStrip(room) {
       .map((e) =>
         button(
           phases[e.phase].yours ? 'desk' : 'envoy',
-          `<span>${esc(short(e.task))}</span><small>${phases[e.phase].name}${e.pull ? ' · PR #' + e.pull.number : ''}</small>`,
+          groupFor(e)
+            ? `<span>${esc(groupFor(e).name)}</span><small>${standing(groupFor(e))}</small>`
+            : `<span>${esc(short(e.task))}</span><small>${phases[e.phase].name}${e.pull ? ' · PR #' + e.pull.number : ''}</small>`,
           'envoy ' + e.phase + (phases[e.phase].yours ? ' yours' : ''),
           e.id,
-          projectName(e.project) + ' · ' + e.task.title + ' · ' + phases[e.phase].name,
+          [groupFor(e) && groupFor(e).name + ' · ' + standing(groupFor(e)), projectName(e.project), e.task.title, phases[e.phase].name].filter(Boolean).join(' · '),
           `data-key="envoy-${esc(e.id)}"`,
         ),
       )
@@ -1559,6 +1644,8 @@ function envoyStrip(room) {
         ),
       )
       .join('')}
+    ${room && !shownEnvoys.length && !shownBatches.length && groups.length
+      ? `<p data-key="group" class="envoyGroup"><span>${esc(groups[0].name)}</span> · ${standing(groups[0])}</p>` : ''}
     ${hailNote ? `<p>${esc(hailNote)}</p>` : ''}
   </div>`
 }
@@ -2708,10 +2795,14 @@ function show() {
     return
   }
   if (key === 'route-list') return routePage()
-  if (key === 'morning') {
+  if (key === 'morning' || key === 'together') {
+    // Whatever is being sent keeps the page until it's away.
+    const together = morning.busy() ? morning.together : key === 'together'
+    if (together && !gathered) return back()
+    state.page = together ? 'together' : 'morning'
     const day = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
-    page('Morning dispatch', '<div id="morning"></div>', 'morning', day)
-    closeSessions = morning.open($('#morning'))
+    page(together ? 'Send together' : 'Morning dispatch', '<div id="morning"></div>', 'morning', together ? 'Related work' : day)
+    closeSessions = morning.open($('#morning'), together ? gathered : null)
     hail()
     return
   }
@@ -3410,7 +3501,7 @@ function drawThemes(focus = false) {
   if (!panel || state.page !== 'tasks') return
   const open = panel.querySelector('[data-preview]')?.open
   const latest = curator?.themes ? themeWork() : null
-  morphChildren(panel, themePanel(curator, latest, game.plan.length >= 3))
+  morphChildren(panel, themePanel(curator, latest, game.plan.length >= 3, gatherTheme))
   const preview = panel.querySelector('[data-preview]')
   if (preview && open) preview.open = true
   if (curator && !curator.themes && !curator.pending) {
@@ -3441,7 +3532,9 @@ async function checkThemeSources(session) {
     arrived = latest
 }
 
-async function acceptThemeTask(id) {
+// Read a theme again after checking that this window has the latest save and
+// tasks. Nothing comes back if the player has moved on.
+async function freshTheme(read) {
   const session = curator
   if (!session?.themes || session.adding) return
   session.adding = true
@@ -3450,8 +3543,14 @@ async function acceptThemeTask(id) {
     : []
   session.adding = false
   if (session !== curator || state.page !== 'tasks') return
-  if (!current || current.version !== version) return notify('Couldn’t verify the current turn. Reload before adding.')
-  if (!addFromTheme(game, session, themeWork(), id)) {
+  if (!current || current.version !== version) return void notify('Couldn’t verify the current turn. Reload, then try again.')
+  return read()
+}
+
+async function acceptThemeTask(id) {
+  const added = await freshTheme(() => addFromTheme(game, curator, themeWork(), id))
+  if (added === undefined) return
+  if (!added) {
     drawThemes(true)
     return notify('That choice is no longer available. Check the current plan and backlog.')
   }
@@ -3669,7 +3768,7 @@ function laneTag(t) {
 function handoffNote(t) {
   const envoy = envoyOf(t.id)
   if (envoy)
-    return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
+    return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${groupOf(game, t.id) ? ' · with ' + esc(groupOf(game, t.id).name) : ''}${strayed(envoy) ? ' · Not grouped in T3' : ''}</span></div>
       ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
   const flight = morning.sending(t.id)
   if (flight)
@@ -3921,6 +4020,7 @@ function taskPage(t) {
     ${done || locked || t.archived ? '' : handoffNote(t)}
     ${J.belongs(t, [campaign, ...C.campaigns(game, tasks, inventory)])}
     ${row(
+      followButton(t),
       envoyOf(t.id) ? '' : dispatchButton(t),
       copyButton(t),
       locked || done || t.archived ? '' : focusButton(t),
@@ -4845,6 +4945,14 @@ async function handle(a, id, control) {
       return drawThemes(true)
     case 'theme-add':
       return acceptThemeTask(id)
+    case 'theme-send':
+      return sendTheme(Number(id))
+    case 'send-with': {
+      const group = groupWaiting(game, id)
+      return group && sendTogether({ ...group, rows: [id], later: [] })
+    }
+    case 'together':
+      return go('together')
     case 'clear-work':
     case 'portfolio-filter':
       state.query = ''

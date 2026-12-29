@@ -126,6 +126,15 @@ function evidence(c, theme, work) {
   return items
 }
 
+export const themeItems = (c, work, index) => (c.themes[index] ? evidence(c, c.themes[index], work) : [])
+
+// Two ready tasks in different projects can go out as one group. Once a group
+// has gone from this theme, a single task can still follow it.
+export function sendable(items, can, joined) {
+  const ready = items.filter(({ task, kind }) => ['available', 'planned'].includes(kind) && can(task))
+  return joined || new Set(ready.map((i) => i.task.project)).size > 1 ? ready : []
+}
+
 export function addFromTheme(game, c, work, id) {
   for (const theme of c.themes) {
     const item = evidence(c, theme, work).find((i) => i.task.id === id)
@@ -134,7 +143,13 @@ export function addFromTheme(game, c, work, id) {
   return false
 }
 
-function suggestions(c, work, full) {
+function suggestions(c, work, full, gather) {
+  const send = (items, index, theme) => {
+    const { ready, group } = gather(items)
+    if (!ready.length) return ''
+    const label = (group ? 'Send with ' + group.name : 'Send together') + ' · ' + ready.length
+    return button('theme-send', esc(label), 'secondary', index, label + ' · ' + theme.outcome)
+  }
   const cards = c.themes.map((theme, index) => {
     const items = evidence(c, theme, work)
     if (!items.length) return ''
@@ -148,16 +163,17 @@ function suggestions(c, work, full) {
           button('theme-add', 'Add to turn', 'small', task.id, 'Add to turn · ' + label)}</div>`
     })
     return `<article><h3>${esc(theme.outcome)}</h3><p>${esc(theme.why)}</p>
-      ${rows.join('')}${button('theme-dismiss', 'Dismiss', 'text', index, 'Dismiss · ' + theme.outcome)}</article>`
+      ${rows.join('')}<div class="row">${send(items, index, theme)}${button('theme-dismiss', 'Dismiss', 'text', index, 'Dismiss · ' + theme.outcome)}</div></article>`
   }).join('')
   return (cards || '<p>No themes to show. You can still choose from the task list.</p>') +
     '<div class="row">' + button('theme-reset', 'Choose projects', 'secondary') + button('theme-close', 'Close', 'text') + '</div>'
 }
 
-export function themePanel(c, work, full) {
+const alone = () => ({ ready: [], group: null })
+export function themePanel(c, work, full, gather = alone) {
   if (!c) return ''
   const title = c.themes ? (c.agent === 'opus' ? 'Suggested by Claude Opus' : 'Practice · Recorded links') : 'Choose projects'
   const body = c.pending ? '<p role="status">Comparing tasks… You can keep browsing.</p>' :
-    c.themes ? suggestions(c, work, full) : selectionPanel(c)
+    c.themes ? suggestions(c, work, full, gather) : selectionPanel(c)
   return `<section aria-labelledby="themeTitle"><h2 id="themeTitle" aria-live="polite" tabindex="-1">${title}</h2>${body}</section>`
 }

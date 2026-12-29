@@ -134,6 +134,18 @@ Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. Wh
 - **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
 - Dispatch and turn suggestions skip covered issues and parents with open children. A failed issue refresh keeps the old links marked stale. If the last PR closes without merging, refresh issues to make the task eligible again. A PR link alone earns nothing and leaves dependent tasks waiting.
 
+### Send related work together
+
+When related tasks sit in different projects, you can send them with one approval. Each task still gets its own session, and T3 Code shows the sessions as one group. Groups need T3 Code. If you usually send elsewhere, the page can use T3 just this once.
+
+- **From a theme**, choose **Send together** when at least two of its tasks are ready in different projects. Name the group, leave tasks out, read the briefs and choose the agent. Tasks that can't go yet are listed with the reason.
+- **From Morning dispatch**, choose **Group related tasks**, name the group and tick at least two rows in different projects. The rest of the list goes out as usual.
+- **Later**, a task that was waiting offers **Send with** and the group's name on its page once it's ready.
+
+Each brief ends with the shared outcome, the titles of the other tasks and their projects, and a step that asks the agent to put its own session in the group. **One project's task title therefore appears in another project's brief.** The brief tells the agent to keep it out of commits, issues and pull requests. Read the brief before sending if a title is private.
+
+The turn panel counts how many of a group are back. The review desk names the group and says where the others are, but you judge each session on its own. A group pays nothing extra. If an agent skips the grouping step, its work carries on and the task says **Not grouped in T3**.
+
 ### Review desk
 
 When an agent returns, or when pull requests merge in a tracked project, open the review desk from the turn panel. It gathers what you need to judge the work: the finish line, the checks and the change, with the agent's report for sessions sent from Meridian. Places to look first are at the top. A mark there is a place to look, not a fault.
@@ -177,7 +189,7 @@ With T3 selected, the following options apply.
 
 Sessions use [T3 Code’s host CLI](https://t3.codes/docs/outside-agents#host-scripts-t3-thread), tested with [0.1.17](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17). The optional integration looks for `t3` on PATH, in `~/.local/bin` or in this checkout’s ignored `.cache/t3/0.1.17/` runtime. On a fresh checkout, follow the [T3 installation guide](https://t3.codes/docs/install). The game itself needs no T3 installation. Restart an older Meridian server after updating the Python code.
 
-Meridian uses the local T3 home (`T3CODE_HOME` or `~/.t3`). It reads runtime metadata, provider settings, model lists and the active project registry in read-only mode. The models come from what each signed-in provider last reported to T3 in `caches/`, which can be newer than T3’s published manifest. The manifest fills in for a provider with no report. If the T3 database schema changes, matching may need an update. T3 owns its sessions and stays running when you close the panel. Drafts live only in the open panel. For a sent task, the save keeps the T3 thread ID, the project, the mode and the time. Checks you take from a scout's report are saved on the task. No transcript, prompt or T3 credential is written to the game save or activity journal. While sent work is out, Meridian asks T3 for its status about every 45 seconds when the map is in view. Starting or finishing an agent session pays no rewards. Errands still require a later Git survey.
+Meridian uses the local T3 home (`T3CODE_HOME` or `~/.t3`). It reads runtime metadata, provider settings, model lists and the active project registry in read-only mode. The models come from what each signed-in provider last reported to T3 in `caches/`, which can be newer than T3’s published manifest. The manifest fills in for a provider with no report. If the T3 database schema changes, matching may need an update. T3 owns its sessions and stays running when you close the panel. Drafts live only in the open panel. For a sent task, the save keeps the T3 thread ID, the project, the mode and the time. For a group, it also keeps the name, the shared outcome and which tasks went or may follow. Checks you take from a scout's report are saved on the task. No transcript, prompt or T3 credential is written to the game save or activity journal. While sent work is out, Meridian asks T3 for its status about every 45 seconds when the map is in view. Starting or finishing an agent session pays no rewards. Errands still require a later Git survey.
 
 ## Follow a campaign
 
@@ -459,7 +471,7 @@ Open **Tasks → Suggest themes** and choose work from at least two projects. Th
 
 Open **Exact preview** before choosing **Ask once**. Check titles for private details. Meridian sends only the previewed task data to the chosen agent. It uses short references for projects and tasks, includes states and due dates, and shows links only between selected tasks. It omits notes, descriptions, source locations and session history. It masks words containing slashes and text between backticks in titles. A comparison can include up to 500 tasks.
 
-The agent can suggest up to three themes or none. Each cites tasks from at least two projects. A suggestion is a guess. **Recorded prerequisite** comes from the tasks themselves. Select a title to check its source. **Add to turn** checks the latest known work and adds one eligible task to an empty slot. It never replaces a choice or sends work to an agent.
+The agent can suggest up to three themes or none. Each cites tasks from at least two projects. A suggestion is a guess. **Recorded prerequisite** comes from the tasks themselves. Select a title to check its source. **Add to turn** checks the latest known work and adds one eligible task to an empty slot. It never replaces a choice or sends work to an agent. [**Send together**](#send-related-work-together) opens a page where you can review and send the ready tasks as a group.
 
 **Dismiss** hides a theme. Closing Tasks clears the comparison. It doesn’t cancel a request you already sent. You can keep using the local list while you wait or if the agent is offline.
 
