@@ -136,6 +136,43 @@ test('a merge stack crossing 4 a.m. stays one batch on the new day, while a wide
   )
 })
 
+test('running across 4 a.m. waits for the ten-minute grouping window before settling a batch', () => {
+  mock.timers.setTime(at(10, 3, 56, 0))
+  const { inventory, game } = realm()
+  syncBatches(game, inventory, [
+    prEvent('tidepool', 20, iso(10, 3, 55, 0)),
+    prEvent('moth', 40, iso(10, 3, 55, 0)),
+  ])
+  assert.equal(openBatches(game).length, 2)
+
+  // At 4:00 a.m. the day rolls over, but both batches are still inside their 10-minute window.
+  mock.timers.setTime(at(10, 4, 0, 0))
+  G.roll(game)
+  assert.equal(openBatches(game).length, 2)
+
+  // A follow-up PR in Tidepool at 4:03 a.m. extends PR #20 into one open batch on the new day.
+  mock.timers.setTime(at(10, 4, 3, 30))
+  syncBatches(game, inventory, [prEvent('tidepool', 21, iso(10, 4, 3, 0))])
+  G.roll(game)
+  const tideBatch = openBatches(game).find((b) => b.project === 'tidepool')
+  assert.ok(tideBatch)
+  assert.deepEqual(
+    tideBatch.prs.map((p) => p.number),
+    [20, 21],
+  )
+  assert.equal(tideBatch.day, '2026-03-10')
+
+  // At 4:05:00 (exact 10-minute boundary) Moth is still inside the window; at 4:05:01 it settles.
+  mock.timers.setTime(at(10, 4, 5, 0))
+  G.roll(game)
+  assert.equal(game.batches.find((b) => b.project === 'moth').status, 'open')
+
+  mock.timers.setTime(at(10, 4, 5, 1))
+  G.roll(game)
+  assert.equal(game.batches.find((b) => b.project === 'moth').status, 'light_accept')
+  assert.equal(findBatch(game, tideBatch.id).status, 'open')
+})
+
 test('unjudged batches settle overnight as light accepts and pay exact existing merge gold', () => {
   mock.timers.setTime(at(9, 15, 0))
   const { inventory, game } = realm()

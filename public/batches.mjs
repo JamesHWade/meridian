@@ -200,12 +200,14 @@ export function syncBatches(game, inventory, events, { dayOn } = {}) {
 }
 
 // Any batch still open after its day ends settles overnight as a light accept
-// and keeps what its merges already paid.
+// and keeps what its merges already paid. Keep a recent batch open until its
+// ten-minute grouping window expires so a stack crossing 4 a.m. stays whole.
 export function settleBatches(game, currentDay = dayOf(), now = Date.now()) {
   if (!Array.isArray(game?.batches) || !isDay(currentDay)) return []
   const settled = []
   for (const b of game.batches) {
     if (b.status !== 'open' || !isDay(b.day) || b.day >= currentDay) continue
+    if (Number.isFinite(b.lastAt) && b.lastAt > 0 && now - b.lastAt <= BATCH_GAP) continue
     b.status = 'light_accept'
     b.settledAt = now
     settled.push(b)
