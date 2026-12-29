@@ -1115,6 +1115,10 @@ dialog.wide {
 dialog.detail {
   width: min(630px, 95vw);
 }
+.cityRecovery button {
+  min-width: 44px;
+  min-height: 44px;
+}
 .inner {
   display: flex;
   flex-direction: column;

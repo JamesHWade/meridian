@@ -16,7 +16,7 @@ import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
-import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
+import { navigation, knowledgeMatch, studyAction, studyDesk, linkedCity, unavailableCity, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
 import { connectionPanel, connectionRequest } from './connections.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
@@ -24,7 +24,7 @@ import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
 import { buildFrom, dispatchable, linkedBrief, openSessions, request, sessionBrief } from './sessions.mjs'
 import { future, land, milestone, site } from './cities.mjs'
 import { firstSight, homecoming, cityPortrait, replaySet, playback } from './homecoming.mjs'
-import { visitTown } from './town.mjs'
+import { offlineNotice, visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
 import { clearDesk, isKnowledgeTask, obsidianLink, openDesk, waiting } from './desk.mjs'
@@ -130,6 +130,7 @@ let inventory,
   version,
   tasks,
   projects,
+  labels,
   campaign,
   sorted,
   scene,
@@ -160,6 +161,7 @@ const errandsOf = (id) =>
   sorted.filter((t) => isErrand(t) && t.project === id && t.status !== 'done')
 const openWork = (id) => sorted.filter((t) => t.project === id && active(t) && !isErrand(t))
 const projectName = (id) => projects.get(id)?.name || id
+const projectLabel = (id) => labels.get(id) || projectName(id)
 const taskList = () => game.plan.map((id) => tasks.get(id)).filter(Boolean)
 const slots = () => game.pins.flat()
 const hash = (id) => [...id].reduce((n, c) => n + c.charCodeAt(0), 0)
@@ -201,6 +203,7 @@ async function api(path, body) {
 }
 function recalculate() {
   ;({ tasks, projects, campaign } = G.catalog(inventory, game, Date.now(), correspondents))
+  labels = projectLabels(projects)
   const estates = estatesOf(game, correspondents)
   ensureAthenaeumPins(game, estates, correspondents)
   const cityLight = lights(game, survey, projects, watch.viewer, Date.now(), inventory?.portfolio)
@@ -1935,7 +1938,7 @@ function renderWorld(remember = true) {
           const available = open.filter((t) => t.status !== 'blocked' && !t.missing)
           const bare = p && !deeds(id)
           const label = p
-            ? `${p.name} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
+            ? `${projectLabel(id)} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
             : 'Choose a project'
           const lead = next?.project === id
           const peek = p
@@ -1952,7 +1955,7 @@ function renderWorld(remember = true) {
           const cityTint = (p && cityProfile(game, id).color) || colors[s]
           const focusing = !!p && !!game.timer && tasks.get(game.timer.id)?.project === id
           return `<div data-key="slot-${s}" class="site slot${s} ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${(survey && light.get(id)?.stage) || ''} ${cityPosture?.state && cityPosture.state !== 'calm' ? cityPosture.state : ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))};--tint:${cityTint}">
-      ${!p ? '' : button('town', '<span>' + i('search', 15) + ' ' + visitLabel(n) + '</span>', 'hit', id, visitLabel(n) + ' · ' + p.name)}
+      ${!p ? '' : button('town', '<span>' + i('search', 15) + ' ' + visitLabel(n) + '</span>', 'hit', id, visitLabel(n) + ' · ' + projectLabel(id))}
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
@@ -2131,14 +2134,13 @@ function locationOf(id) {
   return idx < 0 ? '' : G.maps[Math.floor(idx / 6)].name
 }
 function options(current, all = false) {
-  const names = projectLabels(projects)
   const mapped = (id) => !!locationOf(id) || (game.athenaeumPins || []).includes(id)
   const list = [...projects.values()].sort(
     (a, b) => Number(mapped(b.id)) - Number(mapped(a.id)) || a.name.localeCompare(b.name),
   )
   return (
     (all ? option('', 'All projects', current) : '') +
-    list.map((p) => option(p.id, names.get(p.id), current)).join('')
+    list.map((p) => option(p.id, projectLabel(p.id), current)).join('')
   )
 }
 const field = (label, input) => `<label>${label}${input}</label>`
@@ -2195,17 +2197,14 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
+  const { page: from, id: previousId } = state
   if (reset || key === 'world') state.stack = []
   else if (state.page === key && state.id === id) {
     return show()
   } else if (state.stack.at(-1)?.page === key && state.stack.at(-1)?.id === id) {
     if (realmTitles[state.page]) return back()
     // Avoid ping-pong stacks (e.g. City View <-> City Tasks) when toggling back and forth.
-    const prior = state.stack.pop()
-    Object.assign(state, prior)
-    show()
-    if ($('.content')) $('.content').scrollTop = prior.scroll || 0
-    return
+    return restorePanel()
   } else if (state.page !== 'world') {
     const { page, id, query, filter, scope, project, realmOrigin } = state
     state.stack.push({ page, id, query, filter, scope, project, realmOrigin, scroll: $('.content')?.scrollTop })
@@ -2219,15 +2218,23 @@ function go(key, id = '', reset = false) {
     scope: 'all',
   })
   show()
-  if (
-    ['projects', 'tasks', 'pick', 'choose', 'city'].includes(key) &&
-    window.innerWidth > 700 &&
-    key !== 'city'
-  )
+  if (key === 'world') return restoreMapFocus(from, previousId)
+  if (['projects', 'tasks', 'pick', 'choose'].includes(key) && window.innerWidth > 700)
     $('#search')?.focus()
+  else if (key === 'city') dialog.querySelector('.visitCity')?.focus()
   else dialog.querySelector('[autofocus]')?.focus()
   // The council talks at the top of its page, above the button that has focus.
   if (key === 'council') $('.content').scrollTop = 0
+}
+const cityMarker = (id) => [...document.querySelectorAll('.site [data-act="city"]')].find((el) => el.dataset.id === id)
+function restoreMapFocus(from, id) {
+  // Keep the native opener when there is one. After a direct link the focus
+  // can still be inside the closing dialog, and the marker can be offscreen.
+  if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return
+  const marker = (from === 'town' || from === 'city') && cityMarker(id)
+  if (marker) center([parseFloat(marker.closest('.site').style.left)])
+  const fallback = ['town', 'city', 'projects'].includes(from) ? $('nav [data-act="projects"]') : $('.site .city')
+  ;(marker || fallback)?.focus({ preventScroll: true })
 }
 function back() {
   dismissNotice()
@@ -2241,10 +2248,15 @@ function back() {
 function restorePanel(leaving) {
   const prior = state.stack.pop()
   if (!prior) return go('world')
+  const { page: from, id } = state
   Object.assign(state, prior)
   show()
-  $('.content').scrollTop = prior.scroll || 0
+  if ($('.content')) $('.content').scrollTop = prior.scroll || 0
   if (leaving) dialog.querySelector(`[data-act="${leaving}"]`)?.focus({ preventScroll: true })
+  else if (from === 'city' && state.page === 'projects')
+    Array.from(dialog.querySelectorAll('.card')).find((card) => card.dataset.id === id)?.focus({ preventScroll: true })
+  else if (from === 'town' && state.page === 'city') dialog.querySelector('.visitCity')?.focus({ preventScroll: true })
+  else if (from === 'city' && state.page === 'town') dialog.querySelector('.townTasks')?.focus()
   // A step of the morning keeps its next button under the keyboard.
   else if (['report', 'day'].includes(state.page)) dialog.querySelector('.foot .gold')?.focus()
 }
@@ -2303,20 +2315,16 @@ function show() {
   if (town) {
     town.stop()
     town = null
-    if (key !== 'town') {
+    if (key !== 'town' || !projects.has(id)) {
       cleanup = animate(
         stage.querySelector('canvas'),
         state.sea ? 'sea' : state.athenaeum ? 'athenaeum' : game.region,
         state.sea ? 0 : G.season(game),
       )
-      if (location.hash.startsWith('#city/'))
-        history.replaceState(
-          null,
-          '',
-          state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search,
-        )
     }
   }
+  if (key !== 'town' && location.hash.startsWith('#city/'))
+    history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
   if (key === 'athenaeum') return switchAthenaeum(true)
   if (realmTitles[key]) {
     if (linkedRealm(location.hash) !== key)
@@ -2338,11 +2346,10 @@ function show() {
   }
   renderTop()
   if (key === 'town') {
-    if (!projects.has(id)) return go('world')
+    if (!projects.has(id)) return page(...unavailableCity(inventory.scanUnavailable))
     cleanup?.()
     cleanup = null
-    const marker = [...document.querySelectorAll('.site .city')].find((el) => el.dataset.id === id)
-    const box = marker?.getBoundingClientRect()
+    const box = cityMarker(id)?.getBoundingClientRect()
     dialog.style.setProperty(
       '--entrance',
       box ? box.left + box.width / 2 + 'px ' + box.top + 'px' : '50% 50%',
@@ -2360,6 +2367,7 @@ function show() {
       esc,
       button,
       projectName,
+      projectLabel,
       crest,
       chime,
       sound,
@@ -2457,8 +2465,6 @@ function show() {
     dialog.close()
     sundown()
     moments.restore()
-    // The notice that opened a page may be gone. Keep the keyboard on the map.
-    if (document.activeElement === document.body) $('.site .city')?.focus({ preventScroll: true })
     syncAudio()
     if (!state.sea && !state.athenaeum) {
       drawCities()
@@ -2572,6 +2578,7 @@ function show() {
     dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', button('morning', i('letter', 16) + '<span>Morning dispatch</span>', 'small morningLink', '', 'Morning dispatch'))
     closeSessions = openSessions($('#sessions'), {
       projects: sessionProjects(),
+      projectLabel,
       project:
         envoy?.project ||
         task?.project ||
@@ -2715,7 +2722,7 @@ function leaguePage(key, id) {
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(
         (p) =>
-          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}" ${draft?.members.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`,
+          `<label class="checkRow"><input type="checkbox" name="members" value="${esc(p.id)}" ${draft?.members.includes(p.id) ? 'checked' : ''}> ${esc(projectLabel(p.id))}</label>`,
       )
       .join('')
     return page(
@@ -3133,7 +3140,7 @@ function charterPickPage() {
       button(
         'charter-target',
         crest(p.id, 19) +
-          `<div><h3>${esc(p.name)}</h3><span>${esc(locationOf(p.id) || p.group)} · ${esc(p.path)}</span></div>`,
+          `<div><h3>${esc(projectLabel(p.id))}</h3><span>${esc(locationOf(p.id) || p.group)} · ${esc(p.path)}</span></div>`,
         'card',
         p.id,
       ),
@@ -3178,7 +3185,7 @@ function projectCards() {
   const list = [...projects.values()].filter(
     (p) =>
       !p.estate &&
-      found([p.name, p.path, p.repo, p.goal]) &&
+      found([projectLabel(p.id), p.path, p.repo, p.goal]) &&
       {
         all: true,
         pinned: !!locationOf(p.id),
@@ -3219,7 +3226,7 @@ function projectCards() {
         return button(
           state.page === 'choose' ? 'settle' : 'city',
           crest(p.id, 19) +
-            `<div><h3>${esc(p.name)}${pos?.tier >= 2 ? ` <span class="postureTag ${pos.state}">${esc(pos.label)}</span>` : ''}</h3><span>${esc(place || p.group)} · ${stat?.open || 0} open${stat?.blocked ? ' · ' + stat.blocked + ' blocked' : ''}</span>
+            `<div><h3>${esc(projectLabel(p.id))}${pos?.tier >= 2 ? ` <span class="postureTag ${pos.state}">${esc(pos.label)}</span>` : ''}</h3><span>${esc(place || p.group)} · ${stat?.open || 0} open${stat?.blocked ? ' · ' + stat.blocked + ' blocked' : ''}</span>
             ${survey ? `<div class="vital"><span class="state">${R.mood(light.get(p.id))}</span>${R.spark(survey.cities[p.id]?.weeks)}</div>` : ''}${place || roads.get(p.id)?.road ? roadTag(roads.get(p.id)) : ''}</div>${worth.has(p.id) ? `<span class="worth" title="Bounties waiting">${worth.get(p.id)}${coin}</span>` : ''}`,
           'card ' + ((survey && light.get(p.id)?.stage) || '') + (pos?.tier >= 2 ? ' ' + pos.state : ''),
           p.id,
@@ -3339,12 +3346,13 @@ function listPage(key, id) {
   )
   const synopsis = isCity
     ? `${cityPortrait(game, id, button)}
-    ${button('town', i('search', 17) + ' ' + visitLabel(deeds(id)) + ' ' + i('right', 15), 'visitCity', id, visitLabel(deeds(id)) + ' · ' + p.name)}
+    ${button('town', i('search', 17) + ' ' + visitLabel(deeds(id)) + ' ' + i('right', 15), 'visitCity', id, visitLabel(deeds(id)) + ' · ' + projectLabel(id))}
     <div class="profile">
     ${crest(id, 27)}<div><strong>Level ${G.level(game, id)}</strong>
     <span>${3 - (G.earned(game).filter((e) => e.project === id).length % 3)} to next level · ${queued.length} open · ${queued.filter((t) => t.status === 'blocked').length} blocked</span></div>
     ${ib('pin', 'pin', 'Place on map', id)}</div>
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
+    ${p.offline ? `<p class="warning">${offlineNotice}</p>` : ''}
     ${upkeep(p)}
     ${R.harborStanding(cityStanding(id, survey, signals, game), p, button, esc)}
     ${notesDrawer(id)}
@@ -3354,7 +3362,7 @@ function listPage(key, id) {
     `
     : work ? portfolioPanel(work) : ''
   page(
-    isCity ? p.name : key === 'pick' ? 'Choose a task' : 'Tasks',
+    isCity ? projectLabel(id) : key === 'pick' ? 'Choose a task' : 'Tasks',
     synopsis + toolbar + (work ? '<div id="themes"></div>' : '') + '<div id="result"></div>',
     isCity ? 'side' : work ? 'wide tasks' : 'wide',
     isCity
@@ -3480,10 +3488,10 @@ function results() {
   const cities =
     state.page === 'tasks' && !state.project && term
       ? knowledgeMatch(term) + [...projects.values()]
-          .filter((p) => found([p.name, p.group]))
+          .filter((p) => found([projectLabel(p.id), p.group]))
           .sort((a, b) => Number(b.name.toLowerCase() === term) - Number(a.name.toLowerCase() === term))
           .slice(0, 4)
-          .map((p) => button(p.estate ? 'estate' : 'city', crest(p.id, 14) + esc(p.name), 'small', p.id))
+          .map((p) => button(p.estate ? 'estate' : 'city', crest(p.id, 14) + esc(projectLabel(p.id)), 'small', p.id))
           .join('')
       : ''
   result.innerHTML =
@@ -3857,7 +3865,7 @@ function regionPage(key, id) {
     foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
     estatesOf(game, correspondents), correspondents, tasks,
   )
-  page(...P.regionPanel({ key, id, game, projectName, previews }))
+  page(...P.regionPanel({ key, id, game, projectName: projectLabel, previews }))
 }
 function stageControls() {
   return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc) +
@@ -4568,6 +4576,10 @@ async function handle(a, id, control) {
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
+    case 'browse-projects':
+      go('projects', '', true)
+      if (window.innerWidth <= 700) (dialog.querySelector('.card') || dialog.querySelector('.heading button')).focus()
+      return
     case 'themes':
       return compareTasks()
     case 'theme-close':
@@ -5558,10 +5570,6 @@ async function openLinkedBrief() {
   else notify(pending ? 'This quest is no longer available. Refresh the quest board.'
     : 'Could not check assignments. Reopen the quest when Meridian is running.')
 }
-function linkedCity() {
-  if (!location.hash.startsWith('#city/')) return
-  return [...projects.keys()].find((key) => location.hash === '#city/' + encodeURIComponent(key))
-}
 async function start() {
   try {
     const [data, saved, activity, sigs, corr] = await Promise.all([
@@ -5616,13 +5624,13 @@ async function start() {
     const realm = linkedRealm(location.hash)
     state.athenaeum = realm === 'athenaeum'
     state.sea = location.hash === '#explore' || !!(realm && realm !== 'athenaeum' && history.state?.sea)
-    const city = linkedCity()
+    const city = linkedCity(location.hash, projects)
     const briefLink = location.hash.startsWith('#brief/')
-    renderWorld(!(realm && realm !== 'athenaeum') && !city && !briefLink && location.hash !== '#sessions')
+    renderWorld(!(realm && realm !== 'athenaeum') && city === null && !briefLink && location.hash !== '#sessions')
     if (location.hash === '#prologue') playPrologue()
     else if (!location.hash && unseen()) playPrologue(true)
     if (realm && realm !== 'athenaeum') go(realm)
-    else if (city) go('town', city)
+    else if (city !== null) go('town', city)
     else if (briefLink) openLinkedBrief()
     else if (location.hash === '#sessions') go('sessions')
     // Let other news finish first, but don't leave the open land unexplained.
@@ -5660,7 +5668,7 @@ async function start() {
     window.addEventListener('focus', returnToGame)
     document.addEventListener('visibilitychange', () => (document.hidden ? leave() : returnToGame()))
     window.addEventListener('hashchange', (event) => {
-      const id = linkedCity()
+      const id = linkedCity(location.hash, projects)
       const realm = linkedRealm(location.hash)
       const leaving = returningFromRealm(state, location.hash)
       if (leaving && linkedRealm(new URL(event.oldURL).hash) === leaving.page) {
@@ -5669,7 +5677,7 @@ async function start() {
       }
       if (realm === 'athenaeum') switchAthenaeum(true)
       else if (realm) go(realm)
-      else if (id) go('town', id, true)
+      else if (id !== null) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()
       else if (location.hash.startsWith('#brief/')) openLinkedBrief()
       else if (location.hash === '#sessions') go('sessions', '', true)

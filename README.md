@@ -316,7 +316,9 @@ Existing saves keep their gold, wonders, levels and discoveries. City-days and d
 
 ## Walk the streets
 
-Select the land or skyline above any city name—or choose **Visit clearing / camp / village / city** in its task panel—to step inside at every development stage. To go straight to one, add its folder name to the address, as in `http://127.0.0.1:7842/#city/my-project`. The nameplate on the map still opens tasks directly.
+Select the land or skyline above any city name or choose **Visit clearing / camp / village / city** in its task panel to step inside. The nameplate on the map opens tasks directly. A visit alone starts no timer, sends no agent, changes no task and earns no gold.
+
+Copy the address while you're in town to return to that city. The link uses the project ID in this realm, as in `http://127.0.0.1:7842/#city/port-2`. When names match, **Projects** and the city heading show the host when known and the ID. If Meridian still has saved tasks for a missing checkout, the city opens as **Offline**. Restore the checkout and choose **Rescan local** in Settings. If Meridian can't find the city, choose **Browse projects** to find another one.
 
 - Every city has distinct close-up views as it grows: an open wildflower clearing with surveyor stakes (`0`), a lantern-lit frontier campfire (`1–2`), a timber hamlet (`3–11`), a royal cobblestone market square with rising scaffolding (`12–23`), a crowned grand capital (`24–35`), and a twilight lantern festival (`36+`). Use the **Era lens** pill at the top to revisit earlier stages or glide between **Square**, **Terrace** and **Quay** viewpoints.
 - From Market town onward, look past the rooftops for your region’s wonders. Select one on the skyline to learn where it stands and how far the builders have come.

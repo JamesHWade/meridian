@@ -198,7 +198,7 @@ let lastThread = ''
 
 // `handoff` ties a session to its task. It holds the task, the brief for each
 // mode and what to do when a session starts, returns or is set aside.
-export function openSessions(root, { projects, project, thread, suggested, draft, handoff, esc, crest }) {
+export function openSessions(root, { projects, projectLabel, project, thread, suggested, draft, handoff, esc, crest }) {
   const $ = (selector) => root.querySelector(selector)
   const choices = projects
     .filter((p) => p.path || (p.estate && p.vault))
@@ -270,7 +270,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
     const repos = choices.filter((p) => !p.estate)
     const estates = choices.filter((p) => p.estate)
     const optionRow = (p) =>
-      `<option value="${esc(p.id)}" ${p.id === current?.id ? 'selected' : ''}>${esc(p.name)}</option>`
+      `<option value="${esc(p.id)}" ${p.id === current?.id ? 'selected' : ''}>${esc(projectLabel?.(p.id) || p.name)}</option>`
     const groups = [true, false].map((added) => {
       const items = repos.filter((p) => !!host?.linked?.includes(p.id) === added)
       if (!items.length) return ''

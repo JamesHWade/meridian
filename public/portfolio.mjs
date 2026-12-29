@@ -3,13 +3,16 @@ import { button, esc } from './dom.mjs'
 import { candidate, isEstate } from './game.mjs'
 import { buildHold } from './handoff.mjs'
 
-// Keep the id for filtering. Only add a qualifier when two labels would look alike.
+// Keep the id for filtering. Mark saved copies and disambiguate matching names.
 export function projectLabels(projects) {
   const counts = new Map()
   for (const { name } of projects.values()) counts.set(name, (counts.get(name) || 0) + 1)
-  return new Map([...projects.values()].map(({ id, name, host, repo }) => [
-    id, counts.get(name) > 1 ? [name, host?.name || (repo && 'GitHub'), id].filter(Boolean).join(' · ') : name,
-  ]))
+  return new Map([...projects.values()].map(({ id, name, host, repo, offline }) => {
+    const parts = [name]
+    if (counts.get(name) > 1) parts.push(host?.name || (repo && 'GitHub'), id)
+    if (offline) parts.push('Offline')
+    return [id, parts.filter(Boolean).join(' · ')]
+  }))
 }
 
 export const filters = {
