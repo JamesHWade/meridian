@@ -28,6 +28,15 @@ import { visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
 import { clearDesk, isKnowledgeTask, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
+import {
+  advisorButton,
+  advisorEnabled,
+  advisorRequest,
+  advisorSettingsView,
+  chosenAdvisorBackend,
+  openAdvisorModal,
+  tidyAdvisor,
+} from './advisor.mjs'
 import { applyActivity } from './arrivals.mjs'
 import { batchDeskId, batchIdFromDesk, findBatch, judgeBatch, linkedTasks, openBatches, settleBatches } from './batches.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
@@ -981,6 +990,7 @@ function deskPage() {
       project: projectName(batch.project),
       crest: crest(batch.project, 22),
       stacked: state.stack.length > 0,
+      advisorBtn: advisorButton(game, 'batch', 'Check against finish line', batch.id),
       resolveLinked: (hostLinked) =>
         linkedTasks(batch, {
           game,
@@ -1108,6 +1118,7 @@ const morning = createMorning({
   projectName,
   crest,
   notify,
+  advisorBtn: () => advisorButton(game, 'dispatch', 'Pre-flight check', '', 'text'),
   sound: (cue, options) => sound.play(cue, options),
   plan(id) {
     if (G.plan(game, tasks.get(id))) save()
@@ -1614,6 +1625,7 @@ function turnPanel(plan, next) {
     ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
     ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
+    ${state.folded ? '' : advisorButton(game, 'next', 'Ask advisor · What next?')}
     </div>
   </aside>`
 }
@@ -1780,7 +1792,21 @@ function dayPage() {
   const plan = game.plan.filter((id) => tasks.get(id) && !tasks.get(id).archived)
   const ideas = G.suggest(game, tasks, 3 - plan.length).map((t) => t.id)
   daySlots = M.arrange(daySlots, [...plan, ...ideas])
-  stepPage('plan', M.dayPage({ game, tasks, slots: daySlots, crest, projectName, short, light, said: daySaid && aside(daySaid.who, daySaid.line), note: dispatchNote }))
+  stepPage(
+    'plan',
+    M.dayPage({
+      game,
+      tasks,
+      slots: daySlots,
+      crest,
+      projectName,
+      short,
+      light,
+      said: daySaid && aside(daySaid.who, daySaid.line),
+      note: dispatchNote,
+      advisorBtn: advisorButton(game, 'next', 'Ask advisor', '', 'text'),
+    }),
+  )
 }
 // Dabney speaks up only when an agent answers and there is work to suggest.
 let dispatchNote = ''
@@ -2162,6 +2188,7 @@ const charts = () => ({
   projectName,
   crest,
   dispatchButton,
+  advisorBtn: advisorButton(game, 'connect', 'Spot connections'),
   tint: (id) => colors[style(id)],
   placed: (id) => slots().includes(id),
   land: (id) => land(slots().includes(id) ? Math.floor(slots().indexOf(id) / 6) : game.region),
@@ -2353,6 +2380,7 @@ const POPUP_PAGES = new Set([
   'choose-estate',
   'pin-estate',
   'charter-pick',
+  'advisor',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
@@ -2713,6 +2741,7 @@ function show() {
     )
   }
   if (key === 'dispatch-form') return dispatchFormPage(id)
+  if (key === 'advisor') return advisorPage(id)
   if (key === 'chronicle') return chronicle()
   if (key === 'council') return councilPage()
   if (key === 'build') return buildPage()
@@ -3143,6 +3172,7 @@ function estatesPage() {
           'secondary',
           'vault',
         ),
+        advisorButton(game, 'connect', 'Spot connections'),
       ) +
       (estates.length ? advisorBar('hartley', D.pages.athenaeum(estates.length)) : '') +
       (cards ? `<div class="realmList">${cards}</div>` : '') +
@@ -3418,6 +3448,7 @@ function listPage(key, id) {
       : `<select name="project" aria-label="Project filter">${options(state.project, true)}</select>`,
     work ? button('themes', 'Suggest themes', 'secondary') : '',
     isCity ? '' : button('new', i('plus', 16) + 'New task', 'gold', state.project),
+    isCity ? '' : advisorButton(game, 'next', 'What next?'),
   )
   const synopsis = isCity
     ? `${cityPortrait(game, id, button)}
@@ -3430,7 +3461,7 @@ function listPage(key, id) {
     ${upkeep(p)}
     ${R.harborStanding(cityStanding(id, survey, signals, game), p, button, esc)}
     ${notesDrawer(id)}
-    ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc)}
+    ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc, advisorButton(game, 'roadmap', 'Check drift & gaps', id))}
     ${p.path || p.repo ? sourcesView(p) : ''}
     ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
@@ -3964,7 +3995,67 @@ function dispatchFormPage(projectId = '') {
   )
 }
 function chronicle() {
-  page(...P.chroniclePanel({ game, tasks, projectName, watchHtml: watchControls(), stageHtml: stageControls() }))
+  page(
+    ...P.chroniclePanel({
+      game,
+      tasks,
+      projectName,
+      watchHtml: watchControls(),
+      stageHtml: stageControls(),
+      advisorBtn: advisorButton(game, 'reflect', 'Reflect on the week'),
+    }),
+  )
+}
+function advisorPage(rawId) {
+  const cut = String(rawId || 'next').indexOf('|')
+  const lens = cut < 0 ? String(rawId || 'next') : String(rawId).slice(0, cut)
+  const extra = cut < 0 ? '' : String(rawId).slice(cut + 1)
+  let context = {}
+  if (lens === 'batch') {
+    const batch = findBatch(game, extra)
+    if (!batch) {
+      notify('That merged batch is no longer available.')
+      return back()
+    }
+    context = { project: batch.project, pulls: (batch.prs || []).map((p) => p.number) }
+  } else if (lens === 'roadmap') {
+    if (!projects.has(extra)) return back()
+    context = { project: extra }
+  }
+  closeSessions = openAdvisorModal({
+    page,
+    lens,
+    game,
+    tasks,
+    projects,
+    context,
+    projectName,
+    short,
+    canPlan: (t) => G.candidate(game, t),
+    stacked: state.stack.length > 0,
+    canUseChronicle: G.closable(game) || !!G.closedDay(game),
+    onPlan: (tid) => {
+      const t = tasks.get(tid)
+      if (!t) return
+      if (t.status === 'blocked') return notify('Check the prerequisites before planning this task.')
+      if (game.plan.length >= 3) return notify('Today’s turn already has three tasks.')
+      if (!G.plan(game, t)) return notify('This task cannot be added to today’s turn.')
+      sound.play('plan')
+      save()
+      renderWorld()
+      notify('Added to turn ' + game.turn)
+    },
+    onUseChronicle: (text) => {
+      const day = G.slotFor(game).day
+      G.jot(game, day, text)
+      ghost = { text: '', n: 0 }
+      save()
+      if (state.stack.at(-1)?.page === 'review') back()
+      else go('review', '', true)
+      notify('Chronicle entry updated')
+    },
+    notify,
+  })
 }
 function buildPage() {
   page(...P.buildPanel({ game }))
@@ -4048,6 +4139,7 @@ function eveningPage() {
     text: own ?? ghost.text,
     ghost: !!ghost.text && (own ?? ghost.text) === ghost.text,
     carry: rec ? [] : taskList().filter((t) => ['todo', 'doing'].includes(t.status)).map(short),
+    advisorBtn: advisorButton(game, 'reflect', 'Draft from recent work', '', 'text'),
   })
   page(title, body, 'wide dawn', eyebrow)
   dialog.querySelector('.content').insertAdjacentHTML('afterend', `<div class="foot">${foot}</div>`)
@@ -4087,11 +4179,22 @@ function sourcesView(p) {
     <div class="subtle projectpath">${[p.path, p.branch].filter(Boolean).map(esc).join(' · ')} ${projectLink(p)}</div>${notesView(b)}</details>`
 }
 let scanFailed = false
+let advisorBackends = []
+function renderAdvisorSettings() {
+  const box = $('#advisorOptions')
+  if (box?.isConnected) box.innerHTML = advisorSettingsView(game, advisorBackends)
+}
 async function loadDestinations() {
   const target = $('#agentOptions')
-  if (!target) return
-  const response = await request('backends').catch(() => null)
-  if (target.isConnected) target.innerHTML = agentOptions(response?.backends, preferredBackend())
+  const advisorBox = $('#advisorOptions')
+  if (!target && !advisorBox) return
+  const [response, adv] = await Promise.all([
+    target ? request('backends').catch(() => null) : null,
+    advisorBox ? advisorRequest({ action: 'backends' }).catch(() => null) : null,
+  ])
+  if (target?.isConnected) target.innerHTML = agentOptions(response?.backends, preferredBackend())
+  if (adv?.backends) advisorBackends = adv.backends
+  renderAdvisorSettings()
 }
 
 const connectionTitle = (source) => source === 'vault' ? 'Obsidian vaults' : 'Watchports'
@@ -4244,7 +4347,10 @@ function settings(key) {
       },
     }))
   if (key !== 'settings') return
-  if (state.id === 'agents') loadDestinations()
+  if (state.id === 'agents') {
+    renderAdvisorSettings()
+    loadDestinations()
+  }
   if (focus === 'settings-section') $('.setupNav [aria-current]')?.focus()
   else if (focus) dialog.querySelector(`[data-act="${focus}"]`)?.focus({ preventScroll: true })
 }
@@ -4811,6 +4917,25 @@ async function handle(a, id, control) {
       return $('.setupNav [aria-current]')?.focus()
     case 'check-agents':
       return loadDestinations()
+    case 'advisor':
+      return go('advisor', id)
+    case 'advisor-toggle': {
+      const nextOn = !advisorEnabled(game)
+      const cfg = tidyAdvisor(game.advisor)
+      game.advisor = {
+        ...cfg,
+        enabled: nextOn,
+        backend: cfg.backend || (nextOn ? chosenAdvisorBackend(game, advisorBackends) : ''),
+      }
+      save()
+      renderWorld()
+      renderAdvisorSettings()
+      return notify(
+        nextOn
+          ? 'Advisor passes enabled. They only run when you press the button.'
+          : 'Advisor passes turned off.',
+      )
+    }
     case 'athenaeum':
       return switchAthenaeum(true)
     case 'seat-estate': {
@@ -5368,6 +5493,23 @@ dialog.addEventListener('change', (e) => {
   if (el.matches('#agentOptions [data-backend]')) {
     rememberBackend(el.value)
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
+  }
+  if (el.hasAttribute('data-advisor-backend')) {
+    game.advisor = { ...tidyAdvisor(game.advisor), backend: el.value }
+    save()
+    renderAdvisorSettings()
+    return notify('Advisor agent updated.')
+  }
+  if (el.hasAttribute('data-advisor-model')) {
+    const raw = el.value.trim()
+    const clean = tidyAdvisor({ ...game.advisor, model: raw })
+    if (raw && !clean.model) {
+      el.value = game.advisor?.model || ''
+      return notify('Model IDs may use letters, digits, ., _, :, /, and -.')
+    }
+    game.advisor = clean
+    save()
+    return notify(clean.model ? 'Advisor model override saved.' : 'Using default advisor model.')
   }
   if (el.matches('.layoutConsent input')) {
     $('[data-act="layout-apply"]').disabled = !el.checked

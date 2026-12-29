@@ -1055,6 +1055,7 @@ export function openBatchDesk({
   project,
   crest,
   stacked,
+  advisorBtn = '',
   resolveLinked,
   judge,
 }) {
@@ -1121,7 +1122,7 @@ export function openBatchDesk({
         loading: busy && !live,
         problems: live?.problems || (error ? { checks: error } : {}),
         checked: kept.checked,
-      }),
+      }) + (advisorBtn ? `<div class="row">${advisorBtn}</div>` : ''),
     )
     tally()
     morphChildren($('.deskChecks'), checksView({ facts: live, error, busy }))

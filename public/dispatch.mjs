@@ -964,7 +964,7 @@ export function createMorning(app) {
       ${backView()}
       ${section('send', lanes('send'))}
       ${section('scout', lanes('scout'))}
-      ${editable ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}</div>` : ''}
+      ${editable ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}${app.advisorBtn ? app.advisorBtn() : ''}</div>` : ''}
       ${list.own && !finished() ? section('self', [{ id: list.own, lane: 'self' }]) : ''}`
     morphChildren(
       root,
