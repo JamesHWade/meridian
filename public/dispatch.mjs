@@ -3,7 +3,8 @@ import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, 
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
-import { buildHold, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
+import { groupName, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
+import { buildHold, flights, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
 import { advisorBar } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -193,6 +194,16 @@ export function room(team) {
   return { builds: free, scouts: free === BUILDS ? SCOUTS : free ? 1 : 0, note }
 }
 
+// The player chose these together, so this warns and never leaves one out.
+export function crowding(team, rows) {
+  const total = team.length + rows.length
+  if (!rows.length || total <= BUILDS) return ''
+  if (team.length >= BUILDS) return room(team).note
+  return team.length
+    ? `${plural(team.length, 'session')} ${team.length === 1 ? 'is' : 'are'} already out, so this makes ${total}. Three is a day’s review.`
+    : `This makes ${total} sessions to review. Three is a day’s worth, so you could leave some out.`
+}
+
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
 
 // What to send today. The same portfolio always gives the same list.
@@ -265,11 +276,12 @@ export const crowded = (rows, tasks) => {
 
 // Everything T3 needs to start one session, the same as the composer sends.
 // `task` and `mode` let the server recognize a repeat.
-export const startRequest = (job, { provider, model, effort, backend }, skills = []) => ({
+export const startRequest = (job, { provider, model, effort, backend }, skills = [], group = null) => ({
   ...(backend ? { backend } : {}),
+  ...(group ? { title: group.title } : {}),
   project: job.project,
   thread: '',
-  message: withSkills(job.briefs[job.mode], skills, job.mode === 'scout'),
+  message: withSkills([job.briefs[job.mode], group?.text].filter(Boolean).join('\n\n'), skills, job.mode === 'scout'),
   skills,
   provider,
   model,
@@ -370,7 +382,8 @@ export async function retryTarget(request, { backend = 't3', skills = [] }, proj
   return { backend, host, skills }
 }
 
-// Recovery notes contain the task, time, destination and any chosen skills.
+// Recovery notes contain the task, time, destination and any chosen skills. A
+// grouped start keeps its closing note too, so a search looks for the same text.
 // Keep them in this tab if browser storage is unavailable.
 const NOTES = 'meridian.starting'
 let memoryNotes
@@ -384,10 +397,10 @@ function notes() {
     return new Map()
   }
 }
-function note(id, on, skills = [], backend = 't3') {
+function note(id, record) {
   const kept = notes()
   // A retry keeps the first time, so a search still covers the first try.
-  if (on) kept.set(id, kept.get(id) || { at: Date.now(), skills, backend })
+  if (record) kept.set(id, kept.get(id) || { at: Date.now(), skills: [], backend: 't3', ...record })
   else kept.delete(id)
   try {
     if (kept.size) localStorage.setItem(NOTES, JSON.stringify(Object.fromEntries(kept)))
@@ -432,6 +445,8 @@ export function createMorning(app) {
   // Starts made one at a time from Sessions, and doubts the server reports.
   const elsewhere = new Map()
   const doubts = new Set()
+  // Today's list, while a group chosen from a theme has the page.
+  let beneath = null
 
   const run = createRun({
     start,
@@ -470,9 +485,58 @@ export function createMorning(app) {
   function track(id, state, record) {
     if (state === 'starting' || state === 'unsure') elsewhere.set(id, state)
     else elsewhere.delete(id)
-    if (record) note(id, true, record.skills, record.backend)
-    if (!state) note(id, false)
+    if (record) note(id, record)
+    if (!state) note(id)
     draw()
+  }
+
+  // Put a group from a theme on the page. Today's list comes back when it closes.
+  function gather(gathered) {
+    if (list?.gathered === gathered) return
+    if (list?.gathered) reset()
+    beneath = { list, marks: [...marks] }
+    marks.clear()
+    const { id, name, outcome, rows, later } = gathered
+    list = {
+      gathered, later, day: app.world().day, back: [], own: '', note: '', passed: new Set(), touched: true, why: new Map(),
+      pools: { send: [], scout: [], self: [], why: new Map() },
+      rows: rows.map((id) => ({ id, lane: laneOf(id) })),
+      group: { id, name, outcome, ids: new Set(rows) },
+    }
+  }
+
+  // Only T3 has groups. Any other destination sends the same tasks on their own.
+  const grouping = () => (backend === 't3' && list?.group) || null
+  const formed = (g) => app.world().game.groups?.[g.id]
+  // T3 matches the name exactly, so the first session settles it, even one that
+  // may or may not have started.
+  const settledName = (g) =>
+    formed(g)?.name || [...notes().values()].find((n) => n.group?.id === g.id)?.group.name || (run.under && groupName(g.name))
+  const members = (g) => list.rows.filter((r) => g.ids.has(r.id))
+  function groupTrouble() {
+    const g = grouping()
+    if (!g || formed(g)) return ''
+    if (new Set(members(g).map((r) => task(r.id).project)).size < 2)
+      return list.gathered
+        ? 'A group needs tasks in two projects. Send this one from its own page.'
+        : 'Tick tasks from at least two projects, or choose Don’t group.'
+    return groupName(g.name) ? '' : 'Name the group first.'
+  }
+  // What one task's session is told about the group, and what the save keeps.
+  function membership(id) {
+    const g = grouping()
+    if (!g?.ids.has(id)) return null
+    const { game } = app.world()
+    const name = settledName(g) || groupName(g.name)
+    const outcome = g.outcome || name
+    const mates = [...new Set([...(formed(g)?.sent || []), ...members(g).map((r) => r.id)])].filter((x) => x !== id && task(x))
+    const others = mates.map((x) => ({ title: task(x).title, project: app.projectName(task(x).project), done: task(x).status === 'done' }))
+    return {
+      id: g.id, name, outcome,
+      title: name + ' · ' + task(id).title,
+      text: sharedNote({ id: g.id, name, outcome }, others),
+      tasks: [...mates.filter((x) => !game.envoys?.[x] && task(x).status !== 'done'), ...(list.later || []).filter((x) => x.follows).map((x) => x.id)],
+    }
   }
 
   // Today's list follows the portfolio until the player changes it. After that
@@ -481,6 +545,11 @@ export function createMorning(app) {
     const world = app.world()
     // A start that may be under way counts as out, until something says it isn't.
     const held = [...pending, ...doubts, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
+    if (list?.gathered) {
+      list.rows = list.rows.filter((r) => marks.has(r.id) || (ready(r.id) && !held.includes(r.id)))
+      list.note = crowding([...world.team.filter((e) => !marks.has(e.id)), ...held.map(() => ({ phase: 'sent' }))], list.rows)
+      return list
+    }
     const next = choose({
       ...world,
       game: { ...world.game, envoys: { ...world.game.envoys, ...Object.fromEntries(held.map((id) => [id, {}])) } },
@@ -508,14 +577,17 @@ export function createMorning(app) {
     const original = again ? notes().get(id) || {} : null
     const target = again
       ? await retryTarget(app.request, original, [...app.world().projects.values()]).catch((err) => refuse(err.message))
-      : { backend, host, skills: chosen(id) }
+      : { backend, host, skills: chosen(id), group: membership(id) }
+    const group = again ? original.group : target.group
     if (!ready(id)) refuse('This task can’t be sent any more.')
     if (target.host?.state !== 'ready' || target.backend === 'manual') refuse('Choose an available agent.')
     const { game, projects, tasks, supplyLines = [] } = app.world()
     const job = app.job(id)
     if (job?.mode === 'build') {
       const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
-      const outTasks = new Set([...Object.keys(game.envoys || {}), ...pending])
+      // Tasks in one group go out together on purpose.
+      const together = new Set(group ? [...(game.groups?.[group.id]?.sent || []), ...(list.group?.ids || [])] : [])
+      const outTasks = new Set([...Object.keys(game.envoys || {}), ...pending].filter((x) => !together.has(x)))
       const outProjects = new Set(
         [...outTasks].map((tid) => tasks.get(tid)?.project || game.envoys?.[tid]?.project).filter(Boolean),
       )
@@ -523,13 +595,13 @@ export function createMorning(app) {
         refuse('An upstream supply-line session is already running.')
     }
     const { agent, hasDefault } = settings(target)
-    const body = startRequest(job, agent, target.skills)
+    const body = startRequest(job, agent, target.skills, group)
     const problem = draftError(body, hasDefault)
     if (problem) refuse(problem)
     // A session the save can't record would be lost, so check the save first.
     const stale = await app.current()
     if (stale) refuse(stale, { halt: true })
-    note(id, true, body.skills, target.backend)
+    note(id, { skills: body.skills, backend: target.backend, ...(group && { group }) })
     // Before a second try, look for the first. This page may know of a start
     // that the server has forgotten.
     let reply = again ? await lookFor(id, original).catch((err) => refuse(err.message)) : {}
@@ -540,13 +612,13 @@ export function createMorning(app) {
       if (err instanceof TypeError || err instanceof SyntaxError)
         refuse('Meridian’s server did not answer.', { unsure: true })
       if (again) refuse(err.message)
-      note(id, false)
+      note(id)
       throw err
     }
     const thread = reply.id
     if (!thread) refuse(reply.unsure || 'The agent did not confirm the start.', { unsure: true })
     if (target.backend === 't3') keepAgent(JSON.stringify([target.host.environment, projects.get(job.project).path]), agent)
-    app.sent(id, thread, job.mode)
+    app.sent(id, thread, job.mode, group)
     leaving.push(tasks.get(id).project)
     app.sound('tick', { done: true })
     await file(id, thread)
@@ -557,17 +629,17 @@ export function createMorning(app) {
     elsewhere.delete(id)
     if (!(await app.saved())) return
     await app.request('filed', { task: id, thread }).catch(() => {})
-    note(id, false)
+    note(id)
   }
 
   // Check the same destination and skill selection used for the retry.
   const lookFor = (id, record = notes().get(id)) => {
-    const { at = 0, skills = [], backend: original = 't3' } = record || {}
-    return app.request('check', { ...startRequest(app.job(id), { backend: original }, skills), since: at / 1000 })
+    const { at = 0, skills = [], backend: original = 't3', group } = record || {}
+    return app.request('check', { ...startRequest(app.job(id), { backend: original }, skills, group), since: at / 1000 })
   }
 
   function adopt(id, thread, mode) {
-    if (!app.world().game.envoys?.[id]) app.sent(id, thread, mode)
+    if (!app.world().game.envoys?.[id]) app.sent(id, thread, mode, notes().get(id)?.group)
     if (marks.has(id)) marks.set(id, { state: 'sent' })
     return file(id, thread)
   }
@@ -576,7 +648,7 @@ export function createMorning(app) {
   function doubt(id) {
     const { game, day } = app.world()
     if (marks.has(id) || hidden.has(id) || !dispatchable(task(id), app.world().projects) || game.envoys?.[id]) return
-    if (!root && game.morning?.day === day) return
+    if (list?.gathered || (!root && game.morning?.day === day)) return
     today()
     elsewhere.delete(id)
     marks.set(id, { state: 'unsure', error: 'The agent did not confirm the start.' })
@@ -632,7 +704,7 @@ export function createMorning(app) {
     for (const [id, { at }] of notes()) {
       if (known.has(id) || run.under || elsewhere.get(id) === 'starting') continue
       if (envoys[id] || !task(id)) {
-        note(id, false)
+        note(id)
         continue
       }
       const seen = ask || Date.now() - at < 15 * 60000 ? await lookFor(id).catch(() => ({})) : {}
@@ -716,7 +788,9 @@ export function createMorning(app) {
 
   // Once everything on the list has gone, today is done.
   function settle() {
-    if (!finished() || app.world().game.morning?.day === list.day) return
+    if (!finished()) return
+    if (list.gathered) return app.sound('tick', { done: true, allDone: true })
+    if (app.world().game.morning?.day === list.day) return
     app.mark('sent')
     app.sound('tick', { done: true, allDone: true })
   }
@@ -739,7 +813,7 @@ export function createMorning(app) {
       const left = unsent().length + unsure().length
       app.notify(
         left ? `${plural(left, 'task')} did not go out` : `${plural(sent().length, 'session')} on the way`,
-        left ? button('morning', 'Open', 'small') : '',
+        left ? button(list.gathered ? 'together' : 'morning', 'Open', 'small') : '',
       )
       depart()
       if (!left) reset()
@@ -751,8 +825,11 @@ export function createMorning(app) {
     leaving = []
   }
   function reset() {
-    list = null
+    const { game } = app.world()
+    list = beneath?.list || null
     marks.clear()
+    for (const [id, mark] of beneath?.marks || []) marks.set(id, game.envoys?.[id] ? { state: 'sent' } : mark)
+    beneath = null
   }
 
   // What the turn panel says while there is still something to decide. A full
@@ -761,7 +838,9 @@ export function createMorning(app) {
   function entry(size) {
     const { game, day } = app.world()
     if (!run.under && !marks.size && game.morning?.day === day) return ''
-    const { back } = today()
+    const { back, gathered } = today()
+    const title = gathered ? 'Send together' : 'Morning dispatch'
+    const open = gathered ? 'together' : 'morning'
     const failed = marked('failed').length
     const rows = unsent()
     const send = rows.filter((r) => r.lane === 'send').length
@@ -774,15 +853,15 @@ export function createMorning(app) {
         : [send && send + ' to send', rows.length - send && rows.length - send + ' to scout'].filter(Boolean).join(', ') ||
           (back.length ? back.length + ' to look at' : '')
     if (!said) return ''
-    if (size === 'dot') return '<i data-key="morning" class="morningDot" role="img" aria-label="The morning dispatch is ready"></i>'
+    if (size === 'dot') return '<i data-key="morning" class="morningDot" role="img" aria-label="' + (gathered ? 'A group is waiting to go' : 'The morning dispatch is ready') + '"></i>'
     if (size === 'small')
-      return button('morning', icon('letter', 16) + '<i></i>', 'bare morningMini', '', 'Morning dispatch · ' + said, 'data-key="morning"')
+      return button(open, icon('letter', 16) + '<i></i>', 'bare morningMini', '', title + ' · ' + said, 'data-key="morning"')
     return button(
-      'morning',
-      `${icon('letter', 15)}<strong>Morning dispatch</strong><small>${said}</small>`,
+      open,
+      `${icon('letter', 15)}<strong>${title}</strong><small>${said}</small>`,
       'morningEntry',
       '',
-      'Morning dispatch · ' + said,
+      title + ' · ' + said,
       'data-key="morning"',
     )
   }
@@ -805,19 +884,25 @@ export function createMorning(app) {
     const strays =
       own || locked || mark?.state === 'unsure'
         ? []
-        : namedIn(app.job(row.id).briefs[app.job(row.id).mode], installed(row.id)).filter((name) => name !== picked.get(row.id))
-    const other = !locked && mark?.state !== 'unsure' && swap({ ...app.world(), ...list }, row.lane, row.id)
+        : namedIn(startRequest(app.job(row.id), {}, [], membership(row.id)).message, installed(row.id)).filter((name) => name !== picked.get(row.id))
+    const other = !locked && !list.gathered && mark?.state !== 'unsure' && swap({ ...app.world(), ...list }, row.lane, row.id)
     const label = `<strong>${esc(app.short(t))}</strong><small>${esc(app.projectName(t.project))} · ${esc(why)}${chosen(row.id).map((name) => ' · with ' + esc(name)).join('')}${own ? '' : `<u>${open === row.id ? 'Close brief' : 'Read brief'}</u>`}</small>`
     const state = {
-      starting: `<span class="rowState">${mark?.slow ? 'Still starting…' : 'Starting…'}</span>`,
-      sent: `<span class="rowState gone">${icon('check', 16)}${row.lane === 'scout' ? 'Scouting' : 'Sent'}</span>`,
+      starting: `<span class="rowState">${mark?.slow ? 'Still sending…' : flights.starting}</span>`,
+      sent: `<span class="rowState gone">${icon('check', 16)}${row.lane === 'scout' ? 'Scouting' : phases.working.name}</span>`,
     }[mark?.state]
+    const g = !own && !list.gathered && grouping()
+    const tick = g
+      ? `<input type="checkbox" class="morningTick" data-member="${esc(row.id)}" aria-label="Group · ${esc(t.title)}" ${g.ids.has(row.id) ? 'checked' : ''} ${locked || mark?.state === 'unsure' ? 'disabled' : ''}>`
+      : ''
+    const loose = mark?.state === 'sent' && strayed(app.world().team.find((e) => e.id === row.id))
     return `<div data-key="${row.lane}-${n}" class="morningRow ${mark ? 'is-' + mark.state : ''}">
-      ${app.crest(t.project, 17)}
+      ${tick}${app.crest(t.project, 17)}
       ${own ? button('task', label, 'morningTask', row.id) : act('brief', label, 'morningTask', row.id, '', `aria-expanded="${open === row.id}"`)}
       ${state || ''}
       ${locked || mark?.state === 'starting' ? '' : `<span class="rowTools">${other ? act('swap', icon('repeat', 17), 'bare', row.id, 'Swap for another task', `data-lane="${row.lane}"`) : ''}${act('drop', icon('cross', 16), 'bare', row.id, 'Leave out · ' + t.title, `data-lane="${row.lane}"`)}</span>`}
       ${mark?.state === 'unsure' ? askView(row, mark) : mark?.state === 'failed' ? `<div data-key="note" class="rowNote bad"><p>${esc(mark.error)}</p>${run.under ? '' : `<div class="rowAsk">${act('again', 'Try again', 'small', row.id, 'Try again · ' + t.title)}</div>`}</div>` : close ? `<p class="rowNote">A second build in ${esc(app.projectName(t.project))}. Two agents in one repository can get in each other’s way.</p>` : ''}
+      ${loose ? '<p data-key="loose" class="rowNote">Not grouped in T3. The work carries on.</p>' : ''}
       ${strays.length ? `<p data-key="strays" class="rowNote">This brief names ${strays.map((name) => '$' + esc(name)).join(' and ')}, so T3 will start ${strays.length > 1 ? 'those skills' : 'that skill'} too.</p>` : ''}
     </div>${open === row.id ? briefView(row) : ''}`
   }
@@ -837,7 +922,7 @@ export function createMorning(app) {
     const fixed = run.under || ['sent', 'unsure'].includes(marks.get(row.id)?.state)
     const { stacks } = app.world().projects.get(job.project)
     const tip = !fixed && suggestSkill(task(row.id), installed(row.id), { mode: job.mode, stacks })
-    return `<div data-key="brief" class="morningBrief"><pre tabindex="0" aria-label="Task brief">${esc(startRequest(job, {}, chosen(row.id)).message)}</pre>
+    return `<div data-key="brief" class="morningBrief"><pre tabindex="0" aria-label="Task brief">${esc(startRequest(job, {}, chosen(row.id), membership(row.id)).message)}</pre>
       ${tip ? `<label class="morningSkill"><input type="checkbox" data-skill="${esc(tip.name)}" data-id="${esc(row.id)}" ${picked.has(row.id) ? 'checked' : ''}><span>Use <b>${esc(tip.name)}</b>, because ${esc(tip.why)}.</span></label>` : ''}
       ${fixed ? '' : button('dispatch', 'Edit and send this one alone', 'text', row.id)}</div>`
   }
@@ -865,6 +950,27 @@ export function createMorning(app) {
       ${list.back.length > shown.length ? button('away', `See all ${list.back.length}`, 'text') : ''}</section>`
   }
 
+  // Say what the group is for before anything goes.
+  function groupBox() {
+    const g = list.group
+    if (!g) return ''
+    if (!grouping())
+      return list.gathered ? '' : '<p data-key="group" class="morningGroup">Groups need T3 Code, so these go out on their own.</p>'
+    const name = settledName(g)
+    if (name) return `<p data-key="group" class="morningGroup">Goes into <strong>${esc(name)}</strong> in T3 Code.</p>`
+    return `<div data-key="group" class="morningGroup"><label>Group name<input type="text" data-key="groupName" data-group-name maxlength="${NAME_LIMIT}" autocomplete="off" placeholder="What should they achieve together?" value="${esc(g.name)}"></label>
+      ${list.gathered ? '' : `<div class="row"><small>Tick the tasks that belong together. T3 Code shows their sessions as one group.</small>${act('ungroup', 'Don’t group', 'text')}</div>`}</div>`
+  }
+  const canGroup = () =>
+    !list.group && backend === 't3' && host?.state === 'ready' && new Set(unsent().map((r) => task(r.id).project)).size > 1
+
+  function laterView() {
+    if (!list.later?.length) return ''
+    return `<section data-key="later" class="morningLane"><h2>Not yet<small>Nothing is sent for these</small></h2>
+      ${list.later.filter(({ id }) => task(id)).map(({ id, why }, n) => `<div data-key="later-${n}" class="morningRow">${app.crest(task(id).project, 17)}
+        ${button('task', `<strong>${esc(app.short(task(id)))}</strong><small>${esc(app.projectName(task(id).project))} · ${esc(why)}</small>`, 'morningTask', id)}</div>`).join('')}</section>`
+  }
+
   function finder() {
     const { tasks } = app.world()
     const { pools } = list
@@ -890,6 +996,8 @@ export function createMorning(app) {
 
   function greeting() {
     if (run.under) return 'Sending them out one at a time. You can close this and carry on.'
+    if (finished() && list.gathered)
+      return `All away. ${sent().length === 1 ? 'It comes' : 'Each comes'} back to your review desk on its own.`
     if (finished())
       return `All away. ${sent().length === 1 ? 'It comes' : 'They come'} back to this list when there is something for you to look at.`
     const lost = unsure().length
@@ -902,6 +1010,12 @@ export function createMorning(app) {
     }
     if (sent().length) return `${sent().length} away, and ${unsent().length} still here.`
     if (list.note) return list.note
+    if (list.gathered)
+      return !list.rows.length
+        ? 'None of these can go right now.'
+        : formed(list.group)
+          ? 'This one joins the others. It gets a session of its own.'
+          : 'These belong together, so I’ll send them as one group. Each project still gets a session of its own.'
     if (!list.rows.length)
       return list.passed.size
         ? 'Nothing left on the list. Add a task, or leave it for today.'
@@ -934,11 +1048,17 @@ export function createMorning(app) {
       )
     }
     if (finished()) return line('', button('world', 'Back to the map', 'gold'))
-    const later = act('dismiss', sent().length ? 'Done for today' : 'Not today', 'secondary later')
+    const { gathered } = list
+    const later = act('dismiss', gathered ? (sent().length ? 'Done' : 'Not now') : sent().length ? 'Done for today' : 'Not today', 'secondary later')
     if (!rows.length)
       return line('', later + (list.own && !app.world().game.plan.includes(list.own) ? act('approve', 'Add to my turn', 'gold') : ''))
     if (trouble && !host) return line(esc(trouble), later + act('look', 'Try again', 'gold'))
     if (!host) return line('Looking for agents…', later + act('approve', approval(rows), 'gold', '', '', 'disabled'))
+    if (gathered && backend !== 't3')
+      return line(
+        `Groups need T3 Code. You usually send to ${esc(catalog.find((b) => b.id === backend)?.name || 'another agent')}.`,
+        later + act('use-t3', 'Use T3 Code this time', 'gold'),
+      )
     if (backend === 'manual')
       return line('Read each brief first. Copying starts no sessions.', later + act('copy', 'Copy briefs', 'gold'))
     if (backend !== 't3') {
@@ -974,11 +1094,15 @@ export function createMorning(app) {
         later + act('look', 'Look again', 'gold'),
       )
     const failed = rows.every((r) => marks.get(r.id)?.state === 'failed')
+    const wrong = groupTrouble()
+    const go = failed && rows.length > 1 ? 'Try all ' + rows.length + ' again' : approval(rows)
     return (
       agentLine() +
       line(
-        '',
-        later + act('approve', failed && rows.length > 1 ? 'Try all ' + rows.length + ' again' : approval(rows), 'gold'),
+        wrong,
+        later + (wrong
+          ? act('approve', go, 'gold', '', '', 'disabled')
+          : act('approve', gathered && list.note ? go + ' anyway' : go, gathered && list.note ? 'secondary' : 'gold')),
       )
     )
   }
@@ -993,15 +1117,17 @@ export function createMorning(app) {
         ? finder()
         : `${advisorBar('dabney', greeting())}
       ${backView()}
+      ${finished() ? '' : groupBox()}
       ${section('send', lanes('send'))}
       ${section('scout', lanes('scout'))}
-      ${editable ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}${app.advisorBtn ? app.advisorBtn() : ''}</div>` : ''}
+      ${laterView()}
+      ${editable && !list.gathered ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}${canGroup() ? act('group', icon('sessions', 16) + 'Group related tasks', 'text') : ''}${app.advisorBtn ? app.advisorBtn() : ''}</div>` : ''}
       ${list.own && !finished() ? section('self', [{ id: list.own, lane: 'self' }]) : ''}`
     morphChildren(
       root,
       `<div data-key="body" class="morningBody">${body}</div>
       <div data-key="status" class="morningStatus" role="status">${esc(says)}</div>
-      ${finding !== null ? '' : `<div data-key="foot" class="morningFoot">${editable && unsent().length && catalog.length ? backendPicker(catalog, backend, !!fixing || !!unsure().length) : ''}${footer()}</div>`}`,
+      ${finding !== null ? '' : `<div data-key="foot" class="morningFoot">${editable && !list.gathered && unsent().length && catalog.length ? backendPicker(catalog, backend, !!fixing || !!unsure().length) : ''}${footer()}</div>`}`,
     )
   }
 
@@ -1027,12 +1153,21 @@ export function createMorning(app) {
       )
     }
     if (name === 'approve') return approve(unsent().map((r) => r.id))
-    if (name === 'again') return approve([id])
+    if (name === 'again') return grouping()?.ids.has(id) && groupTrouble() ? draw() : approve([id])
     if (name === 'retry') return approve([id], true)
     if (name === 'check') return check(id)
     if (name === 'look') return look()
     if (name === 'launch') return fix('launch')
     if (name === 'link') return fix('add')
+    if (name === 'use-t3') {
+      // For this group only. The player's usual destination stays as it was.
+      backend = 't3'
+      host = choice = null
+      picked.clear()
+      draw()
+      return look()
+    }
+    if (name === 'dismiss' && list.gathered) return app.back()
     if (name === 'dismiss') {
       app.mark(sent().length ? 'sent' : 'dismissed')
       app.leave()
@@ -1044,6 +1179,12 @@ export function createMorning(app) {
       return root.querySelector(finding === null ? '[data-morning="find"]' : '[type="search"]')?.focus()
     }
     list.touched = true
+    if (name === 'group' || name === 'ungroup') {
+      list.group = name === 'group' ? { id: crypto.randomUUID(), name: '', ids: new Set() } : null
+      says = name === 'group' ? 'Tick the tasks that belong together' : 'These go out on their own'
+      draw()
+      return root.querySelector(name === 'group' ? '[data-group-name]' : '[data-morning="group"]')?.focus()
+    }
     if (name === 'add') {
       const row = { id, lane: laneOf(id) }
       list.rows.push(row)
@@ -1058,6 +1199,7 @@ export function createMorning(app) {
       list.passed.add(id)
       if (lane === 'self') list.own = next
       else list.rows.find((r) => r.id === id).id = next
+      list.group?.ids.delete(id)
       marks.delete(id)
       if (open === id) open = ''
       says = 'Now ' + task(next).title
@@ -1070,17 +1212,26 @@ export function createMorning(app) {
       marks.delete(id)
       if (lane === 'self') list.own = ''
       else list.rows = list.rows.filter((r) => r.id !== id)
+      list.group?.ids.delete(id)
+      if (list.gathered) list.gathered.rows = list.gathered.rows.filter((x) => x !== id)
       says = task(id).title + ' left out'
       draw()
       const near = root.querySelectorAll(`[data-morning="drop"][data-lane="${lane}"]`)
-      ;(near[Math.min(at, near.length - 1)] || root.querySelector('[data-morning="find"]'))?.focus()
+      ;(near[Math.min(at, near.length - 1)] || root.querySelector('[data-morning="find"], [data-morning="dismiss"]'))?.focus()
     }
   }
 
-  function openPage(el) {
+  // `gathered` is a group from a theme. Without one, this is today's list. A list
+  // that is still being sent keeps the page.
+  function openPage(el, gathered) {
     root = el
     if (!run.under) {
-      backend = preferredBackend()
+      if (gathered) gather(gathered)
+      else if (list?.gathered) reset()
+    }
+    if (!run.under) {
+      // A group can only use T3, so without a choice of the player's, start there.
+      backend = preferredBackend() || (gathered ? 't3' : '')
       host = null
       picked.clear()
       for (const [id, record] of notes())
@@ -1100,6 +1251,11 @@ export function createMorning(app) {
       if (!el.disabled) press(el.dataset.morning, el.dataset.id, el.dataset.lane)
     }
     root.oninput = (e) => {
+      if (e.target.matches('[data-group-name]')) {
+        list.group.name = e.target.value
+        if (list.gathered) list.gathered.name = e.target.value
+        return draw()
+      }
       if (e.target.type !== 'search') return
       finding = e.target.value
       draw()
@@ -1115,7 +1271,12 @@ export function createMorning(app) {
         draw()
         return look()
       }
-      const { agent: field, skill, id } = e.target.dataset
+      const { agent: field, skill, id, member } = e.target.dataset
+      if (member) {
+        e.stopPropagation()
+        list.group.ids[e.target.checked ? 'add' : 'delete'](member)
+        return draw()
+      }
       if (skill) {
         e.stopPropagation()
         if (e.target.checked) picked.set(id, skill)
@@ -1149,15 +1310,28 @@ export function createMorning(app) {
       root.onclick = root.oninput = root.onchange = root.onkeydown = null
       root.replaceChildren()
       root = null
-      // The turn panel still shows what was true before the page opened.
-      setTimeout(app.refresh)
+      // The turn panel still shows what was true before the page opened. A page
+      // that is only being drawn again is back by then, and keeps its group.
+      setTimeout(() => {
+        if (!root && !run.under && list?.gathered) reset()
+        // The next page may still be a dialog, with the map behind it.
+        app.refresh(true)
+      })
       if (run.under) return
       depart()
-      if (finished()) reset()
+      if (finished() && !list.gathered) reset()
     }
   }
 
-  return { entry, offer, open: openPage, recover, draw, file, sending, track, recheck: (id) => hidden.delete(id) }
+  return {
+    entry, offer, open: openPage, recover, draw, file, sending, track,
+    recheck: (id) => hidden.delete(id),
+    busy: () => !!run.under,
+    // Whether the page belongs to a theme's group while something is being sent.
+    get together() {
+      return !!list?.gathered
+    },
+  }
 }
 
 // A small send-off. Each courier leaves the turn panel for its city.

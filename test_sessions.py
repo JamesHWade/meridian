@@ -28,6 +28,7 @@ class FakeCLI:
     def __init__(self, *args: Any) -> None:
         self.add_calls: list[Path] = []
         self.start_calls: list[tuple[Any, ...]] = []
+        self.titles: list[Any] = []
         self.list_calls: list[str] = []
         self.show_calls: list[str] = []
         self.send_calls: list[tuple[str, Any]] = []
@@ -36,8 +37,9 @@ class FakeCLI:
     def add(self, path: Path) -> None:
         self.add_calls.append(path)
 
-    def start(self, *args: Any) -> dict[str, Any]:
+    def start(self, *args: Any, title: Any = "") -> dict[str, Any]:
         self.start_calls.append(args)
+        self.titles.append(title)
         return {"started": args[0], "message": args[1]}
 
     def list_threads(self, project_id: str) -> list[dict[str, Any]]:
@@ -458,6 +460,7 @@ def test_states_cover_several_projects_and_never_guess(monkeypatch, tmp_path: Pa
                 "updatedAt": "2026-12-22T10:00:00Z",
                 "branch": "t3/fix",
                 "pull": {"number": 7, "url": "https://github.com/o/r/pull/7"},
+                "group": "crew-lists",
             },
             {"id": "elsewhere", "projectId": "t3-other", "status": "idle"},
         ]
@@ -480,6 +483,7 @@ def test_states_cover_several_projects_and_never_guess(monkeypatch, tmp_path: Pa
                 "updatedAt": "2026-12-22T10:00:00Z",
                 "branch": "t3/fix",
                 "pull": {"number": 7, "url": "https://github.com/o/r/pull/7"},
+                "group": "crew-lists",
             },
             "elsewhere": {"missing": True},
         }
@@ -487,6 +491,15 @@ def test_states_cover_several_projects_and_never_guess(monkeypatch, tmp_path: Pa
     for bad in (None, "x", [{}] * 41):
         with pytest.raises(ValueError):
             app.request({"action": "states", "threads": bad}, PROJECTS)
+
+
+def test_a_grouped_start_names_its_session(monkeypatch, tmp_path: Path):
+    app, _, _ = fake_session(monkeypatch, tmp_path)
+    body = {"action": "start", "project": "alpha", "message": "Go", "worktree": True}
+    app.request({**body, "title": "Crew lists · Export"}, PROJECTS)
+    assert FakeCLI.instances[-1].titles == ["Crew lists · Export"]
+    app.request(body, PROJECTS)
+    assert FakeCLI.instances[-1].titles == [""]
 
 
 def test_effort_uses_the_option_of_the_driver_behind_an_instance(

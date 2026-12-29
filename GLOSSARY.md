@@ -12,6 +12,10 @@ _Avoid_: Working session, round
 One agent's conversation about a piece of work.
 _Avoid_: Turn, working session
 
+**Group**:
+Sessions in different projects that share an outcome. T3 Code shows them together, and each is still judged on its own.
+_Avoid_: Bundle, league, campaign
+
 **Batch**:
 Pull requests in one project that merged together. It is the unit the player judges.
 _Avoid_: Bundle, stack, delivery

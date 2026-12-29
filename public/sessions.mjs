@@ -730,6 +730,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
             task: sending.id,
             replaces: sending.replaces,
             ...(started && { mode: sendMode, again: !!previous?.unsure }),
+            ...(started && sending.title && { title: sending.title }),
           }
           const options = direct() ? {
             mode: sendMode,

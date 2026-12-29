@@ -34,6 +34,12 @@ def fingerprint(message: object) -> str:
     return hashlib.sha256(_text(message).strip().encode()).hexdigest()
 
 
+def _title(value: object) -> str:
+    # A leading dash would read as another flag.
+    shown = "".join(c if c.isprintable() else " " for c in _text(value))
+    return " ".join(shown.split()).lstrip("- ")[:200]
+
+
 def _time(raw: dict) -> float:
     try:
         return datetime.fromisoformat(_text(raw.get("createdAt"))).timestamp()
@@ -63,6 +69,7 @@ def _thread(raw: dict) -> dict:
         raise T3Error("T3 returned an invalid session.")
     # List and show expose pending input differently.
     pending = raw.get("pendingRequestCount")
+    group = raw.get("group")
     return {
         "id": raw["threadId"],
         "projectId": _text(raw.get("projectId")),
@@ -77,6 +84,7 @@ def _thread(raw: dict) -> dict:
         "branch": _text(raw.get("branch")),
         "worktree": _text(raw.get("worktreePath")),
         "pull": _pull(raw),
+        "group": _text(group.get("id")) if isinstance(group, dict) else "",
     }
 
 
@@ -153,10 +161,13 @@ class T3CLI:
         provider: str = "",
         model: str = "",
         option: str = "",
+        title: str = "",
     ) -> dict:
         if type(worktree) is not bool:
             raise ValueError("Choose a workspace for the session.")
         args = [_id(project_id, "project ID"), "-"]
+        if title := _title(title):
+            args.extend(["--title", title])
         if worktree:
             args.extend(["--worktree", "HEAD"])
         if (provider, model) != ("", ""):

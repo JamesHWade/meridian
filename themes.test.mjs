@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as G from './public/game.mjs'
 import { portfolio } from './public/portfolio.mjs'
-import { startComparison, preview, askOnce, addFromTheme, themePanel } from './public/themes.mjs'
+import { startComparison, preview, askOnce, addFromTheme, sendable, themeItems, themePanel } from './public/themes.mjs'
 
 function realm() {
   const inventory = {
@@ -100,6 +100,26 @@ test('an explicit choice fills only a free slot and keeps the day intact', () =>
   assert.match(themePanel(c, read(), true), /Plan full/)
   assert.equal(addFromTheme(game, c, read(), 'export'), false)
   assert.deepEqual(game, full)
+})
+
+test('a theme offers to send together only what is ready in two projects', () => {
+  const { game, c, read } = compared()
+  const items = () => themeItems(c, read(), 0)
+  const ids = (can = () => true, joined) => sendable(items(), can, joined).map((i) => i.task.id)
+  // The round trip waits for the import, so it stays behind.
+  assert.deepEqual(ids(), ['export', 'import'])
+  const gather = (list) => ({ ready: sendable(list, () => true), group: null })
+  const html = themePanel(c, read(), false, gather)
+  assert.match(html, /data-act="theme-send"[^>]*>Send together · 2</)
+  assert.match(html, /Add to turn/, 'planning one is still its own choice')
+  assert.doesNotMatch(themePanel(c, read(), false), /Send together/)
+  // Planned work can go. Work that is out can't, and one task is no group.
+  G.plan(game, read().items.get('export').task)
+  assert.deepEqual(ids(), ['export', 'import'])
+  assert.deepEqual(ids((t) => t.id !== 'import'), [])
+  assert.deepEqual(ids((t) => t.id !== 'export', { id: 'crew' }), ['import'], 'one can follow a group')
+  c.themes = [{ ...theme, refs: ['P1.1', 'P1.2'] }]
+  assert.deepEqual(items(), [])
 })
 
 test('a PR, closure, renamed task or lost source invalidates an old choice', () => {

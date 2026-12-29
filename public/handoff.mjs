@@ -74,15 +74,15 @@ export function phase(report) {
 }
 
 // The save remembers where a task went. It never keeps what was said there.
-export function send(game, t, { thread, mode, now = Date.now() }) {
-  ;(game.envoys ||= {})[t.id] = { thread, project: t.project, mode, at: now }
+export function send(game, t, { thread, mode, group, now = Date.now() }) {
+  ;(game.envoys ||= {})[t.id] = { thread, project: t.project, mode, at: now, ...(group && { group }) }
 }
 
 export function envoys(game, tasks, reports) {
   return Object.entries(game.envoys || {})
     .map(([id, e]) => {
       const report = reports.get(e.thread)
-      return { ...e, id, task: tasks.get(id), phase: phase(report), pull: report?.pull }
+      return { ...e, id, task: tasks.get(id), phase: phase(report), pull: report?.pull, joined: report?.group }
     })
     .filter((e) => e.task && e.task.status !== 'done' && !e.task.archived)
     .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase) || a.at - b.at)

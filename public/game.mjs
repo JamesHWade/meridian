@@ -3,6 +3,7 @@ import { tidyAdvisor } from './advisor.mjs'
 import { tidyBatches } from './batches.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
+import { tidyGroups } from './groups.mjs'
 import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
@@ -414,6 +415,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   } else if ('waived' in game) {
     delete game.waived
   }
+  const groups = tidyGroups(game.groups, game.envoys)
+  if (groups) game.groups = groups
+  else delete game.groups
   tidy(game)
   return game
 }

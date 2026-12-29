@@ -247,7 +247,7 @@ def test_sessions_record_a_task_start_and_answer_while_t3_is_closed(
     monkeypatch, tmp_path: Path
 ):
     app, _, _ = fake_session(monkeypatch, tmp_path)
-    monkeypatch.setattr(FakeCLI, "start", lambda self, *args: {"id": "mcp:new"})
+    monkeypatch.setattr(FakeCLI, "start", lambda self, *args, **_: {"id": "mcp:new"})
     body = {
         "action": "start",
         "project": "alpha",
@@ -315,7 +315,7 @@ def test_sessions_check_an_unknown_start_and_begin_again_only_on_request(
     begun: list[int] = []
     asked: list[tuple[str, str]] = []
 
-    def start(self, *args) -> dict:
+    def start(self, *args, **_) -> dict:
         begun.append(1)
         raise T3Timeout("T3 thread start timed out.")
 

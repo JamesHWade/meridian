@@ -580,6 +580,7 @@ export function openDesk({
   project,
   crest,
   stacked,
+  shared = '',
   reward = 0,
   check = () => null,
   resurvey = null,
@@ -620,7 +621,7 @@ export function openDesk({
   const canSendBack = choices(e, kept.facts?.value, check()).includes('back')
   page(
     title,
-    `<div class="deskBody" tabindex="-1">
+    `${shared}<div class="deskBody" tabindex="-1">
       <section class="deskFinish" aria-label="Finish line"></section>
       <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section>
       ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout || knowledge ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
