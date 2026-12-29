@@ -512,15 +512,22 @@ export function createMorning(app) {
   const grouping = () => (backend === 't3' && list?.group) || null
   // `into` is a group T3 already has, when the player chose one.
   const formed = (g) => app.world().game.groups?.[(g.into || g).id]
-  // The player may have renamed a group in T3 since it was last used here.
-  const known = (g) => g.into || theirs.find((x) => x.id === g.id)
+  // The player may have renamed a group in T3 since it was last used here. That
+  // answer can come between two starts, so `held` is what the first one was told.
+  const known = (g) => g.held || theirs.find((x) => x.id === (g.into || g).id) || g.into
   // Every member needs the same name, so the first session settles it, even one
   // that may or may not have started.
   const settledName = (g) =>
-    known(g)?.name || formed(g)?.name || [...notes().values()].find((n) => n.group?.id === g.id)?.group.name || (run.under && groupName(g.name))
+    known(g)?.name || formed(g)?.name || [...notes().values()].find((n) => n.group?.id === g.id)?.group.name
   const members = (g) => list.rows.filter((r) => g.ids.has(r.id))
-  const groupFixed = (g) =>
-    g.into ? !!run.under || members(g).some((r) => ['sent', 'unsure'].includes(marks.get(r.id)?.state)) : !!settledName(g)
+  const begun = (g) => members(g).some((r) => ['sent', 'unsure'].includes(marks.get(r.id)?.state))
+  const groupFixed = (g) => (g.into ? !!run.under || begun(g) : !!settledName(g))
+  // Keep one name and icon for the sessions sent on this visit, and for any that
+  // are tried again. If none went, the player can still change them.
+  function hold(g) {
+    g.held ||= { name: settledName(g) || groupName(g.name), icon: iconFor(g) }
+  }
+  const iconFor = (g) => (known(g) || formed(g))?.icon
   function groupTrouble() {
     const g = grouping()
     if (g?.into) return members(g).length ? '' : 'Tick the tasks to add, or choose Don’t group.'
@@ -540,7 +547,7 @@ export function createMorning(app) {
     if (!g?.ids.has(id)) return null
     const { game } = app.world()
     const name = settledName(g) || groupName(g.name)
-    const icon = (known(g) || formed(g))?.icon
+    const icon = iconFor(g)
     const outcome = g.outcome || formed(g)?.outcome || name
     const shared = { id: (g.into || g).id, name, outcome, ...(icon !== undefined && { icon }) }
     const mates = [...new Set([...(formed(g)?.sent || []), ...members(g).map((r) => r.id)])].filter((x) => x !== id && task(x))
@@ -841,7 +848,11 @@ export function createMorning(app) {
       app.leave()
       return reset()
     }
-    if (!(await run.send(ids, again))) return
+    const group = grouping()
+    if (group) hold(group)
+    const went = await run.send(ids, again)
+    if (group && !begun(group)) group.held = null
+    if (!went) return
     settle()
     draw()
     if (!root) {
@@ -1375,7 +1386,10 @@ export function createMorning(app) {
       // The turn panel still shows what was true before the page opened. A page
       // that is only being drawn again is back by then, and keeps its group.
       setTimeout(() => {
-        if (!root && !run.under && list?.gathered) reset()
+        if (!root && !run.under) {
+          if (list?.gathered) reset()
+          else if (list?.group) list.group.held = null
+        }
         // The next page may still be a dialog, with the map behind it.
         app.refresh(true)
       })

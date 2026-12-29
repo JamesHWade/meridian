@@ -39,10 +39,11 @@ function realm({ backend = 't3', t3 = 'ready', groups = [] } = {}) {
       if (action === 'status' && t3 === 'stopped') return { state: 'stopped' }
       if (action === 'status')
         return { state: 'ready', url: 'http://127.0.0.1:1', environment: 'e', models: { codex: ['m'] }, defaults: Object.keys(names), linked: Object.keys(names), efforts: {} }
-      if (action === 'groups') return { groups: reply.groups, partial: reply.partial }
+      if (action === 'groups') return await reply.hold, { groups: reply.groups, partial: reply.partial }
       if (action === 'check') return checks.push(body), reply.found ? { id: reply.found } : { unsure: 'No sign of it.' }
       if (action !== 'start') return {}
       starts.push(body)
+      await reply.during?.(body.task)
       if (reply.fail.delete(body.task)) throw new Error('T3 refused.')
       if (reply.lose.delete(body.task)) throw new TypeError('lost')
       return { id: 'thread-' + body.task }
@@ -448,6 +449,52 @@ test('a later session uses the name the group now has in T3', async () => {
   await r.press('approve')
   assert.deepEqual(input(r.starts[0].message).group, { id: 'crew', name: 'Crew lists', icon: rocket })
   assert.deepEqual([r.game.groups.crew.name, r.game.groups.crew.sent], ['Crew lists', ['import', 'export']])
+})
+
+test('a late answer from T3 never splits the sessions sent together', async () => {
+  const r = realm()
+  join(r.game, 'import', crew)
+  send(r.game, r.world().tasks.get('import'), { thread: 'one', mode: 'build', group: 'crew' })
+  // The group was renamed in T3, and the answer comes between two starts.
+  r.reply.groups = [{ id: 'crew', name: 'Crew lists', icon: null, projects: ['harbor'] }]
+  let answer
+  r.reply.hold = new Promise((done) => (answer = done))
+  r.reply.during = async (id) => {
+    if (id !== 'export') return
+    answer()
+    await new Promise((done) => setTimeout(done, 5))
+  }
+  r.reply.fail.add('lamps')
+  await r.open({ id: 'crew', ...r.game.groups.crew, rows: ['export', 'lamps'], later: [] })
+  await r.press('approve')
+  while (r.morning.busy()) await new Promise((done) => setTimeout(done, 5))
+  assert.match(r.root.innerHTML, /Goes into <strong>Keep names intact</)
+  await r.press('again', 'lamps')
+  assert.deepEqual(r.starts.map((s) => s.task), ['export', 'lamps', 'lamps'])
+  const [first, ...others] = r.starts.map((s) => input(s.message).group)
+  assert.deepEqual([first.name, first.icon.name], ['Keep names intact', 'link'])
+  for (const other of others) assert.deepEqual(other, first)
+  assert.equal(r.game.groups.crew.name, 'Keep names intact')
+})
+
+test('the next visit uses the name a chosen group has by then', async () => {
+  const r = realm({ groups: [release] })
+  const close = await r.open()
+  await r.press('group')
+  r.into('release')
+  r.tick('lamps')
+  r.reply.fail.add('import')
+  await r.press('approve')
+  assert.match(r.root.innerHTML, /Goes into <strong>Autumn release/)
+  close()
+  await new Promise((done) => setTimeout(done, 5))
+  r.reply.groups = [{ ...release, name: 'Winter release', icon: null }]
+  await r.open()
+  assert.match(r.root.innerHTML, /Goes into <strong>Winter release</)
+  r.tick('import')
+  await r.press('approve')
+  assert.deepEqual(input(r.starts.at(-1).message).group, { id: 'release', name: 'Winter release' })
+  assert.deepEqual(r.game.groups.release.sent, ['lamps', 'import'])
 })
 
 test('without an answer about groups, a new one still works', async () => {

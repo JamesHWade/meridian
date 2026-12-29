@@ -68,7 +68,7 @@ Harbor #12 has merged, so Tidepool #9 is ready. Its page offers **Send with Keep
 
 - The save keeps a group's ID and name beside each session. Older saves have neither, and their sessions show as ungrouped.
 - One task has one session. A group never means one agent working across several repositories.
-- A group from T3 keeps its own ID, name and icon in the save, so a task that follows later matches it. If you rename it in T3, the next session you send from these pages uses the new name.
+- A group from T3 keeps its own ID, name and icon in the save, so a task that follows later matches it. If you rename it in T3, sessions you send the next time you open one of these pages use the new name. Sessions sent on one visit, and any you try again there, always share one name and icon.
 - How a session gets into its group. T3's command line can start a thread but can't group it, so each brief asks the agent to do that first with T3's own tool. The other way is a T3 sign-in stored in Meridian.
 
 ## Left out of the first version
