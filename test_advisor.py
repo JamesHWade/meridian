@@ -340,6 +340,12 @@ def test_preview_and_run_all_six_lenses_with_practice_advisor(
 
 def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path: Path) -> None:
     inv, save, watch, corr = _sample_world(tmp_path)
+    inv["tasks"][0]["blockedBy"] = [
+        "gh:harbor/tidepool#11",
+        "gh:harbor/moth#20",
+        "gh:private-org/secret#7",
+    ]
+    inv["tasks"][0]["dependency"] = "gh:private-org/other#8"
     save["game"]["plan"] = ["gh:harbor/tidepool#10", "gh:harbor/moth#20", "gh:private-org/secret#99"]
     save["game"]["envoys"] = {
         "gh:harbor/moth#21": {"project": "moth", "thread": "t-moth"},
@@ -352,12 +358,22 @@ def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path
             captured_prompts[lens] = prompt
             if lens == "dispatch":
                 return json.dumps({"summary": "Scoped.", "adjustments": []})
+            if lens == "roadmap":
+                return json.dumps({"summary": "Scoped.", "answers": {}, "drift": [], "staleTasks": []})
+            if lens == "connect":
+                return json.dumps({"summary": "Scoped.", "campaigns": [], "noteLinks": []})
             return json.dumps({"summary": "Scoped.", "picks": [], "themes": []})
         return _run
 
-    for lens in ("next", "dispatch"):
+    cases = [
+        ("next", {"projects": ["tidepool"]}),
+        ("dispatch", {"projects": ["tidepool"]}),
+        ("connect", {"projects": ["tidepool"]}),
+        ("roadmap", {"project": "tidepool"}),
+    ]
+    for lens, extra in cases:
         advisor.handle(
-            {"action": "run", "lens": lens, "backend": "claude", "projects": ["tidepool"]},
+            {"action": "run", "lens": lens, "backend": "claude", **extra},
             inventory_data=inv,
             save_data=save,
             root=tmp_path,
@@ -367,8 +383,10 @@ def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path
             runner=fake_runner(lens),
         )
         sent = captured_prompts[lens]
+        parsed = json.loads(sent.split("DATA_JSON:\n", 1)[1].strip())
         assert "tidepool" in sent
         assert "gh:harbor/tidepool#10" in sent
+        assert "gh:harbor/tidepool#11" in sent
         assert "gh:harbor/moth#20" not in sent
         assert '"moth"' not in sent
         assert "secret-project" not in sent
@@ -376,6 +394,10 @@ def test_scope_selection_excludes_unselected_projects_and_private_memos(tmp_path
         assert "Fresh unpersisted moth PR" not in sent
         assert "TOP_SECRET_PRIVATE_MEMO_NEVER_SEND" not in sent
         assert str(tmp_path) not in sent
+        task_list = parsed.get("openTasks") if lens == "roadmap" else parsed.get("tasks")
+        t10 = next(t for t in task_list if t["id"] == "gh:harbor/tidepool#10")
+        assert t10["blockedBy"] == ["gh:harbor/tidepool#11"]
+        assert t10["hasExternalBlocker"] is True
 
 
 def test_large_payload_trims_structured_entries_before_serialization(tmp_path: Path) -> None:

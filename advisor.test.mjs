@@ -7,6 +7,7 @@ import {
   advisorSettingsView,
   chosenAdvisorBackend,
   previewView,
+  restoreApprovedScope,
   resultView,
   tidyAdvisor,
 } from './public/advisor.mjs'
@@ -79,6 +80,25 @@ test('chosenAdvisorBackend respects saved choice, then ready CLI, then offline p
     ]),
     'practice',
   )
+})
+
+test('restoreApprovedScope preserves narrowed project selection and notes opt-in across reopens', () => {
+  const selectable = [
+    { id: 'tidepool', name: 'Tidepool' },
+    { id: 'moth', name: 'Moth' },
+    { id: 'quay', name: 'Quay' },
+  ]
+  const fresh = restoreApprovedScope(selectable, null)
+  assert.deepEqual([...fresh.chosen], ['tidepool', 'moth', 'quay'])
+  assert.equal(fresh.includeNotes, false)
+
+  // Reopening with a narrowed cached scope never widens back to deselected projects.
+  const narrowed = restoreApprovedScope(selectable, {
+    chosen: ['tidepool', 'removed-project'],
+    includeNotes: true,
+  })
+  assert.deepEqual([...narrowed.chosen], ['tidepool'])
+  assert.equal(narrowed.includeNotes, true)
 })
 
 test('advisorSettingsView hides fields when off and hides model input for offline practice', () => {

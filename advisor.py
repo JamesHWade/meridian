@@ -331,12 +331,27 @@ def _game_tasks(
     return projects, tasks, task_projects
 
 
-def _compact_task(t: Mapping[str, Any]) -> dict[str, Any]:
+def _compact_task(
+    t: Mapping[str, Any],
+    *,
+    allowed_projects: set[str],
+    task_projects: Mapping[str, str],
+) -> dict[str, Any]:
     checks = [
         {"text": _clip(c.get("text"), 180), "done": bool(c.get("done"))}
         for c in (t.get("checklist") or [])[:10]
         if isinstance(c, Mapping) and isinstance(c.get("text"), str)
     ]
+    raw_blockers: list[str] = [
+        str(x) for x in (t.get("blockedBy") or [])[:8] if isinstance(x, str)
+    ]
+    dep = t.get("dependency")
+    if isinstance(dep, str) and dep and dep not in raw_blockers:
+        raw_blockers.append(dep)
+    in_scope_blockers = [
+        bid for bid in raw_blockers if task_projects.get(bid) in allowed_projects
+    ]
+    external_blockers = len(raw_blockers) - len(in_scope_blockers)
     return {
         "id": str(t["id"]),
         "project": str(t.get("project") or ""),
@@ -347,7 +362,8 @@ def _compact_task(t: Mapping[str, Any]) -> dict[str, Any]:
         "priority": str(t.get("priority") or "normal"),
         "due": str(t.get("due") or ""),
         "role": str(t.get("role") or ""),
-        "blockedBy": [str(x) for x in (t.get("blockedBy") or [])[:8] if isinstance(x, str)],
+        "blockedBy": in_scope_blockers,
+        **({"hasExternalBlocker": True} if external_blockers else {}),
         "hasOpenPr": bool(t.get("openPulls")),
         "awaiting": bool(t.get("awaiting")),
         "notes": _clip(t.get("notes"), 240),
@@ -540,7 +556,10 @@ def _build_payload(
             "projects": proj_list,
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
             "batches": [_compact_batch(b) for b in scoped_batches],
-            "tasks": [_compact_task(t) for t in scoped_tasks],
+            "tasks": [
+                _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+                for t in scoped_tasks
+            ],
         }
         omitted = _fit_payload(payload, ("batches", "tasks"))
         kept_tasks = {t["id"] for t in payload["tasks"]}
@@ -691,7 +710,10 @@ def _build_payload(
             "plan": scoped_plan,
             "activeProjects": active_projects,
             "supplyLines": [s for s in supply if s["from"] in selected and s["to"] in selected],
-            "tasks": [_compact_task(t) for t in candidates],
+            "tasks": [
+                _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+                for t in candidates
+            ],
         }
         omitted = _fit_payload(payload, ("tasks",))
         kept_ids = {t["id"] for t in payload["tasks"]}
@@ -723,7 +745,10 @@ def _build_payload(
             "roadmapPath": road_path,
             "roadmapText": road_text,
             "recentBatches": [_compact_batch(b) for b in recent_batches],
-            "openTasks": [_compact_task(t) for t in proj_tasks],
+            "openTasks": [
+                _compact_task(t, allowed_projects={project_id}, task_projects=task_projects)
+                for t in proj_tasks
+            ],
         }
         omitted = _fit_payload(payload, ("recentBatches", "openTasks"))
         kept_task_ids = {t["id"] for t in payload["openTasks"]}
@@ -814,7 +839,10 @@ def _build_payload(
     payload = {
         "lens": "connect",
         "projects": proj_list,
-        "tasks": [_compact_task(t) for t in scoped_tasks],
+        "tasks": [
+            _compact_task(t, allowed_projects=selected, task_projects=task_projects)
+            for t in scoped_tasks
+        ],
         "inquiries": inquiries,
     }
     omitted = _fit_payload(payload, ("tasks", "inquiries"))
@@ -1337,6 +1365,7 @@ def _practice(
             and not t.get("hasOpenPr")
             and not t.get("awaiting")
             and not t.get("blockedBy")
+            and not t.get("hasExternalBlocker")
         ]
         ready.sort(
             key=lambda t: (

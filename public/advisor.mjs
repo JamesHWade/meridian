@@ -336,6 +336,17 @@ export function resultView(lens, data, { game, tasks, projectName, short, canPla
   return header + campaigns + noteLinks
 }
 
+export function restoreApprovedScope(selectable, cached) {
+  const validIds = new Set(selectable.map((p) => p.id))
+  if (cached && Array.isArray(cached.chosen)) {
+    return {
+      chosen: new Set(cached.chosen.filter((id) => validIds.has(id))),
+      includeNotes: cached.includeNotes === true,
+    }
+  }
+  return { chosen: new Set(validIds), includeNotes: false }
+}
+
 export function openAdvisorModal({
   page,
   lens,
@@ -361,11 +372,13 @@ export function openAdvisorModal({
         .map((p) => ({ id: p.id, name: projectName(p.id) }))
         .sort((a, b) => a.name.localeCompare(b.name))
     : []
-  const chosen = new Set(selectable.map((p) => p.id))
+  const cached = resultsShelf.get(shelfKey) || null
+  const restored = restoreApprovedScope(selectable, cached)
+  const chosen = restored.chosen
   const dismissed = new Set()
-  let includeNotes = false
+  let includeNotes = restored.includeNotes
   let preview = null
-  let result = resultsShelf.get(shelfKey) || null
+  let result = cached?.result || null
   let busy = false
   let error = ''
   let closed = false
@@ -438,7 +451,7 @@ export function openAdvisorModal({
     paint()
     try {
       result = await advisorRequest(reqPayload('run'), stop.signal)
-      resultsShelf.set(shelfKey, result)
+      resultsShelf.set(shelfKey, { result, chosen: [...chosen], includeNotes })
       showScope = false
     } catch (err) {
       if (closed) return
@@ -464,11 +477,7 @@ export function openAdvisorModal({
     const act = event.target.closest('[data-adv]')?.dataset.adv
     if (!act) return
     if (act === 'run') runPass()
-    else if (act === 'again') {
-      showScope = true
-      await loadPreview()
-      runPass()
-    } else if (act === 'scope' || act === 'reload') {
+    else if (act === 'again' || act === 'scope' || act === 'reload') {
       showScope = true
       loadPreview()
     } else if (act === 'use-draft' && result?.result?.chronicleDraft) {
