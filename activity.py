@@ -297,6 +297,10 @@ class Watch:
                     **{k: v for k, v in held.items() if k not in asked},
                     **{k: held.get(k, since) for k in unread},
                 }
+                if not viewer and not found and asked <= set(unread):
+                    # An account that could open nothing hasn't earned the
+                    # journal. The player may sign in with the right one next.
+                    who = ""
             self._keep(
                 host,
                 sorted(log.values(), key=lambda e: e["at"]),

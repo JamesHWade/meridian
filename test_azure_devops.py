@@ -29,6 +29,7 @@ ME = "33333333-3333-4333-8333-333333333333"
 MATE = "44444444-4444-4444-8444-444444444444"
 ROOT = f"fjord/{AREA}/_apis/git/repositories/{REPO}"
 PULLS = f"{ROOT}/pullrequests"
+SHARED = f"fjord/{AREA}/_apis/git/pullrequests"  # Every repository in the project.
 SINCE = "2026-03-09T00:00:00Z"
 QUAY = {"id": "quay", "repo": "", "host": {"kind": "azure", "key": KEY}}
 TICKET = ".scratch/tides/issues/01-moor.md"
@@ -362,6 +363,7 @@ def test_losing_the_connection_midway_keeps_the_work_already_found(az: Az, tmp_p
 
 def also(az: Az, *names: str) -> list[dict]:
     """More repositories beside the quay, each with nothing completed."""
+    az.replies.setdefault(SHARED, {"value": []})
     projects = []
     for name in names:
         rows = az.replies["fjord/_apis/git/repositories"]["value"]
@@ -380,6 +382,15 @@ def pulls_of(repo: str) -> str:
 
 def place(name: str) -> dict:
     return {"id": name, "repo": "", "host": {"kind": "azure", "key": f"{ORG}/tide%20pool/{name}"}}
+
+
+def in_repo(repo: str, row: dict) -> dict:
+    return {**row, "repository": {"id": repo}}
+
+
+def lists(az: Az) -> list[str]:
+    urls = [a[4] for a in az.asked() if a[0] == "rest"]
+    return [u.removeprefix("https://dev.azure.com/") for u in urls if u.endswith("/pullrequests")]
 
 
 def ago(**span) -> str:
@@ -437,13 +448,13 @@ def test_one_outage_is_said_once_and_keeps_what_was_found(az: Az) -> None:
     for reply in list(az.replies):
         if reply.endswith("/pullrequests") and reply != PULLS:
             az.replies[reply] = {"fail": "Max retries exceeded"}
+    az.says(**{SHARED: {"fail": "ERROR: Forbidden(no)"}})  # So each is asked for its own.
     result = az.merged([QUAY, *others])
     assert result["errors"] == ["Azure DevOps can’t be reached. Check your connection."]
     assert [e["number"] for e in result["events"]] == [1]
     assert result["unread"] == sorted(p["host"]["key"] for p in others)
     # Once one finds the way shut, the rest don't try.
-    lists = [a for a in az.asked() if a[4:5] and a[4].endswith("/pullrequests")]
-    assert len(lists) < 10
+    assert len(lists(az)) < 10
 
 
 def test_the_same_trouble_in_many_places_is_one_line(az: Az) -> None:
@@ -460,6 +471,100 @@ def test_the_same_trouble_in_many_places_is_one_line(az: Az) -> None:
         "atoll and bight aren’t among the repositories me@example.com can open on Azure DevOps. "
         "Check their addresses and your access."
     ]
+
+
+def test_repositories_in_one_project_share_a_list(az: Az) -> None:
+    """Each request starts the tool, so ninety repositories can't cost ninety."""
+    others = also(az, *(f"cove-{n}" for n in range(20)))
+    cove = "00000001-2222-4222-8222-222222222222"
+    stranger = "99999999-2222-4222-8222-222222222222"
+    az.says(
+        **{
+            SHARED: {
+                "value": [
+                    in_repo(REPO, pull(1, closer=None)),
+                    in_repo(cove, pull(2, MATE, None)),
+                    in_repo(cove, pull(3, MATE, None)),
+                    in_repo(stranger, pull(4)),
+                    in_repo(stranger, pull(5, MATE, None)),
+                ]
+            },
+            f"{pulls_of(cove)}/2": pull(2, MATE, ME),
+            f"{pulls_of(cove)}/3": pull(3, MATE, MATE),
+        }
+    )
+    result = az.merged([QUAY, *others])
+    assert not result["errors"] and not result["unread"]
+    assert {(e["project"], e["number"]) for e in result["events"]} == {("quay", 1), ("cove-0", 2)}
+    assert lists(az) == [SHARED]
+    # Nothing is asked about a repository the player doesn't follow.
+    assert not any(stranger in " ".join(a) for a in az.asked())
+
+
+@pytest.mark.parametrize("why", ["long", "refused"])
+def test_a_shared_list_that_will_not_do_is_read_apart(az: Az, why: str) -> None:
+    others = also(az, "cove")
+    full = {"value": [in_repo(REPO, pull(n)) for n in range(1, 101)]}
+    az.says(
+        **{
+            SHARED: full if why == "long" else {"fail": "ERROR: Forbidden(no)"},
+            PULLS: {"value": [pull(1)]},
+            pulls_of("00000001-2222-4222-8222-222222222222"): {"value": [pull(2)]},
+        }
+    )
+    result = az.merged([QUAY, *others])
+    assert not result["errors"] and not result["unread"]
+    assert {e["number"] for e in result["events"]} == {1, 2}
+
+
+def test_a_shared_list_that_does_not_say_where_holds_every_place(az: Az) -> None:
+    others = also(az, "cove")
+    az.says(**{SHARED: {"value": [pull(1), in_repo(REPO, pull(2))]}})
+    result = az.merged([QUAY, *others])
+    assert [e["number"] for e in result["events"]] == [2]
+    assert len(result["unread"]) == 2 and len(result["errors"]) == 1
+
+
+def test_one_unanswered_pull_request_holds_only_its_own_repository(az: Az) -> None:
+    others = also(az, "cove")
+    cove = "00000001-2222-4222-8222-222222222222"
+    az.says(
+        **{
+            SHARED: {"value": [in_repo(REPO, pull(1)), in_repo(cove, pull(2, MATE, None)), in_repo(cove, pull(3))]},
+            f"{pulls_of(cove)}/2": {"fail": "ERROR: Internal Server Error"},
+        }
+    )
+    result = az.merged([QUAY, *others])
+    assert {e["number"] for e in result["events"]} == {1, 3}
+    assert result["unread"] == [others[0]["host"]["key"]]
+
+
+@pytest.mark.parametrize("shut", ["organization", "repository"])
+def test_an_account_that_opens_nothing_does_not_take_the_journal(az: Az, tmp_path: Path, shut: str) -> None:
+    listing = az.replies["fjord/_apis/git/repositories"]
+    az.says(**{"account show": {"user": {"name": "other@example.com"}}})
+    if shut == "organization":
+        az.says(**{"fjord/_apis/connectionData": {"fail": "ERROR: Forbidden(no)"}})
+    else:
+        az.says(**{"fjord/_apis/git/repositories": {"value": []}})
+    az.write()
+    watch = Watch(MeridianState(data=tmp_path / "data", scanner=lambda _: {"projects": [QUAY], "tasks": []}))
+    watch.check()
+    assert watch.status()["errors"] and not watch.data["accounts"]["azure"]["viewer"]
+
+    # The right account then finds everything since the first check.
+    az.says(
+        **{
+            "account show": {"user": {"name": "me@example.com"}},
+            "fjord/_apis/connectionData": {"authenticatedUser": {"id": ME}},
+            "fjord/_apis/git/repositories": listing,
+            PULLS: {"value": [pull(1, closedDate=ago(hours=20))]},
+        }
+    )
+    az.write()
+    watch.check()
+    assert [e["number"] for e in watch.status()["events"]] == [1]
+    assert watch.data["accounts"]["azure"]["viewer"] == "me@example.com"
 
 
 @pytest.mark.parametrize(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import threading
-from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, unquote
@@ -30,7 +30,60 @@ WORKERS = 4  # Each request starts the tool afresh.
 class Repository:
     key: str
     org: str
-    path: str  # Where it is read, by ids alone.
+    area: str  # The id of the Azure DevOps project it belongs to.
+    id: str
+
+    @property
+    def path(self) -> str:
+        """Where it is read, by ids alone."""
+        return f"{self.area}/_apis/git/repositories/{self.id}"
+
+
+class TooMany(HostError):
+    """There are more completed pull requests than Meridian reads at once."""
+
+
+class _Round:
+    """One check's requests, what they couldn't read, and why."""
+
+    def __init__(self, pool: ThreadPoolExecutor) -> None:
+        self.pool = pool
+        self.down = threading.Event()  # Nothing else will be answered this time.
+        self.outage = ""
+        self.unread: set[str] = set()
+        self.troubles: dict[str, list[str]] = {}  # What went wrong, and where.
+
+    def ask(self, read: Callable[..., Any], *args: Any) -> Future:
+        def run():
+            if self.down.is_set():
+                return None
+            try:
+                return read(*args)
+            except Unavailable:
+                self.down.set()
+                raise
+
+        return self.pool.submit(run)
+
+    def answer(self, job: Future, keys: Iterable[str]) -> Any:
+        """What a request found, or None once the keys it was for are noted."""
+        try:
+            found = job.result()
+        except Unavailable as exc:
+            self.outage, found = str(exc), None
+        except HostError as exc:
+            self.trouble(keys, str(exc))
+            return None
+        if found is None:
+            self.unread.update(keys)
+        return found
+
+    def trouble(self, keys: Iterable[str], problem: str) -> None:
+        for key in keys:
+            self.unread.add(key)
+            names = self.troubles.setdefault(problem, [])
+            if _name(key) not in names:
+                names.append(_name(key))
 
 
 def fetch(projects: list[dict], since: str) -> dict[str, Any]:
@@ -44,26 +97,12 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
     events: dict[tuple[str, int], dict] = {}
     errors: list[str] = []
     missing: list[str] = []
-    troubles: dict[str, list[str]] = {}  # What went wrong, and where.
-    unread: set[str] = set()
-    outage = ""
-    down = threading.Event()  # Nothing else will be answered this time.
-
-    def read(repository: Repository, start: dt.datetime, me: str):
-        if down.is_set():
-            return None
-        try:
-            return _completed(repository, start, me)
-        except Unavailable:
-            down.set()
-            raise
-
-    wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
-        for org, mine in wanted.items():
-            keys = [p["host"]["key"] for p in mine]
-            if outage:
-                unread.update(keys)
+        this = _Round(pool)
+        for org, mine in _by_org(projects).items():
+            by_key = {p["host"]["key"]: p for p in mine}
+            if this.outage:
+                this.unread.update(by_key)
                 continue
             try:
                 me = _me(org)
@@ -72,41 +111,29 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                 raise
             except HostError as exc:
                 errors.append(_about(org, exc))
-                unread.update(keys)
+                this.unread.update(by_key)
                 continue
-            jobs = {}
-            for project in mine:
-                key = project["host"]["key"]
-                if repository := found.get(key):
+            starts = {}
+            for key, project in by_key.items():
+                if key in found:
                     start = dt.datetime.fromisoformat(project.get("since", since))
-                    jobs[key] = pool.submit(read, repository, start, me)
+                    starts[found[key]] = start
                 else:
-                    unread.add(key)
+                    this.unread.add(key)
                     missing.append(_name(key))
-            by_key = {p["host"]["key"]: p["id"] for p in mine}
-            for key, job in jobs.items():
-                try:
-                    answer = job.result()
-                except Unavailable as exc:
-                    outage, answer = str(exc), None
-                if answer is None:
-                    unread.add(key)
-                    continue
-                pulls, problem = answer
-                if problem:
-                    unread.add(key)
-                    troubles.setdefault(problem, []).append(_name(key))
-                for number, pull in pulls.items():
-                    events[key, number] = _event(pull, number, key, by_key[key])
+            for key, number, pull in _mine(this, _listed(this, starts), starts, me):
+                events[key, number] = _event(pull, number, key, by_key[key]["id"])
     # Each thing that went wrong is said once, however many places it touched.
     if missing:
         errors.append(_missing(missing, viewer))
-    errors.extend(f"{_listed(names)}: {problem}" for problem, names in troubles.items())
+    errors.extend(
+        f"{_several(names)}: {problem}" for problem, names in this.troubles.items()
+    )
     return {
         "viewer": viewer,
         "events": sorted(events.values(), key=lambda e: e["at"], reverse=True),
-        "errors": [outage, *errors] if outage else errors,
-        "unread": sorted(unread),
+        "errors": [this.outage, *errors] if this.outage else errors,
+        "unread": sorted(this.unread),
     }
 
 
@@ -185,24 +212,69 @@ def _repositories(org: str) -> dict[str, Repository]:
         if all(isinstance(n, str) for n in names) and all(map(azure_cli.is_id, ids)):
             words = [quote(n.strip().lower(), safe="") for n in (org, *names)]
             key = "dev.azure.com/" + "/".join(words)
-            found[key] = Repository(
-                key, org, f"{ids[0]}/_apis/git/repositories/{ids[1]}"
-            )
+            found[key] = Repository(key, org, *ids)
+    return found
+
+
+def _listed(
+    this: _Round, starts: dict[Repository, dt.datetime]
+) -> dict[Repository, list[Mapping[str, Any]]]:
+    """Each repository's completed pull requests, in as few requests as will do.
+
+    Every request starts the tool afresh, so repositories in one Azure DevOps
+    project share a list. One that is too long or refused is read apart.
+    """
+
+    groups: dict[tuple[str, dt.datetime], list[Repository]] = {}
+    for repository, start in starts.items():
+        groups.setdefault((repository.area, start), []).append(repository)
+    found: dict[Repository, list[Mapping[str, Any]]] = {}
+    apart, shared = [], []
+    for (area, start), group in groups.items():
+        if len(group) == 1:
+            apart += group
+        else:
+            job = this.ask(_completed, group[0].org, f"{area}/_apis/git", start)
+            shared.append((group, job))
+    for group, job in shared:
+        keys = [r.key for r in group]
+        if (answer := this.answer(job, keys)) is None:
+            continue
+        pulls, problem = answer
+        if isinstance(problem, (TooMany, Denied, Missing)):
+            apart += group
+            continue
+        if problem:
+            this.trouble(keys, str(problem))
+        by_id = {r.id.lower(): r for r in group}
+        for pull in pulls:
+            where = pull.get("repository")
+            where = where.get("id") if isinstance(where, Mapping) else None
+            if not azure_cli.is_id(where):
+                this.trouble(keys, "a completed pull request came back without its repository. Meridian will try again.")
+            elif repository := by_id.get(where.lower()):
+                found.setdefault(repository, []).append(pull)
+    jobs = [(r, this.ask(_completed, r.org, r.path, starts[r])) for r in apart]
+    for repository, job in jobs:
+        if (answer := this.answer(job, [repository.key])) is not None:
+            found[repository], problem = answer
+            if problem:
+                this.trouble([repository.key], str(problem))
     return found
 
 
 def _completed(
-    repository: Repository, start: dt.datetime, me: str
-) -> tuple[dict[int, Mapping[str, Any]], str]:
-    """The player's pull requests, and what kept this from being all of them."""
+    org: str, path: str, start: dt.datetime
+) -> tuple[list[Mapping[str, Any]], HostError | None]:
+    """A project's or repository's completed pull requests since a time, and
+    what kept this from being all of them."""
 
-    mine: dict[int, Mapping[str, Any]] = {}
-    problem = ""
+    pulls: list[Mapping[str, Any]] = []
     try:
         for page in range(MAX_PAGES):
             answer = azure_cli.get(
-                repository.org,
-                repository.path + "/pullrequests",
+                org,
+                path + "/pullrequests",
                 **{
                     "searchCriteria.status": "completed",
                     "searchCriteria.queryTimeRangeType": "closed",
@@ -211,35 +283,53 @@ def _completed(
                     "$skip": str(page * PAGE),
                 },
             )
-            pulls = azure_cli.rows(answer)
-            for pull in pulls:
-                number, at = pull.get("pullRequestId"), _time(pull.get("closedDate"))
-                if pull.get("status") != "completed":
-                    continue
-                if type(number) is not int or number < 1 or at is None:
-                    problem = "a completed pull request came back without its number or time. Meridian will try again."
-                    continue
-                if at < start:
-                    continue
-                wrote, closed = _who(pull, "createdBy"), _who(pull, "closedBy")
-                if me != wrote and not closed:
-                    # Lists can leave this out. The pull request itself says.
-                    pull = azure_cli.get(
-                        repository.org, f"{repository.path}/pullrequests/{number}"
-                    )
-                    wrote, closed = _who(pull, "createdBy"), _who(pull, "closedBy")
-                    if me != wrote and not closed:
-                        problem = f"Azure DevOps did not say who completed pull request {number}. Meridian will try again."
-                        continue
-                if me in (wrote, closed):
-                    mine[number] = {**pull, "closedDate": _stamp(at)}
-            if len(pulls) < PAGE:
-                return mine, problem
-        return mine, "too many completed pull requests to read at once. Some may be missing."
+            rows = azure_cli.rows(answer)
+            pulls += rows
+            if len(rows) < PAGE:
+                return pulls, None
+        return pulls, TooMany("too many completed pull requests to read at once. Some may be missing.")
     except Unavailable:
         raise  # It would be the same for every repository.
     except HostError as exc:
-        return mine, str(exc)
+        return pulls, exc
+
+
+def _mine(
+    this: _Round,
+    listed: dict[Repository, list[Mapping[str, Any]]],
+    starts: dict[Repository, dt.datetime],
+    me: str,
+) -> Iterator[tuple[str, int, Mapping[str, Any]]]:
+    """The pull requests the player wrote or completed."""
+
+    unsure: dict[tuple[str, int], tuple[str, Future]] = {}
+    for repository, pulls in listed.items():
+        key = repository.key
+        for pull in pulls:
+            number, at = pull.get("pullRequestId"), _time(pull.get("closedDate"))
+            if pull.get("status") != "completed":
+                continue
+            if type(number) is not int or number < 1 or at is None:
+                this.trouble([key], "a completed pull request came back without its number or time. Meridian will try again.")
+                continue
+            if at < starts[repository]:
+                continue
+            wrote, closed = _who(pull, "createdBy"), _who(pull, "closedBy")
+            if me in (wrote, closed):
+                yield key, number, {**pull, "closedDate": _stamp(at)}
+            elif not closed and (key, number) not in unsure:
+                # Lists leave this out. The pull request itself says.
+                job = this.ask(
+                    azure_cli.get, repository.org, f"{repository.path}/pullrequests/{number}"
+                )
+                unsure[key, number] = _stamp(at), job
+    for (key, number), (at, job) in unsure.items():
+        if (pull := this.answer(job, [key])) is None:
+            continue
+        if me in (_who(pull, "createdBy"), closed := _who(pull, "closedBy")):
+            yield key, number, {**pull, "closedDate": at}
+        elif not closed:
+            this.trouble([key], f"Azure DevOps did not say who completed pull request {number}. Meridian will try again.")
 
 
 def _changed(repository: Repository, number: int) -> set[str]:
@@ -309,7 +399,7 @@ def _about(org: str, problem: HostError) -> str:
     return f"{org}: {problem}"
 
 
-def _listed(names: list[str]) -> str:
+def _several(names: list[str]) -> str:
     """A few names, and how many more."""
 
     if len(names) > 3:
@@ -320,7 +410,7 @@ def _listed(names: list[str]) -> str:
 def _missing(names: list[str], viewer: str) -> str:
     one = len(names) == 1
     return (
-        f"{_listed(names)} {'isn’t' if one else 'aren’t'} among the repositories {viewer} can open on Azure DevOps. "
+        f"{_several(names)} {'isn’t' if one else 'aren’t'} among the repositories {viewer} can open on Azure DevOps. "
         f"Check {'its address' if one else 'their addresses'} and your access."
     )
 
