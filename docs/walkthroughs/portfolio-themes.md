@@ -1,6 +1,6 @@
 # Finding a day’s work across projects
 
-**Proposed for review.** [The portfolio view](https://github.com/JamesHWade/meridian/issues/136) works on its own. [Suggest themes](https://github.com/JamesHWade/meridian/issues/137) lets you ask an agent which tasks belong together. Both start in **Tasks**. Nothing new opens when you start the day.
+**Approved.** [The portfolio view](https://github.com/JamesHWade/meridian/issues/136) works on its own. [Suggest themes](https://github.com/JamesHWade/meridian/issues/137) lets you ask an agent which tasks belong together. Both start in **Tasks**. Nothing new opens when you start the day.
 
 ## 1. See the backlog
 
