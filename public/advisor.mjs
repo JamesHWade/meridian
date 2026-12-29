@@ -148,6 +148,7 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
       ? 'Run offline practice pass'
       : `Run with ${preview?.backend?.name || 'advisor'}`
   const missing = preview?.backend?.state === 'missing'
+  const noSelection = selectableProjects.length > 0 && chosenProjects.size === 0
   return `<div class="advPreview">
     <p class="advLead">${esc(preview?.description || '')}</p>
     ${projPicker}
@@ -166,7 +167,7 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
     ${error ? `<p class="caution" role="alert">${esc(error)}</p>` : ''}
     ${missing ? '<p class="caution">The selected CLI is not installed. Pick another agent in Settings → Agents.</p>' : ''}
     <div class="row advActions">
-      <button type="button" class="gold" data-adv="run" ${busy || missing ? 'disabled' : ''}>${i('compass', 16)}${esc(runLabel)}</button>
+      <button type="button" class="gold" data-adv="run" ${busy || missing || noSelection ? 'disabled' : ''}>${i('compass', 16)}${esc(runLabel)}</button>
       ${button('settings', 'Change agent in Settings', 'text', 'agents')}
     </div>
   </div>`
@@ -431,6 +432,17 @@ export function openAdvisorModal({
 
   async function loadPreview() {
     error = ''
+    if (multiProject && selectable.length && !chosen.size) {
+      preview ||= {
+        description: meta.label,
+        backend: { id: game.advisor?.backend || 'practice', name: game.advisor?.backend || 'Practice advisor' },
+        counts: {},
+        fields: [],
+        excluded: [],
+      }
+      error = 'Select at least one project first.'
+      return paint()
+    }
     try {
       preview = await advisorRequest(reqPayload('preview'), stop.signal)
     } catch (err) {

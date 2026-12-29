@@ -390,11 +390,14 @@ def _compact_batch(b: Mapping[str, Any]) -> dict[str, Any]:
 def _selected_projects(
     body: Mapping[str, Any], projects: Mapping[str, Mapping[str, Any]]
 ) -> set[str]:
-    raw = body.get("projects")
-    if isinstance(raw, list) and raw:
+    if "projects" in body and body.get("projects") is not None:
+        raw = body.get("projects")
+        if not isinstance(raw, list):
+            raise ValueError("Select at least one available project.")
         chosen = {str(p) for p in raw if isinstance(p, str) and p in projects}
-        if chosen:
-            return chosen
+        if not chosen:
+            raise ValueError("Select at least one available project.")
+        return chosen
     return {pid for pid, p in projects.items() if not p.get("watchport")}
 
 
@@ -1137,12 +1140,20 @@ def _validate(
         if allow.get("hasProblems") and risk == "low":
             risk = "high"
         criteria = []
+        allowed_criteria = {
+            " ".join(c.split()).casefold(): c
+            for c in (allow.get("criteria") or [])
+            if isinstance(c, str) and c.strip()
+        }
+        seen_criteria: set[str] = set()
         for row in (raw.get("criteria") if isinstance(raw.get("criteria"), list) else [])[:15]:
             if not isinstance(row, Mapping):
                 continue
             text = _clip(row.get("text"), 240)
-            if not text:
+            key = text.casefold()
+            if not text or key not in allowed_criteria or key in seen_criteria:
                 continue
+            seen_criteria.add(key)
             status = str(row.get("status") or "unclear").lower()
             if status not in ("covered", "partial", "missing", "unclear"):
                 status = "unclear"
@@ -1151,7 +1162,7 @@ def _validate(
                 where = ""
             criteria.append(
                 {
-                    "text": text,
+                    "text": allowed_criteria[key],
                     "status": status,
                     "where": where,
                     "note": _clip(row.get("note"), 220),

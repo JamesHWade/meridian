@@ -596,7 +596,14 @@ def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(
             "checks": {"state": "unknown", "failed": [], "running": [], "counts": {}},
             "problems": {"checks": "Could not read checks from host."},
             "notes": [],
-            "linked": [],
+            "linked": [
+                {
+                    "id": "gh:harbor/tidepool#99",
+                    "ref": "#99",
+                    "title": "Token check",
+                    "checklist": [{"text": "Reject missing tokens cleanly", "done": False}],
+                }
+            ],
             "files": [
                 {
                     "path": "src/calibration.py",
@@ -611,7 +618,7 @@ def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(
         },
     )
 
-    # Hostile batch output claims riskLevel: "low" despite unreadable checks and invents file paths.
+    # Hostile batch output claims riskLevel: "low" despite unreadable checks and invents paths & criteria.
     batch_res = advisor.handle(
         {"action": "run", "lens": "batch", "backend": "claude", "project": "tidepool", "pulls": [41]},
         inventory_data=inv,
@@ -626,8 +633,10 @@ def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(
                 "riskLevel": "low",
                 "riskWhy": "No issues found",
                 "criteria": [
-                    {"text": "Real item", "status": "covered", "where": "invented/path.py", "note": "ok"},
-                    {"text": "Other", "status": "bogus", "where": "src/calibration.py", "note": "ok"},
+                    {"text": "Calibration logs pass 24h run", "status": "covered", "where": "invented/path.py", "note": "ok"},
+                    {"text": "Calibration logs pass 24h run", "status": "missing", "where": "src/calibration.py", "note": "dup"},
+                    {"text": "reject missing tokens cleanly", "status": "bogus", "where": "src/calibration.py", "note": "ok"},
+                    {"text": "Invented security signoff", "status": "covered", "where": "src/calibration.py", "note": "fake"},
                 ],
                 "watchOut": [
                     {"path": "invented/secret.py", "note": "nope"},
@@ -638,6 +647,10 @@ def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(
         ),
     )
     assert batch_res["result"]["riskLevel"] == "high"
+    assert [c["text"] for c in batch_res["result"]["criteria"]] == [
+        "Calibration logs pass 24h run",
+        "Reject missing tokens cleanly",
+    ]
     assert batch_res["result"]["criteria"][0]["where"] == ""
     assert batch_res["result"]["criteria"][1]["status"] == "unclear"
     assert [w["path"] for w in batch_res["result"]["watchOut"]] == ["src/calibration.py"]
@@ -740,6 +753,17 @@ def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(
 
 def test_malformed_json_and_invalid_model_raise_clean_errors(tmp_path: Path) -> None:
     inv, save, watch, corr = _sample_world(tmp_path)
+    for bad_projects in ([], ["offline-removed"]):
+        with pytest.raises(ValueError, match="available project"):
+            advisor.handle(
+                {"action": "preview", "lens": "next", "backend": "practice", "projects": bad_projects},
+                inventory_data=inv,
+                save_data=save,
+                root=tmp_path,
+                watch=watch,
+                correspondents=corr,
+                commands=_fake_commands(tmp_path),
+            )
     with pytest.raises(ValueError, match="model"):
         advisor.handle(
             {"action": "preview", "lens": "next", "backend": "claude", "model": "bad model; rm -rf /"},
