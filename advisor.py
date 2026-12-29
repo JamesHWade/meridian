@@ -269,6 +269,58 @@ def _resolve_backend(
 # --------------------------------------------------------- payload builders
 
 
+_ERRAND_TITLES: dict[str, tuple[str, str]] = {
+    "quiet": ("Make one small improvement", "Commit, merge a PR, or finish a task here."),
+    "loose": ("Commit or clear uncommitted changes", "The working tree is clean."),
+    "unsent": ("Push unpushed commits", "Every tracked branch is level with its remote."),
+    "beacon": ("Add a remote backup", "The repository has a Git remote."),
+    "idle": ("Finish or delete old branches", "Old untouched branches are cleared or kept."),
+    "behind": ("Pull upstream commits", "The branch is up to date with upstream."),
+    "detritus": ("Sweep repo detritus", "Tracked junk, large blobs, prunable worktrees, and lockfile drift are cleaned or kept."),
+    "stashes": ("Clear forgotten stashes", "No Git stashes remain older than 14 days."),
+    "conflicts": ("Resolve merge conflicts", "No unfinished merge/rebase or conflict markers remain."),
+    "ci": ("Repair broken CI", "Default-branch status checks pass."),
+    "cran": ("Clear CRAN check alert", "CRAN and R-universe package checks return OK."),
+    "prs": ("Unstick stale pull requests", "No open PRs have merge conflicts or 21+ days of silence."),
+    "issues": ("Answer aging issues", "External issues have a reply and aging bugs are triaged."),
+    "cve": ("Patch security advisories (CVEs)", "No unwaived dependency vulnerability alerts remain."),
+    "secret": ("Seal exposed secret", "No open secret-scanning alerts or tracked secret files remain."),
+    "resupply": ("Update drifting upstream dependency", "Pinned dependency is updated or kept."),
+    "review_duty": ("Complete requested pull request reviews", "Pending review requests are answered."),
+    "assigned_duty": ("Address assigned issues", "Assigned team issues are addressed."),
+    "own_pr_stale": ("Update stale open pull requests", "Stale open pull requests are updated or closed."),
+    "envoy_reply": ("Reply on upstream pull request", "Maintainer review comments are answered."),
+    "cooling_draft": ("Tend cooling drafts", "Draft notes are updated, promoted, archived, or kept."),
+    "open_followups": ("Review aging follow-ups", "Open note checkboxes are checked off, moved, or kept."),
+    "loose_inbox": ("Sort inbox notes", "Inbox notes are filed into an Estate or kept."),
+}
+_HIGH_PRIORITY_ERRANDS = frozenset({"cve", "secret", "ci", "cran", "conflicts"})
+
+
+def _errand_task(eid: str, errand: Mapping[str, Any]) -> dict[str, Any] | None:
+    project = errand.get("project")
+    kind = errand.get("kind")
+    if not isinstance(project, str) or not project or not isinstance(kind, str) or not kind:
+        return None
+    title, clears = _ERRAND_TITLES.get(
+        kind, (f"Resolve {kind.replace('_', ' ')} errand", "A later survey confirms the errand is clear.")
+    )
+    done = bool(errand.get("done"))
+    return {
+        "id": eid,
+        "project": project,
+        "source": "errand",
+        "kind": kind,
+        "title": title,
+        "ref": kind,
+        "status": "done" if done else "todo",
+        "priority": "high" if kind in _HIGH_PRIORITY_ERRANDS else "normal",
+        "notes": clears,
+        "blockedBy": [],
+        "checklist": [{"text": clears, "done": done}],
+    }
+
+
 def _game_tasks(
     inventory_data: Mapping[str, Any], game: Mapping[str, Any]
 ) -> tuple[
@@ -334,6 +386,10 @@ def _game_tasks(
     for eid, errand in errands.items():
         if isinstance(errand, Mapping) and isinstance(errand.get("project"), str):
             task_projects.setdefault(eid, errand["project"])
+            materialized = _errand_task(eid, errand)
+            if materialized is not None:
+                all_source.setdefault(eid, materialized)
+                open_source.setdefault(eid, materialized)
 
     all_tasks: dict[str, dict[str, Any]] = {}
     done_ids: set[str] = set()
@@ -932,6 +988,32 @@ def _build_payload(
     return payload, meta, allow
 
 
+def _safe_child(root: Path, rel: str) -> Path | None:
+    """Ensure every path component below root is a real non-symlink inside root."""
+
+    parts = Path(rel).parts
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        return None
+    try:
+        root_real = root.resolve(strict=True)
+    except OSError:
+        return None
+    cur = root
+    for part in parts:
+        cur = cur / part
+        try:
+            if cur.is_symlink():
+                return None
+        except OSError:
+            return None
+    try:
+        resolved = cur.resolve(strict=True)
+        resolved.relative_to(root_real)
+    except (OSError, ValueError):
+        return None
+    return resolved if resolved.is_file() else None
+
+
 def _read_roadmap_text(
     root: Path, projects: list[dict[str, Any]], project_id: str
 ) -> tuple[str, str]:
@@ -946,11 +1028,12 @@ def _read_roadmap_text(
     except (ValueError, survey.SurveyError):
         return "", ""
     for rel in roadmap.choose([n for n in listed if n]):
-        candidate = path / rel
+        candidate = _safe_child(path, rel)
+        if candidate is None:
+            continue
         try:
-            if candidate.is_symlink() or not candidate.is_file():
-                continue
-            text = candidate.read_text(encoding="utf-8", errors="replace")
+            with candidate.open("r", encoding="utf-8", errors="replace") as stream:
+                text = stream.read(roadmap._MAX_BYTES)
         except OSError:
             continue
         if "roadmap" not in Path(rel).stem.lower():

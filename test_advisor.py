@@ -591,6 +591,68 @@ def test_completed_local_ticket_supplies_batch_criteria_and_resolved_blocker_cle
     assert any(p["kind"] == "task" and p["id"] == "gh:harbor/moth#20" for p in next_res["result"]["picks"])
 
 
+def test_roadmap_rejects_symlinked_parent_directories(tmp_path: Path) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    sibling = tmp_path / "secret-sibling"
+    sibling.mkdir()
+    (sibling / "roadmap.md").write_text("# Roadmap\nPRIVATE_SIBLING_ROADMAP_SECRET\n", encoding="utf-8")
+    docs_dir = tmp_path / "tidepool" / "docs"
+    (docs_dir / "roadmap.md").unlink()
+    docs_dir.rmdir()
+    docs_dir.symlink_to(sibling, target_is_directory=True)
+
+    captured: list[str] = []
+
+    def fake_runner(cmd: agent_commands.Command, prompt: str, model: str) -> str:
+        captured.append(prompt)
+        return json.dumps({"summary": "Checked", "answers": {}, "drift": [], "staleTasks": []})
+
+    res = advisor.handle(
+        {"action": "run", "lens": "roadmap", "backend": "claude", "project": "tidepool"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=watch,
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+        runner=fake_runner,
+    )
+    assert len(captured) == 1
+    assert "PRIVATE_SIBLING_ROADMAP_SECRET" not in captured[0]
+    assert res["preview"]["counts"]["roadmapChars"] == 0
+
+
+def test_active_errands_materialize_into_next_and_dispatch_payloads(tmp_path: Path) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    inv["tasks"] = []
+    save["game"]["errands"] = {
+        "errand:tidepool/ci": {"project": "tidepool", "kind": "ci", "at": 1000, "left": 1},
+        "errand:tidepool/idle": {"project": "tidepool", "kind": "idle", "at": 1000, "done": 2000},
+    }
+    res_next = advisor.handle(
+        {"action": "run", "lens": "next", "backend": "practice", "projects": ["tidepool"]},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=watch,
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+    )
+    assert res_next["preview"]["counts"]["tasks"] == 1
+    assert any(p["id"] == "errand:tidepool/ci" for p in res_next["result"]["picks"])
+
+    res_dispatch = advisor.handle(
+        {"action": "preview", "lens": "dispatch", "backend": "practice", "projects": ["tidepool"]},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=watch,
+        correspondents=corr,
+        commands=_fake_commands(tmp_path),
+    )
+    assert res_dispatch["counts"]["tasks"] == 1
+
+
 def test_cli_runner_enforces_read_only_flags_and_empty_temp_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
