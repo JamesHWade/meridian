@@ -424,6 +424,14 @@ With two tasks planned, choose **Compare last slot** under **This turn** or in t
 
 Change either selection to try another task. **Add A** or **Add B** fills the last slot. **Cancel** or **Escape** leaves your plan alone. Previews never start sessions, change timers or pay rewards. An errand still needs a later check to clear.
 
+### Across projects
+
+Open **Tasks → Across projects** to see all your projects, including those off the map. Select a count to filter the list, then a task to see its source, prerequisites and the work it unlocks. **Clear filters** restores the open list.
+
+**Ready to add** counts project tasks the planner can suggest, leaving out planned work, work with an agent and issues whose last refresh failed. **Ready** in the regular list also includes work you’ve already taken on. The portfolio counts manual tasks, tickets and issues. Errands and private studies stay in the regular list.
+
+Open **Sources** beside a project to check what Meridian read. An unread source, failed refresh or partial import appears there by name. Opening the summary uses what’s already in the game.
+
 ## Where the backlog comes from
 
 Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → GitHub and refresh → Open work by project** lists them all, with notes on where they were read and what was left out.

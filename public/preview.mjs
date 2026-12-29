@@ -6,8 +6,7 @@ import { button, esc, option } from './dom.mjs'
 import { icon } from './icons.mjs'
 import { count } from './errands.mjs'
 import { snapshot } from './visits.mjs'
-
-const stale = (inventory, t) => t.source === 'github' && inventory.errors?.[t.project]
+import { failedRead as stale } from './backlog.mjs'
 
 export function choices({ game, tasks, inventory }) {
   if (game.plan.length !== 2) return []

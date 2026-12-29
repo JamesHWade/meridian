@@ -1,4 +1,5 @@
 import * as G from './game.mjs'
+import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
 import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, sun } from './icons.mjs'
@@ -2127,13 +2128,14 @@ function locationOf(id) {
   return idx < 0 ? '' : G.maps[Math.floor(idx / 6)].name
 }
 function options(current, all = false) {
+  const names = projectLabels(projects)
   const mapped = (id) => !!locationOf(id) || (game.athenaeumPins || []).includes(id)
   const list = [...projects.values()].sort(
     (a, b) => Number(mapped(b.id)) - Number(mapped(a.id)) || a.name.localeCompare(b.name),
   )
   return (
     (all ? option('', 'All projects', current) : '') +
-    list.map((p) => option(p.id, p.name, current)).join('')
+    list.map((p) => option(p.id, names.get(p.id), current)).join('')
   )
 }
 const field = (label, input) => `<label>${label}${input}</label>`
@@ -3222,7 +3224,13 @@ function projectCards() {
       .join('')}</div>` + (list.length ? '' : empty({ needs: 'Every city is content. Nothing needs you today.', roadmap: 'No mapped project needs a roadmap.' }[state.scope] || 'No matching projects.'))
   )
 }
+let work
+function currentWork() {
+  return portfolio({ game, tasks, projects, inventory, viewer: watch.viewer })
+}
+
 function listPage(key, id) {
+  work = key === 'tasks' ? currentWork() : null
   const isCity = key === 'city',
     p = projects.get(id)
   const list = sorted.filter((t) => (!isCity || t.project === id) && !isErrand(t))
@@ -3245,7 +3253,11 @@ function listPage(key, id) {
   }
   const toolbar = row(
     queryBox(key === 'tasks' ? 'Find a task or project' : 'Search tasks'),
-    pick('filter', filters, state.filter),
+    work
+      ? `<select name="filter" aria-label="Task filter">${Object.entries({ 'All tasks': filters, 'Across projects': workFilters })
+          .map(([group, choices]) => `<optgroup label="${group}">${Object.entries(choices)
+            .map(([key, label]) => option(key, label, state.filter)).join('')}</optgroup>`).join('')}</select>`
+      : pick('filter', filters, state.filter),
     isCity
       ? ''
       : `<select name="project" aria-label="Project filter">${options(state.project, true)}</select>`,
@@ -3266,13 +3278,14 @@ function listPage(key, id) {
     ${p.path || p.repo ? sourcesView(p) : ''}
     ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
-    : ''
+    : work ? portfolioPanel(work) : ''
   page(
     isCity ? p.name : key === 'pick' ? 'Choose a task' : 'Tasks',
     synopsis + toolbar + '<div id="result"></div>',
-    isCity ? 'side' : 'wide',
+    isCity ? 'side' : work ? 'wide tasks' : 'wide',
     isCity
       ? locationOf(id) || p.group
+      : work ? work.rows.length + ' projects · ' + game.plan.length + '/3 planned'
       : queued.length + ' open · ' + queued.filter((t) => t.status === 'blocked').length + ' blocked',
   )
   results()
@@ -3356,6 +3369,9 @@ function matches(t) {
     ])
   )
     return false
+  if (state.page === 'tasks' && Object.hasOwn(workFilters, state.filter)) {
+    return matchesWork(work, state.filter, t)
+  }
   if (state.filter === 'archive') return !!t.archived
   if (t.archived) return false
   const ready = (s === 'todo' || s === 'doing') && !buildHold(t)
@@ -3396,6 +3412,8 @@ function results() {
           .join('')
       : ''
   result.innerHTML =
+    (state.page === 'tasks' && (term || state.project || state.filter !== 'open')
+      ? button('clear-work', 'Clear filters', 'text clearWork') : '') +
     (cities ? '<div class="matches">' + cities + '</div>' : '') +
     `<div class="listhead">${list.length} ${list.length === 1 ? 'task' : 'tasks'}
     ${term && canDispatch(list[0]) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
@@ -3430,6 +3448,8 @@ function taskRow(t, picking = false, note = '') {
     done = t.status === 'done',
     locked = t.status === 'blocked',
     vaultNote = t.source === 'notes'
+  const item = state.page === 'tasks' && work.items.get(t.id)
+  if (item && !buildHold(t) && !['available', 'underway'].includes(item.kind)) note = item.reason
   return `<div class="taskrow ${t.status}">
     ${
       t.archived
@@ -3461,7 +3481,8 @@ function taskRow(t, picking = false, note = '') {
     ${button(
       'task',
       `<strong>${esc(t.title)}</strong><small>
-      ${state.page === 'city' ? '' : esc(projectName(t.project)) + ' · '}
+      ${state.page === 'city' ? '' : esc(item?.name || projectName(t.project)) + ' · '}
+      ${item ? item.source + ' · ' : ''}
       ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
       ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
@@ -4467,11 +4488,19 @@ function addPlan(t) {
   if (choosing) refocusDay(t.id)
   else notify('Added to turn ' + game.turn)
 }
-async function handle(a, id) {
+async function handle(a, id, control) {
   if (a !== 'ask') hush()
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
+    case 'clear-work':
+    case 'portfolio-filter':
+      state.query = ''
+      state.project = id
+      state.filter = control.dataset.filter || 'open'
+      show()
+      $('.tasks select[name="filter"]').focus({ preventScroll: true })
+      return
     case 'dismiss-moments':
       return moments.clear()
     case 'visit-moment': {
@@ -5098,7 +5127,7 @@ async function handle(a, id) {
 }
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]')
-  if (el && !el.disabled) handle(el.dataset.act, el.dataset.id)
+  if (el && !el.disabled) handle(el.dataset.act, el.dataset.id, el)
   else if (e.target === dialog) dismissModal()
 })
 const highlightSupply = (cityId) => {

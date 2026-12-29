@@ -19,7 +19,7 @@ export function pullLinks(t, compact = false) {
 }
 
 const plural = (n, word) => (n || 'no') + ' ' + word + (n === 1 ? '' : 's')
-const open = (t) => !t.archived && !t.missing && t.status !== 'done'
+export const openTask = (t) => !t.archived && !t.missing && t.status !== 'done'
 
 export const owned = (p, viewer) =>
   !!viewer && !!p.repo && p.repo.toLowerCase().startsWith(viewer.toLowerCase() + '/')
@@ -32,6 +32,8 @@ export function overdue(p, inventory, viewer, now = Date.now()) {
   return read ? now - read > 60 * 60000 : owned(p, viewer)
 }
 
+export const failedRead = (inventory, t) => t.source === 'github' && inventory.errors?.[t.project]
+
 const unreadable = (p) => p.host?.reads === false
 
 // A project on a host Meridian can't read is still played from its checkout.
@@ -41,7 +43,7 @@ function unread(p) {
 }
 
 export function backlog(p, tasks, inventory, viewer) {
-  const list = [...tasks.values()].filter((t) => t.project === p.id && open(t))
+  const list = [...tasks.values()].filter((t) => t.project === p.id && openTask(t))
   const tickets = list.filter((t) => t.source === 'local')
   const issues = list.filter((t) => t.source === 'github').length
   const from = inventory.sources?.[p.id]
