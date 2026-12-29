@@ -474,12 +474,6 @@
   top: calc(var(--top) + 82px);
 }
 @media (max-width: 1200px) {
-  nav {
-    gap: 3px;
-  }
-  nav button {
-    padding: 0 10px;
-  }
   .watchLink {
     right: calc(var(--pad) + 170px);
     padding: 8px 12px;
@@ -536,10 +530,6 @@
   }
 }
 @media (max-width: 680px) {
-  nav button {
-    width: 36px;
-    padding: 0;
-  }
   .watchLink {
     display: none;
   }
@@ -753,9 +743,6 @@
   }
 }
 @media (max-width: 370px) {
-  nav button {
-    width: 29px;
-  }
   .seaHeader {
     inset: 9px 6px auto;
   }

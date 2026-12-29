@@ -3,6 +3,30 @@ import { count } from './errands.mjs'
 import { landscape } from './realm-map.mjs'
 import { icon } from './icons.mjs'
 
+const tabs = [
+  ['world', 'map', 'World map'],
+  ['explore', 'compass', 'Explore'],
+  ['projects', 'cities', 'Projects'],
+  ['tasks', 'tasks', 'Tasks'],
+  ['athenaeum', 'quill', 'Knowledge'],
+  ['sessions', 'sessions', 'Sessions'],
+  ['chronicle', 'book', 'Chronicle'],
+]
+
+export function navigation(current) {
+  const parent = ['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow', 'charter', 'charter-pick', 'critique'].includes(current)
+    ? 'sessions'
+    : ['estate', 'estates', 'choose-estate', 'pin-estate'].includes(current)
+      ? 'athenaeum'
+      : current
+  const [active, , title] = tabs.find(([key]) => key === parent) || tabs[0]
+  const items = tabs.map(([key, glyph, label]) => {
+    const here = key === active ? ' aria-current="page"' : ''
+    return button(key, icon(glyph, 19) + `<span>${label}</span>`, '', '', label, `data-key="nav-${key}"${here}`)
+  })
+  return { title, html: `<nav data-key="nav" aria-label="Destinations">${items.join('')}</nav>` }
+}
+
 export const realmTitles = { foreign: 'Foreign Shores', athenaeum: 'The Athenaeum' }
 
 export function linkedRealm(hash) {
