@@ -73,6 +73,8 @@ WEB_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".json": "application/json",
     ".webp": "image/webp",
+    ".png": "image/png",
+    ".webmanifest": "application/manifest+json",
     ".svg": "image/svg+xml",
     ".ttf": "font/ttf",
     ".mp3": "audio/mpeg",

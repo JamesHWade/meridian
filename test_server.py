@@ -261,6 +261,8 @@ def test_static_web_types_ignore_local_file_associations(running_server, monkeyp
         ("app.mjs", "text/javascript"),
         ("style.css", "text/css"),
         ("art.webp", "image/webp"),
+        ("apple-touch-icon.png", "image/png"),
+        ("site.webmanifest", "application/manifest+json"),
     ]:
         (server.static_root / name).touch()
         status, _, headers = request(server, "GET", "/" + name)

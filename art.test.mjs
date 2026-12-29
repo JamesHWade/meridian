@@ -219,3 +219,27 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
     }
   }
 })
+
+test('Home Screen icons are square PNGs in the sizes advertised to phones', () => {
+  const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8')
+  function link(rel) {
+    const tag = html.match(new RegExp('<link [^>]*rel="' + rel + '"[^>]*>'))?.[0]
+    assert.ok(tag, rel + ' missing')
+    return path.join(publicDir, tag.match(/href="([^"]+)"/)[1])
+  }
+  checkPng(link('apple-touch-icon'), 180)
+  const file = link('manifest')
+  const { icons } = JSON.parse(fs.readFileSync(file, 'utf8'))
+  function checkPng(file, size) {
+    const data = fs.readFileSync(file)
+    assert.equal(data.toString('hex', 0, 8), '89504e470d0a1a0a')
+    assert.equal(data.readUInt32BE(16), size)
+    assert.equal(data.readUInt32BE(20), size)
+    assert.equal(data[25], 2, 'Opaque RGB')
+  }
+  for (const size of [192, 512]) {
+    const image = icons.find((icon) => icon.sizes === `${size}x${size}`)
+    assert.equal(image.type, 'image/png')
+    checkPng(path.join(path.dirname(file), image.src), size)
+  }
+})

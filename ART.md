@@ -484,3 +484,18 @@ Inside a sunlit, warm modern electrochemistry and materials workshop with tall m
 #### `public/art/breakthroughs/photovoltaics.webp` — Silicon Photovoltaics
 
 A radiant golden-hour solar engineering terrace overlooking rolling emerald hills, turquoise coastal water, and neat shimmering arrays of deep cobalt-blue silicon photovoltaic panels catching brilliant afternoon sunbeams. On a sunlit limestone drafting table on the terrace sit an iridescent sapphire-blue crystalline silicon wafer crisscrossed with delicate fine silver collector gridlines, a cutaway layered PERC solar cell resting on a warm copper heat-sink plate showing its gleaming reflective rear mirror coating, a tiny vintage brass-and-glass experimental miniature Ferris wheel powered by thin copper wires from a small solar cell, and a golden-lit glass prism splitting sunlight across the stone.
+
+## Home Screen compass
+
+The phone icons use the same [gold compass](public/art/compass.svg) as the top bar. A navy border leaves room for round icons. To export the three PNGs again with librsvg, run this from the project root.
+
+```sh
+for size in 180 192 512; do
+  inset=$(( (size + 9) / 10 ))
+  out="public/art/compass-$size.png"
+  if [ "$size" = 180 ]; then out="public/apple-touch-icon.png"; fi
+  rsvg-convert -b '#102232' --page-width "$size" --page-height "$size" \
+    --left "$inset" --top "$inset" --width "$((size - 2 * inset))" \
+    public/art/compass.svg -o "$out"
+done
+```
