@@ -327,7 +327,7 @@ export function createRun({ start, healthy, changed }) {
       const settled = again ? ['sent'] : ['sent', 'unsure']
       const queue = ids.filter((id) => !settled.includes(marks.get(id)?.state))
       if (under || !queue.length) return false
-      under = { total: queue.length, n: 0 }
+      under = { total: queue.length, n: 0, ids: queue }
       try {
         for (const id of queue) {
           if (under.stopped) break
@@ -429,6 +429,9 @@ export function createMorning(app) {
   const picked = new Map()
   // Uncertain starts the player left out of this list.
   const hidden = new Set()
+  // Starts made one at a time from Sessions, and doubts the server reports.
+  const elsewhere = new Map()
+  const doubts = new Set()
 
   const run = createRun({
     start,
@@ -442,7 +445,7 @@ export function createMorning(app) {
   const task = (id) => app.world().tasks.get(id)
   const ready = (id) => {
     const { game, projects } = app.world()
-    return dispatchable(task(id), projects) && !game.envoys?.[id] && !pending.has(id)
+    return dispatchable(task(id), projects) && !game.envoys?.[id] && !pending.has(id) && elsewhere.get(id) !== 'starting'
   }
   const marked = (...states) => list.rows.filter((r) => states.includes(marks.get(r.id)?.state))
   const chosen = (id) => (picked.has(id) ? [picked.get(id)] : [])
@@ -451,12 +454,33 @@ export function createMorning(app) {
   const unsure = () => marked('unsure')
   const finished = () => !!list && !run.under && sent().length > 0 && sent().length === list.rows.length
 
+  // Every screen asks this before it offers to send a task: 'starting', 'unsure'
+  // or nothing. Once the save has the session, the save answers instead.
+  function sending(id) {
+    const state = marks.get(id)?.state || elsewhere.get(id)
+    if (state === 'starting' || state === 'unsure') return state
+    if (state === 'sent') return ''
+    const { under } = run
+    if (pending.has(id) || (!state && under && !under.stopped && under.ids.includes(id))) return 'starting'
+    return doubts.has(id) || notes().has(id) ? 'unsure' : ''
+  }
+
+  // Sessions reports its own starts here. `record` keeps enough to look for one
+  // that never answered, even after a reload.
+  function track(id, state, record) {
+    if (state === 'starting' || state === 'unsure') elsewhere.set(id, state)
+    else elsewhere.delete(id)
+    if (record) note(id, true, record.skills, record.backend)
+    if (!state) note(id, false)
+    draw()
+  }
+
   // Today's list follows the portfolio until the player changes it. After that
   // it only loses what can no longer be sent.
   function today() {
     const world = app.world()
     // A start that may be under way counts as out, until something says it isn't.
-    const held = [...pending, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
+    const held = [...pending, ...doubts, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
     const next = choose({
       ...world,
       game: { ...world.game, envoys: { ...world.game.envoys, ...Object.fromEntries(held.map((id) => [id, {}])) } },
@@ -530,6 +554,7 @@ export function createMorning(app) {
 
   // Once the save has it, the server can forget it.
   async function file(id, thread) {
+    elsewhere.delete(id)
     if (!(await app.saved())) return
     await app.request('filed', { task: id, thread }).catch(() => {})
     note(id, false)
@@ -553,6 +578,7 @@ export function createMorning(app) {
     if (marks.has(id) || hidden.has(id) || !dispatchable(task(id), app.world().projects) || game.envoys?.[id]) return
     if (!root && game.morning?.day === day) return
     today()
+    elsewhere.delete(id)
     marks.set(id, { state: 'unsure', error: 'The agent did not confirm the start.' })
     for (const name of notes().get(id)?.skills || []) picked.set(id, name)
     if (!list.rows.some((r) => r.id === id)) list.rows.push({ id, lane: laneOf(id) })
@@ -567,6 +593,7 @@ export function createMorning(app) {
     try {
       const reply = await lookFor(id)
       if (reply.id) {
+        doubts.delete(id)
         await adopt(id, reply.id, app.job(id).mode)
         says = task(id).title + ' did start'
       } else mark.error = reply.unsure
@@ -587,6 +614,7 @@ export function createMorning(app) {
     if (!reply?.starts || run.under) return
     const { envoys = {} } = app.world().game
     pending.clear()
+    doubts.clear()
     let found = 0
     for (const s of reply.starts) {
       // Another window may be about to record this one. Give it a moment.
@@ -594,12 +622,15 @@ export function createMorning(app) {
       else if (s.thread) {
         if (!envoys[s.task]) found++
         await adopt(s.task, s.thread, s.mode)
-      } else doubt(s.task)
+      } else {
+        doubts.add(s.task)
+        doubt(s.task)
+      }
     }
     // The server knows nothing about these. It restarted, or never heard of them.
     const known = new Set(reply.starts.map((s) => s.task))
     for (const [id, { at }] of notes()) {
-      if (known.has(id) || run.under) continue
+      if (known.has(id) || run.under || elsewhere.get(id) === 'starting') continue
       if (envoys[id] || !task(id)) {
         note(id, false)
         continue
@@ -1126,7 +1157,7 @@ export function createMorning(app) {
     }
   }
 
-  return { entry, offer, open: openPage, recover, draw }
+  return { entry, offer, open: openPage, recover, draw, file, sending, track, recheck: (id) => hidden.delete(id) }
 }
 
 // A small send-off. Each courier leaves the turn panel for its city.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { send, envoys } from './public/handoff.mjs'
 import { dispatchable } from './public/sessions.mjs'
-import { agentFor, approval, choose, createRun, crowded, levelsFor, rank, retryTarget, room, startRequest, swap } from './public/dispatch.mjs'
+import { agentFor, approval, choose, createMorning, createRun, crowded, levelsFor, rank, retryTarget, room, startRequest, swap } from './public/dispatch.mjs'
 
 const checks = [
   { text: 'The export opens in Excel', done: false },
@@ -392,4 +392,57 @@ test('uncertain retries reconnect to the recorded destination, including legacy 
   assert.deepEqual(legacy.skills, ['diagnosing-bugs'])
   await assert.rejects(retryTarget(request, { backend: 'gone' }, []), /original agent is unavailable/)
   assert.deepEqual(requests, [['status', 'claude'], ['status', 't3'], ['status', 'gone']])
+})
+
+function morning(...tasks) {
+  const { game, world } = setup(...tasks)
+  const server = { starts: [] }
+  const app = {
+    world: () => ({ ...world(), team: envoys(game, world().tasks, new Map()), supplyLines: [], day: G.today() }),
+    job: (id) => ({ id, project: world().tasks.get(id).project, mode: 'build', briefs: { build: 'Do it' }, worktree: true }),
+    request: async (action) => (action === 'started' ? { starts: server.starts } : {}),
+    sent: (id, thread, mode) => send(game, world().tasks.get(id), { thread, mode }),
+    saved: async () => true,
+    refresh() {},
+    notify() {},
+  }
+  return { game, server, morning: createMorning(app) }
+}
+
+test('a start made in Sessions counts on every screen until the save has it', async () => {
+  const task = issue('port', 1)
+  const { game, morning: m } = morning(task)
+  assert.equal(m.sending(task.id), '')
+  assert.match(m.entry('line'), /1 to send/)
+  m.track(task.id, 'starting', { skills: [], backend: 't3' })
+  assert.equal(m.sending(task.id), 'starting')
+  assert.doesNotMatch(m.entry('line'), /to send/, 'the morning dispatch leaves it out')
+
+  // The answer was lost. It stays in doubt until something settles it.
+  m.track(task.id, 'unsure')
+  assert.equal(m.sending(task.id), 'unsure')
+  m.track(task.id, '')
+  assert.equal(m.sending(task.id), '')
+  assert.match(m.entry('line'), /1 to send/)
+
+  m.track(task.id, 'starting', { skills: [], backend: 't3' })
+  send(game, task, { thread: 'one', mode: 'build' })
+  await m.file(task.id, 'one')
+  assert.equal(m.sending(task.id), '', 'the save answers from here')
+})
+
+test('a start from another window shows here, and so does one nobody confirmed', async () => {
+  const [port, cove] = [issue('port', 1), issue('cove', 2)]
+  const { game, server, morning: m } = morning(port, cove)
+  server.starts = [
+    { task: port.id, thread: '', mode: 'build', state: 'starting', age: 0 },
+    { task: cove.id, thread: '', mode: 'build', state: 'unsure', age: 40 },
+  ]
+  await m.recover(true)
+  assert.equal(m.sending(port.id), 'starting')
+  assert.equal(m.sending(cove.id), 'unsure')
+  server.starts = [{ task: port.id, thread: 'one', mode: 'build', state: 'started', age: 5 }]
+  await m.recover(true)
+  assert.equal(m.sending(port.id), '')
+  assert.equal(game.envoys[port.id].thread, 'one')
 })

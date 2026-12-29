@@ -707,6 +707,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       } else if (action === 'send') {
         report('Sending to ' + host.name + '…')
         const task = handingOff()
+        const sending = job
         const destination = selected
         const payload = fields()
         const dispatch = drafts.action(current.id, destination)
@@ -715,22 +716,39 @@ export function openSessions(root, { projects, project, thread, suggested, draft
         if (previous?.pending) throw new Error('This task is already being sent.')
         if (id) deliveries.set(id, { ...previous, pending: true })
         let result
+        const started = id && !destination
         try {
+          if (id) {
+            const held = await handoff.held(sending)
+            if (held) throw Object.assign(new Error(held), { unsent: true })
+            handoff.sending(sending.id, 'starting', started && { skills: payload.skills || [], backend })
+          }
           // The task lets the server recognize a repeat. A second try after a
           // start with no clear answer looks for that session before it begins.
           const sendMode = effectiveMode(task)
-          const start = id && !destination && { task: job.id, mode: sendMode, again: !!previous?.unsure }
+          const start = id && {
+            task: sending.id,
+            replaces: sending.replaces,
+            ...(started && { mode: sendMode, again: !!previous?.unsure }),
+          }
           const options = direct() ? {
             mode: sendMode,
             model: !destination && host.capabilities.model ? directModels.get(agentKey()) || '' : '',
           } : {}
           result = await request(dispatch, { backend, project: current.id, thread: destination, ...payload, ...options, ...start })
-          if (!result.id) {
-            deliveries.set(id, { unsure: true })
+          if (!result.id)
             throw Object.assign(new Error(result.unsure || 'T3 did not say whether it started.'), { unsure: true })
+        } catch (err) {
+          // No readable reply says nothing about the start.
+          const error = started && (err instanceof TypeError || err instanceof SyntaxError)
+            ? Object.assign(new Error('Meridian’s server did not answer.'), { unsure: true })
+            : err
+          if (id) {
+            const doubt = error.unsure || previous?.unsure
+            deliveries.set(id, doubt ? { unsure: true } : previous)
+            if (!error.unsent) handoff.sending(sending.id, doubt ? 'unsure' : '')
+            if (closed) handoff.missed(sending.id, error)
           }
-        } catch (error) {
-          if (id && !error.unsure) deliveries.set(id, previous)
           throw error
         }
         if (id) deliveries.set(id, { id: result.id })
@@ -740,8 +758,8 @@ export function openSessions(root, { projects, project, thread, suggested, draft
           skillLine?.used(payload.skills)
         }
         if (id) {
-          handoff.sent(job.id, result.id, effectiveMode(task))
-          handoff.file(job.id, result.id)
+          handoff.sent(sending.id, result.id, effectiveMode(task))
+          handoff.file(sending.id, result.id)
         }
         if (task && routed()) job = null
         if (closed) return
@@ -795,6 +813,7 @@ export function openSessions(root, { projects, project, thread, suggested, draft
       report(
         err.unsure
           ? err.message + ' Look in T3 first. If you start it again, Meridian searches for this session before it sends.'
+          : err.unsent ? err.message
           : action === 'send' ? err.message + ' Check the session before retrying.'
           : copyOpen ? 'Brief copied. ' + err.message : err.message,
         true,

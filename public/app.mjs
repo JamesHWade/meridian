@@ -14,7 +14,7 @@ import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
-import { buildHold, envoys, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, lastRefresh } from './setup.mjs'
@@ -825,8 +825,8 @@ async function hail() {
     }
     const was = new Map(before.map((e) => [e.id, e.phase]))
     const back = team().filter((e) => phases[e.phase].yours && was.get(e.id) === 'working')
-    if (!dialog.open) renderWorld()
-    else if (state.page === 'morning') morning.draw()
+    if (dialog.open && state.page === 'morning') morning.draw()
+    else refreshSessions()
     if (back.length && !undoGame) {
       sound.play('landfall')
       notify(
@@ -891,6 +891,21 @@ function handoffFor(task) {
         isKnowledgeTask(task) ? { scout: scoutable(task) } : { build: build(task), scout: scoutable(task) },
       ),
     last: (id) => game.envoys?.[id]?.thread,
+    // Say why this task can't go out now, or nothing.
+    async held(job) {
+      const behind = await currentSave()
+      if (behind) return behind
+      const thread = game.envoys?.[job.id]?.thread
+      if (thread && thread !== job.replaces) return 'This task already has a session. Close this draft to open it.'
+      return morning.sending(job.id) === 'starting' ? 'This task is already being sent.' : ''
+    },
+    sending: (id, state, record) => morning.track(id, state, record),
+    // The player closed Sessions before this answer came.
+    missed(id, { message, unsure }) {
+      const t = tasks.get(id)
+      if (t) notify(short(t) + (unsure ? ' may have started. ' : ' did not start. ') + message,
+        unsure ? button('recheck', 'Check', 'small', id) : button('dispatch', 'Open draft', 'small', id))
+    },
     crowd: () => {
       const n = yours(team())
       return n >= REVIEW_LIMIT ? n : 0
@@ -913,13 +928,11 @@ function handoffFor(task) {
       reports.set(thread, { status: 'running' })
       save()
       renderWorld()
+      if (dialog.open) refreshSessions()
       clearTimeout(nextHail)
       nextHail = setTimeout(hail, destination(thread) === 't3' ? 45000 : 3000)
     },
-    // Once the save has the session, the server can forget the start.
-    async file(id, thread) {
-      if (await saved()) request('filed', { task: id, thread }).catch(() => {})
-    },
+    file: (id, thread) => morning.file(id, thread),
     aside(id) {
       delete game.envoys?.[id]
       if (id.startsWith('inquiry:')) delete game.copies[id]
@@ -933,7 +946,9 @@ function handoffFor(task) {
         save()
       }
       const t = tasks.get(id)
-      return jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) })
+      // The build takes over from its scout, and from nothing else.
+      const replaces = game.envoys?.[id]?.thread
+      return { ...jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) }), replaces }
     },
     review(id, thread) {
       const t = tasks.get(id)
@@ -1108,6 +1123,24 @@ function showDesk(id) {
   $('.deskPager button, .deskClear .gold')?.focus()
 }
 
+// Where a task went can change under any open screen. Leave a list alone while
+// the keyboard rests on one of its rows. The morning dispatch draws itself.
+function refreshSessions() {
+  if (!dialog.open) renderWorld()
+  else if (['tasks', 'pick', 'city'].includes(state.page)) {
+    if (!$('#result')?.contains(document.activeElement)) results()
+  } else if (state.page === 'task' && dialog.querySelector('.sending')) show()
+}
+
+// Say why a new session could not be recorded, or nothing.
+async function currentSave() {
+  await saving
+  if ($('#save-error').textContent) return 'Your last change is not saved. Fix that first, then send.'
+  const latest = await api('save').catch(() => null)
+  if (!latest) return 'Meridian’s server is not answering. Start it again, then retry.'
+  return latest.version === version ? '' : 'Another window saved a newer game. Reload to use it.'
+}
+
 // The morning dispatch borrows the game. Its page and its queue live apart.
 const morning = createMorning({
   world: () => ({ game, tasks, projects, team: team(), supplyLines: inventory?.supplyLines || [], day: G.today() }),
@@ -1128,17 +1161,10 @@ const morning = createMorning({
     save()
     renderWorld()
   },
-  // Say why a new session could not be recorded, or nothing.
-  async current() {
-    await saving
-    if ($('#save-error').textContent) return 'Your last change is not saved. Fix that first, then send.'
-    const latest = await api('save').catch(() => null)
-    if (!latest) return 'Meridian’s server is not answering. Start it again, then retry.'
-    return latest.version === version ? '' : 'Another window saved a newer game. Reload to use it.'
-  },
+  current: currentSave,
   saved,
   leave: () => dismissModal(),
-  refresh: () => dialog.open || renderWorld(),
+  refresh: refreshSessions,
   depart: (ids) =>
     setTimeout(() => {
       if (dialog.open || state.sea) return
@@ -1467,9 +1493,27 @@ const dispatchLabel = (t) =>
     : handoff(t).lane === 'scout'
       ? 'Send a scout'
       : 'Draft for agent'
-const dispatchButton = (t) => canDispatch(t)
-  ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id)
-  : ''
+// The button that sends a task gives way as soon as it is pressed.
+const flightButton = (t, flight, cls = 'secondary') => flight === 'unsure'
+  ? button('recheck', i('sessions', 16) + 'Check session', cls, t.id, 'Check whether it started · ' + t.title)
+  : `<span class="${cls} sending">${i('sessions', 16)}${flights.starting}</span>`
+const dispatchButton = (t) => {
+  const flight = morning.sending(t.id)
+  if (flight) return flightButton(t, flight)
+  return canDispatch(t) ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id) : ''
+}
+// One place on every row, which either sends the task or says where it went.
+function sessionSlot(t, size) {
+  const flight = !game.envoys?.[t.id] && morning.sending(t.id)
+  if (flight) return flightButton(t, flight, 'slotbutton away')
+  if (game.envoys?.[t.id]) {
+    const phase = envoyOf(t.id)?.phase
+    return button('envoy', i('sessions', size) + (phase ? phases[phase].name : ''),
+      'slotbutton chosen away' + (phases[phase]?.yours ? ' yours' : ''), t.id,
+      [phase && phases[phase].name, 'Open its session', t.title].filter(Boolean).join(' · '))
+  }
+  return canDispatch(t) ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', size) : ''
+}
 
 // Work that came back sits above work not yet begun. Review is what's scarce.
 // Sessions still at work stay in the count, so the panel never covers a city.
@@ -1539,8 +1583,12 @@ function turnPanel(plan, next) {
       const featured = t === lead
       const completedChecks = t.checklist?.filter((c) => c.done).length
       const envoy = envoyOf(t.id)
+      const flight = !envoy && morning.sending(t.id)
+      const away = envoy ? phases[envoy.phase].name : flights[flight]
       const reason = envoy
-        ? 'With an agent · ' + phases[envoy.phase].name
+        ? 'With an agent · ' + away
+        : flight
+        ? away
         : completedChecks
         ? completedChecks + ' / ' + t.checklist.length + ' checks'
         : G.reason(t, game)
@@ -1582,14 +1630,14 @@ function turnPanel(plan, next) {
       )
       const title = button(
         'task',
-        `<span>${esc(short(t))}</span>${crest(t.project, 14)}`,
+        `<span>${esc(short(t))}</span>${away && !featured ? `<small>${away}</small>` : ''}${crest(t.project, 14)}`,
         'listed',
         t.id,
-        name + ' · ' + t.title,
+        [name, t.title, away].filter(Boolean).join(' · '),
       )
       const payout = featured && !idea ? G.reward(game, t) : 0
       if (!featured)
-        return `<div data-key="order-${esc(t.id)}" class="order ${idea ? 'idea' : t.status} ${envoy ? 'sent' : ''}">${check}${title}</div>`
+        return `<div data-key="order-${esc(t.id)}" class="order ${idea ? 'idea' : t.status} ${away ? 'sent' : ''}">${check}${title}</div>`
       return `<div data-key="order-${esc(t.id)}" class="lead">
       <div class="why">${payout ? '<b>+' + payout + coin + '</b>' : ''}${idea ? 'Suggested · ' : ''}${esc(name)} <span>◆</span> ${esc(reason)}</div>
       <div class="order">${idea ? '' : check}${title}</div>
@@ -2668,6 +2716,11 @@ function show() {
     return
   }
   if (key === 'desk') return deskPage()
+  // A task that is out opens its session. An old link must not draft another.
+  if (key === 'dispatch' && game.envoys?.[id]) {
+    state.page = 'envoy'
+    return show()
+  }
   if (['sessions', 'dispatch', 'cleanup', 'roadmap', 'envoy', 'follow', 'charter', 'critique'].includes(key)) {
     if (key === 'follow' && !follow) return back()
     if (key === 'charter' && !charterDraft) return back()
@@ -2992,13 +3045,7 @@ function renderEstateItem(t) {
         'slotbutton' + (focusing ? ' chosen' : ''),
         16,
       )}
-      ${
-        envoy
-          ? ib('envoy', 'sessions', 'Open session · ' + t.title, t.id, 'slotbutton chosen', 16)
-          : canDispatch(t)
-            ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', 16)
-            : ''
-      }
+      ${sessionSlot(t, 16)}
       ${button(
         planned ? 'unplan' : 'plan',
         i(planned ? 'flag' : 'plus', 15),
@@ -3604,7 +3651,7 @@ function results() {
       ? button('clear-work', 'Clear filters', 'text clearWork') : '') +
     (cities ? '<div class="matches">' + cities + '</div>' : '') +
     `<div class="listhead">${list.length} ${list.length === 1 ? 'task' : 'tasks'}
-    ${term && canDispatch(list[0]) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
+    ${term && canDispatch(list[0]) && !game.envoys?.[list[0].id] && !morning.sending(list[0].id) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
     ${state.page === 'pick' ? '' : button('campaigns', i('map', 14) + ' Campaigns', 'text', state.page === 'city' ? state.id : state.project)}
     ${button('edit-plan', i('flag', 14) + ' Turn plan · ' + game.plan.length + '/3', 'text')}</div>` +
     (list.map((t) => taskRow(t, state.page === 'pick')).join('') ||
@@ -3612,7 +3659,9 @@ function results() {
 }
 function laneTag(t) {
   const envoy = envoyOf(t.id)
-  if (envoy) return `<span class="lane away">${phases[envoy.phase].name}</span>`
+  if (envoy) return '<span class="lane away">With an agent</span>'
+  const flight = morning.sending(t.id)
+  if (flight) return `<span class="lane away">${flights[flight]}</span>`
   const { lane, why } = handoff(t)
   return `<span class="lane ${lane}" title="${esc(why)}">${lanes[lane]}</span>`
 }
@@ -3622,6 +3671,10 @@ function handoffNote(t) {
   if (envoy)
     return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div>
       ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
+  const flight = morning.sending(t.id)
+  if (flight)
+    return `<div class="handoffNote away"><div><strong>${flights[flight]}</strong><span>${flight === 'unsure'
+      ? 'The agent never confirmed it. Check before you send this again.' : 'Waiting for the agent to confirm. You can carry on.'}</span></div></div>`
   if (!canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
@@ -3680,7 +3733,7 @@ function taskRow(t, picking = false, note = '') {
       t.id,
     )}
     ${pullLinks(t, true)}
-    ${game.envoys?.[t.id] ? ib('envoy', 'sessions', 'Open its session · ' + t.title, t.id, 'slotbutton chosen', 17) : canDispatch(t) ? ib('dispatch', 'sessions', dispatchLabel(t) + ' · ' + t.title, t.id, 'slotbutton', 17) : ''}
+    ${sessionSlot(t, 17)}
     ${done || locked || t.archived ? '' : button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16) + (picking && !planned ? ' Pick' : ''), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}
   </div>`
 }
@@ -3758,7 +3811,7 @@ function errandPage(t) {
         ? kErrand
           ? '<p>Done. The Estate is tended.</p>'
           : '<p>Done. The city thanks you.</p>'
-        : `${envoyOf(t.id) ? handoffNote(t) : ''}${closeout}${row(
+        : `${envoyOf(t.id) || morning.sending(t.id) ? handoffNote(t) : ''}${closeout}${row(
             button('copy', i('copy', 16) + 'Copy brief', closeout ? 'secondary' : 'gold', t.id),
             envoyOf(t.id) ? '' : dispatchButton(t),
             button(
@@ -4838,6 +4891,9 @@ async function handle(a, id, control) {
       return show()
     case 'desk':
       return state.page === 'desk' ? showDesk(id) : go('desk', id)
+    case 'recheck':
+      morning.recheck(id)
+      return go('morning')
     case 'ready':
       go('tasks')
       state.filter = 'send'
@@ -4953,6 +5009,7 @@ async function handle(a, id, control) {
       const inq = (correspondents?.inquiries || []).find((x) => x.id === id)
       const est = inq && estatesOf(game, correspondents).find((e) => e.id === inq.estate)
       if (!inq || !est || est.source !== 'obsidian' || !est.vault) return
+      if (game.envoys?.[inq.id]) return go('envoy', inq.id)
       critiqueDraft = {
         id: inq.id,
         task: {

@@ -209,7 +209,8 @@ dialog.sessions { width: min(1060px, 96vw); }
 .envoy small { flex: none; color: var(--muted); font-size: 13px; }
 .envoy.yours small { color: #ffdf9c; }
 .envoys p { padding: 2px 14px 4px; color: var(--muted); font-size: 13px; }
-.order.sent { opacity: 0.72; }
+.order.sent .listed span, .order.sent .box { opacity: 0.72; }
+.order .listed small { flex: none; margin-left: auto; color: #9fe0d6; font-size: 13px; }
 /* With sessions above, the turn takes less room and leaves the city behind it in view. */
 .plan .envoys ~ .orders .lead .listed span:first-child { -webkit-line-clamp: 1; }
 .envoys ~ .orders .order:not(.lead .order) { height: 38px; }
@@ -221,6 +222,13 @@ dialog.sessions { width: min(1060px, 96vw); }
 .lane.send, .lane.away { color: #9fe0d6; }
 .lane.scout { color: #ffd98f; }
 .lane.self { color: #cdbbe6; }
+/* A row's session button says where the task is, so sent work never looks unsent. */
+.slotbutton.away { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 14px; white-space: nowrap; }
+.slotbutton.away, .slotbutton.away:hover { border-color: #7fd6c680; background: #1f5a5a66; color: #b5ece3; }
+.slotbutton.away.chosen svg { fill: none; }
+.slotbutton.yours, .slotbutton.yours:hover { border-color: #ffcf7799; background: #6b51264d; color: #ffdf9c; }
+span.sending { display: inline-flex; align-items: center; gap: 7px; }
+span.secondary.sending { padding: 8px 14px; border-radius: 6px; color: #b5ece3; cursor: default; }
 .handoffNote {
   display: flex;
   flex-wrap: wrap;

@@ -42,6 +42,7 @@ if __package__:
         themes,
     )
     from .desktop_inbox import desktop_claim
+    from .starts import refuse_second
 else:
     import activity
     import advisor
@@ -58,6 +59,7 @@ else:
     import tailnet
     import themes
     from desktop_inbox import desktop_claim
+    from starts import refuse_second
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7842
@@ -739,6 +741,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     body = desktop_claim(
                         body, inventory_data, self.app.state.load_save()
                     )
+                elif body.get("task"):
+                    refuse_second(body, self.app.state.load_save()["game"])
                 targets, vaults = self._session_targets(inventory_data)
                 if vaults:
                     result = self.app.sessions.request(

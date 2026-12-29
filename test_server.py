@@ -356,6 +356,38 @@ def test_sessions_http_requires_post_same_origin_and_opt_in_header(running_serve
     assert not list(server.state.data.iterdir())
 
 
+def test_a_task_with_a_session_is_not_sent_again_from_an_older_window(running_server):
+    server, _, _ = running_server
+    calls = []
+    server.sessions.request = lambda body, projects: calls.append(body) or {"id": "two"}
+
+    def post(action, **fields):
+        return request(
+            server,
+            "POST",
+            "/api/sessions",
+            {"action": action, "project": "alpha", **fields},
+            Origin=f"http://127.0.0.1:{server.server_address[1]}",
+            **{"X-Meridian-Sessions": "1"},
+        )[:2]
+
+    # A save from before sessions were followed has no envoys at all.
+    server.state.save(0, {"gold": 25})
+    assert post("start", task="one")[0] == 200
+    server.state.save(1, {"gold": 25, "envoys": {"one": {"thread": "scout"}}})
+    for action in ("start", "dispatch"):
+        status, result = post(action, task="one")
+        assert status == 400
+        assert "already has a session" in result["error"]
+        assert post(action, task="one", replaces="another")[0] == 400
+    assert len(calls) == 1
+    # Its own scout can be followed, and other work is untouched.
+    assert post("start", task="one", replaces="scout")[0] == 200
+    assert post("start", task="two")[0] == 200
+    assert post("start")[0] == 200
+    assert post("check", task="one")[0] == 200
+
+
 def test_desktop_claim_is_scoped_and_only_returns_a_report(running_server):
     server, _, _ = running_server
     root = server.state.root
