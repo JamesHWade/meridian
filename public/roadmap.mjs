@@ -90,7 +90,7 @@ export const roadTag = (view) =>
 
 const changed = (age) => (age === null ? '' : age ? `changed ${count(age, 'day')} ago` : 'changed today')
 
-export function roadPanel(p, view, open, button, esc) {
+export function roadPanel(p, view, open, button, esc, extra = '') {
   if (!view) return ''
   const { state, road, answers, verdict } = view
   const place = road && [road.path + (road.section ? ' · ' + road.section : ''), road.draft ? 'not committed' : changed(view.age)]
@@ -107,7 +107,7 @@ export function roadPanel(p, view, open, button, esc) {
       <div class="verdict"><span>Would it make you start the next step?</span>${vote(true, 'It’s compelling')}${vote(false, 'Not yet')}</div>`
         : '<p>Nothing here says where this project is going. One page is enough: who it is for, what comes next, how you will know it worked and what can wait.</p>'
     }
-    <div class="row">${button('roadmap', i('sessions', 16) + (road ? 'Improve roadmap' : 'Draft roadmap'), 'secondary', p.id, 'Draft a roadmap session')}${button('copy-roadmap', i('copy', 16) + 'Copy brief', 'secondary', p.id)}</div>
+    <div class="row">${button('roadmap', i('sessions', 16) + (road ? 'Improve roadmap' : 'Draft roadmap'), 'secondary', p.id, 'Draft a roadmap session')}${button('copy-roadmap', i('copy', 16) + 'Copy brief', 'secondary', p.id)}${extra}</div>
   </details>`
 }
 

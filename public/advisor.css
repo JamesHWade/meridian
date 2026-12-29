@@ -1,0 +1,118 @@
+/* Optional on-demand read-only advisor passes. */
+.advisorSetup {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.advisorFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.advisorFields label { display: grid; gap: 5px; font-size: 14px; color: var(--muted); }
+.advisorFields select,
+.advisorFields input { width: 100%; }
+
+.advBody { display: grid; gap: 14px; outline: 0; }
+.advPreview { display: grid; gap: 12px; }
+.advPreview > p { margin: 0; }
+.advLead { color: #d9e1e4; line-height: 1.45; }
+.advMeta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c328;
+}
+.advMeta > div { display: grid; gap: 2px; }
+.advMeta strong { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.advMeta span { font-size: 15px; color: #f0eee2; }
+.advCost { color: #ffdf9c; font-size: 14px; margin: 0; }
+.advScope { display: grid; gap: 8px; }
+.advScope strong { font-size: 14px; color: #f0eee2; }
+.advChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #07182480;
+  border: 1px solid #95b3c324;
+}
+.advChecks label,
+.advNotesOpt { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: #d9e1e4; cursor: pointer; }
+.advSplit { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; padding-top: 8px; }
+.advSplit h4 { margin: 0 0 6px; font-size: 14px; color: #ffebbf; }
+.advSplit ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.advActions { align-items: center; }
+
+.advHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.advSummary { margin: 0 0 4px; font-size: 16px; color: #f3f1e8; line-height: 1.45; }
+.advList { display: grid; gap: 10px; }
+.advCard {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c32a;
+}
+.advCardTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.advCardTop strong { font-size: 16px; color: #f3f1e8; }
+.advCardTop small { color: var(--muted); font-size: 13.5px; }
+.advCardTop > [data-adv-dismiss] { margin-left: auto; font-size: 13px; color: var(--muted); }
+.advCard p { margin: 0; color: #d0dbdf; font-size: 14.5px; line-height: 1.4; }
+.advTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #2e4c5e80;
+  color: #d9e7ee;
+}
+.advTag.good { background: #1d6b4366; color: #9fe0d6; }
+.advTag.warn { background: #6b512677; color: #ffdf9c; }
+.advTag.bad { background: #8a332a77; color: #ffc3a6; }
+
+.advCited { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 7px; }
+.advCited li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #0b2030aa;
+}
+.advCited code { padding: 1px 5px; border-radius: 4px; background: #06141f; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #ffebbf; }
+.advBlock { display: block; margin-top: 2px; color: var(--muted); font-size: 13.5px; }
+.advRowActs { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.advRisk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 13px; border-radius: 8px; background: #07182499; border: 1px solid #95b3c32a; }
+.advQuestion,
+.advDraft {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border-left: 3px solid var(--gold);
+  background: #6b51262e;
+  display: grid;
+  gap: 6px;
+}
+.advQuestion strong,
+.advDraft h3 { margin: 0; color: #ffebbf; font-size: 15px; }
+.advQuestion p,
+.advDraft p { margin: 0; color: #f3f1e8; line-height: 1.45; }
+.advFootLinks { padding-top: 4px; border-top: 1px solid #95b3c324; }
+.advisorBtn { gap: 6px; }
+.plan .advisorBtn { width: 100%; justify-content: center; margin-top: 6px; }
+
+@media (max-width: 800px) {
+  .advMeta,
+  .advSplit { grid-template-columns: 1fr; }
+  .advCardTop > [data-adv-dismiss] { margin-left: 0; }
+}

@@ -88,6 +88,7 @@ export function campaignsPage(list, followed, city, ctx) {
   return [
     'Campaigns',
     `<p>A campaign is one effort made of related tasks, with an order and an end. Follow one to keep its next step in sight.</p>
+    ${ctx.advisorBtn ? row(ctx.advisorBtn) : ''}
     ${body || '<p class="blank">No campaigns here yet. One appears when three or more tasks share a ticket folder, a parent issue or a chain of prerequisites.</p>'}
     ${city ? row(button('campaigns', 'See every campaign', 'text')) : ''}`,
     'wide',

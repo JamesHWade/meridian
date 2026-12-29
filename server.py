@@ -27,6 +27,7 @@ from urllib.parse import unquote, urlsplit
 if __package__:
     from . import (
         activity,
+        advisor,
         cloudflare,
         connections,
         correspondents,
@@ -43,6 +44,7 @@ if __package__:
     from .desktop_inbox import desktop_claim
 else:
     import activity
+    import advisor
     import cloudflare
     import connections
     import correspondents
@@ -697,6 +699,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/sessions",
             "/api/review",
             "/api/themes",
+            "/api/advisor",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
@@ -704,7 +707,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             path == "/api/connections"
             and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
         ) or (
-            path in ("/api/sessions", "/api/review", "/api/themes")
+            path in ("/api/sessions", "/api/review", "/api/themes", "/api/advisor")
             and (
                 not self.headers.get("Origin")
                 or self.headers.get("X-Meridian-Sessions") != "1"
@@ -775,6 +778,23 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                             self.app.sessions,
                         )
                 self._json(HTTPStatus.OK, result)
+            elif path == "/api/advisor":
+                inventory_data = self.app.state.inventory_response()
+                save_data = self.app.state.load_save()
+                corr = (
+                    self._correspondents()
+                    if body.get("lens") == "connect" and body.get("includeNotes") is True
+                    else None
+                )
+                result = advisor.handle(
+                    body,
+                    inventory_data=inventory_data,
+                    save_data=save_data,
+                    root=self.app.state.root,
+                    watch=self.app.watch,
+                    correspondents=corr,
+                )
+                self._json(HTTPStatus.OK, result)
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/signals":
@@ -807,7 +827,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
-        except sessions.T3Error as exc:
+        except (sessions.T3Error, advisor.AdvisorError) as exc:
             self._error(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -816,6 +836,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/sessions": "Could not contact the agent.",
                 "/api/review": "Could not read this change.",
                 "/api/themes": "Couldn’t compare these tasks.",
+                "/api/advisor": "Could not run the advisor pass.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 

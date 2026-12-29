@@ -1,4 +1,5 @@
 import { errandTask } from './errands.mjs'
+import { tidyAdvisor } from './advisor.mjs'
 import { tidyBatches } from './batches.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
@@ -291,6 +292,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.plan = Array.isArray(game.plan) ? game.plan.slice(0, 3) : []
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
+  if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
   game.built = Array.isArray(game.built)
     ? [...new Set(game.built.filter((i) => Number.isInteger(i) && i >= 0 && i < maps.length * 3))]
     : []

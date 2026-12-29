@@ -335,7 +335,7 @@ export function why(game, t, light) {
   return G.reason(t, game)
 }
 
-export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '' }) {
+export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', advisorBtn = '' }) {
   const card = (id) => {
     const t = tasks.get(id)
     if (!t)
@@ -361,6 +361,6 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
     title: 'Plan the day',
     body: `${said || ''}<p>Pick up to three. Each pays ${rules.planned} extra gold, and finishing all three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
       <div class="slots">${slots.map(card).join('')}</div><div id="offer">${note}</div>`,
-    foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}`,
+    foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}${advisorBtn}`,
   }
 }

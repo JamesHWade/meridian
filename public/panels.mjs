@@ -122,7 +122,7 @@ export function regionPanel({ key, id, game, projectName, previews = {} }) {
   ]
 }
 
-export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '' }) {
+export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '', advisorBtn = '' }) {
   const batchByPr = new Map()
   for (const b of game.batches || []) {
     for (const pr of b.prs || []) {
@@ -143,7 +143,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
     ${watchHtml}
     ${stageHtml}
-    ${G.earned(game).length ? row(button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary'), game.rise.was ? button('report', i('sun', 17) + ' Read the last report', 'secondary') : '') : ''}
+    ${G.earned(game).length || advisorBtn ? row(G.earned(game).length ? button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary') : '', game.rise.was ? button('report', i('sun', 17) + ' Read the last report', 'secondary') : '', advisorBtn) : ''}
     ${
       game.history
         .map((e) => {
@@ -344,6 +344,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <p>Choose the default for new Sessions and Morning dispatch in this browser. Changing it leaves existing assignments alone and starts no session.</p>
     <div id="agentOptions" aria-live="polite">Checking destinations…</div>
     ${button('check-agents', 'Check destinations', 'secondary')}
+    <div id="advisorOptions" aria-live="polite"></div>
     </section>
     ${section('refresh')}
     ${watchHtml}
