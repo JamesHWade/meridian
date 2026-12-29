@@ -308,6 +308,24 @@ def test_survey_reads_checkouts_by_project_and_checks_the_origin(running_server)
     assert len(seen) == 3
 
 
+def test_comparison_requires_an_explicit_same_origin_request(running_server, monkeypatch):
+    server, inventory, _ = running_server
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    header = {"X-Meridian-Sessions": "1"}
+    requests = []
+    monkeypatch.setattr("server.themes.available", lambda: True)
+    monkeypatch.setattr("server.themes.compare", lambda body: requests.append(body) or {"themes": []})
+    path = "/api/themes"
+    assert request(server, "GET", path)[:2] == (200, {"opus": True})
+    for headers in (header, {"Origin": origin}, {"Origin": "https://example.org", **header}):
+        assert request(server, "POST", path, {}, **headers)[0] == 403
+    assert not requests
+    body = {"agent": "practice", "tasks": []}
+    assert request(server, "POST", path, body, Origin=origin, **header)[:2] == (200, {"themes": []})
+    assert requests == [body]
+    assert inventory.calls == 0
+
+
 def test_sessions_http_requires_post_same_origin_and_opt_in_header(running_server):
     calls = []
     server, _, _ = running_server

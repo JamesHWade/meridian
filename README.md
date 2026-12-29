@@ -432,6 +432,19 @@ Open **Tasks → Across projects** to see all your projects, including those off
 
 Open **Sources** beside a project to check what Meridian read. An unread source, failed refresh or partial import appears there by name. Opening the summary uses what’s already in the game.
 
+### Find a theme for the turn
+
+Open **Tasks → Suggest themes** and choose work from at least two projects. The count beside a project opens its task list. You can leave out individual tasks. Nothing starts selected.
+
+- **Claude Opus** looks for shared outcomes, such as fixing both ends of a crew list import and export. It uses the host’s signed-in [Claude Code CLI](https://code.claude.com/docs/en/cli-reference) and may cost money. Meridian runs it in an empty temporary folder with tools and session persistence disabled. The host’s managed policies still apply.
+- **Practice** stays on the host. It shows one recorded prerequisite across projects, if there is one. You can try the whole flow without an account.
+
+Open **Exact preview** before choosing **Ask once**. Check titles for private details. Meridian sends only the previewed task data to the chosen agent. It uses short references for projects and tasks, includes states and due dates, and shows links only between selected tasks. It omits notes, descriptions, source locations and session history. It masks words containing slashes and text between backticks in titles. A comparison can include up to 500 tasks.
+
+The agent can suggest up to three themes or none. Each cites tasks from at least two projects. A suggestion is a guess. **Recorded prerequisite** comes from the tasks themselves. Select a title to check its source. **Add to turn** checks the latest known work and adds one eligible task to an empty slot. It never replaces a choice or sends work to an agent.
+
+**Dismiss** hides a theme. Closing Tasks clears the comparison. It doesn’t cancel a request you already sent. You can keep using the local list while you wait or if the agent is offline.
+
 ## Where the backlog comes from
 
 Every project can keep open work in two places, and Meridian counts both. A city's panel shows how many tickets and issues it has. **Settings → GitHub and refresh → Open work by project** lists them all, with notes on where they were read and what was left out.

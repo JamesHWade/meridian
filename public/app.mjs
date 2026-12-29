@@ -1,4 +1,5 @@
 import * as G from './game.mjs'
+import { startComparison, themePanel, choose, askOnce, addFromTheme } from './themes.mjs'
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
 import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
@@ -1114,6 +1115,7 @@ async function freshen() {
       }
     }
   }
+  if (curator?.themes) drawThemes()
   if (!arrived || !settled()) return
   applyImports()
   renderWorld()
@@ -1145,6 +1147,7 @@ async function poll(action) {
     const data = await api('activity', action ? { action } : undefined)
     if (ticket !== pollSerial) return
     watch = data
+    if (curator?.themes && watch.checked !== appliedCheck) drawThemes()
     if (action && action !== 'pause' && !watch.paused) watch.running = true
     if (watch.checked !== appliedCheck && settled()) {
       const { earned, changed, marked } = collect()
@@ -2296,6 +2299,7 @@ function show() {
   stopFilm?.()
   stopFilm = null
   const { page: key, id } = state
+  if (key !== 'tasks' && !state.stack.some((entry) => entry.page === 'tasks')) curator = null
   if (town) {
     town.stop()
     town = null
@@ -3224,9 +3228,78 @@ function projectCards() {
       .join('')}</div>` + (list.length ? '' : empty({ needs: 'Every city is content. Nothing needs you today.', roadmap: 'No mapped project needs a roadmap.' }[state.scope] || 'No matching projects.'))
   )
 }
-let work
+let work, curator
 function currentWork() {
   return portfolio({ game, tasks, projects, inventory, viewer: watch.viewer })
+}
+
+// The ordinary list holds imports until the dialog closes. Check pending
+// evidence against a copy so browsing a theme can't settle a day's work.
+function themeWork() {
+  const latest = arrived ?? inventory
+  if (latest === inventory && watch.checked === appliedCheck) return currentWork()
+  const copy = structuredClone(game)
+  if (watch.checked !== appliedCheck) applyActivity(copy, latest, watch.events, watch.tickets)
+  return portfolio({
+    game: copy, inventory: latest, viewer: watch.viewer,
+    ...G.catalog(latest, copy, Date.now(), correspondents),
+  })
+}
+
+function drawThemes(focus = false) {
+  const panel = $('#themes')
+  if (!panel || state.page !== 'tasks') return
+  const open = panel.querySelector('[data-preview]')?.open
+  const latest = curator?.themes ? themeWork() : null
+  morphChildren(panel, themePanel(curator, latest, game.plan.length >= 3))
+  const preview = panel.querySelector('[data-preview]')
+  if (preview && open) preview.open = true
+  if (curator && !curator.themes && !curator.pending) {
+    const rows = new Map(curator.work.rows.map((row) => [row.id, row]))
+    for (const box of panel.querySelectorAll('[data-group]')) {
+      box.indeterminate = !box.checked && rows.get(box.value).items.some((i) => curator.selected.has(i.task.id))
+    }
+  }
+  if (focus) (curator ? $('#themeTitle') : $('[data-act="themes"]'))?.focus()
+}
+
+async function compareTasks() {
+  if (curator) return drawThemes(true)
+  const session = startComparison(themeWork())
+  curator = session
+  drawThemes(true)
+  // Detect the executable locally. Only Ask once sends a selection.
+  session.opus = !!(await api('themes').catch(() => null))?.opus
+  if (session === curator) drawThemes()
+}
+
+// Another window may have imported a change while the agent was working.
+// Hold it like a background refresh. Only a newer local scan can supersede it.
+async function checkThemeSources(session) {
+  const before = arrived ?? inventory
+  const latest = await api('inventory')
+  if (curator === session && before === (arrived ?? inventory) && JSON.stringify(before) !== JSON.stringify(latest))
+    arrived = latest
+}
+
+async function acceptThemeTask(id) {
+  const session = curator
+  if (!session?.themes || session.adding) return
+  session.adding = true
+  const [current] = await saved()
+    ? await Promise.all([api('save'), checkThemeSources(session)]).catch(() => [])
+    : []
+  session.adding = false
+  if (session !== curator || state.page !== 'tasks') return
+  if (!current || current.version !== version) return notify('Couldn’t verify the current turn. Reload before adding.')
+  if (!addFromTheme(game, session, themeWork(), id)) {
+    drawThemes(true)
+    return notify('That choice is no longer available. Check the current plan and backlog.')
+  }
+  sound.play('plan')
+  update()
+  $('#themeTitle')?.focus({ preventScroll: true })
+  notify('Added to turn ' + game.turn)
 }
 
 function listPage(key, id) {
@@ -3261,6 +3334,7 @@ function listPage(key, id) {
     isCity
       ? ''
       : `<select name="project" aria-label="Project filter">${options(state.project, true)}</select>`,
+    work ? button('themes', 'Suggest themes', 'secondary') : '',
     isCity ? '' : button('new', i('plus', 16) + 'New task', 'gold', state.project),
   )
   const synopsis = isCity
@@ -3281,13 +3355,14 @@ function listPage(key, id) {
     : work ? portfolioPanel(work) : ''
   page(
     isCity ? p.name : key === 'pick' ? 'Choose a task' : 'Tasks',
-    synopsis + toolbar + '<div id="result"></div>',
+    synopsis + toolbar + (work ? '<div id="themes"></div>' : '') + '<div id="result"></div>',
     isCity ? 'side' : work ? 'wide tasks' : 'wide',
     isCity
       ? locationOf(id) || p.group
       : work ? work.rows.length + ' projects · ' + game.plan.length + '/3 planned'
       : queued.length + ' open · ' + queued.filter((t) => t.status === 'blocked').length + ' blocked',
   )
+  if (work && curator) drawThemes()
   results()
 }
 // What this city needs from you today, before the backlog.
@@ -4493,6 +4568,42 @@ async function handle(a, id, control) {
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
+    case 'themes':
+      return compareTasks()
+    case 'theme-close':
+      curator = null
+      return drawThemes(true)
+    case 'theme-reset':
+      curator = { ...startComparison(themeWork(), curator.agent), opus: curator.opus }
+      return drawThemes(true)
+    case 'theme-all':
+      curator.selected = curator.selected.size ? new Set() : new Set(curator.work.items.keys())
+      curator.error = ''
+      return drawThemes()
+    case 'theme-expand':
+      if (!curator.expanded.delete(id)) curator.expanded.add(id)
+      return drawThemes()
+    case 'theme-ask': {
+      const session = curator
+      const comparison = askOnce(session, themeWork())
+      drawThemes(true)
+      await comparison
+      if (curator === session && session.themes?.length) {
+        try {
+          await checkThemeSources(session)
+        } catch {
+          session.themes = null
+          session.error = 'Couldn’t check the latest tasks. Try again when connected.'
+        }
+      }
+      if (curator === session) drawThemes()
+      return
+    }
+    case 'theme-dismiss':
+      curator.themes.splice(Number(id), 1)
+      return drawThemes(true)
+    case 'theme-add':
+      return acceptThemeTask(id)
     case 'clear-work':
     case 'portfolio-filter':
       state.query = ''
@@ -5168,6 +5279,10 @@ dialog.addEventListener('input', (e) => {
 })
 dialog.addEventListener('change', (e) => {
   const el = e.target
+  if (el.closest('#themes')) {
+    choose(curator, el)
+    return drawThemes()
+  }
   if (el.matches('#agentOptions [data-backend]')) {
     rememberBackend(el.value)
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')

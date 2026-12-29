@@ -3002,6 +3002,102 @@ body:has(#time) .routeList {
 .projectWork details {
   font-size: 14px;
 }
+#themes > section {
+  margin: 16px 0;
+  padding: 15px 18px;
+  border: 1px solid #bd9c5e80;
+  border-radius: 9px;
+  background: linear-gradient(120deg, #243946, #101f2c);
+  overflow-wrap: anywhere;
+}
+#themeTitle {
+  color: var(--gold);
+  margin: 0;
+  font-size: 19px;
+}
+#themes p {
+  margin: 6px 0 12px;
+}
+#themes .row {
+  margin-top: 12px;
+}
+#themes summary {
+  color: var(--gold);
+  cursor: pointer;
+  padding: 6px 0;
+}
+#themes pre {
+  max-height: 230px;
+  overflow: auto;
+  padding: 8px;
+  font-size: 13px;
+  background: #08161d;
+  white-space: pre-wrap;
+}
+.themeGroups {
+  max-height: 32vh;
+  overflow: auto;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.themeGroup,
+.themeTask {
+  border-top: 1px solid var(--line);
+}
+.themeGroup > div,
+.themeGroup label,
+.themeTask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.themeGroup label {
+  flex: 1;
+  justify-content: start;
+  min-height: 42px;
+  cursor: pointer;
+  color: var(--bright);
+  font-size: 16px;
+}
+.themeGroup > label {
+  margin-left: 20px;
+  font-weight: 400;
+  font-size: 15px;
+}
+.themeGroup .text {
+  min-height: 40px;
+  flex: none;
+}
+.themeTask {
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+.themeTask > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.themeTask small {
+  display: block;
+  color: var(--muted);
+}
+.themeTask .text {
+  padding: 4px 0;
+  text-align: left;
+  color: var(--bright);
+}
+.themeTask span {
+  font-size: 14px;
+  color: var(--gold);
+}
+#themes article {
+  margin: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+#themes article h3 {
+  color: #fff1cf;
+  margin: 0;
+}
 .tasks .listhead {
   flex-wrap: wrap;
 }
@@ -3027,6 +3123,12 @@ body:has(#time) .routeList {
   .tasks .portfolio + .row {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+  .tasks .portfolio + .row > button {
+    padding: 8px 4px;
+  }
+  #themes > section {
+    padding: 12px;
   }
   .tasks .portfolio + .row > .query {
     grid-column: 1 / -1;
