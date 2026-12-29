@@ -3,7 +3,7 @@ import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, 
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
-import { groupName, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
+import { groupName, named, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
 import { buildHold, flights, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
 import { advisorBar } from './cast.mjs'
@@ -511,7 +511,7 @@ export function createMorning(app) {
   // Only T3 has groups. Any other destination sends the same tasks on their own.
   const grouping = () => (backend === 't3' && list?.group) || null
   // `into` is a group T3 already has, when the player chose one.
-  const formed = (g) => app.world().game.groups?.[(g.into || g).id]
+  const formed = (g) => named(app.world().game, (g.into || g).id)
   // The player may have renamed a group in T3 since it was last used here. That
   // answer can come between two starts, so `held` is what the first one was told.
   const known = (g) => g.held || theirs.find((x) => x.id === (g.into || g).id) || g.into
@@ -607,7 +607,7 @@ export function createMorning(app) {
     if (job?.mode === 'build') {
       const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
       // Tasks in one group go out together on purpose.
-      const together = new Set(group ? [...(game.groups?.[group.id]?.sent || []), ...(list.group?.ids || [])] : [])
+      const together = new Set(group ? [...(named(game, group.id)?.sent || []), ...(list.group?.ids || [])] : [])
       const outTasks = new Set([...Object.keys(game.envoys || {}), ...pending].filter((x) => !together.has(x)))
       const outProjects = new Set(
         [...outTasks].map((tid) => tasks.get(tid)?.project || game.envoys?.[tid]?.project).filter(Boolean),

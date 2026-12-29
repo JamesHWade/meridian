@@ -497,6 +497,27 @@ test('the next visit uses the name a chosen group has by then', async () => {
   assert.deepEqual(r.game.groups.release.sent, ['lamps', 'import'])
 })
 
+test('a group ID that JavaScript already uses is only an ID', async () => {
+  for (const id of ['constructor', 'toString', '__proto__']) {
+    const r = realm({ groups: [{ ...bare, id }] })
+    await r.open(gathered())
+    r.into(id)
+    assert.match(r.root.innerHTML, /data-group-into/, 'nothing has gone into it yet')
+    await r.press('approve')
+    assert.deepEqual(r.starts.map((s) => input(s.message).group.id), [id, id])
+    assert.doesNotMatch(r.root.innerHTML, /did not start/)
+    // The save goes through JSON, and is tidied when it loads.
+    const { groups } = G.migrate(JSON.parse(JSON.stringify(r.game)), r.inventory)
+    assert.deepEqual(Object.entries(groups).map(([key, g]) => [key, g.name, g.sent]), [[id, 'Lamps & <crew>', ['import', 'export']]])
+    assert.equal(groupOf({ ...r.game, groups }, 'import').id, id)
+    // Another task can still join it, and one can leave.
+    const later = { ...r.game, groups }
+    join(later, 'lamps', { ...bare, id })
+    join(later, 'import', null)
+    assert.deepEqual(Object.entries(later.groups).map(([key, g]) => [key, g.sent]), [[id, ['export', 'lamps']]])
+  }
+})
+
 test('without an answer about groups, a new one still works', async () => {
   for (const groups of [undefined, null, 'x']) {
     const r = realm({ groups: [] })

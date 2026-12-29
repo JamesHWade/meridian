@@ -49,22 +49,24 @@ export function tidyGroups(raw, envoys = {}) {
 
 // Record where a task went. Without a group, it leaves any it was in.
 export function join(game, id, group, now = Date.now()) {
-  const groups = { ...game.groups }
-  for (const [key, g] of Object.entries(groups))
-    groups[key] = { ...g, sent: g.sent.filter((x) => x !== id), later: g.later.filter((x) => x !== id) }
+  // An ID from T3 can be any word, even one every object already has, such as
+  // `constructor`. A Map holds only what is put in it.
+  const groups = new Map(Object.entries(game.groups || {}).map(([key, g]) =>
+    [key, { ...g, sent: g.sent.filter((x) => x !== id), later: g.later.filter((x) => x !== id) }]))
   if (group) {
-    const g = groups[group.id] || { outcome: plain(group.outcome, 400), at: now, sent: [], later: [] }
+    const g = groups.get(group.id) || { outcome: plain(group.outcome, 400), at: now, sent: [], later: [] }
     const sent = [...g.sent, id]
     // The player can rename a group in T3, so the latest name wins.
     const { name, icon } = group
-    groups[group.id] = { ...g, name, ...(icon !== undefined && { icon }), sent, later: strings([...g.later, ...(group.tasks || [])]).filter((x) => !sent.includes(x)) }
+    const later = strings([...g.later, ...(group.tasks || [])]).filter((x) => !sent.includes(x))
+    groups.set(group.id, { ...g, name, ...(icon !== undefined && { icon }), sent, later })
   }
-  const kept = tidyGroups(groups, game.envoys)
+  const kept = tidyGroups(Object.fromEntries(groups), game.envoys)
   if (kept) game.groups = kept
   else delete game.groups
 }
 
-const named = (game, id) => (Object.hasOwn(game.groups || {}, id) ? { id, ...game.groups[id] } : null)
+export const named = (game, id) => (Object.hasOwn(game.groups || {}, id) ? { id, ...game.groups[id] } : null)
 export const groupOf = (game, task) => named(game, game.envoys?.[task]?.group)
 // The group a task was left out of because it wasn't ready.
 export const groupWaiting = (game, task) =>
