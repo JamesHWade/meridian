@@ -493,6 +493,50 @@ def test_states_cover_several_projects_and_never_guess(monkeypatch, tmp_path: Pa
             app.request({"action": "states", "threads": bad}, PROJECTS)
 
 
+def test_groups_are_gathered_across_projects(monkeypatch, tmp_path: Path):
+    app, links, _ = fake_session(monkeypatch, tmp_path)
+    links["gamma"] = ("t3-gamma", True)
+
+    def group(key: str, name: str, day: int) -> dict[str, Any]:
+        return {
+            "id": key,
+            "name": name,
+            "icon": None,
+            "updatedAt": f"2026-12-{day}T10:00:00Z",
+        }
+
+    rows = {
+        "t3-alpha": [group("crew", "Crew", 20), group("lamps", "Lamps", 21)],
+        "t3-beta": [group("crew", "Crew lists", 22), group("crew", "Crew", 19)],
+        "t3-gamma": [],
+    }
+    monkeypatch.setattr(
+        FakeCLI, "list_groups", lambda _, key: rows[key], raising=False
+    )
+    result = app.request({"action": "groups"}, PROJECTS)
+    # The thread used last has the group's current name.
+    assert result == {
+        "groups": [
+            {**group("crew", "Crew lists", 22), "projects": ["beta", "alpha"]},
+            {**group("lamps", "Lamps", 21), "projects": ["alpha"]},
+        ],
+        "partial": False,
+    }
+
+    def unread(_: Any, key: str) -> list[dict[str, Any]]:
+        if key == "t3-beta":
+            raise sessions.T3Error("unreadable")
+        return rows[key]
+
+    monkeypatch.setattr(FakeCLI, "list_groups", unread)
+    result = app.request({"action": "groups"}, PROJECTS)
+    assert result["partial"] is True
+    assert [g["name"] for g in result["groups"]] == ["Lamps", "Crew"]
+    links.clear()
+    empty = {"groups": [], "partial": False}
+    assert app.request({"action": "groups"}, PROJECTS) == empty
+
+
 def test_a_grouped_start_names_its_session(monkeypatch, tmp_path: Path):
     app, _, _ = fake_session(monkeypatch, tmp_path)
     body = {"action": "start", "project": "alpha", "message": "Go", "worktree": True}

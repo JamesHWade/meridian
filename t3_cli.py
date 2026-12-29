@@ -64,6 +64,31 @@ def _pull(raw: dict) -> dict | None:
     )
 
 
+def _group(raw: object) -> dict | None:
+    """A thread's group, exactly as T3 gives it.
+
+    A new thread joins by repeating the ID, name and icon, so leave out a group
+    that couldn't be repeated.
+    """
+    if not isinstance(raw, dict):
+        return None
+    key, name, icon = _text(raw.get("id")), _text(raw.get("name")), raw.get("icon")
+    if not re.fullmatch(r"[\w.:%-]{1,128}", key, re.ASCII):
+        return None
+    if not name.strip() or len(name) > 200:
+        return None
+    if re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", name):
+        return None
+    if icon is not None and not (
+        isinstance(icon, dict)
+        and "kind" in icon
+        and icon.keys() <= {"kind", "name", "color", "emoji", "text"}
+        and all(isinstance(value, str) and len(value) <= 64 for value in icon.values())
+    ):
+        return None
+    return {"id": key, "name": name, "icon": icon}
+
+
 def _thread(raw: dict) -> dict:
     if not isinstance(raw, dict) or not _text(raw.get("threadId")):
         raise T3Error("T3 returned an invalid session.")
@@ -138,6 +163,18 @@ class T3CLI:
     def list_threads(self, project_id: str) -> list[dict]:
         rows = self._json("list", "--project", _id(project_id, "project ID"))
         return [_thread(row) for row in rows]
+
+    def list_groups(self, project_id: str) -> list[dict]:
+        """The group of each thread that has one and isn't settled."""
+        rows = self._json("list", "--project", _id(project_id, "project ID"))
+        return [
+            {**group, "updatedAt": _text(row.get("updatedAt"))}
+            for row in rows
+            if isinstance(row, dict)
+            and row.get("projectId") == project_id
+            and row.get("settled") is not True
+            and (group := _group(row.get("group")))
+        ]
 
     def show(self, thread_id: str) -> dict:
         data = self._json("show", _id(thread_id, "thread ID"), "--messages", "20")

@@ -1,15 +1,26 @@
-// Related tasks can go out as one T3 thread group. Each task keeps a session of
-// its own. The save holds the group's name, who went and who may still follow.
+// Related tasks can go out as one T3 thread group, new or already in T3. Each task
+// keeps a session of its own. The save holds the group's name, who went and who
+// may still follow.
 import { phases } from './handoff.mjs'
 
 export const NAME_LIMIT = 48
 const KEPT = 40
-// T3 draws one group only while every member gives the same ID, name and icon.
+// Every member of a T3 group gives the same ID, name and icon. This is the icon
+// for a group that starts here.
 const ICON = { kind: 'lucide', name: 'link', color: 'teal' }
 
 const plain = (text, max) =>
   String(text ?? '').replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max).trim()
 const strings = (list) => (Array.isArray(list) ? [...new Set(list.filter((x) => typeof x === 'string' && x))] : [])
+
+// Keep a name and icon from T3 exactly as they are. A group can have no icon,
+// which is null. Without the field, the group started here.
+const exact = (name) => (typeof name === 'string' && name.trim() ? name.slice(0, 200) : '')
+function iconOf(icon) {
+  if (icon === null) return null
+  if (typeof icon?.kind !== 'string') return
+  return Object.fromEntries(Object.entries(icon).filter(([, value]) => typeof value === 'string'))
+}
 
 // A theme's outcome is a sentence. Cut it between words to name the group.
 export function groupName(text) {
@@ -23,11 +34,12 @@ export function tidyGroups(raw, envoys = {}) {
   const out = new Set(Object.values(envoys || {}).map((e) => e?.group))
   const kept = Object.entries(raw)
     .map(([id, g]) => [id, {
-      name: plain(g?.name, NAME_LIMIT),
+      name: exact(g?.name),
       outcome: plain(g?.outcome, 400),
       at: Number(g?.at) || 0,
       sent: strings(g?.sent),
       later: strings(g?.later),
+      ...(iconOf(g?.icon) !== undefined && { icon: iconOf(g.icon) }),
     }])
     .filter(([id, g]) => id && g.name && g.sent.length)
     .sort(([a, x], [b, y]) => out.has(b) - out.has(a) || y.at - x.at)
@@ -41,11 +53,11 @@ export function join(game, id, group, now = Date.now()) {
   for (const [key, g] of Object.entries(groups))
     groups[key] = { ...g, sent: g.sent.filter((x) => x !== id), later: g.later.filter((x) => x !== id) }
   if (group) {
-    const g = groups[group.id] || {
-      name: plain(group.name, NAME_LIMIT), outcome: plain(group.outcome, 400), at: now, sent: [], later: [],
-    }
+    const g = groups[group.id] || { outcome: plain(group.outcome, 400), at: now, sent: [], later: [] }
     const sent = [...g.sent, id]
-    groups[group.id] = { ...g, sent, later: strings([...g.later, ...(group.tasks || [])]).filter((x) => !sent.includes(x)) }
+    // The player can rename a group in T3, so the latest name wins.
+    const { name, icon } = group
+    groups[group.id] = { ...g, name, ...(icon !== undefined && { icon }), sent, later: strings([...g.later, ...(group.tasks || [])]).filter((x) => !sent.includes(x)) }
   }
   const kept = tidyGroups(groups, game.envoys)
   if (kept) game.groups = kept
@@ -85,13 +97,14 @@ export const strayed = (e, now = Date.now()) =>
 
 // T3's command line can't group a thread, so each session does it for itself.
 // Another project's name must not end up in this one's history.
-export function sharedNote({ id, name, outcome }, others) {
+export function sharedNote({ id, name, outcome, icon = ICON }, others) {
   const told = (list) => {
     const names = list.map((o) => `"${plain(o.title, 200)}" in ${plain(o.project, 100)}`)
     return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]
   }
   const out = others.filter((o) => !o.done)
-  const done = others.filter((o) => o.done)
+  // A group in T3 can last for weeks, so name only the latest few.
+  const done = others.filter((o) => o.done).slice(-3)
   const lines = [
     plain(outcome || name, 400).replace(/[.!?]?$/, '.'),
     out.length && `${out.length > 1 ? 'Other sessions have' : 'Another session has'} ${told(out)}.`,
@@ -99,7 +112,7 @@ export function sharedNote({ id, name, outcome }, others) {
     `Work only in this project${out.length ? `, and don't wait for the other session${out.length > 1 ? 's' : ''}` : ''}.`,
     others.length && 'Keep other projects and their tasks out of your commits, issues and pull requests.',
   ]
-  const group = { id, name: plain(name, NAME_LIMIT), icon: ICON }
+  const group = { id, name, ...(icon && { icon }) }
   return `Shared outcome
 ${lines.filter(Boolean).join(' ')}
 

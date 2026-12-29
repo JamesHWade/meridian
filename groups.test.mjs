@@ -12,7 +12,7 @@ const task = (id, project, title, fields = {}) =>
 const input = (text) => JSON.parse(text.split('\n').find((line) => line.startsWith('{')))
 
 // An invented realm with a T3 that answers, and a page without a browser.
-function realm({ backend = 't3', t3 = 'ready' } = {}) {
+function realm({ backend = 't3', t3 = 'ready', groups = [] } = {}) {
   const inventory = {
     projects: Object.entries(names).map(([id, name]) => ({ id, name, path: id })),
     tasks: [
@@ -28,7 +28,7 @@ function realm({ backend = 't3', t3 = 'ready' } = {}) {
     const { tasks, projects } = G.catalog(inventory, game)
     return { game, tasks, projects, team: envoys(game, tasks, reports), supplyLines: inventory.supplyLines || [], day: G.today(), now: 0 }
   }
-  const starts = [], checks = [], calls = [], reply = { fail: new Set(), lose: new Set(), found: '' }
+  const starts = [], checks = [], calls = [], reply = { fail: new Set(), lose: new Set(), found: '', groups, partial: false }, notices = []
   const app = {
     world,
     job: (id) => ({ id, task: world().tasks.get(id), project: world().tasks.get(id).project, mode: 'build', briefs: { build: 'Brief for ' + id }, worktree: true }),
@@ -39,6 +39,7 @@ function realm({ backend = 't3', t3 = 'ready' } = {}) {
       if (action === 'status' && t3 === 'stopped') return { state: 'stopped' }
       if (action === 'status')
         return { state: 'ready', url: 'http://127.0.0.1:1', environment: 'e', models: { codex: ['m'] }, defaults: Object.keys(names), linked: Object.keys(names), efforts: {} }
+      if (action === 'groups') return { groups: reply.groups, partial: reply.partial }
       if (action === 'check') return checks.push(body), reply.found ? { id: reply.found } : { unsure: 'No sign of it.' }
       if (action !== 'start') return {}
       starts.push(body)
@@ -57,13 +58,14 @@ function realm({ backend = 't3', t3 = 'ready' } = {}) {
     saved: async () => true,
     mark: (was) => calls.push(was),
     back: () => calls.push('back'),
-    depart() {}, leave() {}, refresh() {}, notify() {}, sound() {}, plan() {},
+    notify: (text) => notices.push(text),
+    depart() {}, leave() {}, refresh() {}, sound() {}, plan() {},
   }
   const morning = createMorning(app)
   const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], replaceChildren() {} }
   const settle = () => new Promise((done) => setTimeout(done, 5))
   return {
-    game, inventory, world, reports, starts, checks, calls, reply, morning, root,
+    game, inventory, world, reports, starts, checks, calls, reply, notices, morning, root,
     async open(gathered) {
       const close = morning.open(root, gathered)
       await settle()
@@ -77,6 +79,9 @@ function realm({ backend = 't3', t3 = 'ready' } = {}) {
     tick(id, checked = true) {
       const target = { checked, dataset: { member: id }, matches: () => false }
       root.onchange({ target, stopPropagation() {} })
+    },
+    into(value) {
+      root.onchange({ target: { value, dataset: { groupInto: '' }, matches: () => false }, stopPropagation() {} })
     },
     type(value) {
       root.oninput({ target: { value, matches: () => true } })
@@ -319,4 +324,152 @@ test('a group past a day’s review says so, and leaves the choice open', async 
   for (const id of ['a', 'b']) send(r.game, r.world().tasks.get(id), { thread: id, mode: 'build' })
   await r.open(gathered())
   assert.match(r.root.innerHTML, /Send 2 anyway/)
+})
+
+// Groups the player made in T3. One has a name longer than Meridian would give,
+// and the other has no icon.
+const rocket = { kind: 'lucide', name: 'rocket', color: 'orange' }
+const release = { id: 'release', name: 'Autumn release: crew lists, lamps and every round trip', icon: rocket, projects: ['harbor'] }
+const bare = { id: 'bare', name: 'Lamps & <crew>', icon: null, projects: ['harbor', 'tidepool'] }
+
+test('a theme can go into a group T3 already has, exactly as T3 names it', async () => {
+  const r = realm({ groups: [release, bare] })
+  await r.open(gathered())
+  assert.match(r.root.innerHTML, /<option value="release" >Autumn release: crew lists, lamps and every round trip · Harbor</)
+  assert.match(r.root.innerHTML, /Lamps &amp; &lt;crew&gt; · Harbor and Tidepool</)
+  r.into('release')
+  assert.match(r.root.innerHTML, /<option value="release" selected>/)
+  assert.doesNotMatch(r.root.innerHTML, /data-group-name/, 'T3 has already named it')
+  await r.press('approve')
+  assert.deepEqual(r.starts.map((s) => input(s.message).group), Array(2).fill({ id: 'release', name: release.name, icon: rocket }))
+  assert.equal(r.starts[0].title, release.name + ' · Import crew names')
+  assert.match(r.starts[0].message, /Keep names intact when moving a crew list\./, 'the theme still says what they share')
+  assert.equal(r.game.envoys.export.group, 'release')
+  const loaded = G.migrate(structuredClone(r.game), r.inventory).groups
+  assert.deepEqual(Object.keys(loaded), ['release'])
+  assert.deepEqual([loaded.release.name, loaded.release.icon, loaded.release.later], [release.name, rocket, ['trip']])
+  // The one that waited follows with the same name and icon.
+  assert.deepEqual(input(sharedNote(groupWaiting({ ...r.game, groups: loaded }, 'trip'), [])).group, { id: 'release', name: release.name, icon: rocket })
+})
+
+test('a group without an icon stays without one', async () => {
+  const r = realm({ groups: [bare] })
+  await r.open(gathered())
+  r.into('bare')
+  await r.press('approve')
+  assert.deepEqual(input(r.starts[0].message).group, { id: 'bare', name: 'Lamps & <crew>' })
+  const { groups } = G.migrate(structuredClone(r.game), r.inventory)
+  assert.equal(groups.bare.icon, null)
+  assert.deepEqual(input(sharedNote({ id: 'bare', ...groups.bare }, [])).group, { id: 'bare', name: 'Lamps & <crew>' })
+})
+
+test('one ticked task is enough for a group T3 already has', async () => {
+  const r = realm({ groups: [release] })
+  await r.open()
+  await r.press('group')
+  r.tick('lamps')
+  assert.match(r.root.innerHTML, /A new group needs tasks from two projects/)
+  r.into('release')
+  r.tick('lamps', false)
+  const held = /data-morning="approve"[^>]* disabled/
+  assert.match(r.root.innerHTML, /Tick the tasks to add, or choose Don’t group/)
+  assert.match(r.root.innerHTML, held)
+  r.tick('lamps')
+  assert.doesNotMatch(r.root.innerHTML, held)
+  await r.press('approve')
+  const joined = r.starts.filter((s) => s.message.includes('t3_thread_group'))
+  assert.deepEqual(joined.map((s) => s.task), ['lamps'])
+  assert.equal(input(joined[0].message).group.id, 'release')
+  assert.equal(r.starts.length, 3, 'the rest go out as usual')
+  assert.equal(r.game.envoys.import.group, undefined)
+})
+
+test('the choice can change until a session has gone', async () => {
+  const r = realm({ groups: [release, bare] })
+  r.reply.fail.add('import').add('export')
+  await r.open(gathered())
+  r.into('release')
+  await r.press('approve')
+  assert.match(r.root.innerHTML, /data-group-into/, 'nothing went, so it is still open')
+  r.into('')
+  assert.match(r.root.innerHTML, /value="Keep names intact"/, 'the new name was kept')
+  r.into('bare')
+  r.reply.fail.add('export')
+  await r.press('approve')
+  assert.match(r.root.innerHTML, /Goes into <strong>Lamps &amp; &lt;crew&gt;</)
+  assert.doesNotMatch(r.root.innerHTML, /data-group-into/)
+  await r.press('again', 'export')
+  assert.deepEqual(r.game.groups.bare.sent, ['import', 'export'])
+})
+
+test('a lost answer is looked for in the group it was sent to', async () => {
+  const r = realm({ groups: [bare] })
+  r.reply.lose.add('import')
+  await r.open(gathered())
+  r.into('bare')
+  await r.press('approve')
+  assert.match(r.root.innerHTML, /Goes into <strong>Lamps/)
+  r.reply.found = 'thread-found'
+  await r.press('check', 'import')
+  assert.equal(r.checks.at(-1).message, r.starts[0].message)
+  assert.deepEqual([r.game.groups.bare.sent, r.game.groups.bare.icon], [['import'], null])
+})
+
+test('a group that has gone from T3 is not chosen for the player', async () => {
+  const r = realm({ groups: [release] })
+  const page = gathered()
+  await r.open(page)
+  r.into('release')
+  // One project doesn't answer, so the group may still be there.
+  Object.assign(r.reply, { groups: [], partial: true })
+  await r.press('look')
+  assert.match(r.root.innerHTML, /<option value="release" selected>/)
+  assert.match(r.root.innerHTML, /a group may be missing/)
+  assert.deepEqual(r.notices, [])
+  // It was renamed there.
+  Object.assign(r.reply, { groups: [{ ...release, name: 'Winter release' }], partial: false })
+  await r.press('look')
+  assert.match(r.root.innerHTML, /<option value="release" selected>Winter release · Harbor</)
+  r.reply.groups = []
+  await r.press('look')
+  assert.match(r.notices[0], /Winter release” is no longer in T3 Code/)
+  assert.match(r.root.innerHTML, /value="Keep names intact"/)
+  await r.press('approve')
+  assert.deepEqual(Object.keys(r.game.groups), ['crew'])
+})
+
+test('a later session uses the name the group now has in T3', async () => {
+  const r = realm()
+  join(r.game, 'import', { ...crew, tasks: ['trip'] })
+  send(r.game, r.world().tasks.get('import'), { thread: 'one', mode: 'build', group: 'crew' })
+  r.reply.groups = [{ id: 'crew', name: 'Crew lists', icon: rocket, projects: ['harbor'] }]
+  await r.open({ ...groupWaiting(r.game, 'trip'), rows: ['export'], later: [] })
+  assert.match(r.root.innerHTML, /Goes into <strong>Crew lists</)
+  await r.press('approve')
+  assert.deepEqual(input(r.starts[0].message).group, { id: 'crew', name: 'Crew lists', icon: rocket })
+  assert.deepEqual([r.game.groups.crew.name, r.game.groups.crew.sent], ['Crew lists', ['import', 'export']])
+})
+
+test('without an answer about groups, a new one still works', async () => {
+  for (const groups of [undefined, null, 'x']) {
+    const r = realm({ groups: [] })
+    r.reply.groups = groups
+    await r.open(gathered())
+    assert.doesNotMatch(r.root.innerHTML, /data-group-into/)
+    await r.press('approve')
+    assert.equal(r.starts.length, 2)
+  }
+})
+
+test('a damaged icon in the save is dropped, and the group kept', () => {
+  const of = (icon) => tidyGroups({ g: { name: 'G', at: 1, sent: ['a'], later: [], icon } }).g
+  for (const icon of [undefined, 'x', 7, [], {}, { kind: 3 }]) assert.equal('icon' in of(icon), false)
+  assert.equal(of(null).icon, null)
+  assert.deepEqual(of({ ...rocket, extra: {} }).icon, rocket)
+})
+
+test('a long-lived group names only its latest finished work', () => {
+  const others = ['A', 'B', 'C', 'D', 'E'].map((title) => ({ title, project: 'Harbor', done: true }))
+  assert.match(sharedNote(crew, others), /Already done: "C" in Harbor, "D" in Harbor and "E" in Harbor\./)
+  assert.doesNotMatch(sharedNote(crew, others), /"B"/)
 })
