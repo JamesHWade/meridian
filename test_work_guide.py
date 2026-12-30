@@ -534,6 +534,8 @@ def test_saved_files_live_features_and_caveats_are_documented() -> None:
         "playReport",
         "teammates",
         "conflict-marker scan",
+        "outbound secret filter",
         "public package registries",
     ):
         assert required in guide, f"Expected guidance covering `{required}` in {GUIDE_PATH.name}"
+    assert "Secret file contents are never saved, sent over the network" not in guide
