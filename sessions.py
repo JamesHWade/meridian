@@ -17,7 +17,7 @@ if __package__:
     from .desktop_inbox import DesktopInbox
     from .local_agents import LocalAgents
     from .starts import Starts
-    from .t3_cli import T3CLI, T3Error, fingerprint
+    from .t3_cli import T3CLI, T3Error, first_message
     from .t3_projects import checkout, default_provider, linked_projects
 else:
     import agent_commands
@@ -25,7 +25,7 @@ else:
     from desktop_inbox import DesktopInbox
     from local_agents import LocalAgents
     from starts import Starts
-    from t3_cli import T3CLI, T3Error, fingerprint
+    from t3_cli import T3CLI, T3Error, first_message
     from t3_projects import checkout, default_provider, linked_projects
 
 
@@ -546,7 +546,7 @@ class Sessions:
             return self._skills(project_id, path, body.get("provider"))
         if action in ("start", "check"):
             message = body.get("message")
-            brief = fingerprint(message)
+            brief = first_message(body)
         if action == "check":
             return self.starts.check(
                 body.get("task"),

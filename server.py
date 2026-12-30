@@ -32,6 +32,7 @@ if __package__:
         connections,
         correspondents,
         daily_agent,
+        drafter,
         hosts,
         inventory,
         notes,
@@ -52,6 +53,7 @@ else:
     import connections
     import correspondents
     import daily_agent
+    import drafter
     import hosts
     import inventory
     import notes
@@ -526,6 +528,7 @@ class MeridianServer(ThreadingHTTPServer):
         self.correspondents = correspondents.CorrespondentHub(self.state.data, note_providers)
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         self.daily_agent_guard = daily_agent.RunGuard()
+        self.drafter = drafter.Drafter(self.state.root, self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
@@ -538,6 +541,7 @@ class MeridianServer(ThreadingHTTPServer):
 
     def server_close(self):
         self.sessions.local.close()
+        self.drafter.close()
         super().server_close()
 
 
@@ -902,6 +906,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/themes",
             "/api/advisor",
             "/api/daily-agent",
+            "/api/drafts",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
@@ -909,7 +914,15 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             path == "/api/connections"
             and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
         ) or (
-            path in ("/api/sessions", "/api/review", "/api/themes", "/api/advisor", "/api/daily-agent")
+            path
+            in (
+                "/api/sessions",
+                "/api/review",
+                "/api/themes",
+                "/api/advisor",
+                "/api/daily-agent",
+                "/api/drafts",
+            )
             and (
                 not self.headers.get("Origin")
                 or self.headers.get("X-Meridian-Sessions") != "1"
@@ -1011,6 +1024,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     guard=self.app.daily_agent_guard,
                 )
                 self._json(HTTPStatus.OK, result)
+            elif path == "/api/drafts":
+                projects = self.app.state.inventory_response()["projects"]
+                self._json(HTTPStatus.OK, self.app.drafter.handle(body, projects))
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/signals":
@@ -1045,9 +1061,14 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
-        except daily_agent.CadenceError as exc:
+        except (daily_agent.CadenceError, drafter.DraftLimit) as exc:
             self._error(HTTPStatus.CONFLICT, str(exc))
-        except (sessions.T3Error, advisor.AdvisorError, daily_agent.DailyAgentError) as exc:
+        except (
+            sessions.T3Error,
+            advisor.AdvisorError,
+            daily_agent.DailyAgentError,
+            drafter.DraftError,
+        ) as exc:
             self._error(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -1058,6 +1079,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/themes": "Couldn’t compare these tasks.",
                 "/api/advisor": "Could not run the advisor pass.",
                 "/api/daily-agent": "Could not run the daily agent.",
+                "/api/drafts": "Could not draft this brief.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 

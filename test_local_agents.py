@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import sessions
+from t3_cli import fingerprint
 from agent_commands import Command, discover
 
 NATIVE = "01234567-1234-4000-8100-abcdef000001"
@@ -120,6 +121,11 @@ def test_direct_without_t3(hub, tmp_path, backend, mode):
     again.local.commands.update(hub.local.commands)
     assert not ask(again, "show", thread=key)["messages"]
     assert ask(again, "check", since=1, **body)["id"] == key
+    # The brief on the page may have changed since it was sent.
+    changed = {**body, "message": "another brief"}
+    assert not ask(again, "check", since=1, **changed)["id"]
+    sent = fingerprint(body["message"])
+    assert ask(again, "check", since=1, brief=sent, **changed)["id"] == key
     assert ask(again, "send", thread=key, message="reply")["id"] == key
     assert finish(again, key)["thread"]["status"] == "completed"
     for opts in (

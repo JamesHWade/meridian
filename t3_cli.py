@@ -39,6 +39,18 @@ def fingerprint(message: object) -> str:
     return hashlib.sha256(_text(message).strip().encode()).hexdigest()
 
 
+def first_message(body: dict) -> str:
+    """The fingerprint to look for when a start never confirmed.
+
+    A brief can change after it was sent, so the page keeps the fingerprint of
+    what went out and sends it back when it asks.
+    """
+    kept = body.get("brief") if body.get("action") == "check" else None
+    if isinstance(kept, str) and re.fullmatch(r"[0-9a-f]{64}", kept):
+        return kept
+    return fingerprint(body.get("message"))
+
+
 def _title(value: object) -> str:
     # A leading dash would read as another flag.
     shown = "".join(c if c.isprintable() else " " for c in _text(value))
