@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from uuid import uuid4
 
 _SAFE_SESSION = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _AUTH_HINTS = (
@@ -159,7 +158,7 @@ def run_wrapped_cli(
     if not raw_out:
         fail("The in-house agent finished without returning a report.")
 
-    next_session = session or f"inhouse-{uuid4().hex[:12]}"
+    next_session = ""
     reply = raw_out
     try:
         parsed = json.loads(raw_out)
@@ -168,8 +167,6 @@ def run_wrapped_cli(
             candidate = parsed.get("session")
             if isinstance(candidate, str) and _SAFE_SESSION.fullmatch(candidate):
                 next_session = candidate
-            elif candidate is None:
-                next_session = ""
     except ValueError:
         pass
     return reply, next_session

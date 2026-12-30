@@ -907,3 +907,43 @@ print(json.dumps({"reply": reply, "session": session or "corp-42"}))
     res_doc_demo = finish(demo_hub, k_doc_demo)
     assert res_doc_demo["thread"]["status"] == "completed", res_doc_demo
     assert "read-only" in res_doc_demo["messages"][-1]["text"]
+
+    # 8. Plain-text wrapped CLI that supplies no session ID is never marked resumable.
+    plain_cli = tmp_path / "plain_internal.py"
+    plain_cli.write_text(
+        """
+import sys
+assert "--session" not in sys.argv
+print("Plain text report from internal CLI")
+""",
+        encoding="utf-8",
+    )
+    plain_config = tmp_path / "plain-agents.json"
+    plain_config.write_text(
+        json.dumps(
+            {
+                "inhouse-plain": {
+                    "name": "In-house plain",
+                    "executable": sys.executable,
+                    "args": [
+                        str(wrapper),
+                        "--command",
+                        sys.executable,
+                        "--arg",
+                        str(plain_cli),
+                    ],
+                    "protocol": "meridian-v1",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    plain_hub = sessions.AgentHub(tmp_path, tmp_path / "plain-data", plain_config)
+    (tmp_path / "plain-data").mkdir(parents=True, exist_ok=True)
+    k_plain = ask(plain_hub, "start", backend="inhouse-plain", mode="build", message="Go")["id"]
+    res_plain = finish(plain_hub, k_plain)
+    assert res_plain["thread"]["status"] == "completed", res_plain
+    assert res_plain["thread"]["resumable"] is False
+    assert res_plain["messages"][-1]["text"] == "Plain text report from internal CLI"
+    with pytest.raises(ValueError, match="cannot resume"):
+        ask(plain_hub, "send", thread=k_plain, message="Follow-up")
