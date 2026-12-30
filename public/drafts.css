@@ -1,0 +1,50 @@
+/* Briefs that an agent writes, in Sessions and in Morning dispatch. */
+.briefDraft:empty { display: none; }
+.draftPanel, .draftAsk {
+  display: grid;
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid #7fd6c655;
+  border-radius: 7px;
+  background: #12384088;
+  color: #d6e2e6;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.draftPanel p, .draftAsk p { margin: 0; }
+.draftPanel.bad { border-color: #ffbd8c66; }
+.draftPanel small { color: var(--muted); font-size: 14px; }
+.draftPanel h3 { margin: 2px 0 0; color: #9fe0d6; font-size: 14px; }
+.draftPanel summary { color: #9fe0d6; font-size: 14px; font-weight: 600; cursor: pointer; }
+.draftPanel ul { display: grid; gap: 4px; margin: 6px 0 0; padding-left: 20px; }
+.draftPanel.busy [role='status']::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #7fd6c6;
+  animation: draftPulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes draftPulse { from { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .draftPanel.busy [role='status']::before { animation: none; } }
+.draftAnswer { display: grid; gap: 5px; }
+.draftAnswer input { width: 100%; height: 40px; }
+.draftDaily { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.draftDaily input { flex: none; width: 18px; height: 18px; margin: 0; }
+.draftActs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.draftActs select { height: 39px; max-width: 100%; }
+.draftActs .text { min-height: 39px; }
+/* Keep the standard brief's way out apart from the button that costs money. */
+.draftActs .text:has(+ select) { margin-right: auto; }
+.morningBrief .draftPanel { margin-bottom: 10px; }
+.morningBody > .draftAsk { margin-top: 10px; }
+@media (max-width: 700px) {
+  .draftActs > * { flex: 1 1 auto; min-height: 44px; }
+  .draftActs select { height: 44px; }
+}
+/* Several questions must not squeeze the brief itself out of view. */
+.sessionComposer:has(.briefDraft) textarea { min-height: 170px; }
+.draftSetup .subtle { margin-top: 10px; }

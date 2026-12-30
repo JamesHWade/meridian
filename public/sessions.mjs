@@ -5,7 +5,8 @@ import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
 import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
 import { buildHold, finishLine, lanes, phases } from './handoff.mjs'
 import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
-import { button as gameButton } from './dom.mjs'
+import { button as gameButton, morphChildren } from './dom.mjs'
+import { keepPlace, refit } from './drafts.mjs'
 
 export const providerNames = new Map([
   ['codex', 'Codex'],
@@ -142,6 +143,19 @@ export function draftError({ message, provider, model }, hasDefault) {
   return ''
 }
 
+// The server finds a lost start by the fingerprint of its first message. A drafted
+// brief may be gone by the time anyone asks, so keep the fingerprint of what went.
+// It matches `fingerprint` in t3_cli.py. Without it, the page sends the brief it
+// has now.
+export async function fingerprint(message) {
+  try {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(message.trim()))
+    return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  } catch {
+    return ''
+  }
+}
+
 export async function request(action, fields = {}) {
   const response = await fetch('/api/sessions', {
     method: 'POST',
@@ -221,8 +235,10 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
   const drafts = new SessionDrafts()
   let current = pick(project, lastProject, suggested) || choices[0]
   let selected = thread || (!draft && !handoff?.job && lastProject === current?.id ? lastThread : '')
-  // The task in the new-session slot. Each mode keeps its own edits.
+  // The task in the new-session slot. Each mode keeps its own edits. A build
+  // that an agent can draft also keeps `fit`, the brief Meridian last put here.
   let job = handoff?.job
+  let clash = ''
   let host, detail, backend
   let catalog = []
   const directModels = new Map()
@@ -439,6 +455,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       </div>`
         : ''
     }${fresh && !direct() ? '<div class="skills"></div>' : ''}
+      ${fresh && mode === 'build' && job.rebuild ? '<div class="briefDraft"></div>' : ''}
       <label class="sessionMessage">${task ? 'Task brief' : fresh ? 'Instructions' : 'Reply'}
         <textarea data-field="message" rows="${fresh ? 8 : task ? 6 : 3}" placeholder="${fresh ? 'What should the agent do?' : 'Send a follow-up…'}"></textarea>
       </label>
@@ -462,7 +479,10 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         })
       : null
     skillLine?.sync(agentField('provider'), fields().worktree)
+    clash = ''
+    refreshDraft()
     form.oninput = (event) => {
+      if (handoff?.drafting?.typed(event.target)) return refreshDraft(false)
       const field = event.target.dataset.field
       if (field === 'directModel') directModels.set(agentKey(), event.target.value.trim())
       if (field === 'provider' || field === 'model') {
@@ -489,6 +509,41 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     if (task && !window.matchMedia('(pointer: coarse)').matches)
       $('textarea').focus({ preventScroll: true })
     updateSend()
+  }
+
+  // Show what the drafter is doing, and bring its brief in when it's ready. The
+  // player's own words are never replaced without asking.
+  function refreshDraft(panel = true) {
+    const box = $('.briefDraft')
+    if (!box || !job?.rebuild) return
+    const next = job.rebuild()
+    const area = $('textarea')
+    const text = refit(area.value, job.fit, next)
+    if (text === null) clash = job.fit.id === next.id ? 'answers' : 'brief'
+    else {
+      clash = ''
+      job.fit = next
+      if (text !== area.value) {
+        area.value = text
+        drafts.save(current.id, selected, fields())
+        skillLine?.sync(agentField('provider'), fields().worktree)
+        updateSend()
+      }
+    }
+    if (panel) keepPlace(box, () => morphChildren(box, handoff.drafting.panel(job.id, clash)))
+  }
+  function pressDraft(el) {
+    const { draft } = el.dataset
+    if (draft === 'replace' || draft === 'keep') {
+      const next = job.rebuild()
+      if (draft === 'replace') {
+        $('textarea').value = withSkills(next.text, chosenIn($('textarea').value))
+        drafts.save(current.id, selected, fields())
+        updateSend()
+      }
+      job.fit = next
+    } else handoff.drafting.press(el, [job.id])
+    refreshDraft()
   }
 
   function agentField(name) {
@@ -788,7 +843,8 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
           if (id) {
             const held = await handoff.held(sending)
             if (held) throw Object.assign(new Error(held), { unsent: true })
-            handoff.sending(sending.id, 'starting', started && { skills: payload.skills || [], backend })
+            const print = started ? await fingerprint(payload.message) : ''
+            handoff.sending(sending.id, 'starting', started && { skills: payload.skills || [], backend, print })
           }
           // The task lets the server recognize a repeat. A second try after a
           // start with no clear answer looks for that session before it begins.
@@ -900,12 +956,16 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     event.preventDefault()
     $('[data-session="send"]')?.click()
   }
+  const unwatch = handoff?.drafting?.watch(() => !closed && refreshDraft())
   root.onclick = (event) => {
+    const draft = event.target.closest('[data-draft]')
+    if (draft) return pressDraft(draft)
     const el = event.target.closest('[data-session]')
     if (el && !el.disabled) act(el.dataset.session, el.dataset.thread, el.dataset.mode)
   }
   root.onchange = (event) => {
     event.stopPropagation()
+    if (handoff?.drafting?.chosen(event.target)) return
     if (event.target.matches('[data-backend]')) {
       if (current && $('textarea')) drafts.save(current.id, selected, fields())
       backend = event.target.value
@@ -936,6 +996,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     closed = true
     revision++
     clearInterval(timer)
+    unwatch?.()
     drafts.clear()
     root.onclick = root.onchange = root.onkeydown = null
     root.replaceChildren()

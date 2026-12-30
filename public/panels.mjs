@@ -416,6 +416,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <p>Choose the default for new Sessions and Morning dispatch in this browser. Changing it leaves existing assignments alone and starts no session.</p>
     <div id="agentOptions" aria-live="polite">Checking destinations…</div>
     ${button('check-agents', 'Check destinations', 'secondary')}
+    <div id="draftOptions"></div>
     <div id="dailyAgentOptions" aria-live="polite"></div>
     <div id="advisorOptions" aria-live="polite"></div>
     </section>

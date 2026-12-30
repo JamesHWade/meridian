@@ -57,16 +57,20 @@ function resolveStance(stanceOrGuest) {
 // Repo cleanup arrives with its own scope and its own way back.
 const cleanup = (t) => t.checklist?.some((c) => cleanupSteps.includes(c.text))
 
+// Only GitHub tells Meridian who owns a repository. One on another host may
+// belong to a team, so it never gets leave to redesign.
+export const reach = (project, stance = 'sovereign') =>
+  stance === 'sovereign' && project?.host && project.host.kind !== 'github' ? 'allied' : stance
+
 // Agents read a careful brief as a request for a small change, so say how far
-// this one may go. Only GitHub tells Meridian who owns a repository. One on
-// another host may belong to a team, so it never gets leave to redesign.
+// this one may go.
 function scope(t, project, stanceOrGuest) {
   if (t.source === 'errand' || cleanup(t) || !project?.path) return ''
-  const stance = resolveStance(stanceOrGuest)
+  const stance = reach(project, resolveStance(stanceOrGuest))
   if (stance === 'foreign')
     return 'Scope: keep the change to what the task needs and follow this repository’s conventions, because its maintainers have to review it.'
   const whole = 'Scope: do the whole job, not the smallest edit that would close the task. '
-  if (stance === 'allied' || (project.host && project.host.kind !== 'github'))
+  if (stance === 'allied')
     return whole + 'Restructure the code this task touches where that gives a better result. Other people work here too, so propose wider changes instead of making them.'
   return whole + 'Redesign, replace or delete existing code where that gives a better result, and fix related problems you find in the same change. I would rather review one finished change than a cautious part of one.'
 }
@@ -215,6 +219,63 @@ export function brief(t, projects, tasks, survey, { stance, guest = false, kept 
   return join(
     description(t, projects, tasks, survey, kept, signals, { supplyLines, lights }),
     assignment(t, projects, effective),
+    promptGuidance([t], projects),
+  )
+}
+
+// An agent can write the brief for real work that is ready to start in a checkout.
+export const draftable = (t, project) =>
+  !!t && !!project?.path && !project.estate && t.source !== 'errand' && !cleanup(t) && !blocked(t) &&
+  t.status !== 'done' && !t.missing && !t.archived && !t.awaiting
+
+// What the drafter is told about a task. My notes are private, so they stay out.
+export const taskRecord = (t, projects, tasks, survey) =>
+  description({ ...t, memo: '' }, projects, tasks, survey, null)
+
+// A draft holds until something it was written from changes. The task's status
+// isn't part of that, so starting work doesn't throw a draft away.
+export function draftKey(t, stance) {
+  const text = JSON.stringify([
+    t.project, t.title, t.notes || '', t.requires || '', t.url || '', t.ref || '', stance,
+    (t.checklist || []).map((c) => [c.text, !!c.done]),
+  ])
+  let a = 0xdeadbeef, b = 0x41c6ce57
+  for (let n = 0; n < text.length; n++) {
+    const c = text.charCodeAt(n)
+    a = Math.imul(a ^ c, 2654435761)
+    b = Math.imul(b ^ c, 1597334677)
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
+}
+
+// What the player told the drafter. An open question must not be guessed at.
+export function answersText({ questions = [], answers = [] }) {
+  if (!questions.length) return ''
+  return [
+    'Your questions, and my answers:',
+    ...questions.map((q, n) => {
+      const said = (answers[n] || '').trim()
+      return `- ${q}\n  ${said ? 'Answer: ' + said : 'I have not answered this. If the work depends on it, stop there and ask me.'}`
+    }),
+  ].join('\n')
+}
+
+// The drafter writes the middle. Meridian writes the rest, so a poor draft can't
+// change where the work goes, whose repository it is or which checks apply.
+export function draftedBrief(t, draft, projects, stance) {
+  const project = projects.get(t.project)
+  const first = reading(t, project)
+  return join(
+    `${project?.name || t.project} · ${t.title}`,
+    draft.prompt,
+    answersText(draft),
+    'Task: ' + source(t, project) + (first ? '\n' + first.replace('This brief has an excerpt.', 'It is the record of what was asked.') : ''),
+    // Nothing else holds the checklist when there is no issue or ticket to read.
+    !first && !!t.checklist?.length &&
+      ['Acceptance:', ...t.checklist.map((c) => `- [${c.done ? 'x' : ' '}] ${c.text}`)].join('\n'),
+    // Ownership limits are Meridian's to state, even when the drafter also did.
+    reach(project, stance) !== 'sovereign' && scope(t, project, stance),
+    delivery(t, project, stance),
     promptGuidance([t], projects),
   )
 }

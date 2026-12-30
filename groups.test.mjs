@@ -64,7 +64,13 @@ function realm({ backend = 't3', t3 = 'ready', groups = [] } = {}) {
   }
   const morning = createMorning(app)
   const root = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], replaceChildren() {} }
-  const settle = () => new Promise((done) => setTimeout(done, 5))
+  // Give a send time to finish, but don't wait on one that a test is holding.
+  const settle = async () => {
+    for (let n = 0; n < 40; n++) {
+      await new Promise((done) => setTimeout(done, 5))
+      if (!morning.busy()) return
+    }
+  }
   return {
     game, inventory, world, reports, starts, checks, calls, reply, notices, morning, root,
     async open(gathered) {
