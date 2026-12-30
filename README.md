@@ -159,6 +159,15 @@ Pull requests in the same project that merged within ten minutes of the last for
 
 Open pull requests and sessions sent from Meridian keep their existing desk. Tick what you have seen work, open the pull request where it is hosted, ask for a second opinion, or send it back with notes that list what is missing. For local tasks without a pull request, use **Mark complete** right on the desk once you judge the work done. When an agent finishes an errand, Meridian checks the checkout and refreshes any GitHub or package information the errand needs. You earn gold automatically once the evidence confirms the work. If the errand stays open, use **Check again** for remote checks or **Check repository** for local work. **Detach session** leaves the task open while stopping tracking for that thread. The desk moves on to the next item until it is clear. Meridian only reads from the code host and your checkout here. Merging stays with you.
 
+### Daily agent
+
+Turn on the **Daily agent** in **Settings → Agents** if you want a read-only pass that names each merged batch’s kind of work and links repair batches to the earlier batch they fixed. It is off by default and separate from on-demand advisor passes. Meridian stays fully playable with it off, offline, or failing.
+
+- **Cadence:** Runs at most once per turn day (4 a.m. to 4 a.m.), plus once when a city reaches 12, 24, or 36 completions. Settings records each run’s trigger, date/time, chosen agent, and status.
+- **Kinds of work:** Assigns one kind per batch: `release`, `feature`, `repair`, `test or security`, `writing`, `research and data`, or `not sure`.
+- **Repair links and disputes:** When a batch is classified as a `repair` of an earlier batch in the same project, the daily agent attaches a one-line reason. You can read the reason and choose **Dispute link** (with an optional note) on the repair batch’s review desk, on the earlier batch’s review desk, or in **Settings → Agents**. Your dispute persists in your save and is never overwritten by later runs; you can also undo it there.
+- **Read-only boundary and privacy:** The Settings section names what the daily agent reads (merged PR titles, linked task titles, bounded changed file paths and diffs for batches being sorted, and earlier batch titles in the same project), which agent runs it, that external CLIs may cost money, and how to turn it off immediately. Claude Code and Codex run in an empty temporary folder with tools disabled (read-only mode) and cannot edit files, run project code, or write to GitHub or Azure DevOps. **Practice daily agent (offline)** runs locally with zero tokens and no network calls. Private task memos, Obsidian notes, and local checkout paths stay out, and diffs, prompts, and raw transcripts are never saved to `save.json` or `activity.json`. Replies outside the expected JSON schema are rejected without changing your save.
+
 ### Optional advisor passes
 
 Turn on **On-demand advisor passes** in **Settings → Agents** if you want read-only help prioritizing work or checking a review. It starts off and is never required to play or earn gold.

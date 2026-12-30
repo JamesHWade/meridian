@@ -1,5 +1,6 @@
 import { esc, button, ib, morphChildren } from './dom.mjs'
 import { icon as i } from './icons.mjs'
+import { kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
 import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
@@ -1110,6 +1111,9 @@ export function openBatchDesk({
   crest,
   stacked,
   advisorBtn = '',
+  renderClassification = null,
+  onDispute = null,
+  onRestoreDispute = null,
   resolveLinked,
   judge,
   swap = null,
@@ -1120,7 +1124,8 @@ export function openBatchDesk({
   const stop = new AbortController()
   let closed = false,
     serial = 0,
-    busy = false
+    busy = false,
+    disputingId = ''
 
   const deskId = 'batch:' + batch.id
   const place = queue.findIndex((x) => x.id === deskId)
@@ -1137,6 +1142,7 @@ export function openBatchDesk({
           ? 'Found a problem'
           : 'Accepted'
         : 'Merged batch'
+  const kindWord = kindLabel(batch.kind)
   const title = batchTitle(batch)
 
   page(
@@ -1148,7 +1154,7 @@ export function openBatchDesk({
     </div><div class="deskFoot"></div>`,
     'desk batchDesk',
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
   )
 
   const root = document.querySelector('.deskBody').parentElement
@@ -1170,15 +1176,18 @@ export function openBatchDesk({
     const live = facts()
     const error = kept.facts?.error
     const linked = resolveLinked(live?.linked || [])
+    const classHtml = renderClassification ? renderClassification(disputingId) : ''
     morphChildren(
       $('.deskFinish'),
-      batchFinishView({
-        batch,
-        linked,
-        loading: busy && !live,
-        problems: live?.problems || (error ? { checks: error } : {}),
-        checked: kept.checked,
-      }) + (advisorBtn ? `<div class="row">${advisorBtn}</div>` : ''),
+      classHtml +
+        batchFinishView({
+          batch,
+          linked,
+          loading: busy && !live,
+          problems: live?.problems || (error ? { checks: error } : {}),
+          checked: kept.checked,
+        }) +
+        (advisorBtn ? `<div class="row">${advisorBtn}</div>` : ''),
     )
     tally()
     morphChildren(
@@ -1215,6 +1224,29 @@ export function openBatchDesk({
   }
 
   root.onclick = (event) => {
+    const disputeBtn = event.target.closest('[data-daily-dispute]')
+    if (disputeBtn) {
+      disputingId = disputeBtn.dataset.dailyDispute
+      paint()
+      root.querySelector('.dailyDisputeForm input[name="note"]')?.focus()
+      return
+    }
+    if (event.target.closest('[data-daily-dispute-cancel]')) {
+      const prev = disputingId
+      disputingId = ''
+      paint()
+      if (prev) root.querySelector(`[data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+      return
+    }
+    const restoreBtn = event.target.closest('[data-daily-restore]')
+    if (restoreBtn) {
+      const targetId = restoreBtn.dataset.dailyRestore
+      disputingId = ''
+      onRestoreDispute?.(targetId)
+      paint()
+      root.querySelector(`[data-daily-dispute="${CSS.escape(targetId)}"]`)?.focus()
+      return
+    }
     const el = event.target.closest('[data-desk]')
     if (!el || el.disabled) return
     const act = el.dataset.desk
@@ -1222,6 +1254,28 @@ export function openBatchDesk({
     else if (act === 'verdict-accept') judge?.('accept')
     else if (act === 'verdict-problem') judge?.('problem')
     else if (act === 'swap-batch') onSwap?.()
+  }
+  root.onsubmit = (event) => {
+    const form = event.target.closest('[data-daily-dispute-form]')
+    if (!form) return
+    event.preventDefault()
+    event.stopPropagation()
+    const targetId = form.dataset.dailyDisputeForm
+    const note = form.querySelector('input[name="note"]')?.value || ''
+    disputingId = ''
+    onDispute?.(targetId, note)
+    paint()
+    root.querySelector(`[data-daily-restore="${CSS.escape(targetId)}"]`)?.focus()
+  }
+  root.onkeydown = (event) => {
+    if (event.key === 'Escape' && disputingId && event.target.closest('.dailyDisputeForm')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const prev = disputingId
+      disputingId = ''
+      paint()
+      root.querySelector(`[data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+    }
   }
   root.onchange = (event) => {
     const key = event.target.dataset.batchCheck
@@ -1252,6 +1306,6 @@ export function openBatchDesk({
     stop.abort()
     window.removeEventListener('focus', returned)
     root.removeEventListener('toggle', toggled, true)
-    root.onclick = root.onchange = null
+    root.onclick = root.onsubmit = root.onkeydown = root.onchange = null
   }
 }

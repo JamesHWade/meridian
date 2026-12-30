@@ -39,8 +39,21 @@ import {
   openAdvisorModal,
   tidyAdvisor,
 } from './advisor.mjs'
+import {
+  applyDailyRun,
+  batchClassificationView,
+  chosenDailyBackend,
+  dailyAgentEnabled,
+  dailyAgentRequest,
+  dailyAgentSettingsView,
+  disputeRepairLink,
+  nextDailyJob,
+  recordDailyRunError,
+  restoreRepairLink,
+  tidyDailyAgent,
+} from './daily-agent.mjs'
 import { applyActivity } from './arrivals.mjs'
-import { batchDeskId, batchIdFromDesk, findBatch, judgeBatch, linkedTasks, openBatches, settleBatches } from './batches.mjs'
+import { batchDeskId, batchIdFromDesk, findBatch, judgeBatch, kindLabel, linkedTasks, openBatches, settleBatches } from './batches.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
@@ -1343,6 +1356,20 @@ function deskPage() {
       crest: crest(batch.project, 22),
       stacked: state.stack.length > 0,
       advisorBtn: advisorButton(game, 'batch', 'Check against finish line', batch.id),
+      renderClassification: (disputingId) =>
+        batchClassificationView(batch, game, { disputingId }),
+      onDispute: (repairBatchId, note) => {
+        if (!disputeRepairLink(game, repairBatchId, { note })) return
+        save()
+        renderWorld()
+        notify('Repair link disputed. Your judgment overrides the daily agent.')
+      },
+      onRestoreDispute: (repairBatchId) => {
+        if (!restoreRepairLink(game, repairBatchId)) return
+        save()
+        renderWorld()
+        notify('Repair link dispute cleared.')
+      },
       swap: swapCheck,
       onSwap: () => {
         const res = swapBatch(game, batch.id, openBatches(game), { cat: btCatalog })
@@ -1687,6 +1714,7 @@ async function patrol() {
     hail()
     morning.recover(true)
     freshen()
+    maybeRunDailyAgent()
   }
   nextScout = setTimeout(patrol, 120000)
 }
@@ -1731,6 +1759,7 @@ async function poll(action) {
             landmark ? remark('landmark') : null,
           )
         }
+        maybeRunDailyAgent()
       }
     }
     if (action && !watch.running) notify(hostWatch.activityText(watch))
@@ -2010,8 +2039,12 @@ function envoyStrip(room) {
     b.prs.length === 1
       ? b.prs[0].title || 'PR #' + b.prs[0].number
       : `${projectName(b.project)} · ${count(b.prs.length, 'merged PR')}`
-  const batchSub = (b) =>
-    b.prs.length === 1 ? `${projectName(b.project)} · PR #${b.prs[0].number}` : 'Merged batch'
+  const batchSub = (b) => {
+    const kind = kindLabel(b.kind)
+    const base =
+      b.prs.length === 1 ? `${projectName(b.project)} · PR #${b.prs[0].number}` : 'Merged batch'
+    return kind ? `${base} · ${kind}` : base
+  }
   return `<div data-key="envoys" class="envoys">
     ${button(n ? 'desk' : 'away', `${i('sessions', 15)}<strong>${headLabel}</strong><small>${n ? n + ' waiting for you' : count(list.length, 'session') + ' out'}</small>`, 'envoyHead' + (n ? ' waits' : ''), n ? deskQueue()[0].id : '', n ? 'Open the review desk' : 'Tasks with an agent')}
     ${shownEnvoys
@@ -4965,22 +4998,123 @@ function sourcesView(p) {
 let scanFailed = false
 let sessionBackends = null
 let advisorBackends = []
+let dailyAgentBackends = []
+let dailyAgentBusy = false
+let dailyAgentError = ''
+let dailyAgentDisputing = ''
+
 function renderAdvisorSettings() {
   const box = $('#advisorOptions')
   if (box?.isConnected) box.innerHTML = advisorSettingsView(game, advisorBackends)
 }
+function renderDailyAgentSettings() {
+  const box = $('#dailyAgentOptions')
+  if (!box?.isConnected) return
+  box.innerHTML = dailyAgentSettingsView(game, dailyAgentBackends, {
+    day: G.slotFor(game).day,
+    projects: [...projects.values()],
+    deeds,
+    busy: dailyAgentBusy,
+    error: dailyAgentError,
+    disputingId: dailyAgentDisputing,
+    projectName,
+  })
+}
 async function loadDestinations() {
   const target = $('#agentOptions')
   const advisorBox = $('#advisorOptions')
-  if (!target && !advisorBox) return
-  const [response, adv] = await Promise.all([
+  const dailyBox = $('#dailyAgentOptions')
+  if (!target && !advisorBox && !dailyBox) return
+  const [response, adv, daily] = await Promise.all([
     target ? request('backends').catch(() => null) : null,
     advisorBox ? advisorRequest({ action: 'backends' }).catch(() => null) : null,
+    dailyBox ? dailyAgentRequest({ action: 'backends' }).catch(() => null) : null,
   ])
   sessionBackends = response?.backends || null
   if (target?.isConnected) target.innerHTML = agentOptions(sessionBackends, preferredBackend())
   if (adv?.backends) advisorBackends = adv.backends
+  if (daily?.backends) dailyAgentBackends = daily.backends
   renderAdvisorSettings()
+  renderDailyAgentSettings()
+}
+
+async function runDailyAgentJob(job, { automatic = false } = {}) {
+  if (!job || dailyAgentBusy || !dailyAgentEnabled(game)) return false
+  dailyAgentBusy = true
+  if (!automatic) dailyAgentError = ''
+  renderDailyAgentSettings()
+  const cfg = tidyDailyAgent(game.dailyAgent)
+  const chosenId = cfg.backend || chosenDailyBackend(game, dailyAgentBackends)
+  const chosenInfo = dailyAgentBackends.find((b) => b.id === chosenId)
+  try {
+    if (cfg.backend !== chosenId) {
+      game.dailyAgent = { ...cfg, backend: chosenId }
+      save(automatic)
+    }
+    const ok = await saved()
+    if (!ok) throw new Error('Save changes before running the daily agent.')
+    const res = await dailyAgentRequest({
+      action: 'run',
+      trigger: job.trigger,
+      day: job.day,
+      automatic,
+      ...(job.trigger === 'milestone' ? { project: job.project, milestone: job.milestone } : {}),
+    })
+    const applied = applyDailyRun(game, res)
+    if (!applied) throw new Error('The daily agent reply could not be applied.')
+    dailyAgentError = ''
+    save(automatic)
+    renderWorld()
+    renderDailyAgentSettings()
+    if (dialog.open && state.page === 'chronicle') show()
+    if (!automatic) {
+      const label =
+        job.trigger === 'milestone'
+          ? `${projectName(job.project)} (${job.milestone} completions)`
+          : 'Daily sort'
+      notify(
+        `${label} complete · sorted ${count(applied.sorted, 'batch', 'batches')}${applied.linked ? ` · ${count(applied.linked, 'repair link')}` : ''}`,
+      )
+    }
+    return true
+  } catch (err) {
+    const message = err?.message || 'Could not run the daily agent.'
+    recordDailyRunError(game, {
+      trigger: job.trigger,
+      day: job.day,
+      agent: chosenId,
+      agentName:
+        chosenInfo?.name ||
+        (chosenId === 'practice' ? 'Practice daily agent (offline)' : chosenId),
+      model: cfg.model,
+      project: job.project || '',
+      milestone: job.milestone || 0,
+      error: message,
+    })
+    save(automatic)
+    if (!automatic) {
+      dailyAgentError = message
+      notify(message)
+    }
+    renderDailyAgentSettings()
+    return false
+  } finally {
+    dailyAgentBusy = false
+    renderDailyAgentSettings()
+  }
+}
+
+function maybeRunDailyAgent() {
+  if (dailyAgentBusy || !game || !dailyAgentEnabled(game)) return
+  if (dialog.open && state.page === 'settings' && state.id === 'agents') return
+  if (!settled()) return
+  const job = nextDailyJob(game, {
+    day: G.slotFor(game).day,
+    projects: [...projects.values()],
+    deeds,
+    automatic: true,
+  })
+  if (job) runDailyAgentJob(job, { automatic: true })
 }
 
 const connectionTitle = (source) => source === 'vault' ? 'Obsidian vaults' : 'Watchports'
@@ -5150,6 +5284,7 @@ function settings(key) {
     }))
   if (key !== 'settings') return
   if (state.id === 'agents') {
+    renderDailyAgentSettings()
     renderAdvisorSettings()
     loadDestinations()
   }
@@ -5794,6 +5929,45 @@ async function handle(a, id, control) {
       return loadDestinations()
     case 'advisor':
       return go('advisor', id)
+    case 'daily-agent-toggle': {
+      const nextOn = !dailyAgentEnabled(game)
+      const cfg = tidyDailyAgent(game.dailyAgent)
+      game.dailyAgent = {
+        ...cfg,
+        enabled: nextOn,
+        backend: cfg.backend || chosenDailyBackend(game, dailyAgentBackends),
+      }
+      dailyAgentError = ''
+      save()
+      renderWorld()
+      renderDailyAgentSettings()
+      $('#dailyAgentOptions [data-act="daily-agent-toggle"]')?.focus({ preventScroll: true })
+      return notify(
+        nextOn
+          ? 'Daily agent turned on. It runs at most once a day plus city 12/24/36 milestones.'
+          : 'Daily agent turned off. Future runs stopped.',
+      )
+    }
+    case 'daily-agent-run': {
+      if (!dailyAgentEnabled(game) || dailyAgentBusy) return
+      const job = nextDailyJob(game, {
+        day: G.slotFor(game).day,
+        projects: [...projects.values()],
+        deeds,
+        automatic: false,
+      })
+      if (!job) {
+        return notify('Nothing eligible to sort right now.')
+      }
+      return runDailyAgentJob(job, { automatic: false }).then(() => {
+        if (state.page === 'settings' && state.id === 'agents') {
+          const runBtn = $('#dailyAgentOptions [data-act="daily-agent-run"]:not(:disabled)')
+          ;(runBtn || $('#dailyAgentOptions [data-act="daily-agent-toggle"]'))?.focus({
+            preventScroll: true,
+          })
+        }
+      })
+    }
     case 'advisor-toggle': {
       const nextOn = !advisorEnabled(game)
       const cfg = tidyAdvisor(game.advisor)
@@ -6509,6 +6683,36 @@ async function handle(a, id, control) {
   }
 }
 document.addEventListener('click', (e) => {
+  const dailyOpt = e.target.closest('#dailyAgentOptions')
+  if (dailyOpt) {
+    const disputeBtn = e.target.closest('[data-daily-dispute]')
+    if (disputeBtn) {
+      dailyAgentDisputing = disputeBtn.dataset.dailyDispute
+      renderDailyAgentSettings()
+      $('#dailyAgentOptions .dailyDisputeForm input[name="note"]')?.focus()
+      return
+    }
+    if (e.target.closest('[data-daily-dispute-cancel]')) {
+      const prev = dailyAgentDisputing
+      dailyAgentDisputing = ''
+      renderDailyAgentSettings()
+      if (prev) $(`#dailyAgentOptions [data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+      return
+    }
+    const restoreBtn = e.target.closest('[data-daily-restore]')
+    if (restoreBtn) {
+      const targetId = restoreBtn.dataset.dailyRestore
+      dailyAgentDisputing = ''
+      if (restoreRepairLink(game, targetId)) {
+        save()
+        renderWorld()
+        renderDailyAgentSettings()
+        $(`#dailyAgentOptions [data-daily-dispute="${CSS.escape(targetId)}"]`)?.focus()
+        notify('Repair link dispute cleared.')
+      }
+      return
+    }
+  }
   const el = e.target.closest('[data-act]')
   if (el && !el.disabled) handle(el.dataset.act, el.dataset.id, el)
   else if (e.target === dialog) dismissModal()
@@ -6529,8 +6733,29 @@ document.addEventListener('pointerout', (e) => {
 })
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault()
+  if (dailyAgentDisputing && state.page === 'settings') {
+    const prev = dailyAgentDisputing
+    dailyAgentDisputing = ''
+    renderDailyAgentSettings()
+    $(`#dailyAgentOptions [data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+    return
+  }
   if (state.page === 'town' && town?.dismiss?.()) return
   back()
+})
+dialog.addEventListener('keydown', (e) => {
+  if (
+    e.key === 'Escape' &&
+    dailyAgentDisputing &&
+    e.target.closest?.('#dailyAgentOptions .dailyDisputeForm')
+  ) {
+    e.preventDefault()
+    e.stopPropagation()
+    const prev = dailyAgentDisputing
+    dailyAgentDisputing = ''
+    renderDailyAgentSettings()
+    $(`#dailyAgentOptions [data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+  }
 })
 // A second Escape can close the dialog without asking. Follow it to the map.
 dialog.addEventListener('close', () => {
@@ -6563,6 +6788,26 @@ dialog.addEventListener('change', (e) => {
       box.querySelector('[data-backend]')?.focus({ preventScroll: true })
     }
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
+  }
+  if (el.hasAttribute('data-daily-backend')) {
+    const cfg = tidyDailyAgent(game.dailyAgent)
+    game.dailyAgent = { ...cfg, backend: el.value }
+    dailyAgentError = ''
+    save()
+    renderDailyAgentSettings()
+    $('#dailyAgentOptions [data-daily-backend]')?.focus({ preventScroll: true })
+    return notify('Daily agent runner updated.')
+  }
+  if (el.hasAttribute('data-daily-model')) {
+    const raw = el.value.trim()
+    const clean = tidyDailyAgent({ ...game.dailyAgent, model: raw })
+    if (raw && !clean.model) {
+      el.value = game.dailyAgent?.model || ''
+      return notify('Model IDs may use letters, digits, ., _, :, /, and -.')
+    }
+    game.dailyAgent = clean
+    save()
+    return notify(clean.model ? 'Daily agent model override saved.' : 'Using default daily agent model.')
   }
   if (el.hasAttribute('data-advisor-backend')) {
     game.advisor = { ...tidyAdvisor(game.advisor), backend: el.value }
@@ -6632,6 +6877,19 @@ dialog.addEventListener('submit', (e) => {
   e.preventDefault()
   const el = e.target,
     id = el.dataset.id
+  if (el.hasAttribute('data-daily-dispute-form')) {
+    const targetId = el.dataset.dailyDisputeForm
+    const note = new FormData(el).get('note') || ''
+    dailyAgentDisputing = ''
+    if (disputeRepairLink(game, targetId, { note: String(note) })) {
+      save()
+      renderWorld()
+      renderDailyAgentSettings()
+      $(`#dailyAgentOptions [data-daily-restore="${CSS.escape(targetId)}"]`)?.focus()
+      notify('Repair link disputed. Your judgment overrides the daily agent.')
+    }
+    return
+  }
   const data = Object.fromEntries(new FormData(el))
   if (el.dataset.form === 'connection') return editConnection(el, data)
   if (el.dataset.form === 'dispatch') {

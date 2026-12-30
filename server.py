@@ -31,6 +31,7 @@ if __package__:
         cloudflare,
         connections,
         correspondents,
+        daily_agent,
         hosts,
         inventory,
         notes,
@@ -50,6 +51,7 @@ else:
     import cloudflare
     import connections
     import correspondents
+    import daily_agent
     import hosts
     import inventory
     import notes
@@ -364,6 +366,7 @@ class MeridianServer(ThreadingHTTPServer):
         self.correspondents = correspondents.CorrespondentHub(self.state.data, note_providers)
         self.surveyor = survey.Surveyor(self.state.root)
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
+        self.daily_agent_guard = daily_agent.RunGuard()
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         super().__init__(server_address, handler_class)
@@ -739,6 +742,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/review",
             "/api/themes",
             "/api/advisor",
+            "/api/daily-agent",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
@@ -746,7 +750,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             path == "/api/connections"
             and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
         ) or (
-            path in ("/api/sessions", "/api/review", "/api/themes", "/api/advisor")
+            path in ("/api/sessions", "/api/review", "/api/themes", "/api/advisor", "/api/daily-agent")
             and (
                 not self.headers.get("Origin")
                 or self.headers.get("X-Meridian-Sessions") != "1"
@@ -836,6 +840,18 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     correspondents=corr,
                 )
                 self._json(HTTPStatus.OK, result)
+            elif path == "/api/daily-agent":
+                inventory_data = self.app.state.inventory_response()
+                save_data = self.app.state.load_save()
+                result = daily_agent.handle(
+                    body,
+                    inventory_data=inventory_data,
+                    save_data=save_data,
+                    root=self.app.state.root,
+                    watch=self.app.watch,
+                    guard=self.app.daily_agent_guard,
+                )
+                self._json(HTTPStatus.OK, result)
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/signals":
@@ -868,7 +884,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
-        except (sessions.T3Error, advisor.AdvisorError) as exc:
+        except daily_agent.CadenceError as exc:
+            self._error(HTTPStatus.CONFLICT, str(exc))
+        except (sessions.T3Error, advisor.AdvisorError, daily_agent.DailyAgentError) as exc:
             self._error(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
             self._error(HTTPStatus.BAD_REQUEST, str(exc))
@@ -878,6 +896,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/review": "Could not read this change.",
                 "/api/themes": "Couldn’t compare these tasks.",
                 "/api/advisor": "Could not run the advisor pass.",
+                "/api/daily-agent": "Could not run the daily agent.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
