@@ -19,7 +19,10 @@ export const rules = {
   radiant: 1.5,
   // Immediate reward for a daily verdict (Accept or Found a problem), up to 3/day.
   verdict: 5,
-  // The larger share, paid once on the third morning for a verdict that held up.
+  // The larger share, paid once on the third morning for a verdict that held up:
+  // about a third of the player's usual day, and never less than `verdictHeld`.
+  // One that rests on the player's word instead of evidence pays the least.
+  verdictShare: 0.33,
   verdictHeld: 30,
   // Decrees. Lanterns pays its bounties this many times over again.
   lamps: 1,

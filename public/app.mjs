@@ -82,7 +82,7 @@ import {
   verdictPayout,
   verdictsOnDay,
 } from './batches.mjs'
-import { answerVerdict, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
+import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
@@ -1465,7 +1465,7 @@ function deskPage() {
             return { ...check, showReason: /two days in a row/.test(check.reason || '') }
           })()
         : null
-    const payout = batch.status === 'open' ? verdictPayout(game, { day }) : null
+    const payout = batch.status === 'open' ? { ...verdictPayout(game, { day }), ...promised(game, batch, day) } : null
     const canSendFollowUp = !batch.teammate && !!projects.get(batch.project)?.path
     closeSessions = openBatchDesk({
       page,
@@ -1530,7 +1530,7 @@ function deskPage() {
           return
         }
         const followUpId = verdict === 'problem' && followUp?.title ? 'task:' + crypto.randomUUID() : ''
-        const res = judgeBatch(game, batch.id, verdict, { day: currentDay, followUp: followUpId, pick: chosen.reason })
+        const res = judgeBatch(game, batch.id, verdict, { day: currentDay, followUp: followUpId, pick: chosen.reason, share: payout?.share })
         if (!res) return
         recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', currentDay)
         if (followUpId) {

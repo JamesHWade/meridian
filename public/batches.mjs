@@ -358,6 +358,7 @@ export function tidyVerdicts(raw) {
         if (!entry.teammate) {
           if (typeof item.followUp === 'string' && item.followUp) entry.followUp = item.followUp.slice(0, 240)
           if (item.pick === 'random') entry.pick = 'random'
+          if (Number.isFinite(item.share) && item.share > 0) entry.share = Math.round(item.share)
         }
         const outcome = tidyOutcome(item.outcome)
         if (outcome) entry.outcome = outcome
@@ -558,6 +559,8 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
     teammate: false,
     ...(verdict === 'problem' && optionsOrNow?.followUp ? { followUp: optionsOrNow.followUp } : {}),
     ...(optionsOrNow?.pick === 'random' ? { pick: 'random' } : {}),
+    // What the desk promised if this proves right.
+    ...(optionsOrNow?.share > 0 ? { share: optionsOrNow.share } : {}),
   })
   game.gold = (game.gold || 0) + gold
   if (Array.isArray(game.history)) {

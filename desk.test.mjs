@@ -794,4 +794,10 @@ test('judgingDoneDesk and batchFoot never reveal unjudged batch counts and commu
 
   const teamFoot = batchFoot({ ...openBatch, teammate: true }, null, { payout: { gold: 5, doubled: false }, doneToday: false })
   assert.match(teamFoot, /Stays on your computer/)
+
+  // The larger share follows a usual day, but the player's word pays the least.
+  const promise = (share, provable) => batchFoot(openBatch, null, { payout: { gold: 5, doubled: false, share, provable } })
+  assert.match(promise(205, true), /\+5 gold now and \+205 if you’re right/)
+  assert.match(promise(205, false), /\+5 gold now, then \+205 if proven or \+30 on your word/)
+  assert.match(promise(30, false), /\+5 gold now and \+30 if you’re right/)
 })

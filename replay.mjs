@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
 import { DAILY_VERDICT_CAP, tidyVerdicts } from './public/batches.mjs'
 import { starterBreakthroughs } from './public/breakthroughs.mjs'
-import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, unlockPrice } from './public/breakthrough-rules.mjs'
+import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, shareOf, unlockPrice } from './public/breakthrough-rules.mjs'
 import { dayEnd } from './public/calendar.mjs'
 import { decrees } from './public/decrees.mjs'
 import { kinds } from './public/errands.mjs'
@@ -85,7 +85,7 @@ function chronicle(events) {
 }
 
 // Play one day as a turn of its own under one decree.
-function playDay(before, work, news, { count: verdictCount, held }, id, { planned, day, projects }) {
+function playDay(before, work, news, { count: verdictCount, held, onWord = 0 }, id, { planned, day, projects, share }) {
   const stake = id === 'wager' ? rules.wagerStake : 0
   const game = {
     ...before,
@@ -115,7 +115,7 @@ function playDay(before, work, news, { count: verdictCount, held }, id, { planne
   if (id === 'gates') extra += news.length * rules.gates
   const paidVerdicts = Math.min(verdictCount, DAILY_VERDICT_CAP)
   paid.verdicts += paidVerdicts * rules.verdict
-  paid.held += held * rules.verdictHeld
+  paid.held += (held - onWord) * share + onWord * rules.verdictHeld
   if (id === 'court' && verdictCount >= DAILY_VERDICT_CAP) extra += rules.verdict
   if (game.plan.length === 3) {
     paid.plan += rules.fullPlan
@@ -143,7 +143,8 @@ function dayVerdicts(historyVerdicts, ledgerVerdicts) {
   // The share for holding up is only ever in the ledger. It counts on the day
   // the verdict was given, so a day shows everything its judging earned.
   const proven = ledgerVerdicts.filter((v) => v.outcome?.result === 'held')
-  return { count, held: proven.length, extraGold: extraGold + proven.reduce((sum, v) => sum + v.outcome.gold, 0) }
+  const onWord = proven.filter((v) => v.outcome.by === 'player').length
+  return { count, held: proven.length, onWord, extraGold: extraGold + proven.reduce((sum, v) => sum + v.outcome.gold, 0) }
 }
 
 // What each source paid on the middle day. An average would let one long day
@@ -169,6 +170,7 @@ export function replay(save, { proposed = {}, planned = true, held = null } = {}
     const pinned = new Set((save.pins || []).flat().filter(Boolean))
     let game = { ...save, turn: 1, history: [], built: [], raised: {}, plan: [], decree: null }
     const days = []
+    const earned = []
     for (const day of allDays) {
       const list = byDay.get(day) || []
       const work = list.filter((e) => e.kind === 'complete')
@@ -177,7 +179,7 @@ export function replay(save, { proposed = {}, planned = true, held = null } = {}
         list.filter((e) => e.kind === 'verdict'),
         ledgerDays[day] || [],
       )
-      if (held !== null) Object.assign(judged, work.length ? { count: Math.max(held, judged.count), held } : { held: 0 })
+      if (held !== null) Object.assign(judged, { onWord: 0 }, work.length ? { count: Math.max(held, judged.count), held } : { held: 0 })
       const verdictCount = judged.count
       const was = chronicle(list)
       if (extraGold) was.other += extraGold
@@ -185,13 +187,15 @@ export function replay(save, { proposed = {}, planned = true, held = null } = {}
       if (work.length || news.length || verdictCount) {
         const here = new Set([...game.history, ...work].map((e) => e.project))
         const projects = new Map([...pinned].filter((id) => here.has(id)).map((id) => [id, { id }]))
-        const plain = playDay(game, work, news, judged, '', { planned, day, projects })
+        const share = shareOf(earned)
+        const plain = playDay(game, work, news, judged, '', { planned, day, projects, share })
         const plainTotal = total(plain.paid)
+        if (plainTotal > plain.paid.held) earned.push(plainTotal - plain.paid.held)
         row.paid = plain.paid
         row.decreeDetail = {}
         row.decrees = Object.fromEntries(
           Object.keys(decrees).map((id) => {
-            const res = playDay(game, work, news, judged, id, { planned, day, projects })
+            const res = playDay(game, work, news, judged, id, { planned, day, projects, share })
             const net = total(res.paid) + res.extra - res.stake - plainTotal
             const cost = res.stake + Math.max(0, plainTotal - total(res.paid))
             row.decreeDetail[id] = { earned: res.extra, cost, net }
@@ -351,7 +355,7 @@ export function describe(save, { proposed = {}, planned = true, held = null } = 
       '- Errand bounties are estimated from what each errand paid.',
       '- A city sends tribute once it has finished something. The save doesn’t record commits or sieges, so real tribute will differ.',
       '- Decree totals are net of each decree’s catch (and entry stake for The Fox’s Wager). Hold the Walls pauses wonder building instead of reducing gold that day.',
-      '- A verdict that held up pays on the third morning, but counts here on the day it was given. Older saves don’t say which did. Use --held 2 to suppose that two did every day.',
+      '- A verdict that held up pays on the third morning, but counts here on the day it was given. Older saves don’t say which did. Use --held 2 to suppose that two were proven right every day.',
       '- A typical day is the middle one for each source, so one long day can’t speak for the rest.',
       '- Voyage treasure and spending stay as they were.',
     ].join('\n'),

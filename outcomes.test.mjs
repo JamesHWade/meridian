@@ -5,12 +5,14 @@ import { dailyBatches, heldVerdicts, judgeBatch, judgeTeammateBatch, syncBatches
 import { batchNeedsSorting, disputeRepairLink, restoreRepairLink, tidyDailyAgent } from './public/daily-agent.mjs'
 import {
   answerVerdict,
+  promised,
   repairRates,
   settleVerdicts,
   tellVerdicts,
   verdictNews,
   waitingVerdicts,
 } from './public/outcomes.mjs'
+import { heldShare, recentDailyIncome } from './public/breakthrough-rules.mjs'
 import { rules } from './public/rules.mjs'
 import { heardFrom } from './public/watch.mjs'
 
@@ -348,6 +350,84 @@ test('each verdict settles on its own, in any order and from either window', () 
   assert.deepEqual(other.verdicts, r.game.verdicts)
   assert.equal(other.gold, r.game.gold)
   assert.equal(r.game.gold, 3 * rules.verdict + 2 * HELD)
+})
+
+// Three earlier days whose middle one earned 600.
+const busy = (options) => {
+  const r = realm(options)
+  for (const [date, gold] of [[2, 400], [3, 900], [4, 600]])
+    r.game.history.push({ kind: 'complete', title: 'Work', project: 'tidepool', gold, time: at(date), turn: 1, day: name(date) })
+  r.judge = (n, verdict, more = {}) => judgeBatch(r.game, id(n), verdict, { day: name(MONDAY), share: heldShare(r.game, name(MONDAY)), ...more })
+  return r
+}
+const paidFor = (r, n, project) => r.verdict(n, project).outcome.gold
+
+test('a verdict proven right pays a third of a usual day, and never less than the least', () => {
+  const r = busy()
+  assert.equal(heldShare(r.game, name(MONDAY)), 200)
+  assert.equal(heldShare(r.game, name(4)), 215, 'the middle of 400 and 900 is 650, to the nearest five')
+  assert.equal(heldShare(r.game, name(3)), HELD, 'one day is no guide')
+  assert.equal(heldShare(realm().game, name(MONDAY)), HELD)
+
+  r.merge(1, MONDAY)
+  r.merge(2, MONDAY)
+  r.merge(3, MONDAY, { project: 'moth' })
+  r.game.copies['task:fix'] = { id: 'task:fix', project: 'moth', title: 'Fix it' }
+  r.judge(1, 'accept')
+  judgeBatch(r.game, id(3, 'moth'), 'problem', { day: name(MONDAY), share: heldShare(r.game, name(MONDAY)), followUp: 'task:fix' })
+  const usual = recentDailyIncome(r.game, name(MONDAY))
+  // A quiet stretch follows. The desk promised 200, so 200 it is.
+  r.game.history = r.game.history.filter((e) => e.kind !== 'complete')
+  r.finish('task:fix', MONDAY + 1)
+  r.reload()
+  r.go(THURSDAY)
+  assert.deepEqual([paidFor(r, 1), paidFor(r, 3, 'moth')], [200, 200], 'both verdicts pay the same')
+  assert.equal(usual, 240, 'prices still stop rising at their own limit')
+})
+
+test('one share never raises the next', () => {
+  const r = busy()
+  r.merge(1, MONDAY)
+  r.judge(1, 'accept')
+  r.go(THURSDAY)
+  r.verdict(1).outcome.gold = 9000
+  assert.equal(heldShare(r.game, name(THURSDAY + 1)), 165, 'the middle of 5, 400, 600 and 900')
+})
+
+test('the player’s word pays the least: an answer, a dispute or a teammate’s change', () => {
+  const off = busy({ agent: false })
+  const theirs = { id: 'teammate:kite#7', project: 'kite', teammate: true, prs: [{ number: 7, repo: 'player/kite', host: 'github' }] }
+  const mine = off.merge(1, MONDAY)
+  assert.deepEqual(promised(off.game, mine), { share: 200, provable: false })
+  assert.equal(promised(off.game, theirs).share, HELD)
+  off.judge(1, 'accept')
+  judgeTeammateBatch(off.game, theirs, 'accept', { day: name(MONDAY) })
+  off.go(THURSDAY)
+  for (const v of ['teammate:kite#7', id(1)]) assert.equal(answerVerdict(off.game, v, true).outcome.gold, HELD)
+
+  const on = busy()
+  on.merge(1, MONDAY)
+  on.judge(1, 'accept')
+  on.merge(2, MONDAY + 1, { repairs: 1 })
+  on.go(THURSDAY)
+  assert.equal(on.verdict(1).outcome.result, 'wrong')
+  disputeRepairLink(on.game, id(2))
+  on.settle()
+  const { result, gold, by } = on.verdict(1).outcome
+  assert.deepEqual({ result, gold, by }, { result: 'held', gold: HELD, by: 'player' })
+})
+
+test('a verdict from before shares were saved is worked out from the day it was given', () => {
+  const r = busy()
+  r.merge(1, MONDAY)
+  r.judge(1, 'accept', { share: undefined })
+  assert.equal('share' in r.verdict(1), false)
+  r.reload()
+  r.go(THURSDAY)
+  assert.equal(paidFor(r, 1), 200)
+  // A share the game didn't write is no share at all.
+  for (const share of [-5, '200', Infinity, NaN])
+    assert.equal('share' in tidyVerdicts({ days: { [name(MONDAY)]: [{ id: 'a', verdict: 'accept', share }] } }).days[name(MONDAY)][0], false)
 })
 
 test('only the first three verdicts of a day are followed', () => {

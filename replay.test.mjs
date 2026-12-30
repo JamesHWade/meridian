@@ -387,11 +387,30 @@ test('verdicts that held up are the largest source of gold on a typical day', ()
   assert.match(describe(save), /typical day, largest first\n\nHeld up 60, Tribute .*\nThis play had 2 verdicts on a typical day, and 2 of them held up/s)
 })
 
+test('two verdicts that held up still lead when a usual day pays far more', () => {
+  // The made-up weeks again, with every finished task done five times over.
+  const save = sample()
+  save.history = save.history.flatMap((e) =>
+    e.kind === 'complete' ? Array.from({ length: 5 }, (_, n) => ({ ...e, task: `${e.task}-${n}`, time: e.time + n })) : [e])
+  const leads = (options) => {
+    const { held, ...others } = typicalDay(replay(save, { held: 2, ...options }))
+    return held > Math.max(...Object.values(others))
+  }
+  assert.ok(leads())
+  assert.ok(!leads({ proposed: { verdictShare: 0 } }), 'a flat share would fall behind')
+  // The player's own word pays the least there too.
+  const most = replay(save).paid.held
+  for (const v of Object.values(save.verdicts.days).flat()) if (v.outcome.result === 'held') v.outcome.by = 'player'
+  const { days, paid } = replay(save)
+  assert.equal(paid.held, days.reduce((n, d) => n + d.judged.held, 0) * rules.verdictHeld)
+  assert.ok(paid.held < most)
+})
+
 test('a replay pays the larger share only for verdicts the save says held up', () => {
   const result = replay(sample())
   // Tuesday had three verdicts and one was wrong. Wednesday had one that nothing could prove.
   assert.deepEqual([on(result, '2026-03-03').paid.verdicts, on(result, '2026-03-03').paid.held], [3 * rules.verdict, 2 * rules.verdictHeld])
-  assert.equal(on(result, '2026-03-04').paid.held, rules.verdictHeld)
+  assert.equal(on(result, '2026-03-04').paid.held, 35, 'a third of the 102 and 106 before it')
   const older = sample()
   for (const v of Object.values(older.verdicts.days).flat()) delete v.outcome
   assert.equal(replay(older).paid.held, 0, 'an older save doesn’t say')

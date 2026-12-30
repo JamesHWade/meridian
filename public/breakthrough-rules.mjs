@@ -16,6 +16,7 @@
 import { compareBatchRisk, heldVerdicts, tidyVerdicts } from './batches.mjs'
 import { catalog, LIVE_UNLOCKS } from './breakthroughs.mjs'
 import { dayBefore, isDay, today } from './calendar.mjs'
+import { rules } from './rules.mjs'
 import { dayFor, slotFor } from './turns.mjs'
 
 export const GOAL = 12
@@ -552,7 +553,8 @@ export function skipQuestion(game, id, day = slotFor(game).day) {
 // ---------------------------------------------------------------------------
 // Income-scaled rising daily purchases with undo-until-used (#97).
 
-export function recentDailyIncome(game, currentDay = slotFor(game).day) {
+// What each day before `currentDay` earned, oldest first.
+function goldByDay(game, currentDay, { shares = true } = {}) {
   const byDay = new Map()
   const historyVerdictIdsByDay = new Map()
   const historyUnnamedVerdictsByDay = new Map()
@@ -577,7 +579,7 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   const ledgerDays = tidyVerdicts(game?.verdicts).days
   // The share for holding up belongs to the day that paid it.
   for (const { outcome } of heldVerdicts({ verdicts: { days: ledgerDays } })) {
-    if (outcome.gold && isDay(outcome.day) && !(isDay(currentDay) && outcome.day >= currentDay))
+    if (shares && outcome.gold && isDay(outcome.day) && !(isDay(currentDay) && outcome.day >= currentDay))
       byDay.set(outcome.day, (byDay.get(outcome.day) || 0) + outcome.gold)
   }
   for (const [d, list] of Object.entries(ledgerDays)) {
@@ -596,16 +598,26 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
       byDay.set(d, (byDay.get(d) || 0) + v.gold)
     }
   }
-  const days = [...byDay.entries()]
-    .sort(([a], [b]) => (a < b ? 1 : -1))
-    .slice(0, 7)
-    .map(([, gold]) => gold)
-    .sort((a, b) => a - b)
-  if (days.length < 2) return days.length === 1 ? Math.max(25, Math.min(240, days[0])) : 45
-  const mid = Math.floor(days.length / 2)
-  const median = days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2
-  return Math.max(25, Math.min(240, median))
+  return [...byDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, gold]) => gold)
 }
+
+// The middle of the last seven days that earned anything.
+export function usualDay(earned) {
+  const days = earned.slice(-7).sort((a, b) => a - b)
+  const mid = days.length >> 1
+  return days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2 || 0
+}
+
+export function recentDailyIncome(game, currentDay = slotFor(game).day) {
+  const earned = goldByDay(game, currentDay)
+  return earned.length ? Math.max(25, Math.min(240, usualDay(earned))) : 45
+}
+
+// The larger share for a verdict given on `day` and proven right. It leaves out
+// earlier shares, or each one would raise the next.
+export const heldShare = (game, day) => shareOf(goldByDay(game, day, { shares: false }))
+export const shareOf = (earned) =>
+  Math.max(rules.verdictHeld, earned.length < 2 ? 0 : Math.round((usualDay(earned) * rules.verdictShare) / 5) * 5)
 
 function dayPurchases(game, day) {
   const bt = ensureBreakthroughs(game)

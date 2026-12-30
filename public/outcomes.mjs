@@ -5,10 +5,14 @@
 // didn't pays nothing more and takes nothing back. The outcome is saved beside
 // the verdict in `game.verdicts`, and everything else reads it from there.
 //
+// The share follows the player's usual day when the save can prove the verdict.
+// When it rests on the player's word, it pays the least a share can.
+//
 // Missing evidence never pays. The game waits up to a week for it, then leaves
 // the verdict with what it already paid and says what was missing.
 
 import { DAILY_VERDICT_CAP, ensureVerdicts, findBatch, judgedDayOf, verdictsOnDay } from './batches.mjs'
+import { heldShare } from './breakthrough-rules.mjs'
 import { daysAfter, dayStart } from './calendar.mjs'
 import { activeRepairsOfBatch, batchNeedsSorting, batchOrderBefore, dailyAgentEnabled, repairsOfBatch } from './daily-agent.mjs'
 import { rules } from './rules.mjs'
@@ -73,13 +77,22 @@ function evidence(game, v, given, { day, heard = () => 0 }) {
   if (v.verdict === 'problem') return followUpEvidence(game, v, given, day)
   const batch = findBatch(game, v.id)
   const found = batch ? repairEvidence(batch, game.batches, readyOn(given), heard) : {}
-  if (found.result === 'wrong' || (batch && dailyAgentEnabled(game))) return found
-  // Without the agent the player says, and disputing the link already did.
+  const on = batch && dailyAgentEnabled(game)
+  if (found.result === 'wrong' || (on && !(found.result && found.disputed))) return found
+  // Disputing a link is the player's word. Without the agent, it's all there is.
   return found.disputed ? { result: 'held', by: 'player' } : { why: 'unanswered', ask: true }
 }
 
+// What the desk can promise for a verdict given on `day`, if it turns out right.
+// Nothing but the player's word can settle a teammate's change, or, with the
+// daily agent off, an accept.
+export const promised = (game, batch, day = slotFor(game).day) => ({
+  share: batch.teammate ? rules.verdictHeld : heldShare(game, day),
+  provable: dailyAgentEnabled(game),
+})
+
 function write(game, v, given, day, result, { by, why } = {}) {
-  const gold = result === 'held' ? rules.verdictHeld : 0
+  const gold = result !== 'held' ? 0 : by ? rules.verdictHeld : v.share || heldShare(game, given)
   v.outcome = {
     result,
     day,

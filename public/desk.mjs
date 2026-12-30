@@ -1323,7 +1323,12 @@ export function batchFoot(batch, swap = null, { payout = null, doneToday = false
           ? `<button type="button" class="text" disabled title="${esc(swap.reason)}">${i('repeat', 15)}Swap unavailable</button>`
           : ''
       : ''
-    const later = ` now and +${rules.verdictHeld} if you’re right`
+    const least = rules.verdictHeld
+    const { share = least, provable = true } = payout || {}
+    const later =
+      provable || share === least
+        ? ` now and +${share} if you’re right`
+        : ` now, then +${share} if proven or +${least} on your word`
     const hint =
       swap && !swap.ok && swap.showReason
         ? swap.reason
