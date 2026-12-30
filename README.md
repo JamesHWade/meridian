@@ -370,6 +370,7 @@ Coding agents can close dozens of tasks in an afternoon. If progress followed vo
 - **Pay tapers within a day.** A city's first three tasks pay 10 gold each, the next three pay 5 and the rest pay 2 (unless **The Grand Tour** drops repeat tasks in the same city to 2). It resets overnight. Errand bounties and decrees are never reduced by tapering.
 - **Wonders come first.** The price of each grows by half its base cost, from the moment you break its ground, until all nine stand.
 - **Each age asks for three things.** Bring every wonder up to the present age, finish any three deeds and earn 20 more active days. The Golden Age takes 20 active days in all, the Age of Lanterns 40, then 60, 80 and so on. At five days a week, you can reach the Golden Age in four weeks and Lanterns in eight if your wonders and deeds are ready. **Build wonders** shows your progress. Begin the new age when you are ready.
+- **Sound judgment is one of the deeds.** Give eight verdicts that hold up for the Golden Age, 16 in all for the Age of Lanterns and eight more for each age after that. One verdict a day is enough. Verdicts from before Meridian checked them don’t count. You never need this deed, because any three will do.
 - **A new age lets every wonder rise one rank.** Each rank adds its bonus again, and each price is 10% higher than the last. The ages never run out.
 
 ### Build a wonder
