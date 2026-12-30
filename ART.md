@@ -325,6 +325,12 @@ Original fantasy strategy game transparent PNG sprite sheet. Exactly TWELVE isol
 
 Thirty-six full-bleed `1024 × 576` WebP plates (quality 90) in `public/art/breakthroughs/`, generated with Nano Banana 3 (`image-generator`) referencing `public/art/council-hall.webp` and `public/art/isle-0.webp`. Every painting shows tools, workshops, and landscapes rather than portraits of real people, with no text, letters, numbers, or borders, so each plate reads cleanly both full-size and as a small card thumbnail in daylight or at dusk.
 
+### Animated cutaways
+
+Each [film](public/films/) opens and closes on its catalog painting. A brass ring opens onto a drawing of the part the painting can’t show, such as the moment a catch releases a waterwheel. The six age modules draw the moving parts on a 600-unit-wide canvas. [The frame clock](public/films/frame.mjs) maps each pause in the narration to a change of scene. With reduced motion, it holds one drawing for each line.
+
+To check a change, open [the reel](http://127.0.0.1:7842/films/reel.html) on a running copy of Meridian and choose a title. Drag the slider back across the cut to check that the same parts land in the same places.
+
 ### Shared style wrapper
 
 Generate a wide 16:9 full-bleed landscape illustration matching the painterly storybook gouache and watercolor miniature art style, jewel-like colors, warm golden directional sunlight, rich teal and deep indigo shadows, and crisp hand-inked architectural detail of `public/art/council-hall.webp` and `public/art/isle-0.webp`. Tools and places only: no people, no portraits, no hands, no faces, no text, no letters, no numbers, no logos, no borders, no frames, no UI elements, and no watermarks.

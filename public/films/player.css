@@ -1,0 +1,110 @@
+.breakthroughFilm {
+  margin: 0;
+  background: #0b202d;
+  color: #ffefd0;
+  font:
+    1.15rem/1.35 Source,
+    system-ui,
+    sans-serif;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px #04121c40;
+  container-type: inline-size;
+}
+.breakthroughFilm canvas:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.breakthroughFilm figcaption {
+  padding: 0.8em 5% 0.35em;
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 0.8em;
+  align-items: center;
+  text-wrap: balance;
+  font-size: clamp(1rem, 3cqi, 1.45rem);
+  min-height: 3.8em;
+  box-sizing: content-box;
+}
+.breakthroughFilm img {
+  flex: none;
+  object-fit: contain;
+  width: 60px;
+  height: 60px;
+  aspect-ratio: 1;
+}
+.breakthroughFilm b {
+  display: block;
+  font-size: 0.78em;
+  letter-spacing: 0.04em;
+  color: #edc680;
+}
+.breakthroughFilm p {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+}
+.breakthroughFilm .filmControls:not([hidden]) {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 3%;
+  padding: 10px 4% 16px;
+  font-size: 0.95rem;
+}
+.breakthroughFilm .filmControls button,
+.breakthroughFilm .filmControls button:hover {
+  background: linear-gradient(#ffe9ad, #e6b662);
+  color: #102331;
+  border-radius: 6px;
+  font:
+    600 1rem Source,
+    system-ui,
+    sans-serif;
+  min-width: 4.7em;
+  min-height: 44px;
+  cursor: pointer;
+  border: 0;
+}
+.breakthroughFilm input {
+  min-width: 0;
+  height: 44px;
+  flex: 1;
+  margin: 0;
+  accent-color: #efc378;
+  cursor: pointer;
+}
+.breakthroughFilm span {
+  color: #f0d899;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.breakthroughFilm :focus-visible {
+  outline: 3px solid #76ecdb;
+  outline-offset: 3px;
+}
+@container (width < 500px) {
+  .breakthroughFilm img {
+    width: 40px;
+    height: 40px;
+  }
+  .breakthroughFilm .filmControls span {
+    display: none;
+  }
+  .breakthroughFilm figcaption {
+    min-height: 5.2em;
+  }
+}
+.breakthroughFilm .filmControls button[hidden] {
+  display: none;
+}
+.breakthroughFilm .filmControls button:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+.breakthroughFilm .filmControls button:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
