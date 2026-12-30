@@ -3,7 +3,6 @@
 
 import * as G from './game.mjs'
 import { wonderSiteLimit } from './breakthrough-rules.mjs'
-import { decree } from './decrees.mjs'
 import { icon as i, coin } from './icons.mjs'
 import { button, esc } from './dom.mjs'
 import { laurel } from './realm.mjs'
@@ -126,7 +125,7 @@ export function prospect(game, index) {
   const sites = G.sitesIn(game, regionOf(index))
   const own = sites.find((s) => s.wonder === index)
   const rank = G.rank(game, index)
-  const paused = decree(game)?.id === 'bulwark'
+  const paused = G.decreeCatchOn(game, G.slotFor(game)) === 'bulwark'
   if (own) return { state: 'rising', rank, left: G.COURSES - own.done, paused }
   if (!G.raisable(game, index)) return { state: 'done', rank }
   const price = G.price(game, index)

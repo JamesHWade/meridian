@@ -75,6 +75,20 @@ export function decreeOn(game, { turn, rec, missed }, time = Date.now()) {
   return chosen && time >= (chosen.at || 0) ? chosen.id : ''
 }
 
+// Legacy pre-catch decrees (historical turn records without `tracked`/stake, or
+// migrated open decrees flagged `legacy`) keep their bonus without applying new
+// catch penalties retroactively.
+function hasCatchRules(chosen, fromRecord) {
+  if (!chosen || chosen.legacy) return false
+  if (fromRecord) return !!(chosen.tracked || (Number.isFinite(chosen.stake) && chosen.stake > 0))
+  return true
+}
+
+export function decreeCatchOn(game, { turn, rec, missed }, time = Date.now()) {
+  const chosen = rec ? rec.decree : !missed && game.decree?.turn === turn ? game.decree : null
+  return chosen && time >= (chosen.at || 0) && hasCatchRules(chosen, !!rec) ? chosen.id : ''
+}
+
 function newRecord(game, { turn, day }, details = {}) {
   const rec = { kind: 'turn', title: date({ turn }), time: dayEnd(day), turn, day, gold: 0, tribute: 0, bonus: 0, full: false, radiant: false, plan: [], owed: true, ...details }
   game.history.unshift(rec)
@@ -86,10 +100,18 @@ export function turnOver(game) {
   if (!game.day) return null
   const { turn, day, plan, decree, entry } = game
   const stake = decree?.turn === turn && Number.isFinite(decree.stake) && decree.stake > 0 ? decree.stake : 0
+  const legacy = decree?.turn === turn && !!decree.legacy
   const rec = newRecord(game, { turn, day }, {
     plan: [...plan],
     ...(decree?.turn === turn
-      ? { decree: { id: decree.id, at: decree.at || 0, ...(stake ? { stake } : {}), tracked: true } }
+      ? {
+          decree: {
+            id: decree.id,
+            at: decree.at || 0,
+            ...(stake ? { stake } : {}),
+            ...(legacy ? {} : { tracked: true }),
+          },
+        }
       : {}),
     ...(entry?.day === day && entry.text ? { note: entry.text } : {}),
   })
@@ -256,7 +278,7 @@ export function tribute(game, lights, postures = null, slot = slotFor(game)) {
     .reduce((total, e) => total + e.tribute, 0)
   const baseGold = worked ? Math.max(0, Math.round(baseSum * (baseRadiant ? rules.radiant : 1)) - came) : 0
 
-  const activeDecree = decreeOn(game, slot)
+  const activeDecree = decreeCatchOn(game, slot)
   let keptId = ''
   if (activeDecree === 'focus' && worked) {
     const counts = new Map()
@@ -306,15 +328,7 @@ export function decreeSummary(game, slot = slotFor(game), { lights = null, postu
     }
   }
   const risingWonders = Number.isInteger(chosen.rising) ? chosen.rising : works(game).length
-  const tracked = !!(
-    chosen.tracked ||
-    !slot.rec ||
-    stake > 0 ||
-    eventGain > 0 ||
-    eventCost > 0 ||
-    pausedTasks > 0 ||
-    Number.isFinite(chosen.earned)
-  )
+  const tracked = hasCatchRules(chosen, !!slot.rec)
   const gaveUp = eventCost + stake + tributeCost
   const net = earned - gaveUp
   return {
@@ -370,7 +384,7 @@ export function settleDays(game, standing) {
     rec.tribute += caravans
     rec.full ||= full
     rec.radiant ||= sent.worked && sent.radiant
-    rec.title = `${date({ turn: rec.turn })} · ${rec.plan.length ? `${done.length} of ${rec.plan.length} planned tasks finished` : `${winsOf(game, rec).length || 'Nothing'} finished`}`
+    rec.title = `${date({ turn: rec.turn })} · ${rec.plan?.length ? `${done.length} of ${rec.plan.length} planned tasks finished` : `${winsOf(game, rec).length || 'Nothing'} finished`}`
     game.gold += bonus + caravans
     if (!late) rec.gold += bonus + caravans
     else if (bonus + caravans)
@@ -391,13 +405,13 @@ export function settleDays(game, standing) {
         ...(seen || {}),
         ...(seen ? { tributeForegone: sent.foregone } : {}),
       })
-      if (summary) {
+      if (summary?.tracked) {
         rec.decree.earned = summary.earned
         rec.decree.cost = summary.gaveUp
         if (seen) rec.decree.tributeCost = sent.foregone
         rec.decree.paused = summary.pausedTasks
         rec.decree.rising = summary.risingWonders
-        if (summary.tracked) rec.decree.tracked = true
+        rec.decree.tracked = true
       }
     }
     paid.push({ rec, late, bonus, caravans, cities: sent.cities })

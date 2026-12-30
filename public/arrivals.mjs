@@ -114,7 +114,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
       const slot = G.slotFor(game, receipt.time)
       if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
         receipt.planned = true
-        if (G.decreeOn(game, slot, receipt.time) === 'harbor') {
+        if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
           receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
         } else {
           receipt.gold += rules.planned

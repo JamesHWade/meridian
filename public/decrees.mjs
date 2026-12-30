@@ -343,8 +343,9 @@ function pickOffers(ranked, limit = 3) {
   const pool = active.length >= limit ? active : ranked
   const picked = pool.slice(0, limit)
   if (picked.length < limit) return picked
-  // Guarantee the affordable decree with the best board forecast is on the table.
-  const affordable = pool.filter((d) => d.forecast?.affordable !== false)
+  // Guarantee the affordable decree with the best board forecast across all
+  // candidates is on the table, even if active board-fit picks forecast worse.
+  const affordable = ranked.filter((d) => d.forecast?.affordable !== false)
   const best = affordable.reduce((top, d) => (!top || d.forecast.net > top.forecast.net ? d : top), null)
   if (best && !picked.some((d) => d.id === best.id)) {
     picked[limit - 1] = best
@@ -442,6 +443,7 @@ export function proclaim(game, id, earned, now = Date.now()) {
     turn: game.turn,
     earned,
     at: now,
+    tracked: true,
     ...(stake > 0 ? { stake } : {}),
   }
   return true

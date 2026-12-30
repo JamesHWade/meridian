@@ -310,6 +310,7 @@ test('council offers choices suited to today’s board including the best afford
     { name: 'tour', game: { turn: 2, gold: 100 }, sig: { openCities: 4, maxCityTasks: 1, readyTasks: 4 } },
     { name: 'threats', game: { turn: 2, gold: 100 }, sig: { threats: 2, readyTasks: 4, openCities: 2 } },
     { name: 'low-gold', game: { turn: 2, gold: 5 }, sig: { openCities: 1, maxCityTasks: 5, readyTasks: 5, focusLoss: 4 } },
+    { name: 'low-gold-negative-active', game: { turn: 2, gold: 5 }, sig: { openCities: 1, maxCityTasks: 3, readyTasks: 3, focusLoss: 20, lampsLoss: 20 } },
   ]
   for (const { name, game, sig } of boards) {
     const offers = counsel(game, sig)
@@ -323,6 +324,22 @@ test('council offers choices suited to today’s board including the best afford
       `${name}: offered [${offers.map((o) => `${o.id}:${o.forecast.net}`)}] should include best net ${bestNet}`,
     )
   }
+
+  // Regression: when all active board-fit picks are negative or unaffordable (Wager),
+  // the guaranteed best affordable decree is chosen from the full ranking (0-net over -1/-10).
+  const tightOffers = counsel(
+    { turn: 2, gold: 5 },
+    { openCities: 1, maxCityTasks: 3, readyTasks: 3, focusLoss: 20, lampsLoss: 20 },
+  )
+  assert.equal(tightOffers.length, 3)
+  assert.ok(
+    tightOffers.some((o) => o.forecast.affordable && o.forecast.net === 0),
+    `expected a 0-net affordable decree from the full ranking, got ${tightOffers.map((o) => `${o.id}:${o.forecast.net}`).join(', ')}`,
+  )
+  assert.ok(
+    !tightOffers.some((o) => o.id === 'wager'),
+    'unaffordable Wager is replaced by the best affordable decree',
+  )
 
   // Paper (freshCounsel) returns 3 distinct decrees with catch + forecast.
   const game = { turn: 2, gold: 100, decree: { id: 'tour', turn: 2, earned: 0 } }
@@ -428,6 +445,7 @@ test('older saves lacking decree catch, stake, and pausedWonder fields migrate a
         gold: 10,
         tribute: 10,
         bonus: 0,
+        plan: [],
         settled: true,
         decree: { id: 'tour', at: at(4, 9) }, // pre-#83 turn record without earned/cost/tracked
       },
@@ -457,4 +475,96 @@ test('older saves lacking decree catch, stake, and pausedWonder fields migrate a
   // Malformed decrees in old/corrupt saves are dropped safely.
   const corrupt = G.migrate({ ...oldSave, decree: { id: 'nonsense', turn: 4 } }, inventory)
   assert.equal(corrupt.decree, undefined)
+})
+
+test('late work from a legacy pre-upgrade Hold the Walls day preserves wonder credit', () => {
+  const { inventory, lights } = makeRealm()
+  const legacySave = {
+    schema: 1,
+    turn: 4,
+    day: '',
+    dawn: at(1, 0),
+    since: { day: '2026-10-01', turn: 1 },
+    gold: 100,
+    pins: structuredClone(pins),
+    plan: [],
+    built: [],
+    history: [
+      {
+        kind: 'turn',
+        title: 'Autumn, Year 1 · 2 finished',
+        time: at(4, 23),
+        turn: 3,
+        day: '2026-10-04',
+        gold: 10,
+        tribute: 10,
+        bonus: 0,
+        plan: [],
+        settled: true,
+        // Pre-catch Hold the Walls turn (no `tracked` field): did not pause wonders.
+        decree: { id: 'bulwark', at: at(4, 9) },
+      },
+      { kind: 'complete', title: 'Task 2', time: at(4, 14), turn: 3, day: '2026-10-04', project: 'tidepool', task: 'seed:2', gold: 10 },
+      { kind: 'complete', title: 'Task 1', time: at(4, 11), turn: 3, day: '2026-10-04', project: 'tidepool', task: 'seed:1', gold: 10 },
+      { kind: 'ground', title: 'Ground broken', time: at(4, 10), turn: 3, day: '2026-10-04', wonder: 0, rank: 1, gold: -40 },
+    ],
+    rise: { read: '2026-10-04', mark: 4 },
+  }
+
+  const migrated = G.migrate(structuredClone(legacySave), inventory)
+  assert.equal(G.siteIn(migrated, 0).done, 2)
+
+  // Delayed PR from that historical legacy Bulwark afternoon arrives on Oct 5.
+  const arrived = applyActivity(migrated, inventory, [
+    {
+      kind: 'pr',
+      project: 'tidepool',
+      repo: 'player/tidepool',
+      number: 42,
+      title: 'Delayed fix',
+      url: 'https://github.com/player/tidepool/pull/42',
+      at: new Date(at(4, 16)).toISOString(),
+      personal: true,
+    },
+  ])
+  assert.equal(arrived.length, 1)
+  assert.equal(arrived[0].pausedWonder, undefined, 'legacy Bulwark day does not pause wonder building')
+  assert.equal(G.siteIn(migrated, 0).done, 3, 'late work from legacy Bulwark day completes the 3rd course')
+  assert.deepEqual(G.settle(migrated).map((s) => s.wonder), [0])
+  assert.equal(G.countOn(migrated, 0, '2026-10-04'), 1, 'countOn credits the completed wonder on that day')
+  // Settling the legacy turn after late work keeps it marked legacy (never turns on catch tracking).
+  G.settleDays(migrated, () => ({ lights }))
+  assert.equal(migrated.history.find((e) => e.kind === 'turn' && e.day === '2026-10-04').decree.tracked, undefined)
+
+  // A migrated open pre-upgrade Hold the Walls decree also keeps wonder building unpaused.
+  const openLegacy = G.migrate(
+    { ...structuredClone(legacySave), gold: 200, day: '2026-10-05', decree: { id: 'bulwark', turn: 4, earned: 0, at: at(5, 8) } },
+    inventory,
+  )
+  assert.equal(openLegacy.decree.legacy, true)
+  assert.equal(W.prospect(openLegacy, 3).state, 'ready')
+  assert.ok(G.build(openLegacy, 3))
+
+  // Contrast: a post-upgrade Bulwark turn (created via proclaim -> turnOver with tracked: true)
+  // DOES pause wonder credit for delayed work on that day.
+  const modern = makeRealm({ gold: 200 })
+  assert.ok(G.build(modern.game, 0))
+  assert.ok(proclaim(modern.game, 'bulwark', 0, at(5, 9)))
+  mock.timers.setTime(at(6, 9))
+  G.roll(modern.game)
+  const lateModern = applyActivity(modern.game, modern.inventory, [
+    {
+      kind: 'pr',
+      project: 'tidepool',
+      repo: 'player/tidepool',
+      number: 99,
+      title: 'Evening PR under modern Bulwark',
+      url: 'https://github.com/player/tidepool/pull/99',
+      at: new Date(at(5, 18)).toISOString(),
+      personal: true,
+    },
+  ])
+  assert.equal(lateModern.length, 1)
+  assert.equal(lateModern[0].pausedWonder, true)
+  assert.equal(G.siteIn(modern.game, 0).done, 0, 'modern Bulwark turn still pauses wonder progress')
 })

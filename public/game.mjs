@@ -13,7 +13,7 @@ import { recordWorkDay, tidyPlayReport } from './play-report.mjs'
 import { freshReveal, tidyReveal } from './reveal.mjs'
 import { tidySeen } from './upkeep.mjs'
 import { rules, estateStageFor } from './rules.mjs'
-import { adoptDays, adoptMorning, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
+import { adoptDays, adoptMorning, book, dayFor, dayOn, decreeCatchOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
 import { maps, wonders, seasons } from './world.mjs'
 
 export { maps, wonders, seasons }
@@ -441,12 +441,15 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     game.decree.turn >= 1
   ) {
     const d = game.decree
+    const stake = Number.isFinite(d.stake) && d.stake > 0 ? Math.round(d.stake) : 0
+    const tracked = d.tracked === true || stake > 0
     game.decree = {
       id: d.id,
       turn: d.turn,
       earned: Number.isInteger(d.earned) && d.earned >= 0 ? d.earned : 0,
       ...(Number.isFinite(d.at) && d.at >= 0 ? { at: d.at } : {}),
-      ...(Number.isFinite(d.stake) && d.stake > 0 ? { stake: Math.round(d.stake) } : {}),
+      ...(stake > 0 ? { stake } : {}),
+      ...(tracked ? { tracked: true } : { legacy: true }),
     }
   } else if ('decree' in game) {
     delete game.decree
@@ -516,7 +519,7 @@ export function record(game, kind, title, details = {}) {
     return void game.history.unshift({ kind, title, time, turn: slotFor(game).turn, day: dayOn(game, time), ...details })
   const slot = book(game, time)
   const { turn, day, before } = slot
-  const paused = details.pausedWonder ?? decreeOn(game, slot, time) === 'bulwark'
+  const paused = details.pausedWonder ?? decreeCatchOn(game, slot, time) === 'bulwark'
   // An old save's last long turn holds several days, so its work goes unnamed.
   const entry = {
     kind,
@@ -593,31 +596,32 @@ export function payoutDetail(game, t, now = Date.now(), slot = slotFor(game, now
   }
   const wins = winsOf(game, slot)
   const id = decreeOn(game, slot, now)
+  const catchId = decreeCatchOn(game, slot, now)
   let decreeCost = 0
   let base = t.bounty || wage(game, t, slot)
-  if (!t.bounty && id === 'tour' && wins.some((e) => e.project === t.project)) {
+  if (!t.bounty && catchId === 'tour' && wins.some((e) => e.project === t.project)) {
     decreeCost += Math.max(0, base - rules.taskRest)
     base = Math.min(base, rules.taskRest)
   }
   const parts = [[t.bounty ? 'Bounty' : 'Task', base]]
   const add = (label, gold) => gold && parts.push([label, gold])
   if (planOf(game, slot).includes(t.id)) {
-    if (id === 'harbor') decreeCost += rules.planned
+    if (catchId === 'harbor') decreeCost += rules.planned
     else add('Planned', rules.planned)
   }
   if (!wins.length) {
     const obs = count(game, 0) * rules.observatory
-    if (id === 'gates') decreeCost += obs
+    if (catchId === 'gates') decreeCost += obs
     else add('Observatory', obs)
   } else if (!wins.some((e) => e.project === t.project)) {
     const guild = count(game, 1) * rules.guildhall
-    if (id === 'roads') decreeCost += guild
+    if (catchId === 'roads') decreeCost += guild
     else add('Guildhall', guild)
   }
   const decreeGain = decreeBonus(id, t, wins)
   add(decrees[id]?.name, decreeGain)
   const gold = parts.reduce((sum, [, g]) => sum + g, 0)
-  return { parts, gold, decreeId: id, decreeGain, decreeCost, pausedWonder: id === 'bulwark' }
+  return { parts, gold, decreeId: id, decreeGain, decreeCost, pausedWonder: catchId === 'bulwark' }
 }
 export const payout = (game, t, now = Date.now(), slot = slotFor(game, now)) =>
   payoutDetail(game, t, now, slot).parts
@@ -751,7 +755,7 @@ export const raisable = (game, index) => rank(game, index) < ageOf(game)
 // Break ground. Each region keeps one site going (or two after Blast Furnace),
 // and the price is paid here.
 export function build(game, index, ground = '') {
-  if (decree(game)?.id === 'bulwark') return false
+  if (decreeCatchOn(game, slotFor(game)) === 'bulwark') return false
   if (!Number.isInteger(index) || index < 0 || index >= totalWonders || !raisable(game, index))
     return false
   const active = sitesIn(game, Math.floor(index / wonders.length))
