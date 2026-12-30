@@ -58,7 +58,8 @@ export function applyActivity(game, inventory, events, tickets = []) {
       if (game.timer?.id === t.id) game.timer = null
     }
     if (e.personal && !receipts.has(id)) {
-      const gold = G.reward(game, t || { id, project: e.project }, time)
+      const detail = G.payoutDetail(game, t || { id, project: e.project }, time)
+      const gold = detail.gold
       game.gold += gold
       const done = host === 'azure' ? 'Completed' : e.kind === 'pr' ? 'Merged' : 'Closed'
       const title = `${done} #${e.number} · ${e.title}`
@@ -68,6 +69,8 @@ export function applyActivity(game, inventory, events, tickets = []) {
         repo: e.repo,
         task: t?.id || id,
         gold,
+        ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
+        ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
         url: e.url,
         origin: e.kind,
         eventKey: key,
@@ -111,8 +114,12 @@ export function applyActivity(game, inventory, events, tickets = []) {
       const slot = G.slotFor(game, receipt.time)
       if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
         receipt.planned = true
-        receipt.gold += rules.planned
-        game.gold += rules.planned
+        if (G.decreeOn(game, slot, receipt.time) === 'harbor') {
+          receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
+        } else {
+          receipt.gold += rules.planned
+          game.gold += rules.planned
+        }
       }
       if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
       // It may finish a plan whose day has already settled.

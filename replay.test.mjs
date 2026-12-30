@@ -24,19 +24,22 @@ test('a replay pays each day as one turn under the game’s own rules', () => {
   assert.deepEqual([monday.done, monday.cities], [6, 2])
   // Tribute is the base and a level: 2 + 2 for four finished tasks, 2 + 1 for two.
   assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0 })
-  assert.deepEqual(monday.decrees, { lamps: 0, harbor: 0, roads: 0, tour: 30, focus: 20, wager: 60, bulwark: 0, gates: 0 })
+  // Decree totals are net of catches (Wager 60 - 20 stake; Tour 30 - 27 repeat cut; Focus 20 - 3 other tribute).
+  assert.deepEqual(monday.decrees, { lamps: -3, harbor: -15, roads: 0, tour: 3, focus: 17, wager: 40, bulwark: 0, gates: 0 })
   assert.deepEqual(monday.best, ['wager'])
 
-  // A siege pays two defenses, and five cities in a day suit the Tour.
+  // A siege pays two defenses, and five cities in a day cap Tour at four (+60, no repeats).
   assert.equal(on(result, '2026-03-05').decrees.bulwark, 50)
+  assert.equal(on(result, '2026-03-04').decrees.tour, 60)
   assert.deepEqual(on(result, '2026-03-04').best, ['tour'])
-  // One Great Work stops at 40 however long the day.
-  assert.equal(on(result, '2026-03-13').decrees.focus, 40)
+  // One Great Work gross stops at 40 however long the day; net also deducts lost tribute.
+  assert.equal(on(result, '2026-03-13').decreeDetail.focus.earned, 40)
+  assert.equal(on(result, '2026-03-13').decrees.focus, -3)
   // The Observatory rose on Friday, so Monday is the first day it pays.
   assert.equal(on(result, '2026-03-06').paid.wonders, 0)
   assert.equal(on(result, '2026-03-09').paid.wonders, 5)
-  // Two decrees tie on that Monday, and both are named.
-  assert.deepEqual(on(result, '2026-03-09').best, ['roads', 'wager'])
+  // Open the Roads beats Wager outright once Wager deducts its 20-gold stake.
+  assert.deepEqual(on(result, '2026-03-09').best, ['roads'])
   // What happened is kept apart from what a replay would pay.
   assert.deepEqual(on(result, '2026-03-13').was, { tasks: 94, errands: 0, milestones: 0, voyages: 40, turns: 60, other: 0, spent: 0 })
   assert.equal(on(result, '2026-03-06').was.spent, 120)
@@ -47,9 +50,9 @@ test('proposed numbers change only the replay', () => {
   const now = replay(sample())
   const then = replay(sample(), { proposed: { wager: 20, taskFirst: 12 } })
   assert.deepEqual(rules, usual, 'the game’s rules are put back')
-  assert.equal(on(then, '2026-03-02').decrees.wager, 20)
+  assert.equal(on(then, '2026-03-02').decrees.wager, 0)
   assert.equal(on(then, '2026-03-02').paid.tasks, on(now, '2026-03-02').paid.tasks + 10)
-  assert.deepEqual(on(then, '2026-03-02').best, ['tour'])
+  assert.deepEqual(on(then, '2026-03-02').best, ['focus'])
   assert.ok(then.best.wager < now.best.wager)
 
   assert.deepEqual(proposal({ tour: '10', radiant: 2 }), { tour: 10, radiant: 2 })
@@ -67,11 +70,12 @@ test('a milestone recorded under Open the Gates isn’t paid its bonus twice', (
   const tuesday = on(replay(save), '2026-03-10')
   assert.equal(tuesday.was.milestones, 40, 'the record is shown as it was')
   assert.equal(tuesday.paid.milestones, on(usual, '2026-03-10').paid.milestones + 10)
-  assert.equal(tuesday.decrees.gates, 20)
+  assert.equal(tuesday.decreeDetail.gates.earned, 20)
+  assert.equal(tuesday.decrees.gates, 15, 'net of the 5-gold Observatory catch')
 })
 
 test('One Great Work never pays past its limit', () => {
-  const most = (proposed) => Math.max(...replay(sample(), { proposed }).days.map((d) => d.decrees.focus))
+  const most = (proposed) => Math.max(...replay(sample(), { proposed }).days.map((d) => d.decreeDetail.focus.earned))
   assert.equal(most({ focus: 15 }), 40)
   assert.equal(most({ focus: 15, focusMost: 50 }), 50)
   assert.equal(most({ focusMost: 0 }), 0)
@@ -120,8 +124,129 @@ test('the command reads a server save, writes nothing and names no projects', ()
   }
 })
 
-test('each decree’s rule names the number it pays', () => {
+test('each decree’s rule and catch name the numbers they use', () => {
   for (const id of ['harbor', 'roads', 'tour', 'focus', 'wager', 'bulwark', 'gates'])
     assert.match(decrees[id].rule, new RegExp(`\\b${rules[id]}\\b`), id)
   assert.match(decrees.focus.rule, new RegExp(`up to ${rules.focusMost}\\b`))
+  assert.match(decrees.tour.rule, /up to four cities/)
+  for (const [id, d] of Object.entries(decrees)) assert.ok(d.catch && d.catch.length > 5, id)
+  assert.match(decrees.harbor.catch, new RegExp(`\\b${rules.planned}-gold\\b`))
+  assert.match(decrees.tour.catch, new RegExp(`\\b${rules.taskRest}-gold\\b`))
+  assert.match(decrees.wager.catch, new RegExp(`\\b${rules.wagerStake} gold\\b`))
+})
+
+test('no decree pays best on more than 40% of days in the sample and diverse multi-day portfolios', () => {
+  const checkShare = (label, save, opts = {}) => {
+    const res = replay(save, opts)
+    const played = res.days.filter((d) => d.best.length > 0).length
+    assert.ok(played >= 10, `${label}: expected at least 10 active days`)
+    for (const [id, wins] of Object.entries(res.best)) {
+      const share = wins / played
+      assert.ok(share <= 0.4, `${label}: ${id} won ${wins}/${played} (${Math.round(share * 100)}%) > 40%`)
+    }
+    return res
+  }
+
+  // 1. Built-in two-week sample portfolio.
+  const sampleRes = checkShare('sample', sample())
+  assert.equal(sampleRes.best.tour, 4)
+  assert.equal(sampleRes.best.wager, 3)
+
+  // 2. Deterministic 15-day multi-archetype portfolio with Observatory & Guildhall built.
+  const at = (day, hour, minute = 0) => +new Date(2026, 4, 4 + day, hour, minute)
+  const buildPortfolio = (spec) => {
+    const history = []
+    let n = 0
+    const add = (day, hour, kind, fields = {}, minute = 0) =>
+      history.push({ kind, title: kind, time: at(day, hour, minute), turn: 1, gold: 0, ...fields })
+    const task = (day, hour, project, count = 1, fields = {}) => {
+      for (let k = 0; k < count; k++)
+        add(day, hour, 'complete', { project, task: `gh:player/${project}#${++n}`, origin: 'pr', gold: 10, ...fields }, k)
+    }
+    const errand = (day, hour, project, kind, gold, fields = {}) =>
+      add(day, hour, 'complete', { project, task: `errand:${project}/${kind}@${at(day, 0)}`, origin: 'errand', errand: kind, gold, ...fields })
+    spec({ add, task, errand })
+    return {
+      schema: 1,
+      turn: 2,
+      gold: 300,
+      pins: [
+        ['tidepool', 'moth', 'foxglove', 'saltmarsh', 'acorn', 'lanternfish'],
+        ['kite', 'pebble', null, null, null, null],
+        [null, null, null, null, null, null],
+      ],
+      plan: [],
+      built: [],
+      raised: {},
+      history: history.reverse(),
+    }
+  }
+
+  const diverse = buildPortfolio(({ add, task, errand }) => {
+    // Day 0: full-plan mixed day (Wager)
+    task(0, 9, 'tidepool', 4)
+    task(0, 14, 'moth', 2)
+    // Day 1: 4-city tour (Tour)
+    task(1, 9, 'tidepool', 1)
+    task(1, 10, 'moth', 1)
+    task(1, 11, 'foxglove', 1)
+    task(1, 12, 'saltmarsh', 1)
+    // Day 2: siege defense (Hold the Walls)
+    errand(2, 9, 'saltmarsh', 'ci', 35, { defense: true })
+    errand(2, 10, 'saltmarsh', 'cve', 60, { defense: true })
+    // Day 3: heavy harbor cleanup (4 errands in 2 cities -> Clear the Harbors +45 > Wager +40, Tour +30)
+    errand(3, 9, 'moth', 'loose', 20)
+    errand(3, 10, 'moth', 'unsent', 15)
+    errand(3, 11, 'acorn', 'idle', 25)
+    errand(3, 12, 'acorn', 'detritus', 20)
+    // Day 4: mist lifting (Night of Lanterns)
+    errand(4, 9, 'kite', 'quiet', 35)
+    errand(4, 10, 'pebble', 'quiet', 45)
+    task(4, 14, 'tidepool', 1)
+    // Build Observatory + Guildhall at end of week 1
+    add(4, 15, 'build', { wonder: 0, rank: 1 })
+    add(4, 16, 'build', { wonder: 1, rank: 1 })
+    // Day 5: unblocking roads (Open the Roads)
+    task(5, 9, 'foxglove', 2, { opened: 1 })
+    task(5, 11, 'moth', 1, { opened: 2 })
+    // Day 6: diplomacy day (Open the Gates: 2 milestones + 1 review duty = +30 - 5 Obs = +25 > Tour +15)
+    add(6, 9, 'renown', { project: 'tidepool', gold: 10, milestone: 'release:tidepool:v2', diplomacy: true })
+    add(6, 10, 'dispatch', { project: 'tidepool', gold: 10, diplomacy: true })
+    errand(6, 11, 'moth', 'review_duty', 15)
+    // Day 7: another full-plan deep day (Wager)
+    task(7, 9, 'tidepool', 6)
+    // Day 8: 4-city sweep (Tour)
+    task(8, 9, 'acorn', 1)
+    task(8, 10, 'lanternfish', 1)
+    task(8, 11, 'kite', 1)
+    task(8, 12, 'pebble', 1)
+    // Day 9: harbor cleanup (Clear the Harbors)
+    errand(9, 9, 'foxglove', 'loose', 18)
+    errand(9, 10, 'foxglove', 'stashes', 15)
+    errand(9, 11, 'saltmarsh', 'idle', 25)
+    errand(9, 12, 'saltmarsh', 'unsent', 15)
+    // Day 10: defense + unblock (Walls)
+    errand(10, 9, 'acorn', 'secret', 75, { defense: true })
+    errand(10, 10, 'acorn', 'ci', 30, { defense: true })
+    // Day 11: unblocking sprint (Roads)
+    task(11, 9, 'tidepool', 2, { opened: 2 })
+    task(11, 10, 'acorn', 1, { opened: 1 })
+    // Day 12: mist return (Lanterns)
+    errand(12, 9, 'lanternfish', 'quiet', 50)
+    errand(12, 10, 'kite', 'quiet', 40)
+    // Day 13: diplomacy + review duties (Gates)
+    errand(13, 9, 'moth', 'review_duty', 15)
+    errand(13, 10, 'moth', 'envoy_reply', 15)
+    add(13, 11, 'dispatch', { project: 'moth', gold: 10, diplomacy: true })
+    // Day 14: busy 2-city sprint (Wager)
+    task(14, 9, 'foxglove', 4)
+    task(14, 13, 'saltmarsh', 3)
+  })
+  const divRes = checkShare('diverse-15d', diverse)
+  for (const id of ['lamps', 'harbor', 'roads', 'tour', 'wager', 'bulwark', 'gates']) {
+    assert.ok(divRes.best[id] >= 1, `expected ${id} to win at least once in diverse portfolio`)
+  }
+  // And without plans, One Great Work wins deep single-city days too.
+  const noPlan = replay(diverse, { planned: false })
+  assert.ok(noPlan.best.focus >= 1, 'One Great Work wins deep single-city days without a full plan')
 })

@@ -224,7 +224,18 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 - **Mist shows neglect.** Every city has a rhythm: weekly, monthly, quarterly or resting. A commit in the checkout, a merged PR, a closed issue or a finished task counts as a visit. A city stays lit within its rhythm, fades after it and goes under mist at twice its length. Nothing you earned is lost. A misted city sends no tribute, and the bounty for returning grows with time. Projects start monthly. Repositories owned by someone else start at rest unless you committed there in the last 90 days. The lantern in the top bar counts lit cities and opens the projects that need you.
 - **Errands are real chores.** The round badges on the map mark uncommitted changes left for two days, commits unpushed for a day, branches untouched for a month, a missing remote and a branch at least five commits behind. An errand has no checkbox. It pays when a later survey finds the work done. Old branches come five at a time. **Copy brief** hands an errand to a coding agent with the evidence and a finish line. Use **Keep** on individual branches, files or unpushed branches—or **Leave these be** / **Keep remaining & complete**—so items you mean to preserve stay quiet while new ones still appear. When Git proves real items were removed and you keep the rest, the errand clears and pays; leaving items without removing any waives them with no reward. Review or restore kept items under **Left alone** in the city's panel.
 - **A turn is one real day.** It runs from 4 a.m. to 4 a.m. by your computer's clock and settles itself the next time Meridian opens. You can [close it yourself](#close-the-day) for the same gold. Days without work cost nothing. If GitHub reports work after its day has settled, it still counts for that day and you get any difference.
-- **Decrees give each turn a theme.** The council offers three of six, chosen from the state of your portfolio. A decree lasts one day and counts from the moment you choose it. You can swap it until you finish something.
+- **Decrees give each turn a trade.** The council offers three of eight decrees suited to today’s board, including the affordable one with the best estimated return. Each card shows what it pays, its catch and an estimate for today’s board. A decree lasts one day and counts from the moment you choose it. You can swap it until you finish something; switching off **The Fox’s Wager** before earning anything refunds its 20-gold stake. Catches never remove gold, levels or progress already earned. Both **Close the day** and the **Morning report** show what the decree earned and what it gave up.
+
+| Decree | Pays | Catch |
+| --- | --- | --- |
+| Night of Lanterns | Double bounties for lifting mist | Lit cities send half tribute |
+| Clear the Harbors | +15 gold per repository errand | Planned tasks lose their 5-gold bonus |
+| Open the Roads | +20 gold for unblocking work, resupply or Keystone defenses | No Guildhall bonus today |
+| The Grand Tour | +15 gold for your first completion in up to four cities | Later tasks in the same city pay the 2-gold minimum |
+| One Great Work | +5 gold per repeat in a city, up to 40 | Other cities send no tribute |
+| The Fox’s Wager | +60 gold for finishing all three planned orders | Costs 20 gold upfront to enter |
+| Hold the Walls | +25 gold per defense errand | Wonder building pauses today |
+| Open the Gates | +10 gold for diplomacy | No Observatory bonus today |
 - **Tribute rewards breadth.** Finish at least one thing in a day and each lit city sends 2 gold plus its level, up to 12, when the day ends. Fading cities send half. If at least six cities are awake and all of them are lit, tribute rises by half.
 - **The map follows your attention.** When a project off the map is busy and a city has been quiet for 60 days, **Projects** offers to swap them. The displaced project keeps its progress.
 
@@ -323,7 +334,7 @@ Meridian looks for a Markdown or Quarto file with *roadmap* in its name, up to t
 Coding agents can close dozens of tasks in an afternoon. If progress followed volume, the game would be over in a day. Its long goals follow your attention instead.
 
 - **Active days** count once across the realm. Finish work in one city or ten and you earn one active day. Pulling commits and studying in an Estate don't count. Quiet days cost nothing.
-- **Pay tapers within a day.** A city's first three tasks pay 10 gold each, the next three pay 5 and the rest pay 2. It resets overnight. Errand bounties, plan bonuses and decrees are never reduced.
+- **Pay tapers within a day.** A city's first three tasks pay 10 gold each, the next three pay 5 and the rest pay 2 (unless **The Grand Tour** drops repeat tasks in the same city to 2). It resets overnight. Errand bounties and decrees are never reduced by tapering.
 - **Wonders come first.** The price of each grows by half its base cost, from the moment you break its ground, until all nine stand.
 - **Each age asks for three things.** Bring every wonder up to the present age, finish any three deeds and earn 20 more active days. The Golden Age takes 20 active days in all, the Age of Lanterns 40, then 60, 80 and so on. At five days a week, you can reach the Golden Age in four weeks and Lanterns in eight if your wonders and deeds are ready. **Build wonders** shows your progress. Begin the new age when you are ready.
 - **A new age lets every wonder rise one rank.** Each rank adds its bonus again, and each price is 10% higher than the last. The ages never run out.
@@ -464,8 +475,8 @@ Press **N** on the map, type a task and press **Enter** to save. Expand the opti
 
 The gold button names the next step, and **Enter** on the map presses it. A usual morning takes four presses. You can skip any step and come back to it that day.
 
-1. **Morning report** adds up what the last days brought: finished work by city, tribute and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. **Chronicle → Read the last report** opens it again.
-2. **Choose a decree** opens the council. **Decide later** moves on without one.
+1. **Morning report** adds up what the last days brought: finished work by city, tribute, what the decree earned and gave up, and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. **Chronicle → Read the last report** opens it again.
+2. **Choose a decree** opens the council. Each card shows its rule, its catch and a forecast estimate for today’s board. **Decide later** moves on without one.
 3. **Plan the day** shows three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
 
 After that, the button names work waiting for your review, then your next planned task.
@@ -474,7 +485,7 @@ After that, the button names work waiting for your review, then your next planne
 
 The gold button offers **Close the day** when your plan is finished, or after 5 p.m. once you have finished something. The moon beside **This turn** opens the same page at any hour.
 
-The light drops, and caravans come in from your lit cities. The page shows what the day earned and which tasks carry over. Hartley has already written an entry for the Chronicle. Edit it, clear it or ask for another. Your changes save as you type.
+The light drops, and caravans come in from your lit cities. The page shows what the day earned, what today’s decree earned and gave up, and which tasks carry over. Hartley has already written an entry for the Chronicle. Edit it, clear it or ask for another. Your changes save as you type.
 
 **Close the day** pays the tribute and any bonus, and the next turn begins. **Keep working** returns you to the map with nothing changed. Closing is optional and pays the same as leaving the day open.
 
@@ -655,7 +666,7 @@ For a second instance alongside a running game, start a separate server with `py
 node replay.mjs .private/save.json --set tour=10 --set wager=45
 ```
 
-The replay treats each day as one turn. It shows what the save recorded, what each day would pay, which decree would have paid best and how your numbers compare. Use `--rules file.json` to try several at once, `--plan none` to leave out planned tasks, or `--sample` in place of a save to use two made-up weeks. Add `--help` to list every rule.
+The replay treats each day as one turn. It shows what the save recorded, what each day would pay, which decree would have paid best net of its catch and how your numbers compare. Use `--rules file.json` to try several at once, `--plan none` to leave out planned tasks, or `--sample` in place of a save to use two made-up weeks. Add `--help` to list every rule.
 
 It never writes to the save, and it prints totals without project or task names. It keeps the play exactly as it was, so it can't predict how new rules would change what a player does.
 

@@ -2,6 +2,7 @@ import { icon as i, coin } from './icons.mjs'
 import { site } from './cities.mjs'
 import { count, kinds } from './errands.mjs'
 import { decree } from './decrees.mjs'
+import { rules } from './rules.mjs'
 import { rhythms, stanceLabels } from './upkeep.mjs'
 import { activeDayRule, DEEDS_NEEDED } from './ages.mjs'
 import { byline, whoIs } from './cast.mjs'
@@ -141,10 +142,33 @@ export function stancePicker(id, light, option) {
     .join('')}</select></label>`
 }
 
-export function decreeCards(offers, current, button, esc) {
+export function decreeCards(offers, current, button, esc, { gold = Infinity, currentStake = 0 } = {}) {
+  const available = (Number.isFinite(gold) ? gold : 0) + (Number.isFinite(currentStake) ? currentStake : 0)
+  const canAfford = (d) => d.id === current || (d.id === 'wager' ? rules.wagerStake : 0) <= available
+  const focusIdx = offers.findIndex(canAfford)
   return `<div class="decrees">${offers
-    .map(
-      (d, n) => `<article class="${n ? '' : 'favored'}">
+    .map((d, n) => {
+      const stake = d.id === 'wager' ? rules.wagerStake : 0
+      const isCurrent = d.id === current
+      const afford = canAfford(d)
+      const short = Math.max(0, stake - available)
+      const label = isCurrent
+        ? 'Keep it'
+        : stake && !afford
+          ? `Need ${stake} gold`
+          : stake
+            ? `Stake ${stake} ${coin}`
+            : 'Proclaim'
+      const title = isCurrent
+        ? `Keep ${d.name}`
+        : stake && !afford
+          ? `Need ${short} more gold to enter ${d.name} (${stake} gold stake)`
+          : stake
+            ? `Proclaim ${d.name} (${stake} gold upfront stake)`
+            : ''
+      const extra = [!afford ? 'disabled' : '', n === focusIdx ? 'autofocus' : ''].filter(Boolean).join(' ')
+      const forecast = d.forecast
+      return `<article class="${n ? '' : 'favored'}${afford ? '' : ' unaffordable'}">
       ${n ? '' : '<small class="ribbon">Tolliver’s pick</small>'}
       <span class="advisorMedallion">${
         d.advisor
@@ -153,11 +177,17 @@ export function decreeCards(offers, current, button, esc) {
       }</span>
       ${d.advisor ? byline(whoIs(d.advisor)) : ''}
       <h2>${esc(d.name)}</h2>
-      <p>${esc(d.rule)}</p>
+      <p class="decreePay">${esc(d.rule)}</p>
+      ${d.catch ? `<p class="decreeCatch"><strong>Catch:</strong> ${esc(d.catch)}</p>` : ''}
+      ${
+        forecast
+          ? `<p class="decreeForecast${forecast.net < 0 ? ' negative' : ''}"><strong>${esc(forecast.summary)}</strong>${forecast.detail ? `<small>${esc(forecast.detail)}</small>` : ''}</p>`
+          : ''
+      }
       <p class="counsel">“${esc(d.why)}”</p>
-      ${button('proclaim', d.id === current ? 'Keep it' : 'Proclaim', n ? 'secondary' : 'gold', d.id, '', n ? '' : 'autofocus')}
-    </article>`,
-    )
+      ${button('proclaim', label, n === 0 && afford ? 'gold' : 'secondary', d.id, title, extra)}
+    </article>`
+    })
     .join('')}</div>`
 }
 
@@ -169,7 +199,7 @@ export function edict(game, button, esc) {
     `${i(d.icon, 15)}<strong>${esc(d.name)}</strong><small>${esc(d.short)}</small>`,
     'edict',
     '',
-    'Decree · ' + d.name + ' · ' + d.rule,
+    'Decree · ' + d.name + ' · ' + d.rule + (d.catch ? ' Catch: ' + d.catch : ''),
   )
 }
 
@@ -202,8 +232,10 @@ export function caravans({ cities, radiant, gold }, crest, projectName, esc) {
   return `<div class="caravans">${awake
     .map((c, n) => {
       const held = c.posture === 'besieged' || c.posture === 'raided'
-      const badge = c.gold ? '+' + c.gold : i(held ? 'flame' : 'mist', 15)
-      return `<span class="caravan ${c.stage} ${c.posture || ''}" style="--n:${n}">${crest(c.id, 13)}<span>${esc(projectName(c.id))}</span>
+      const heldDecree = c.heldByDecree === 'focus'
+      const badge = c.gold ? '+' + c.gold : heldDecree ? '0' : i(held ? 'flame' : 'mist', 15)
+      const note = heldDecree ? ' title="Held back by One Great Work"' : ''
+      return `<span class="caravan ${c.stage} ${c.posture || ''}${heldDecree ? ' heldDecree' : ''}" style="--n:${n}"${note}>${crest(c.id, 13)}<span>${esc(projectName(c.id))}</span>
       <b>${badge}</b></span>`
     })
     .join('')}</div>

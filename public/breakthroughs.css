@@ -721,6 +721,10 @@
   font-size: 12.5px;
   color: var(--muted);
 }
+.btTomorrowCard .btTomorrowForecast {
+  margin-top: 2px;
+  color: #f0d38c;
+}
 
 /* Story pack diagnostics & settings */
 .btProblems {

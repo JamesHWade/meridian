@@ -9,7 +9,7 @@
 
 import { dayAfter, dayBefore, dayEnd, weekday } from './calendar.mjs'
 import { milestone, planned, site, stageName, vista } from './cities.mjs'
-import { decree } from './decrees.mjs'
+import { decree, decrees, describeDecreeSummary } from './decrees.mjs'
 import { dawn, few } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
 import * as G from './game.mjs'
@@ -75,6 +75,12 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
     .sort((a, b) => b.gold - a.gold || b.events.length - a.events.length)
   const others = fresh.filter((e) => !['complete', 'turn', 'late'].includes(e.kind) && e.gold > 0)
 
+  const decreeReports = settled
+    .filter((e) => G.isRecord(e) && e.decree && decrees[e.decree.id])
+    .sort((a, b) => (a.day < b.day ? -1 : 1))
+    .map((rec) => G.decreeSummary({ ...game, history: known }, { turn: rec.turn, day: rec.day, rec }))
+    .filter(Boolean)
+
   // What the same cities looked like before any of this.
   const seen = new Set(entries)
   const past = known.filter((e) => on(e) < day)
@@ -82,6 +88,7 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
   const first = fresh.reduce((d, e) => (on(e) < d ? on(e) : d), day)
   return {
     cities, tribute, bonus, others, late, grown,
+    decrees: decreeReports,
     since: read ? dayAfter(read) : first,
     days: [...by(fresh.filter((e) => e.kind === 'complete' || e.gold > 0), on)].sort(([a], [b]) => (a < b ? -1 : 1)),
     waiting: settled.some((e) => e.owed && !e.settled),
@@ -89,7 +96,8 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
   }
 }
 // A day that only held a plan has nothing to tell.
-const worthTelling = ({ cities, total }) => cities.length > 0 || total > 0
+const worthTelling = ({ cities, total, decrees: decs = [] }) =>
+  cities.length > 0 || total > 0 || decs.some((d) => d.stake > 0)
 
 // The report the player opened last, as it read then.
 export const lastReport = (game) =>
@@ -280,6 +288,28 @@ function ledger(game, story, { crest, projectName, light, now }) {
     ? line(seal('star'), 'Other rewards', plural(story.others.length, 'more reason') + ' to celebrate', sum(story.others), story.others.map((e) => item(link(e), e.gold)))
     : story.others.map((e) => line(seal('star'), link(e), '', e.gold)).join('')
 
+  const decreeRows = (story.decrees || [])
+    .map((d) => ({ d, copy: describeDecreeSummary(d) }))
+    .filter(({ copy }) => !!copy)
+  const decreeLine =
+    decreeRows.length === 1
+      ? (() => {
+          const { d, copy } = decreeRows[0]
+          const badge = copy.netText ? `<span class="decreeNet">${esc(copy.netText)}</span>` : ''
+          return `<div class="newsline"><div class="still">${seal(d.icon)}<span class="what"><strong>Decree · ${esc(d.name)}</strong><small>${esc(copy.line)}</small></span>${badge}</div></div>`
+        })()
+      : decreeRows.length > 1
+        ? (() => {
+            const totalEarned = decreeRows.reduce((n, { d }) => n + d.earned, 0)
+            const totalGave = decreeRows.reduce((n, { d }) => n + d.gaveUp, 0)
+            const sub = `Earned +${totalEarned} gold · Gave up ${totalGave} gold across ${few(decreeRows.length)} days`
+            const items = decreeRows.map(({ d, copy }) =>
+              `<li><span>${esc(dayName(d.day, now).replace(/^y/, 'Y'))} · ${esc(d.name)} — ${esc(copy.line)}</span>${copy.netText ? `<span class="decreeNet">${esc(copy.netText)}</span>` : ''}</li>`,
+            )
+            return `<details class="newsline"><summary>${seal('scroll')}<span class="what"><strong>${plural(decreeRows.length, 'decree')}</strong><small>${esc(sub)}</small></span><span></span>${i('down', 16)}</summary><ul>${items.join('')}</ul></details>`
+          })()
+        : ''
+
   const lateDays = [...by(story.late, (e) => G.dayFor(game, e)).keys()].sort()
   const lateWins = story.late.filter((e) => e.kind === 'complete')
   const lateText = lateWins.length
@@ -292,7 +322,7 @@ function ledger(game, story, { crest, projectName, light, now }) {
   const late = story.late.length
     ? line(seal('clock'), 'Late news from ' + (lateDays.length > 2 ? few(lateDays.length) + ' earlier days' : list(lateDays.map((d) => dayName(d, now)))), lateText, sum(story.late), lateItems)
     : ''
-  return cities.slice(0, cut).join('') + folded + bonus + tribute + others + late
+  return cities.slice(0, cut).join('') + folded + bonus + tribute + decreeLine + others + late
 }
 
 export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', breakthroughHtml = '', now = today(game), hour = new Date().getHours() }) {

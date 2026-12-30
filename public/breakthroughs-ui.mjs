@@ -467,7 +467,7 @@ export function tomorrowDecreesPreview(offers = []) {
     <div class="btTomorrowGrid">${offers
       .map(
         (d) =>
-          `<div class="btTomorrowCard">${i(d.icon || 'scroll', 16)}<div><strong>${esc(d.name)}</strong><small>${esc(d.short || d.rule)}</small></div></div>`,
+          `<div class="btTomorrowCard">${i(d.icon || 'scroll', 16)}<div><strong>${esc(d.name)}</strong><small>${esc(d.short || d.rule)}${d.catchShort ? ' · Catch: ' + esc(d.catchShort) : ''}</small>${d.forecast?.summary ? `<small class="btTomorrowForecast">${esc(d.forecast.summary)}</small>` : ''}</div></div>`,
       )
       .join('')}</div>
   </section>`

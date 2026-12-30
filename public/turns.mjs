@@ -1,6 +1,7 @@
 import { settleBatches } from './batches.mjs'
 import { dayBefore, dayEnd, dayOf, HOUR, isDay, midnightDay } from './calendar.mjs'
-import { countOn, date, estateTier, isEstate, level } from './game.mjs'
+import { decrees } from './decrees.mjs'
+import { countOn, date, estateTier, isEstate, level, works } from './game.mjs'
 import { rules } from './rules.mjs'
 
 // A turn is one real day, and it settles itself.
@@ -84,9 +85,12 @@ function newRecord(game, { turn, day }, details = {}) {
 export function turnOver(game) {
   if (!game.day) return null
   const { turn, day, plan, decree, entry } = game
+  const stake = decree?.turn === turn && Number.isFinite(decree.stake) && decree.stake > 0 ? decree.stake : 0
   const rec = newRecord(game, { turn, day }, {
     plan: [...plan],
-    ...(decree?.turn === turn ? { decree: { id: decree.id, at: decree.at || 0 } } : {}),
+    ...(decree?.turn === turn
+      ? { decree: { id: decree.id, at: decree.at || 0, ...(stake ? { stake } : {}), tracked: true } }
+      : {}),
     ...(entry?.day === day && entry.text ? { note: entry.text } : {}),
   })
   const wins = winsOf(game, rec)
@@ -158,14 +162,9 @@ function standingAt(game, slot, lights, postures) {
   return [...cityPins, ...estatePins]
 }
 
-// Lit cities and Estates send tribute when a day ends. Mist stops the caravans
-// but takes nothing away. In standard peril mode, a besieged or raided city also
-// halts tribute until defended, and a strained city sends half. A day with
-// nothing finished in it has nothing to celebrate.
-export function tribute(game, lights, postures = null, slot = slotFor(game)) {
+function rawTributeCities(game, lights, postures, slot) {
   const past = slot.rec && !slot.before
-  const wins = winsOf(game, slot)
-  const cities = standingAt(game, slot, lights, postures).map(({ id, stage, posture, estate, tier }) => {
+  return standingAt(game, slot, lights, postures).map(({ id, stage, posture, estate, tier }) => {
     const isEst = estate || !!lights?.get(id)?.estate || isEstate(game, id)
     let full
     if (isEst) {
@@ -182,18 +181,158 @@ export function tribute(game, lights, postures = null, slot = slotFor(game)) {
     }
     return { id, stage, posture, gold, ...(isEst ? { estate: true } : {}) }
   })
+}
+
+function radiantOf(cities) {
   const awake = cities.filter((c) => c.stage !== 'resting')
-  const radiant =
+  return (
     awake.length >= 6 &&
     awake.every((c) => c.stage === 'lit' && c.posture !== 'besieged' && c.posture !== 'raided')
-  const sum = cities.reduce((total, c) => total + c.gold, 0)
+  )
+}
+
+function applyTributeCatch(rawCities, activeDecree, keptId) {
+  let cities = rawCities
+  let radiant = radiantOf(rawCities)
+  if (activeDecree === 'lamps') {
+    cities = rawCities.map((c) => {
+      if (c.stage === 'lit' && c.gold > 0) {
+        const next = Math.ceil(c.gold / 2)
+        return { ...c, gold: next, decreeCut: c.gold - next }
+      }
+      return c
+    })
+  } else if (activeDecree === 'focus') {
+    cities = rawCities.map((c) =>
+      c.id === keptId
+        ? c
+        : { ...c, gold: 0, ...(c.gold > 0 ? { decreeCut: c.gold, heldByDecree: 'focus' } : {}) },
+    )
+    if (cities.some((c) => c.heldByDecree)) radiant = false
+  }
+  return { cities, radiant }
+}
+
+// Estimate today's tribute losses under Night of Lanterns and One Great Work
+// assuming the player finishes work today.
+export function tributeForecast(game, lights, postures = null, focusProject = '') {
+  if (!lights) return { plain: 0, lampsLoss: 0, focusLoss: 0 }
+  const rawCities = rawTributeCities(game, lights, postures, slotFor(game))
+  const baseRadiant = radiantOf(rawCities)
+  const baseSum = rawCities.reduce((total, c) => total + c.gold, 0)
+  const plain = Math.round(baseSum * (baseRadiant ? rules.radiant : 1))
+  const lampsRes = applyTributeCatch(rawCities, 'lamps', '')
+  const lampsGold = Math.round(
+    lampsRes.cities.reduce((total, c) => total + c.gold, 0) * (lampsRes.radiant ? rules.radiant : 1),
+  )
+  const preferred =
+    (focusProject && rawCities.find((c) => c.id === focusProject)?.id) ||
+    [...rawCities].sort((a, b) => b.gold - a.gold || a.id.localeCompare(b.id))[0]?.id ||
+    ''
+  const focusRes = applyTributeCatch(rawCities, 'focus', preferred)
+  const focusGold = Math.round(
+    focusRes.cities.reduce((total, c) => total + c.gold, 0) * (focusRes.radiant ? rules.radiant : 1),
+  )
+  return {
+    plain,
+    lampsLoss: Math.max(0, plain - lampsGold),
+    focusLoss: Math.max(0, plain - focusGold),
+  }
+}
+
+// Lit cities and Estates send tribute when a day ends. Mist stops the caravans
+// but takes nothing away. In standard peril mode, a besieged or raided city also
+// halts tribute until defended, and a strained city sends half. A day with
+// nothing finished in it has nothing to celebrate.
+export function tribute(game, lights, postures = null, slot = slotFor(game)) {
+  const wins = winsOf(game, slot)
+  const rawCities = rawTributeCities(game, lights, postures, slot)
+  const baseRadiant = radiantOf(rawCities)
+  const baseSum = rawCities.reduce((total, c) => total + c.gold, 0)
   const worked = wins.length > 0
   // Turns could once end several times a day. That tribute counts too.
   const came = game.history
     .filter((e) => e.kind === 'turn' && e !== slot.rec && e.tribute && dayFor(game, e) === slot.day)
     .reduce((total, e) => total + e.tribute, 0)
+  const baseGold = worked ? Math.max(0, Math.round(baseSum * (baseRadiant ? rules.radiant : 1)) - came) : 0
+
+  const activeDecree = decreeOn(game, slot)
+  let keptId = ''
+  if (activeDecree === 'focus' && worked) {
+    const counts = new Map()
+    for (const e of wins) if (e.project) counts.set(e.project, (counts.get(e.project) || 0) + 1)
+    const workedCities = rawCities
+      .filter((c) => counts.has(c.id))
+      .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || b.gold - a.gold || a.id.localeCompare(b.id))
+    keptId = workedCities[0]?.id || ''
+  }
+  const { cities, radiant } = worked
+    ? applyTributeCatch(rawCities, activeDecree, keptId)
+    : { cities: rawCities, radiant: baseRadiant }
+  const sum = cities.reduce((total, c) => total + c.gold, 0)
   const gold = worked ? Math.max(0, Math.round(sum * (radiant ? rules.radiant : 1)) - came) : 0
-  return { cities, radiant, worked, gold }
+  const foregone = worked ? Math.max(0, baseGold - gold) : 0
+  return { cities, radiant, worked, gold, foregone }
+}
+
+// What a day's decree earned and gave up, for the close-the-day screen and morning report.
+export function decreeSummary(game, slot = slotFor(game), { lights = null, postures = null, tributeForegone = null } = {}) {
+  const chosen = slot.rec ? slot.rec.decree : !slot.missed && game.decree?.turn === slot.turn ? game.decree : null
+  if (!chosen || !decrees[chosen.id]) return null
+  const id = chosen.id
+  const dayEvents = game.history.filter((e) => e.turn === slot.turn && (!e.day || !slot.day || e.day === slot.day))
+  const wins = dayEvents.filter((e) => e.kind === 'complete')
+  const eventGain = dayEvents.reduce((sum, e) => sum + (Number.isFinite(e.decreeGain) ? e.decreeGain : 0), 0)
+  const eventCost = dayEvents.reduce((sum, e) => sum + (Number.isFinite(e.decreeCost) ? e.decreeCost : 0), 0)
+  const pausedTasks = wins.filter((e) => e.pausedWonder).length
+  const stake = Number.isFinite(chosen.stake) && chosen.stake > 0 ? chosen.stake : 0
+  const plan = planOf(game, slot)
+  const done = plan.filter((tid) => wins.some((e) => finishes(e, tid)))
+  const full = !!(slot.rec?.full || (plan.length >= 3 && done.length >= 3))
+  const wagerGain = id === 'wager' && full ? rules.wager : 0
+  const earned = Math.max(eventGain + wagerGain, slot.rec?.settled && Number.isFinite(chosen.earned) ? chosen.earned : 0)
+
+  let tributeCost = 0
+  let tributePending = false
+  if (id === 'lamps' || id === 'focus') {
+    if (tributeForegone != null) {
+      tributeCost = tributeForegone
+    } else if (slot.rec?.settled && !slot.rec.owed && Number.isFinite(chosen.tributeCost)) {
+      tributeCost = chosen.tributeCost
+    } else if (lights) {
+      tributeCost = tribute(game, lights, postures, slot).foregone
+    } else if (wins.length > 0) {
+      tributePending = true
+    }
+  }
+  const risingWonders = Number.isInteger(chosen.rising) ? chosen.rising : works(game).length
+  const tracked = !!(
+    chosen.tracked ||
+    !slot.rec ||
+    stake > 0 ||
+    eventGain > 0 ||
+    eventCost > 0 ||
+    pausedTasks > 0 ||
+    Number.isFinite(chosen.earned)
+  )
+  const gaveUp = eventCost + stake + tributeCost
+  const net = earned - gaveUp
+  return {
+    id,
+    name: decrees[id].name,
+    icon: decrees[id].icon,
+    day: slot.day,
+    earned,
+    gaveUp,
+    net,
+    stake,
+    tributeCost,
+    tributePending,
+    pausedTasks,
+    risingWonders,
+    tracked,
+    worked: wins.length > 0,
+  }
 }
 
 // What a day is due: a bonus for its full plan, and tribute.
@@ -246,6 +385,20 @@ export function settleDays(game, standing) {
       // an entry of its own.
       rec.sent ||= Object.fromEntries(sent.cities.filter((c) => c.gold && sent.gold).map((c) => [c.id, c.gold]))
       rec.settled = true
+    }
+    if (rec.decree && decrees[rec.decree.id]) {
+      const summary = decreeSummary(game, { turn: rec.turn, day: rec.day, rec }, {
+        ...(seen || {}),
+        ...(seen ? { tributeForegone: sent.foregone } : {}),
+      })
+      if (summary) {
+        rec.decree.earned = summary.earned
+        rec.decree.cost = summary.gaveUp
+        if (seen) rec.decree.tributeCost = sent.foregone
+        rec.decree.paused = summary.pausedTasks
+        rec.decree.rising = summary.risingWonders
+        if (summary.tracked) rec.decree.tracked = true
+      }
     }
     paid.push({ rec, late, bonus, caravans, cities: sent.cities })
   }

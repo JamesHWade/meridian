@@ -507,7 +507,8 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
       const planned = G.planOf(game, slot).includes(task.id)
       const title = planned && task.title ? task.title : 'Completed note item'
       const tempTask = { id: task.id, project: estateId, source: 'notes', title, unlocks: [] }
-      const gold = G.reward(game, tempTask, at, slot)
+      const detail = G.payoutDetail(game, tempTask, at, slot)
+      const gold = detail.gold
       game.gold += gold
       if (game.copies[task.id] || game.plan.includes(task.id)) {
         G.change(game, tempTask, { status: 'done', finished: at })
@@ -520,6 +521,8 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
         origin: 'notes',
         estate: true,
         gold,
+        ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
+        ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
       })
       credited.push(game.history[0])
     }
@@ -621,7 +624,8 @@ function knowledgeRemovedCount(e, view) {
 function clearKnowledgeErrand(game, id, e, now, clearedAmount = null) {
   if (clearedAmount != null) e.cleared = clearedAmount
   const t = { ...errandTask(id, e, now), unlocks: [] }
-  const gold = G.reward(game, t, now)
+  const detail = G.payoutDetail(game, t, now)
+  const gold = detail.gold
   game.gold += gold
   e.done = now
   delete game.changes[id]
@@ -632,6 +636,8 @@ function clearKnowledgeErrand(game, id, e, now, clearedAmount = null) {
     task: t.receipt,
     project: e.project,
     gold,
+    ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
+    ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     origin: 'errand',
     errand: e.kind,
     estate: true,

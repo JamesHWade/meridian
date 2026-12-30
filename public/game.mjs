@@ -432,6 +432,25 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   const groups = tidyGroups(game.groups, game.envoys)
   if (groups) game.groups = groups
   else delete game.groups
+  if (
+    game.decree &&
+    typeof game.decree === 'object' &&
+    !Array.isArray(game.decree) &&
+    decrees[game.decree.id] &&
+    Number.isInteger(game.decree.turn) &&
+    game.decree.turn >= 1
+  ) {
+    const d = game.decree
+    game.decree = {
+      id: d.id,
+      turn: d.turn,
+      earned: Number.isInteger(d.earned) && d.earned >= 0 ? d.earned : 0,
+      ...(Number.isFinite(d.at) && d.at >= 0 ? { at: d.at } : {}),
+      ...(Number.isFinite(d.stake) && d.stake > 0 ? { stake: Math.round(d.stake) } : {}),
+    }
+  } else if ('decree' in game) {
+    delete game.decree
+  }
   tidy(game)
   return game
 }
@@ -497,8 +516,17 @@ export function record(game, kind, title, details = {}) {
     return void game.history.unshift({ kind, title, time, turn: slotFor(game).turn, day: dayOn(game, time), ...details })
   const slot = book(game, time)
   const { turn, day, before } = slot
+  const paused = details.pausedWonder ?? decreeOn(game, slot, time) === 'bulwark'
   // An old save's last long turn holds several days, so its work goes unnamed.
-  const entry = { kind, title, time, turn, ...(before && turn ? {} : { day }), ...details }
+  const entry = {
+    kind,
+    title,
+    time,
+    turn,
+    ...(before && turn ? {} : { day }),
+    ...details,
+    ...(paused ? { pausedWonder: true } : {}),
+  }
   game.history.unshift(entry)
   strike(game, slot, entry)
   if (details.errand !== 'behind' && day) recordWorkDay(game, day)
@@ -557,20 +585,44 @@ function wage(game, t, { day }) {
   return n < 3 ? rules.taskFirst : n < 6 ? rules.taskNext : rules.taskRest
 }
 
-// Itemized, so the game can always say why something pays what it pays.
-export function payout(game, t, now = Date.now(), slot = slotFor(game, now)) {
-  if (game.history.some((e) => credited(e, t))) return []
+// Itemized, so the game can always say why something pays what it pays, and
+// what a decree's catch gave up on this completion.
+export function payoutDetail(game, t, now = Date.now(), slot = slotFor(game, now)) {
+  if (game.history.some((e) => credited(e, t))) {
+    return { parts: [], gold: 0, decreeId: '', decreeGain: 0, decreeCost: 0, pausedWonder: false }
+  }
   const wins = winsOf(game, slot)
   const id = decreeOn(game, slot, now)
-  const parts = [[t.bounty ? 'Bounty' : 'Task', t.bounty || wage(game, t, slot)]]
+  let decreeCost = 0
+  let base = t.bounty || wage(game, t, slot)
+  if (!t.bounty && id === 'tour' && wins.some((e) => e.project === t.project)) {
+    decreeCost += Math.max(0, base - rules.taskRest)
+    base = Math.min(base, rules.taskRest)
+  }
+  const parts = [[t.bounty ? 'Bounty' : 'Task', base]]
   const add = (label, gold) => gold && parts.push([label, gold])
-  add('Planned', planOf(game, slot).includes(t.id) ? rules.planned : 0)
-  if (!wins.length) add('Observatory', count(game, 0) * rules.observatory)
-  else if (!wins.some((e) => e.project === t.project)) add('Guildhall', count(game, 1) * rules.guildhall)
-  add(decrees[id]?.name, decreeBonus(id, t, wins))
-  return parts
+  if (planOf(game, slot).includes(t.id)) {
+    if (id === 'harbor') decreeCost += rules.planned
+    else add('Planned', rules.planned)
+  }
+  if (!wins.length) {
+    const obs = count(game, 0) * rules.observatory
+    if (id === 'gates') decreeCost += obs
+    else add('Observatory', obs)
+  } else if (!wins.some((e) => e.project === t.project)) {
+    const guild = count(game, 1) * rules.guildhall
+    if (id === 'roads') decreeCost += guild
+    else add('Guildhall', guild)
+  }
+  const decreeGain = decreeBonus(id, t, wins)
+  add(decrees[id]?.name, decreeGain)
+  const gold = parts.reduce((sum, [, g]) => sum + g, 0)
+  return { parts, gold, decreeId: id, decreeGain, decreeCost, pausedWonder: id === 'bulwark' }
 }
-export const reward = (game, t, now) => payout(game, t, now).reduce((sum, [, gold]) => sum + gold, 0)
+export const payout = (game, t, now = Date.now(), slot = slotFor(game, now)) =>
+  payoutDetail(game, t, now, slot).parts
+export const reward = (game, t, now = Date.now(), slot = slotFor(game, now)) =>
+  payoutDetail(game, t, now, slot).gold
 export function complete(game, t) {
   if (
     t.status === 'done' ||
@@ -580,7 +632,8 @@ export function complete(game, t) {
     t.source === 'notes'
   )
     return false
-  const gold = reward(game, t)
+  const detail = payoutDetail(game, t)
+  const gold = detail.gold
   game.gold += gold
   change(game, t, { status: 'done', finished: Date.now() })
   if (game.timer?.id === t.id) game.timer = null
@@ -589,6 +642,8 @@ export function complete(game, t) {
     task: t.id,
     project: t.project,
     gold,
+    ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
+    ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     ...(estate ? { estate: true } : {}),
     ...(t.unlocks?.length ? { opened: t.unlocks.length } : {}),
   })
@@ -604,7 +659,7 @@ export function works(game) {
   const sites = new Map()
   let wins = 0
   for (const e of game.history) {
-    if (e.kind === 'complete') wins++
+    if (e.kind === 'complete' && !e.pausedWonder) wins++
     else if (siteRecord(e) && !sites.has(e.wonder) && e.rank === rank(game, e.wonder) + 1)
       sites.set(e.wonder, { wonder: e.wonder, rank: e.rank, done: Math.min(wins, COURSES) })
   }
@@ -618,7 +673,7 @@ export function countOn(game, type, day) {
   for (const e of game.history) {
     if (e.kind !== 'complete' && !(siteRecord(e) && e.wonder % 3 === type)) continue
     const then = dayFor(game, e) <= day
-    if (e.kind === 'complete') wins += then
+    if (e.kind === 'complete') wins += then && !e.pausedWonder
     else total += (then && wins >= COURSES) - (e.rank <= rank(game, e.wonder))
   }
   return total
@@ -696,6 +751,7 @@ export const raisable = (game, index) => rank(game, index) < ageOf(game)
 // Break ground. Each region keeps one site going (or two after Blast Furnace),
 // and the price is paid here.
 export function build(game, index, ground = '') {
+  if (decree(game)?.id === 'bulwark') return false
   if (!Number.isInteger(index) || index < 0 || index >= totalWonders || !raisable(game, index))
     return false
   const active = sitesIn(game, Math.floor(index / wonders.length))

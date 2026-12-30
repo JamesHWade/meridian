@@ -22,9 +22,11 @@ export const rules = {
   harbor: 15,
   roads: 20,
   tour: 15,
+  tourCities: 4,
   focus: 5,
   focusMost: 40,
   wager: 60,
+  wagerStake: 20,
   bulwark: 25,
   gates: 10,
 }

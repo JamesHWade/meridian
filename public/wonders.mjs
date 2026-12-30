@@ -3,6 +3,7 @@
 
 import * as G from './game.mjs'
 import { wonderSiteLimit } from './breakthrough-rules.mjs'
+import { decree } from './decrees.mjs'
 import { icon as i, coin } from './icons.mjs'
 import { button, esc } from './dom.mjs'
 import { laurel } from './realm.mjs'
@@ -125,9 +126,11 @@ export function prospect(game, index) {
   const sites = G.sitesIn(game, regionOf(index))
   const own = sites.find((s) => s.wonder === index)
   const rank = G.rank(game, index)
-  if (own) return { state: 'rising', rank, left: G.COURSES - own.done }
+  const paused = decree(game)?.id === 'bulwark'
+  if (own) return { state: 'rising', rank, left: G.COURSES - own.done, paused }
   if (!G.raisable(game, index)) return { state: 'done', rank }
   const price = G.price(game, index)
+  if (paused) return { state: 'paused', rank, price }
   if (sites.length >= wonderSiteLimit(game)) {
     return { state: 'waiting', rank, price, after: G.wonders[typeOf(sites[0].wonder)].name }
   }
@@ -155,8 +158,13 @@ export function craft(game, region) {
   const view = prospect(game, index)
   const { name } = G.wonders[typeOf(index)]
   const hint = {
-    rising: (sites.length > 1 ? sites.length + ' rising · ' : '') + tasks(view.left).replace('finished ', '') + ' to go',
+    rising:
+      (sites.length > 1 ? sites.length + ' rising · ' : '') +
+      tasks(view.left).replace('finished ', '') +
+      ' to go' +
+      (view.paused ? ' · paused' : ''),
     ready: view.rank ? 'Ready for rank ' + G.numeral(view.rank + 1) : 'Ready to build',
+    paused: 'Paused · Hold the Walls',
     saving: view.short + ' gold to go',
   }[view.state]
   const rising = view.state === 'rising'

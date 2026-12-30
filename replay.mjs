@@ -85,7 +85,13 @@ function chronicle(events) {
 
 // Play one day as a turn of its own under one decree.
 function playDay(before, work, news, id, { planned, day, projects }) {
-  const game = { ...before, history: [...before.history], plan: [], decree: id ? { id, turn: before.turn } : null }
+  const stake = id === 'wager' ? rules.wagerStake : 0
+  const game = {
+    ...before,
+    history: [...before.history],
+    plan: [],
+    decree: id ? { id, turn: before.turn, ...(stake ? { stake } : {}) } : null,
+  }
   const tasks = work.map(taskOf)
   const slot = { turn: before.turn, day }
   if (planned) game.plan = [...new Set(tasks.map((t) => t.id))].slice(0, 3)
@@ -112,7 +118,7 @@ function playDay(before, work, news, id, { planned, day, projects }) {
     if (id === 'wager') extra += rules.wager
   }
   paid.tribute = G.tribute(game, lights(game, null, projects, '', dayEnd(day)), null, slot).gold
-  return { game, paid, extra }
+  return { game, paid, extra, stake }
 }
 
 export function replay(save, { proposed = {}, planned = true } = {}) {
@@ -133,14 +139,29 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
         const here = new Set([...game.history, ...work].map((e) => e.project))
         const projects = new Map([...pinned].filter((id) => here.has(id)).map((id) => [id, { id }]))
         const plain = playDay(game, work, news, '', { planned, day, projects })
+        const plainTotal = total(plain.paid)
         row.paid = plain.paid
+        row.decreeDetail = {}
         row.decrees = Object.fromEntries(
-          Object.keys(decrees).map((id) => [id, playDay(game, work, news, id, { planned, day, projects }).extra]),
+          Object.keys(decrees).map((id) => {
+            const res = playDay(game, work, news, id, { planned, day, projects })
+            const net = total(res.paid) + res.extra - res.stake - plainTotal
+            const cost = res.stake + Math.max(0, plainTotal - total(res.paid))
+            row.decreeDetail[id] = { earned: res.extra, cost, net }
+            return [id, net]
+          }),
         )
         const most = Math.max(...Object.values(row.decrees))
         row.best = most > 0 ? Object.keys(row.decrees).filter((id) => row.decrees[id] === most) : []
         game = { ...plain.game, plan: [], turn: game.turn + 1 }
-      } else Object.assign(row, { paid: none(), decrees: Object.fromEntries(Object.keys(decrees).map((id) => [id, 0])), best: [] })
+      } else {
+        Object.assign(row, {
+          paid: none(),
+          decreeDetail: Object.fromEntries(Object.keys(decrees).map((id) => [id, { earned: 0, cost: 0, net: 0 }])),
+          decrees: Object.fromEntries(Object.keys(decrees).map((id) => [id, 0])),
+          best: [],
+        })
+      }
       // A wonder starts paying the day after it rises.
       for (const e of list.filter((e) => e.kind === 'build' && Number.isInteger(e.wonder))) {
         if (!game.built.includes(e.wonder)) game.built = [...game.built, e.wonder]
@@ -216,7 +237,7 @@ function rivals({ days, best }) {
       ],
     ) +
     '\n\nPaid best: ' +
-    (won.map((id) => `${decrees[id].name} on ${best[id]} of ${played}`).join(', ') || 'none') + '.'
+    (won.map((id) => `${decrees[id].name} on ${best[id]} of ${played} (${Math.round((best[id] / played) * 100)}%)`).join(', ') || 'none') + '.'
   )
 }
 
@@ -237,7 +258,7 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
     ),
     '# If each day had been one turn, before any decree',
     earnings(now),
-    '# What each decree would have added',
+    '# What each decree would have added (net of catch)',
     rivals(now),
     '# Breakthroughs and unlock spending',
     `${now.breakthroughs.workingDays} working days finish ${now.breakthroughs.completed} breakthroughs without Sparks or verdicts (${now.breakthroughs.perMonthSteady} per 20-day month, independent of project count). ` +
@@ -269,7 +290,8 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
         : '- No day has a plan, so the Wager and the Treasury never pay.',
       '- Errand bounties are estimated from what each errand paid.',
       '- A city sends tribute once it has finished something. The save doesn’t record commits or sieges, so real tribute will differ.',
-      '- Voyage treasure and spending stay as they were.',
+      '- Decree totals are net of each decree’s catch (and entry stake for The Fox’s Wager). Hold the Walls pauses wonder building instead of reducing gold that day.',
+    '- Voyage treasure and spending stay as they were.',
     ].join('\n'),
   )
   return out.join('\n\n')

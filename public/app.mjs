@@ -1,4 +1,5 @@
 import * as G from './game.mjs'
+import { rules } from './rules.mjs'
 import { startComparison, themePanel, choose, askOnce, addFromTheme, sendable, themeItems } from './themes.mjs'
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
@@ -68,7 +69,7 @@ import {
   triageBrief,
   waiveKnowledgeErrand,
 } from './athenaeum.mjs'
-import { counsel, decree, decrees, freshCounsel, proclaim, tomorrowCounsel } from './decrees.mjs'
+import { canProclaim, counsel, decree, decrees, describeOffers, freshCounsel, proclaim, tomorrowCounsel } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { catalog as baseBreakthroughs, mergeStoryPacks } from './breakthroughs.mjs'
 import {
@@ -2261,16 +2262,41 @@ function councilSignals() {
   for (const e of recent) tally.set(e.project, (tally.get(e.project) || 0) + 1)
   const [busiest] = [...tally].sort((a, b) => b[1] - a[1])
   const open = sorted.filter(active)
+  const ready = open.filter((t) => t.status !== 'blocked' && !t.missing && !t.awaiting)
+  const readyByCity = new Map()
+  for (const t of ready) {
+    if (!t.project) continue
+    readyByCity.set(t.project, (readyByCity.get(t.project) || 0) + 1)
+  }
+  const [topReady] = [...readyByCity].sort((a, b) => b[1] - a[1])
+  const mistErrands = open.filter((t) => t.kind === 'quiet')
   const fPorts = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
+  const trib = G.tributeForecast(game, light, posture, topReady?.[0] || busiest?.[0] || '')
+  const planned = game.plan.filter((id) => {
+    const t = tasks.get(id)
+    return t && !t.archived && t.status !== 'done'
+  }).length
   return {
-    misted: open.filter((t) => t.kind === 'quiet').length,
+    misted: mistErrands.length,
+    mistBounties: mistErrands.map((t) => t.bounty || 0),
     errands: open.filter((t) => isErrand(t) && t.kind !== 'quiet').length,
     threats: open.filter((t) => isErrand(t) && t.defense).length,
+    keystones: open.filter((t) => isErrand(t) && t.defense && (t.keystone || 0) > 0).length,
     publicCities: [...projects.values()].filter((p) => signals?.cities?.[p.id]?.github?.isPrivate === false).length,
     roads: open.filter((t) => t.status !== 'blocked' && t.unlocks.length).length,
     supplyDrift: open.filter((t) => t.kind === 'resupply').length,
     alliedDuties: open.filter((t) => ['review_duty', 'assigned_duty', 'own_pr_stale'].includes(t.kind)).length,
+    envoyReplies: open.filter((t) => t.kind === 'envoy_reply').length,
     foreignPorts: fPorts.length,
+    openCities: readyByCity.size,
+    maxCityTasks: topReady ? topReady[1] : 0,
+    readyTasks: ready.length,
+    planned,
+    lampsLoss: trib.lampsLoss,
+    focusLoss: trib.focusLoss,
+    observatory: G.count(game, 0) * rules.observatory,
+    guildhall: G.count(game, 1) * rules.guildhall,
+    risingWonders: G.works(game).length,
     busiest: busiest && busiest[1] * 2 > recent.length ? projectName(busiest[0]) : '',
   }
 }
@@ -2280,9 +2306,7 @@ function offers() {
   const day = G.slotFor(game).day
   const reroll = game.breakthroughs?.rerolledDecrees
   if (reroll?.day === day && reroll.offers?.length === 3) {
-    const byId = new Map(freshCounsel(game, sig, []).map((d) => [d.id, d]))
-    for (const d of counsel(game, sig)) byId.set(d.id, d)
-    const saved = reroll.offers.map((id) => byId.get(id) || (decrees[id] ? { id, ...decrees[id], why: D.counsels[id]?.(0) || '' } : null)).filter(Boolean)
+    const saved = describeOffers(reroll.offers, game, sig)
     if (saved.length === 3) return saved
   }
   return counsel(game, sig)
@@ -2324,7 +2348,7 @@ function fourthSlotControls() {
 
 function councilPage() {
   if (game.chatter !== false && D.stage(game, projectName)) store()
-  page(...P.councilPanel({ game, offers: offers(), freshDecreeHtml: freshDecreeControls() }))
+  page(...P.councilPanel({ game, offers: offers(), freshDecreeHtml: freshDecreeControls(), standing: tonight() }))
   if (M.stepOf(game) === 'council') dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', M.trail('council'))
 }
 
@@ -5942,15 +5966,27 @@ async function handle(a, id, control) {
     case 'undecided':
       return pastCouncil()
     case 'proclaim': {
-      const prevDecree = decree(game)?.id || ''
-      if (!proclaim(game, id, G.winsOf(game, G.slotFor(game)).length)) return
-      recordDecree(game, id, G.slotFor(game).day, prevDecree)
+      const slot = G.slotFor(game)
+      const earned = G.winsOf(game, slot).length
+      const check = canProclaim(game, id, earned)
+      if (!check.ok) return notify(check.reason || 'That decree can’t be changed right now.')
+      const prev = decree(game)
+      const prevDecree = prev?.id || ''
+      const prevStake = prev?.id === 'wager' ? prev.stake || 0 : 0
+      if (!proclaim(game, id, earned)) return
+      recordDecree(game, id, slot.day, prevDecree)
       markUnlockUsed(game, 'fresh_decrees')
       sound.play('decree')
       if (M.stepOf(game) === 'plan' && !state.stack.length) return pastCouncil(remark('decree:' + id, true))
       update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
-      return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
+      const msg =
+        id === 'wager' && prev?.id !== 'wager'
+          ? `${decrees[id].name} · −${rules.wagerStake} gold staked`
+          : prevStake && id !== 'wager'
+            ? `${decrees[id].name} · +${prevStake} gold stake refunded`
+            : `${decrees[id].name} · ${decrees[id].rule}`
+      return notify(msg, '', null, remark('decree:' + id, true))
     }
     case 'breakthroughs':
       return go('breakthroughs')

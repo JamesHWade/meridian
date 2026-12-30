@@ -172,7 +172,7 @@ test('a decree counts from the moment it’s chosen and ends with its day', () =
   r.open()
   assert.equal(decree(r.game), null)
   const [late] = r.land('moth', 2, at(9, 22))
-  assert.equal(late.gold, rules.taskFirst, 'moth had its visit that morning')
+  assert.equal(late.gold, rules.taskRest, 'moth had its visit that morning, so later tasks under Tour pay the minimum')
 })
 
 test('tribute follows the cities as they stood when the day ended', () => {

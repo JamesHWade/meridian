@@ -651,7 +651,8 @@ function clearErrand(game, id, e, now, clearedAmount = null, supplyLines = []) {
   const dependents = DEFENSE_KINDS.has(e.kind) ? dependentCount(e.project, supplyLines) : 0
   const keystoneGold = dependents > 0 ? Math.min(40, dependents * 10) : 0
   const t = { ...errandTask(id, e, now), unlocks: [], keystone: dependents }
-  const gold = G.reward(game, t, now) + keystoneGold
+  const detail = G.payoutDetail(game, t, now)
+  const gold = detail.gold + keystoneGold
   game.gold += gold
   e.done = now
   if (dependents > 0) {
@@ -666,6 +667,8 @@ function clearErrand(game, id, e, now, clearedAmount = null, supplyLines = []) {
     task: t.receipt,
     project: e.project,
     gold,
+    ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
+    ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     origin: 'errand',
     errand: e.kind,
     ...(t.defense ? { defense: true } : {}),
