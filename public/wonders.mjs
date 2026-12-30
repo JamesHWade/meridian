@@ -450,8 +450,10 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
       <p>${esc(gives(state(), index))}</p>${state().chatter === false ? '' : aside(...unveiling(typeOf(index), rank))}`
   }
   function proclaim(index) {
-    // Take the half of the screen that the wonder leaves free.
-    const el = node('proclaim still' + (spot(index).at[1] < 45 ? ' low' : ''), banner(index))
+    // Take the half of the screen that the wonder leaves free. The upper half
+    // is where the news goes, so the two share it.
+    const low = spot(index).at[1] < 45
+    const el = node('proclaim still' + (low ? ' low' : ''), banner(index), low ? world : document.querySelector('#news'))
     el.dataset.wonder = index
     setTimeout(() => el.remove(), 6000)
   }

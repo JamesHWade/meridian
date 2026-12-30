@@ -1948,12 +1948,20 @@ body:has(.wayRibbon) #focusbar {
   font-weight: 600;
   transition:
     opacity 0.22s,
-    transform 0.22s;
+    transform 0.22s,
+    display 0.22s allow-discrete;
 }
+/* Old news leaves its place to whatever comes next. */
 #notice:not(.visible) {
-  visibility: hidden;
+  display: none;
   opacity: 0;
   transform: translateY(-6px);
+}
+@starting-style {
+  #notice.visible {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 #notice > span {
   flex: 0 1 auto;
@@ -1981,13 +1989,37 @@ body:has(.wayRibbon) #focusbar {
   margin: 0 auto;
   max-width: min(620px, calc(100vw - 150px));
 }
-/* A square keeps its tools in the heading, so news waits below them. */
+/* In a square, news takes the place of the greeting, under the eras and views.
+   While a drawer is open it stands beside the drawer. */
 #overlay.town > #notice {
-  top: 76px;
+  top: 168px;
+}
+#overlay.town:has(> #notice.visible) .townGreeting {
+  visibility: hidden;
+}
+#overlay.town.inSanctuary > #notice {
+  top: 20px;
+}
+@media (min-width: 681px) {
+  #overlay.town:has(.townDrawer:not([hidden])) > #notice {
+    left: 14px;
+    right: calc(404px + 2 * clamp(14px, 2.4vw, 38px));
+    max-width: fit-content;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 1200px) {
+    #overlay.town:has(.townDrawer:not([hidden])) > #notice {
+      top: 80px;
+    }
+  }
 }
 /* Something else already stands under the bar. */
 body:has([id='time'], .routeList, .athenaeumHead, .seaRealms) #news {
   top: calc(var(--top) + 140px);
+}
+/* The timer's sounds, while they are open. */
+body:has(.mixPopover) #news {
+  margin-top: 44px;
 }
 /* Below what the Athenaeum has to say. On a phone that is halfway down. */
 body:has(.athenaeumHead .athenaeumBanner) #news {
@@ -1996,7 +2028,17 @@ body:has(.athenaeumHead .athenaeumBanner) #news {
 @media (max-width: 680px) {
   body:has(.athenaeumHead .athenaeumBanner) #news {
     top: auto;
-    bottom: 96px;
+    bottom: 138px;
+  }
+}
+/* The smallest windows have no room for both, so the message waits. */
+@media (max-width: 360px), (max-width: 680px) and (max-height: 590px) {
+  body:has(.athenaeumHead .athenaeumBanner) #news {
+    top: calc(var(--top) + 146px);
+    bottom: auto;
+  }
+  body:has(#notice.visible) .athenaeumBanner {
+    visibility: hidden;
   }
 }
 #save-error {
@@ -2426,7 +2468,10 @@ dialog #save-error {
     align-items: flex-start;
   }
   body:has([id='time'], .routeList, .wayRibbon, .athenaeumHead, .seaRealms) #news {
-    top: calc(var(--top) + 112px);
+    top: calc(var(--top) + 120px);
+  }
+  body:has(.athenaeumHead) #news {
+    top: calc(var(--top) + 146px);
   }
   /* What to press goes under the clock and the name of the task. */
   @media (max-width: 560px) {
@@ -2454,6 +2499,9 @@ dialog #save-error {
     max-width: calc(100vw - 92px);
   }
   #overlay.town > #notice {
+    top: 206px;
+  }
+  #overlay.town:has(.townDrawer:not([hidden])) > #notice {
     top: 106px;
   }
   #notice:has(button) {
@@ -3550,6 +3598,17 @@ nav .revealGlow {
   .revealActions .revealCta,
   .revealActions .text {
     min-height: 38px;
+  }
+}
+@media (max-width: 360px) {
+  .revealIntro .castFace {
+    display: none;
+  }
+}
+/* A small window has room for two pieces of news, but not for a remark too. */
+@media (max-width: 360px), (max-height: 590px) {
+  #news:has(.revealIntro:not([hidden]), .proclaim) #notice :is(small, .castFace) {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

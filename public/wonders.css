@@ -437,16 +437,17 @@
 }
 
 /* Word of what just happened stays, but off the ground it happened on. */
-.ceremony > #news {
+body.ceremony > #news {
   top: auto;
   bottom: 96px;
 }
-.unveiling > #news {
+body.unveiling > #news {
   bottom: 20px;
 }
 .breaking #hud > :not(.mapBar),
 .breaking .mapBar > :not(.economy),
-.unveiling #hud > * {
+.unveiling #hud > *,
+.unveiling #focusbar > * {
   opacity: 0.2;
 }
 
@@ -593,18 +594,64 @@
 }
 /* With nothing dimmed behind it, the banner needs its own ground. */
 .proclaim.still {
-  top: 72px;
+  position: static;
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: 100%;
   padding: 12px 30px 15px;
+  transform: none;
   border-radius: 9px;
   border: 1px solid #d6ae68;
   background: #0d2030f2;
   box-shadow: var(--shadow);
 }
+/* Between the turn panel and the way to the sea. */
 .proclaim.still.low {
+  position: absolute;
   top: auto;
   bottom: 116px;
+  left: 408px;
+  right: 354px;
+  width: fit-content;
+  max-width: none;
+  margin-inline: auto;
+}
+@media (max-width: 1200px) {
+  .proclaim.still.low {
+    left: 352px;
+    right: 330px;
+  }
+  .proclaim.still strong {
+    font-size: 34px;
+  }
+}
+@media (max-width: 940px) {
+  .proclaim.still.low {
+    right: 62px;
+  }
+}
+@media (max-width: 680px) {
+  .proclaim.still.low {
+    left: 12px;
+    right: 12px;
+    bottom: 142px;
+  }
+}
+/* A small window has room for the news, but not for a remark about it. */
+@media (max-width: 360px), (max-height: 590px) {
+  .proclaim.still .castAside {
+    display: none;
+  }
+}
+@media (max-height: 590px) {
+  .proclaim.still {
+    padding: 7px 20px 9px;
+  }
+  .proclaim.still strong {
+    font-size: 24px;
+  }
+  .proclaim.still p {
+    font-size: 15px;
+  }
 }
 .proclaim.gone {
   opacity: 0;
