@@ -83,6 +83,9 @@ const feet = {
   terraces: [480, 478, 479, 479, 479, 478],
   cottages: [479, 480, 479, 479, 480, 479],
   cargo: [461, 465, 437, 478, 458, 470],
+  'calling-crownlands': [486, 486, 486, 486, 486, 486],
+  'calling-skyreach': [486, 486, 486, 486, 486, 486],
+  'calling-coast': [486, 486, 486, 486, 486, 486],
 }
 
 export function foot(sheet, tile) {
