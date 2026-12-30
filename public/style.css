@@ -461,6 +461,7 @@ nav button:focus-visible {
   gap: 14px;
   padding: 0 12px 0 49px;
   min-width: 145px;
+  --room: 175px; /* The widest a name may be. */
   justify-content: space-between;
   background: linear-gradient(180deg, #24384b, #102030 55%, #102232);
   box-shadow:
@@ -494,9 +495,13 @@ nav button:focus-visible {
   color: #fff6da;
   text-shadow: 0 2px 1px #030d14;
   white-space: nowrap;
-  max-width: 175px;
+  max-width: var(--room);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* A name the player chose for the map shrinks a little before it is cut off. */
+.plate .mapName {
+  font-size: clamp(11px, calc(var(--room) / var(--ems)), 1em);
 }
 .plate .count {
   font:
@@ -572,8 +577,8 @@ nav button:focus-visible {
   .slot4 {
     margin-left: -3vw;
   }
-  .slot4 .plate strong {
-    max-width: clamp(88px, calc(22vw - 90px), 132px);
+  .slot4 .plate {
+    --room: clamp(88px, calc(22vw - 90px), 132px);
   }
 }
 @media (min-width: 681px) and (max-width: 800px) {
@@ -1752,6 +1757,22 @@ a.btn.gold {
   background-color: #efc47115;
   color: var(--gold);
 }
+.mapNameField label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+.mapNameField input:not([type='checkbox']) {
+  flex: 0 1 180px;
+  margin: 0;
+}
+.mapNameField small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
 .projectpath a {
   display: block;
   margin-top: 4px;
@@ -2114,9 +2135,7 @@ dialog #save-error {
     height: 36px;
     padding: 0 10px 0 42px;
     gap: 10px;
-  }
-  .plate strong {
-    max-width: 132px;
+    --room: 132px;
   }
   .plate .crest {
     width: 40px;
@@ -2320,8 +2339,8 @@ dialog #save-error {
   .city {
     font-size: 16px;
   }
-  .plate strong {
-    max-width: 118px;
+  .plate {
+    --room: 118px;
   }
   .plate .count {
     font-size: 14px;

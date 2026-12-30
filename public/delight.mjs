@@ -227,6 +227,23 @@ export function hasSouvenir(game, id) {
   return unlockedSouvenirs(game).some((s) => s.id === id)
 }
 
+// The longest name a player can put on a nameplate. "Winter Lamps" just fits.
+export const MAP_NAME_LIMIT = 12
+// What a player typed for a nameplate, or '' to show the project's own name. A
+// name that is too long isn't cut short, because half a name says less than the
+// project's does. It never identifies a project, so two cities may share one.
+export function tidyMapName(raw) {
+  if (typeof raw !== 'string') return ''
+  // Control marks could turn the plate's text around. The two joiners stay,
+  // because Persian and some emoji need them.
+  const clean = raw
+    .replace(/\s/g, ' ')
+    .replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}]/gu, '')
+    .replace(/ +/g, ' ')
+    .trim()
+  return clean.length <= MAP_NAME_LIMIT && /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : ''
+}
+
 export function cityProfile(game, id) {
   const raw = game?.cities?.[id]
   const layout = {}
@@ -244,6 +261,7 @@ export function cityProfile(game, id) {
     color: typeof raw?.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : '',
     mood: typeof raw?.mood === 'string' ? raw.mood : 'auto',
     weather: typeof raw?.weather === 'string' ? raw.weather : 'season',
+    mapName: tidyMapName(raw?.mapName),
     layout,
   }
 }
@@ -309,6 +327,11 @@ export function customizeCity(game, id, patch = {}) {
     const allowed = CITY_WEATHERS.find((w) => w.id === patch.weather)
     if (allowed && (!allowed.souvenir || hasSouvenir(game, allowed.souvenir))) entry.weather = allowed.id
   }
+  if (patch.mapName !== undefined) {
+    const clean = tidyMapName(patch.mapName)
+    if (clean) entry.mapName = clean
+    else delete entry.mapName
+  }
   if (patch.layout && typeof patch.layout === 'object') {
     const cur = { ...(entry.layout && typeof entry.layout === 'object' ? entry.layout : {}) }
     for (const [prop, spotId] of Object.entries(patch.layout)) {
@@ -350,6 +373,8 @@ export function tidyCities(raw) {
       clean.mood = entry.mood
     if (typeof entry.weather === 'string' && CITY_WEATHERS.some((w) => w.id === entry.weather) && entry.weather !== 'season')
       clean.weather = entry.weather
+    const mapName = tidyMapName(entry.mapName)
+    if (mapName) clean.mapName = mapName
     if (entry.layout && typeof entry.layout === 'object' && !Array.isArray(entry.layout)) {
       const layout = {}
       for (const [k, v] of Object.entries(entry.layout)) {

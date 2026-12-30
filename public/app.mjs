@@ -177,7 +177,8 @@ import * as hostWatch from './watch.mjs'
 import * as E from './evening.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
-import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
+import { buyCommission, cityProfile, customizeCity, driftBottle, tidyMapName } from './delight.mjs'
+import { mapName, mapNameField, plateLabel, plateName, whenNamed } from './nameplate.mjs'
 import {
   createMorningClock,
   disablePlayReport,
@@ -2997,12 +2998,12 @@ function athenaeumWorld() {
           ? `${standing.completions} / ${standing.stage.next} to next stage`
           : 'Grand Archive'
         const peek = `<span class="peek"><b>${esc(standing.stage.name)} · ${count(standing.openTasks.length, 'open item')}</b><span>${esc(nextHint)} · ${count(standing.studyDays, 'study-day')}</span>${mood ? '<span>' + esc(mood) + '</span>' : ''}${standing.openTasks[0] ? '<span>' + esc(standing.openTasks[0].title) + '</span>' : ''}</span>`
-        const label = `${est.name} · ${standing.stage.name} · ${count(standing.openTasks.length, 'open item')}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
+        const label = `${plateLabel(game, est.id, est.name)} · ${standing.stage.name} · ${count(standing.openTasks.length, 'open item')}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
         return `<div data-key="est-${s}" data-estate="${esc(est.id)}" class="site estateSite ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${el?.stage || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))}">
           <img class="estateBuilding" src="art/realms/${stageArt}.webp" alt="" draggable="false">
           ${button(
             'estate',
-            `${peek}<span class="plate">${crest(est.id, 20)}<strong title="${esc(est.name)}">${esc(est.name)}</strong><span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
+            `${peek}<span class="plate">${crest(est.id, 20)}${plateName(game, est.id, est.name)}<span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
             'city',
             est.id,
             '',
@@ -3121,7 +3122,7 @@ function renderWorld(remember = true) {
           const bare = p && !deeds(id)
           const known = callingFor(id)
           const label = p
-            ? `${projectLabel(id)} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${known ? ' · ' + known.name : ''}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
+            ? `${plateLabel(game, id, projectLabel(id))} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${known ? ' · ' + known.name : ''}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
             : 'Choose a project'
           const lead = next?.project === id
           const peek = p
@@ -3142,7 +3143,7 @@ function renderWorld(remember = true) {
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
-      <strong${p ? ` title="${esc(p.name)}"` : ''}>${p ? esc(p.name) : 'Settle'}</strong>${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
+      ${p ? plateName(game, id, p.name) : '<strong>Settle</strong>'}${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
       ${lvl > 1 || added || known ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${known ? `<span class="callingMark ${known.id}" title="${known.name}">${i(known.icon, 14)}</span>` : ''}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
         'city',
         p ? id : s,
@@ -3374,7 +3375,12 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
     `${state.stack.length ? ib('back', 'left', 'Back') : ''}
     <div><div class="kicker">${esc(eyebrow)}</div><h1 id="heading">${esc(title).replaceAll(' · ', '&nbsp;· ')}</h1></div>
     ${ib('close', 'cross', 'Close')}`
+  // A refresh can redraw a panel while the player is typing a name for the map.
+  const typing = document.activeElement?.matches('[data-map-name]') ? document.activeElement : null
+  const caret = typing && [typing.selectionStart, typing.selectionEnd]
+  redrawing = true
   dialog.innerHTML = `<div class="inner"><div class="heading">${banner}</div><section class="content">${body}</section></div>`
+  redrawing = false
   dialog.querySelector('.inner').prepend($('#save-error'))
   // Keep the story readable while the optional film loads. A newer panel
   // replaces the picture, and show() stops the previous film on navigation.
@@ -3389,6 +3395,26 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
   }
   if (!dialog.open) dialog.showModal()
   moments.restore()
+  if (!typing) return
+  const field = dialog.querySelector(`[data-map-name="${CSS.escape(typing.dataset.mapName)}"]`)
+  if (!field) return nameOnMap(typing)
+  field.value = typing.value
+  field.focus({ preventScroll: true })
+  field.setSelectionRange(...caret)
+}
+// The name is saved when the player presses Enter or leaves the field. Browsers
+// also send those events when a redraw takes the field away, so that is ignored.
+let redrawing = false
+function nameOnMap(field) {
+  if (redrawing) return
+  const id = field.dataset.mapName
+  const name = tidyMapName(field.value)
+  if (field.value !== name) field.value = name
+  if (name === mapName(game, id)) return
+  customizeCity(game, id, { mapName: name })
+  save()
+  renderWorld()
+  notify(name ? 'The map now says ' + name : 'The map now uses the full name')
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
@@ -4237,6 +4263,7 @@ function estatePage(id) {
       </div>
       ${ib('pin-estate', 'pin', 'Place on Athenaeum grounds', est.id)}
     </div>
+    ${padIdx >= 0 ? mapNameField(game, est.id) : ''}
     ${est.goal ? `<p>${esc(est.goal)}</p>` : ''}
     <div class="standing ${el?.stage || ''}">
       <div><strong>${R.mood(el)}</strong><span class="subtle">${esc(padLabel)}</span></div>
@@ -4623,6 +4650,7 @@ function listPage(key, id) {
     ${crest(id, 27)}<div><strong>Level ${G.level(game, id)}</strong>
     <span>${3 - (G.earned(game).filter((e) => e.project === id).length % 3)} to next level · ${queued.length} open · ${queued.filter((t) => t.status === 'blocked').length} blocked</span></div>
     ${ib('pin', 'pin', 'Place on map', id)}</div>
+    ${locationOf(id) ? mapNameField(game, id) : ''}
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
     ${callingPanel(id)}
     ${p.offline ? `<p class="warning">${offlineNotice}</p>` : ''}
@@ -7239,6 +7267,7 @@ dialog.addEventListener('input', (e) => {
     results()
   }
 })
+whenNamed(dialog, nameOnMap)
 dialog.addEventListener('change', (e) => {
   const el = e.target
   if (el.closest('#themes')) {
@@ -7254,6 +7283,7 @@ dialog.addEventListener('change', (e) => {
     }
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
   }
+  if (el.hasAttribute('data-map-name')) return nameOnMap(el)
   if (el.hasAttribute('data-calling')) return chooseCalling(el.dataset.calling, el.value)
   if (['drafterWhen', 'drafterModel', 'draftModel'].some((name) => name in el.dataset)) {
     const now = tidyDrafter(game.drafter) || { when: 'asked', model: MODELS[0][0] }

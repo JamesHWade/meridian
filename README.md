@@ -524,6 +524,8 @@ Choose **Settings → Show everything** to reveal every destination and control 
 
 Open a region name and choose **Suggest layout** to preview nearby towns for linked projects. Pin favorites, then choose **Apply layout** to save the arrangement and locks. **Consider off-map projects** can suggest replacing an unconnected town with a neighbor. Confirm any departures first. **Projects → Off the map** keeps displaced projects available. **Undo layout** restores the previous sites and locks until you place another town manually.
 
+When a name is too long for its nameplate, select the nameplate and type a shorter one under **Name on the map**. It can be up to 12 characters, and it is saved when you press **Enter** or leave the field. Only the nameplate changes: hovering over it still shows the full name, and so does everything else in the game. Clear the field to go back to the full name. Estates in The Athenaeum can have one too.
+
 Choose a region name to replace a city. A displaced project remains in **Projects**. Use **New project** there for personal projects without repositories. To link work across projects, edit a task and set **Wait for another task**. Archive and restore items from their task details and the **Archived** filter.
 
 Press **N** on the map, type a task and press **Enter** to save. Expand the optional fields to set a due date, priority, notes, checklist or prerequisite. Use **/** or **⌘ K** to search tasks and projects together. **Enter** opens the first match. Press **Enter** on the map for the turn button. Use **M** for the morning dispatch, **B** to build, **?** for help, the arrow keys to travel, **+** and **−** to zoom, and **0** to recenter. **Escape** goes back. The speaker toggles musical feedback.
@@ -744,7 +746,7 @@ uvx --with playwright==1.66.1 python screens/look.py map 'square.*' --sizes 390,
 
 Add `--focus` to walk each screen with the Tab key, `--long` to save each page at its full height, or `--motion` to leave animations on. If Playwright has no browser yet, run `uvx playwright@1.66.1 install chromium-headless-shell` once.
 
-The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. When you add a screen, add it to the list in `screens/look.py`.
+The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. When you add a screen, add it to the list in `screens/look.py`.
 
 ### Try different pay rules
 
