@@ -25,6 +25,7 @@ import {
 } from './public/batches.mjs'
 import { canSwapBatch, swapBatch } from './public/breakthrough-rules.mjs'
 import { counsel, decreeEarnedCount, freshCounsel, proclaim } from './public/decrees.mjs'
+import { buildWeeklyReport, enablePlayReport } from './public/play-report.mjs'
 import { rules } from './public/rules.mjs'
 import { standingOn } from './public/upkeep.mjs'
 
@@ -697,7 +698,8 @@ test('teammate merged change fallback counts as day verdict and stays strictly p
   assert.equal(slate.offered[0].batch.id, teamOpen[0].id)
 
   // Judging it counts as the day's verdict and pays the small immediate gold,
-  // while NEVER entering game.batches, game.history, or storing author info.
+  // while NEVER entering game.batches, game.history, playReport, or storing author info.
+  enablePlayReport(game)
   const goldBefore = game.gold
   const judged = judgeTeammateBatch(game, teamOpen[0], 'problem', { day: '2026-03-10' })
   assert.ok(judged)
@@ -706,6 +708,11 @@ test('teammate merged change fallback counts as day verdict and stays strictly p
   assert.equal(isDayJudged(game, '2026-03-10'), true)
   assert.equal(game.batches.length, 0, 'never enters game.batches')
   assert.equal(game.history.length, 0, 'never enters game.history / play reports')
+  assert.equal(
+    buildWeeklyReport(game, '', '2026-03-10').verdictsGiven.total,
+    0,
+    'never enters weekly play report',
+  )
   assert.doesNotMatch(JSON.stringify(game), /teammate-secret-handle/)
 
   // Cannot be judged or paid twice, even after save migration/reload.
