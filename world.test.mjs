@@ -21,6 +21,14 @@ test('public/world.json passes schema validation and references real map art', (
       fs.existsSync(path.join(artDir, `${region.wonderSheet}.webp`)),
       `Missing ${region.wonderSheet}.webp`,
     )
+    assert.ok(
+      fs.existsSync(path.join(artDir, `${region.districtSheet}.webp`)),
+      `Missing ${region.districtSheet}.webp`,
+    )
+    assert.ok(
+      fs.existsSync(path.join(artDir, `${region.districtSheet}-lights.webp`)),
+      `Missing ${region.districtSheet}-lights.webp`,
+    )
     assert.equal(region.slots.length, 6)
     assert.ok(region.grounds.length >= 4)
     for (const slot of region.slots) {
@@ -28,6 +36,7 @@ test('public/world.json passes schema validation and references real map art', (
         fs.existsSync(path.join(artDir, `${slot.scenery}.webp`)),
         `Missing scenery ${slot.scenery}.webp`,
       )
+      assert.ok(Array.isArray(slot.districtSpots) && slot.districtSpots.length >= 2)
     }
   }
   assert.ok(fs.existsSync(path.join(artDir, `${world.sea.art}.webp`)))
@@ -59,12 +68,16 @@ test('compileWorld supports adding a fourth region dynamically', () => {
 test('validateWorld catches malformed regions, out-of-range coordinates, cyclic sea charts, and unsafe music paths', () => {
   const broken = structuredClone(world.raw)
   broken.regions[0].grounds = broken.regions[0].grounds.filter((g) => g.suits !== 2)
+  broken.regions[0].districtSheet = '../escape'
   broken.regions[0].slots[0].site = [120, 50]
+  broken.regions[0].slots[0].districtSpots = [[105, 50, 5]]
   broken.sea.islands[2].from = 5
   broken.music = { crownlands: '../secret.mp3' }
   const errors = validateWorld(broken)
   assert.ok(errors.some((e) => e.includes('a favourite for each wonder')))
+  assert.ok(errors.some((e) => e.includes('invalid districtSheet')))
   assert.ok(errors.some((e) => e.includes('invalid site coordinates')))
+  assert.ok(errors.some((e) => e.includes('invalid districtSpots')))
   assert.ok(errors.some((e) => e.includes('acyclic chart')))
   assert.ok(errors.some((e) => e.includes('safe relative path')))
   assert.equal(world.musicTracks.crownlands[0], 'audio/crownlands.mp3')

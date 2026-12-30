@@ -10,6 +10,8 @@ const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isIn
   (g.footprint === undefined || (pct(g.footprint) && g.footprint > 0))
 const box = (b) => Array.isArray(b) && b.length === 3 && pct(b[0]) && pct(b[1]) && b[2] > 0 && b[2] <= 100
 
+const assetName = (s) => typeof s === 'string' && /^[a-z][a-z0-9-]*$/.test(s)
+
 export function validateWorld(data) {
   const errors = []
   if (!data || typeof data !== 'object') return ['World manifest must be an object.']
@@ -30,6 +32,8 @@ export function validateWorld(data) {
         if (ids.has(region.id)) errors.push(`Duplicate region id: ${region.id}.`)
         ids.add(region.id)
       }
+      if (region?.districtSheet !== undefined && !assetName(region.districtSheet))
+        errors.push(`Region ${region?.id || r} has an invalid districtSheet.`)
       const grounds = Array.isArray(region?.grounds) ? region.grounds : []
       const suited = (data.wonders || []).every((_, n) => grounds.some((g) => g?.suits === n))
       if (new Set(grounds.map((g) => g?.id)).size !== grounds.length || !suited || !grounds.every(ground))
@@ -45,6 +49,12 @@ export function validateWorld(data) {
             errors.push(`Region ${region.id} slot ${s} has an invalid ware.`)
           for (const key of ['keep', 'west', 'east', 'lane']) {
             if (!box(slot?.[key])) errors.push(`Region ${region.id} slot ${s} has invalid ${key} bounds.`)
+          }
+          if (
+            slot?.districtSpots !== undefined &&
+            (!Array.isArray(slot.districtSpots) || !slot.districtSpots.length || !slot.districtSpots.every(box))
+          ) {
+            errors.push(`Region ${region.id} slot ${s} has invalid districtSpots bounds.`)
           }
         })
       }
@@ -68,7 +78,7 @@ export function validateWorld(data) {
       }
     }
   }
-  const asset = (s) => typeof s === 'string' && /^[a-z][a-z0-9-]*$/.test(s)
+  const asset = assetName
   for (const key of ['foreign', 'athenaeum']) {
     const realm = data.realms?.[key]
     if (!asset(realm?.art) || !Array.isArray(realm.stages) || realm.stages.length !== 5 ||
@@ -113,6 +123,7 @@ export function compileWorld(data) {
     name: region.name,
     art: region.art,
     wonderSheet: region.wonderSheet || 'wonders',
+    districtSheet: region.districtSheet || 'calling-crownlands',
     music: region.music || region.id,
     defaultScenery: region.defaultScenery || 'town',
     sites: region.slots.map((s) => s.site),

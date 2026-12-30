@@ -4,6 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import * as G from './public/game.mjs'
 import { sea as seaData } from './public/world.mjs'
+import { CALLINGS } from './public/calling.mjs'
+import { foot } from './public/town-sites.mjs'
 import { site, buildings, land, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
 import { backdropFor } from './public/town-life.mjs'
@@ -39,6 +41,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   const dynamicUsed = new Set([
     ...G.maps.map((m) => `${m.art}.webp`),
     ...G.maps.map((m, region) => `${land(region)}.webp`),
+    ...G.maps.flatMap((m) => [`${m.districtSheet}.webp`, `${m.districtSheet}-lights.webp`]),
     ...pins.flat().map((id) => sheetOf(site({ pins }, id))?.slice(4)),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
@@ -253,5 +256,25 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
     assert.ok(purposes.includes('any'))
     assert.equal(purposes.includes('maskable'), size !== 1024)
     checkPng(path.join(path.dirname(file), image.src), size)
+  }
+})
+
+test('calling district sheets and dusk light masks cover all three regions and six callings with clean transparency', () => {
+  assert.equal(CALLINGS.length, 6)
+  for (const region of G.maps) {
+    assert.ok(region.districtSheet, `Region ${region.id} missing districtSheet`)
+    for (const file of [`${region.districtSheet}.webp`, `${region.districtSheet}-lights.webp`]) {
+      const data = fs.readFileSync(path.join(artDir, file))
+      assert.equal(data.toString('ascii', 8, 16), 'WEBPVP8X', `${file} must use extended WebP for alpha`)
+      assert.ok(data[20] & 16, `${file} needs transparency`)
+      assert.deepEqual(
+        [data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1],
+        [1536, 1024],
+        `${file} must be a 3x2 sheet of 512x512 cells`,
+      )
+    }
+    for (let cell = 0; cell < CALLINGS.length; cell++) {
+      assert.equal(foot(region.districtSheet, cell), 486 / 512)
+    }
   }
 })

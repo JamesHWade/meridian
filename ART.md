@@ -517,3 +517,57 @@ Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 
 | [1024 px](public/art/compass-1024.png) | Large previews and launchers that use the full square |
 
 The trailer still uses the [earlier compass](public/art/compass.svg). The opening has its own needle that follows the pointer.
+
+## Calling districts
+
+Eighteen district paintings—six callings in each region's architecture—packed into three `1536 × 1024` transparent WebP sheets (3 columns × 2 rows of `512 × 512` cells, quality 92), plus three matching `*-lights.webp` dusk window-glow sheets (quality 90) drawn above dusk with `screen` blending.
+
+| Region | District sheet | Dusk lights sheet |
+| --- | --- | --- |
+| The Crownlands | `public/art/calling-crownlands.webp` | `public/art/calling-crownlands-lights.webp` |
+| The Skyreach | `public/art/calling-skyreach.webp` | `public/art/calling-skyreach-lights.webp` |
+| The Azure Coast | `public/art/calling-coast.webp` | `public/art/calling-coast-lights.webp` |
+
+Cells follow `CALLINGS` in [calling.mjs](public/calling.mjs) across the rows: top row `0` Shipyard, `1` Workshop, `2` Forge; bottom row `3` Bastion, `4` Library, `5` Academy. Every building sits on an irregular foliage-and-flagstone ground edge (no circular stone plinth) so it seats cleanly into both the regional map and the town square without reading like a sticker. Each cell aligns its base at `486 / 512` (recorded in [town-sites.mjs](public/town-sites.mjs)). Each region's `districtSheet` and two verified land spots (`districtSpots`) per city slot live in [world.json](public/world.json), checked clear of roads, water, wonders and nameplates on all 18 sites.
+
+Each district was generated individually at 1:1 with Nano Banana 3 (`image-generator`) on `#FFFFFF`, then flood-filled, edge-feathered along the lower grass/flagstone skirt, color-decontaminated against white, color-calibrated to match the regional maps, and packed into its 3×2 sheet. The Crownlands set was approved in daylight, at dusk and in `town.webp` before painting The Skyreach and The Azure Coast.
+
+### Shared style rules
+
+- Elevated 3/4 architectural angle looking down ~23–25° (matching `wards.webp` and `spires.webp`, not steep top-down isometric).
+- Warm directional sunlight from the upper left, luminous sunlit stonework, jewel-saturated roofs, deep teal and cobalt-indigo shadows, and warm golden-amber lamplight shining out of all arched windows, open hearths, braziers and hanging lanterns.
+- No circular stone plinth, oval curb disk, raised diorama coaster or heavy black cartoon outline. Walls and flagstones taper organically into grass tufts, shrubs, regional blossoms and loose paving stones.
+- Centered in the 1:1 frame with ~8–10% clear `#FFFFFF` margin on all sides; no cast shadow, water, sea, sky, people, text, letters, numbers or borders.
+
+### The Crownlands (`public/art/calling-crownlands.webp`)
+
+References: `public/art/wards.webp`, `public/art/spires.webp`, `public/art/town.webp`, `public/art/kingdom.webp`.
+
+- **Shipyard** (`0`): Sunlit creamy limestone and half-timbered boatbuilder's hall with a vivid turquoise-teal tiled gable roof, gilded compass-star weathervane and royal-blue pennant beside an oak-and-mahogany sailing caravel hull under construction on timber slipway rails, with a tall mast, furled cream sail, coiled ropes, lumber stacks and an angled wooden crane with a glowing brass lantern suspended from its pulley.
+- **Workshop** (`1`): Steep-gabled creamy plaster and warm oak half-timbered craft house with vivid terracotta-orange tiled roofs, gilded hammer-and-dividers weathervane, wooden loft hoist beam lifting planks over the dormer, cream-and-terracotta striped awning over a lantern-lit workbench bay (lumber, spoked wheels, barrels), and a large dark-oak spoked millwheel with interlocking brass gears on the right gable wall.
+- **Forge** (`2`): Sturdy warm ivory-limestone and dark-timber smithy hall with a deep sapphire-slate tiled pitched roof, tall iron-banded brick-and-stone blast chimney with glowing warm embers at its crown, fluttering crimson gable pennant, blazing molten orange-gold arched hearth, heavy iron anvil on an oak stump, wooden leather bellows, stacked dark iron ingots and a stone quenching trough.
+- **Bastion** (`3`): Front-facing creamy-white cut limestone crenellated curtain walls flanked by two sturdy round crenellated corner watchtowers with steep crimson-red tiled conical caps and red-and-gold pennants, compact square central keep behind, vaulted iron-portcullis archway topped by a sculpted golden lion shield crest, crimson wall banners, twin blazing brass gate braziers and climbing roses.
+- **Library** (`4`): Creamy-ivory limestone basilica reading hall with steep royal-sapphire blue tiled roofs trimmed in gold cresting, glowing golden-domed octagonal roof lantern cupola, columned limestone portico with wide steps and a carved golden open-book emblem in the triangular pediment, arched reading cloisters, tall glowing arched leaded windows and slender emerald cypresses.
+- **Academy** (`5`): Creamy-ivory limestone scholars' tower with vivid turquoise-jade copper spire eaves, arched gallery balconies, royal-blue banners and a golden brass armillary sphere finial (no telescope), adjoined on the left by a vaulted faceted brass-and-glass botanical conservatory dome glowing warmly with hanging amber alchemical lamps and entered via an arched ivory colonnade and stone steps.
+
+### The Skyreach (`public/art/calling-skyreach.webp`)
+
+References: `public/art/skyport.webp`, `public/art/reach.webp`, and each matching Crownlands district for angle, scale and organic ground edge.
+
+- **Shipyard** (`0`): Pale-ivory alpine limestone and dark highland-timber skyport hall with periwinkle-blue and copper-verdigris tiled roofs, glowing arched glass skylight dormer, gilded compass-star weathervane, violet pennant and trailing purple wisteria beside a mahogany-and-brass wooden skyship hull on timber launch skids with furled cream rigging, stacked alpine planks and a wooden hoisting crane with a glowing brass lantern.
+- **Workshop** (`1`): Steep-gabled highland limestone and alpine-timber craft hall with amethyst-violet and periwinkle-blue scalloped tiled roofs, copper trim, gilded hammer-and-dividers weathervane, loft hoist lifting planks, blue-and-white striped awning over a lantern-lit artisan bay, dark-oak spoked drive-wheel with interlocking brass gears, alpine pine and purple wisteria.
+- **Forge** (`2`): Pale alpine-limestone and dark highland-timber foundry hall with steep amethyst-slate tiled roofs trimmed in burnished copper, tall stone and copper-riveted blast chimney with glowing molten embers at its crown, crimson-and-gold pennant, blazing arched hearth, anvil on a pine stump, bellows, stacked copper and iron ingots, hanging tongs, stone quenching trough and purple alpine lavender.
+- **Bastion** (`3`): Pale-ivory alpine limestone crenellated gatehouse flanked by twin round watchtowers with steep amethyst-violet conical spires and violet-gold pennants, slate-violet hipped central keep, vaulted iron-portcullis gate topped by a sculpted golden geometric shield crest, royal-violet banners, blazing brass gate braziers and climbing purple wisteria.
+- **Library** (`4`): Pale-ivory alpine limestone basilica reading hall with amethyst-violet and periwinkle-blue tiled roofs, gilded brass cresting, glowing octagonal copper-and-gold cupola with a simple golden spire finial, columned portico with a carved golden open-book pediment, arched cloisters, emerald cypresses and blooming purple wisteria.
+- **Academy** (`5`): Pale-ivory alpine stone scholars' tower with iridescent amethyst-violet and verdigris-copper spire, open arched gallery, sapphire-and-gold star banners and a golden brass armillary sphere finial, adjoined to a vaulted faceted brass-and-glass alpine conservatory dome lit by hanging amber lamps, cascading purple wisteria and alpine wildflowers.
+
+### The Azure Coast (`public/art/calling-coast.webp`)
+
+References: `public/art/lemon.webp`, `public/art/coast.webp`, and each matching Crownlands district for angle, scale and organic ground edge.
+
+- **Shipyard** (`0`): Whitewashed Mediterranean stucco and golden ochre-sandstone boatbuilder's hall with sun-baked terracotta clay barrel-tile roofs, cobalt-blue shutters, cobalt-azure dome cupola with gilded compass-star weathervane and azure pennant, blue-and-white awning, climbing magenta bougainvillea and potted lemon trees beside a curved wooden lateen caravel hull on timber slipway rails with a slanted yardarm, furled cream sail and wooden crane with a glowing brass harbor lantern.
+- **Workshop** (`1`): Sunlit whitewashed stucco and golden ochre-sandstone craft house with terracotta barrel-tile roofs, cobalt-blue arched window frames, gilded hammer-and-dividers weathervane, timber loft hoist lifting planks, cobalt-blue-and-white striped awning over a lantern-lit workbench bay with lumber, spoked wheels and terracotta amphorae, large dark-oak spoked wheel with brass gears on a sandstone pier, magenta bougainvillea, potted lemon tree and dark cypress.
+- **Forge** (`2`): Warm ochre-sandstone and whitewashed stucco coastal bronze-foundry with terracotta barrel-tile roofs, cobalt-blue gable shutters, tall iron-banded brick-and-sandstone blast chimney with glowing crown embers, crimson-and-gold pennant, blazing arched hearth, anvil on an olive-wood stump, bellows, stacked bronze and iron ingots, limestone quenching basin, magenta bougainvillea, potted lemon tree and slender cypress.
+- **Bastion** (`3`): Whitewashed stucco and golden ochre-sandstone crenellated coastal sea-fort flanked by twin round watchtowers with vivid cobalt-azure ribbed domes and azure-gold pennants, terracotta-roofed central keep, vaulted portcullis gate topped by a gleaming golden sun shield crest, crimson-and-gold banners, blazing brass gate braziers, slender cypresses, magenta bougainvillea and potted lemon trees.
+- **Library** (`4`): Whitewashed marble and pale limestone classical Mediterranean basilica library with cobalt-azure upper roofs, terracotta cloister roofs, cobalt-and-gold octagonal reading-lantern cupola with a golden spire finial, fluted four-column marble portico with a carved golden open-book pediment, tall glowing arched windows, slender cypresses, potted lemon trees and magenta bougainvillea.
+- **Academy** (`5`): Ochre-sandstone and whitewashed marble scholars' tower with ornate arches, vivid cobalt-azure gilded dome, azure-and-gold sun banners and a gleaming golden brass armillary sphere finial, adjoined to a vaulted faceted brass-and-glass botanical conservatory dome lit by warm hanging lamps, marble portico steps, magenta bougainvillea, potted lemon trees and dark cypresses.
