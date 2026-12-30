@@ -54,7 +54,7 @@ test('a seek follows the recorded pauses and reduced motion holds one drawing pe
 
 // Exercise the actual draw calls at the scene changes, including the iris wipe.
 // Node has no canvas. Capture numeric arguments and the paths a browser would draw.
-function drawing(id, seconds) {
+function drawing(id, seconds, still = false) {
   const commands = []
   let depth = 0
   const ctx = { canvas: { width: 1024, height: 576 }, globalAlpha: 1 }
@@ -88,7 +88,7 @@ function drawing(id, seconds) {
       return { addColorStop: ctx.addColorStop }
     }
   }
-  drawFrame(ctx, 'plate', id, seconds)
+  drawFrame(ctx, 'plate', id, seconds, still)
   assert.equal(depth, 0)
   return commands
 }
@@ -107,9 +107,71 @@ test('all 36 drawings move, survive every cut and reproduce a frame on rewind', 
   })
   for (const [id, { cuts }] of Object.entries(takes)) {
     for (const at of [0, ...cuts, duration]) assert.ok(drawing(id, at).length > 5)
+    // Reduced motion should never freeze in the iris wipe or between two captions.
+    for (const [index, start] of [0, ...cuts].entries()) {
+      const frame = drawing(id, start, true)
+      assert.equal(
+        frame.some(([op]) => op === 'drawImage'),
+        index === 0 || index === 4,
+        id,
+      )
+      assert.deepEqual(drawing(id, start + 1, true), frame, id)
+    }
     const a = drawing(id, 9)
     assert.notDeepEqual(drawing(id, 20), a, id)
     assert.deepEqual(drawing(id, 9), a, id)
+  }
+})
+
+test('the sorting desk leaves the three gaps in their historical positions', () => {
+  const slots = []
+  const pen = {
+    box() {},
+    at() {},
+    star(x, y) {
+      slots.push([x, y])
+    },
+  }
+  scenes['periodic-table'](pen, 8)
+  assert.equal(slots.length, 3)
+  const [sc, ga, ge] = slots
+  assert.equal(sc[0], ga[0])
+  assert.ok(sc[1] < ga[1])
+  assert.equal(ga[1], ge[1])
+  assert.ok(ga[0] < ge[0])
+})
+
+test('charging and powering a lamp move electrons in opposite directions on the two outside wires', () => {
+  function wires(t) {
+    const streams = []
+    const pen = {
+      box() {},
+      line() {},
+      bead() {},
+      glow() {},
+      oval() {},
+      fade(alpha, draw) {
+        if (alpha > 0) draw()
+      },
+      flow(path, phase) {
+        streams.push({ path, phase })
+      },
+    }
+    scenes['lithium-ion'](pen, t)
+    return streams
+  }
+  for (const [start, direction] of [
+    [7, -1],
+    [14, 1],
+  ]) {
+    const a = wires(start),
+      b = wires(start + 0.1)
+    assert.equal(a.length, 2)
+    assert.ok(a[0].path.at(-2) < a[1].path[0], 'leave room for the charger or lamp')
+    for (let i = 0; i < 2; i++) {
+      assert.ok(a[i].path[0] < a[i].path.at(-2))
+      assert.equal(Math.sign(b[i].phase - a[i].phase), direction)
+    }
   }
 })
 
@@ -151,7 +213,14 @@ test('a resumed film plays from the chosen second and a late decode cannot outli
     stop() {},
     dip() {},
   }
-  const dispose = mountFilm({ append() {} }, 'paper', { sound: { reel: () => voice } })
+  const sound = {
+    reel(url, options) {
+      assert.ok(url.endsWith('/audio/narration/paper.mp3'))
+      assert.equal(options.duck, true)
+      return voice
+    },
+  }
+  const dispose = mountFilm({ append() {} }, 'paper', { sound })
   await play.onclick()
   scrub.value = '29.9'
   scrub.oninput()
@@ -162,7 +231,7 @@ test('a resumed film plays from the chosen second and a late decode cannot outli
   voice.ready = new Promise((resolve) => {
     finish = resolve
   })
-  const close = mountFilm({ append() {} }, 'paper', { sound: { reel: () => voice } })
+  const close = mountFilm({ append() {} }, 'paper', { sound })
   const pending = play.onclick()
   close()
   finish(true)

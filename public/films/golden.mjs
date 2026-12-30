@@ -1,8 +1,8 @@
 import { gold, pale, ink, aqua, copper, ember, slate, sea, tau, mix, cycle, rise, noise } from './engraving.mjs'
 
 function paper({ box, oval, bead, line, fade, wash, at, brass }, t) {
-  const lift = rise(t, 5, 10),
-    test = rise(t, 11, 14)
+  const lift = rise(t, 5, 9),
+    test = rise(t, 13.3, 14.2)
   const y = 182 - lift * 98
   // A vat seen from above. Fibers gather on the mesh as it breaks the surface.
   oval(300, 215, 188, 73, brass(112, 376), gold)
@@ -15,16 +15,21 @@ function paper({ box, oval, bead, line, fade, wash, at, brass }, t) {
       v = 211 + 54 * Math.cos(a) * r
     at(x, v, i + t, () => line([-5, 0, 0, 1, 4, -2], pale, 1.3))
   }
-  fade(rise(t, 3, 5), () => {
+  fade(rise(t, 2.6, 4.3), () => {
     for (let i = 0; i < 22 && y < 147; i++) {
       const p = cycle(t * 1.3 + noise(i)),
         x = 185 + noise(i + 22) * 230
       if (t < 10 + p) bead(x, mix(y + 100, 247, p * p), 2.3, aqua)
     }
-    box(157, y, 286, 101, copper, pale, 5, 3)
-    box(166, y + 9, 268, 83, sea, ink)
-    for (let i = 172; i < 433; i += 8) line([i, y + 9, i, y + 92], gold, 0.7)
-    for (let i = 14; i < 92; i += 5) line([166, y + i, 434, y + i], pale, 0.5)
+    const release = rise(t, 9.4, 11.2)
+    fade(1 - release, () =>
+      at(0, 60 * release, 0, () => {
+        box(157, y, 286, 101, copper, pale, 5, 3)
+        box(166, y + 9, 268, 83, sea, ink)
+        for (let i = 172; i < 433; i += 8) line([i, y + 9, i, y + 92], gold, 0.7)
+        for (let i = 14; i < 92; i += 5) line([166, y + i, 434, y + i], pale, 0.5)
+      }),
+    )
     fade(rise(t, 5, 8), () => {
       box(168, y + 10, 264, 81, wash(168, y, 435, y + 90, pale, '#fff9e2', '#dbb570'), pale)
       for (let i = 0; i < 95; i++) {
@@ -34,13 +39,31 @@ function paper({ box, oval, bead, line, fade, wash, at, brass }, t) {
       }
     })
   })
-  fade(test, () => {
-    const x = 196 + 208 * rise(t, 13, 17)
-    for (let u = 196; u < x; u += 1) {
-      const v = y + 51 + 12 * Math.sin(u * 0.16)
-      oval(u, v, 1.5, 2.2 + Math.sin(u * 0.16), ink)
+  // Leave a narrow uncoated strip to show how ink wicks into bare fibers.
+  const glaze = rise(t, 11, 13.7)
+  if (glaze) {
+    const edge = 243 + 188 * glaze
+    box(242, y + 11, edge - 242, 79, wash(242, y, edge, y + 80, '#f3b85f70', '#ffdb898f', '#fff6cfbd'))
+    line([edge, y + 12, edge, y + 89], gold, 3)
+    line([241, y + 13, 241, y + 89], copper, 1)
+  }
+  fade(rise(t, 11.3, 12.8), () => {
+    const r = rise(t, 11.3, 13.5)
+    oval(204, y + 51, 12 * r, 10 * r, ink)
+    for (let i = 0; i < 48; i++) {
+      const a = i * 2.4,
+        reach = r * (12 + noise(i) * 12)
+      line([204, y + 51, 204 + reach * Math.cos(a), y + 51 + reach * Math.sin(a)], '#09202d94', 1 + noise(i) * 2)
     }
-    at(x, y + 51 + 12 * Math.sin(x * 0.16), 0.75, () => {
+  })
+  fade(test, () => {
+    const x = 257 + 149 * rise(t, 14, 17.1)
+    const stroke = (u) => 10 * Math.sin((u - 257) * 0.105) + 5 * Math.sin((u - 257) * 0.18)
+    for (let u = 257; u < x; u++) {
+      const v = y + 51 + stroke(u)
+      oval(u, v, 1.4, 2.3 + Math.cos((u - 257) * 0.105), ink)
+    }
+    at(x, y + 51 + stroke(x), 0.75, () => {
       line([0, 0, -6, -19, 0, -27, 6, -19, 0, 0], ink, 1.5, gold)
       line([0, 0, 0, -18], ink, 1)
       box(-5, -94, 10, 70, brass(-5, 10), gold)
@@ -48,41 +71,56 @@ function paper({ box, oval, bead, line, fade, wash, at, brass }, t) {
   })
 }
 
-function printing({ box, line, bead, brass, at, wash, fade }, t) {
-  const press = rise(t, 12, 14) - rise(t, 14.6, 16.5),
-    slide = rise(t, 15, 18)
-  const y = 55 + 112 * press
-  for (const x of [103, 467]) {
-    box(x, 39, 30, 232, brass(x, 30), gold)
-    for (const a of [64, 232]) box(x - 4, a, 38, 12, copper, gold)
-  }
-  box(88, 259, 424, 19, copper, gold)
+function printing({ ctx, box, line, bead, brass, at, wash, fade, shape }, t) {
+  const press = rise(t, 11.8, 13.5) - rise(t, 14.1, 15.8)
+  const slide = rise(t, 15.4, 17.4)
+  const frame = rise(t, 9.4, 11.3)
+  const y = 55 + 102 * press
+  fade(frame, () => {
+    for (const x of [103, 467]) {
+      box(x, 39, 30, 232, wash(x, 0, x + 30, 0, '#74351e', copper, '#75361c'), gold)
+      for (const a of [64, 232]) box(x - 4, a, 38, 12, copper, gold)
+    }
+    box(88, 259, 424, 19, copper, gold)
+  })
   box(132, 220, 336, 33, ink, gold)
+  // Individual reversed type faces, first in clay and then in metal.
+  const marks = [
+    'M-7 -9 H7 V10 H-7Z M-7 0 H7',
+    'M-9 10 Q-6 4 -6 -9 H7 V10 H3 M-6 -3 H6 M-6 3 H6',
+    'M-8 -4 V8 H8 V-4 M0 -10 V8',
+    'M0 -10 V10 H-4 M-9 -3 H-4 L-9 6 M7 -6 L1 -1 L9 7',
+    'M-9 -4 H9 M0 -10 V10 M0 -4 L-9 7 M0 -4 L9 7',
+    'M0 -10 Q1 5 -8 10 M0 0 L9 9 M-8 -5 L-6 -1 M8 -6 L5 -2',
+    'M-7 -3 H7 M0 -9 V9 M-9 9 H9',
+    'M-8 -8 H8 V9 H-8Z M-8 0 H8 M0 -8 V9',
+    'M-7 -9 H7 V10 H-7Z M-7 -3 H7 M-7 3 H7',
+  ]
   for (let i = 0; i < 9; i++) {
     const p = rise(t, i * 0.48, i * 0.48 + 1.8)
     const x = mix(70 + i * 56, 164 + i * 34, p),
       v = mix(102 + 16 * Math.sin(i * 3), 204, p)
     at(x, v, (1 - p) * (i - 4) * 0.15, () => {
+      const metal = rise(t, 5.9 + i * 0.19, 6.9 + i * 0.19)
       box(-15, -18, 30, 46, wash(-15, 0, 15, 0, copper, ember, copper), pale)
-      fade(rise(t, 6 + i * 0.23, 7 + i * 0.23), () => box(-15, -18, 30, 46, brass(-15, 30), gold))
-      const marks = [
-        [-8, -9, 8, -9, 0, -9, 0, 10],
-        [-8, -9, -8, 10, -8, 0, 8, 0, 8, -9, 8, 10],
-        [7, -9, -7, -9, -7, 9, 7, 9, -7, 9, -7, 0, 4, 0],
-        [-7, 9, 0, -9, 7, 9, -5, 4, 5, 4],
-      ]
-      line(marks[i % 4], ink, 2.5)
+      fade(metal, () => box(-15, -18, 30, 46, brass(-15, 30), gold))
+      fade(1 - frame, () => {
+        ctx.scale(-1, 1)
+        shape(marks[i], null, ink, 2.2)
+      })
+      fade(frame, () => box(-10, -10, 20, 28, slate, gold))
       box(-12, -22, 24, 5, ink, gold)
     })
   }
-  fade(rise(t, 9, 11), () => {
+  fade(frame, () => {
     for (let v = y; v > 48; v -= 7) line([284, v, 316, v - 5], gold, 4)
-    box(141, 36, 318, 17, copper, gold)
+    box(123, 36, 354, 17, copper, gold)
     box(135, y, 330, 15, brass(135, 330), pale)
-    const v = 174 - 81 * slide
-    box(139, v, 322, 8 + 65 * slide, pale, gold)
+    bead(300, y + 7, 5, ink)
+    const v = 173 - 90 * slide
+    box(139, v, 322, 8 + 77 * slide, pale, gold)
     if (slide)
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 5; i++)
         for (let j = 0; j < 7; j++) {
           const x = 154 + j * 43
           line(
@@ -91,12 +129,10 @@ function printing({ box, line, bead, brass, at, wash, fade }, t) {
             3 * slide,
           )
         }
-      }
-    bead(300, y + 7, 5, ink)
   })
 }
 
-function clock({ at, wheel, shape, line, box, bead, flow, oval, brass, fade }, t) {
+function clock({ ctx, at, wheel, shape, line, box, bead, flow, oval, brass, fade }, t) {
   const step = t / 2,
     p = cycle(step),
     move = rise(p, 0.76, 0.97)
@@ -104,26 +140,44 @@ function clock({ at, wheel, shape, line, box, bead, flow, oval, brass, fade }, t
   const a = (count * tau) / 12
   wheel(246, 176, 103, a, 12)
   for (let i = 0; i < 12; i++) {
-    const angle = a + (i * tau) / 12
+    const turn = (i + Math.floor(step)) % 12
+    const position = turn + move
+    const angle = (position * tau) / 12
     at(246 + 112 * Math.sin(angle), 176 - 112 * Math.cos(angle), angle, () => {
       shape('M-17 -10 L-13 10 H13 L17 -10Z', brass(-17, 34), gold)
       if (i === 0) bead(0, 14, 5, ember)
-      const n = (i + Math.floor(step)) % 12
-      if (n < 4) box(-11, 7 - 15 * (n ? 1 : rise(p, 0, 0.77)), 22, 15 * (n ? 1 : rise(p, 0, 0.77)), sea, aqua, 1)
+      const fill = (turn === 0 ? rise(p, 0, 0.77) : 1) * (1 - rise(position, 2.05, 3.08))
+      if (fill > 0) {
+        ctx.save()
+        ctx.clip(new Path2D('M-16 -9 L-12 9 H12 L16 -9Z'))
+        ctx.rotate(-angle)
+        box(-22, 16 - 24 * fill, 44, 24, sea, aqua)
+        ctx.restore()
+      }
     })
   }
   line([118, 39, 246, 39, 246, 45], gold, 8)
   flow([246, 44, 246, 67], t * 2, 5, aqua, 2)
+  // Release a pin at two o'clock. Spill over the descending lip, then
+  // let each drop fall independently of the wheel's next step.
+  for (let i = 0; i < 8; i++) {
+    const age = cycle(p - 0.79 - i * 0.021) * 3
+    if (age >= 1) continue
+    const spill = ((2 + rise(0.79 + i * 0.021, 0.76, 0.97)) * tau) / 12
+    const x = 246 + 122 * Math.sin(spill) + 17 * Math.cos(spill)
+    const y = 176 - 122 * Math.cos(spill) + 17 * Math.sin(spill)
+    fade(1 - rise(age, 0.67, 1), () => bead(x + age * 23, y + age * age * 102, 2.8, aqua))
+  }
   const kick = rise(p, 0.68, 0.79) - rise(p, 0.89, 1)
-  at(397, 172, -kick * 0.38, () => {
-    shape('M-53 -25 L-35 -25 L0 -5 L19 -58 L30 -54 L6 8 L-52 -10Z', copper, pale)
-    box(15, -68, 24, 27, brass(15, 24), gold)
+  at(387, 98, -kick * 0.5, () => {
+    shape('M-51 29 L-5 -6 L18 -46 L29 -40 L7 8 L-41 38Z', copper, pale)
+    box(12, -52, 24, 26, brass(12, 24), gold)
     bead(0, 0, 7, gold)
   })
   fade(rise(t, 10, 12), () => {
     line([246, 190, 455, 270], copper, 3)
     line([246, 161, 465, 241], gold, 3)
-    wheel(461, 255, 15, a * 1.6, 6)
+    wheel(461, 255, 15, a, 6)
     line([461, 238, 461, 185], gold, 5)
     at(461, 141, -0.35, () => {
       oval(0, 0, 48, 48, ink, gold, 3)
@@ -138,6 +192,7 @@ function clock({ at, wheel, shape, line, box, bead, flow, oval, brass, fade }, t
 function distillation({ shape, line, bead, oval, wash, flame, flow, fade, glow }, t) {
   for (const x of [155, 189, 223]) flame(x, 275, 43 + 6 * Math.sin(t + x), t + x)
   line([101, 282, 280, 282], gold, 6)
+  for (const x of [119, 189, 259]) line([x, 244, x + (x - 189) * 0.16, 282], gold, 4)
   line([107, 244, 271, 244], copper, 7)
   shape('M145 130 C36 275 342 275 233 130Z', '#42869555', aqua, 2.5)
   shape(
@@ -183,35 +238,52 @@ function lenses({ box, line, flame, glow, fade, oval, at }, t) {
   // The pinhole maps each height to the other side of the optical axis.
   for (let i = 0; i < 10; i++) {
     const y = 84 + i * 17
-    const p = rise(t, 4 + i * 0.7, 7 + i * 0.7)
+    const p = rise(t, 0.8 + i * 1.12, 4 + i * 1.12)
     const color = i < 3 ? gold : aqua
     line([120, y, mix(120, 490, p), mix(y, 169 + ((169 - y) * 190) / 180, p)], color, i % 3 ? 0.9 : 2)
   }
-  fade(rise(t, 11, 15), () =>
-    at(481, 169, Math.PI, () => {
-      box(-7, -35, 14, 111, '#f9d193', pale)
-      flame(0, -43, 44, t)
+  fade(rise(t, 11, 15) * 0.74, () =>
+    at(484, 169, Math.PI, () => {
+      glow(0, 0, 92, pale, 0.3)
+      box(-5, -36, 10, 111, '#f9d193', pale)
+      flame(0, -40, 48, t)
     }),
   )
 }
 
 function furnace({ shape, box, line, wheel, flow, flame, bead, glow, fade, wash }, t) {
-  wheel(120, 186, 65, t * 0.9)
-  const x = 120 + 31 * Math.cos(t * 1.8),
-    y = 186 + 31 * Math.sin(t * 1.8)
-  const piston = x + 85
-  box(181, 165, 103, 42, slate, gold)
+  const a = t * 0.9
+  wheel(120, 186, 65, a)
+  const x = 120 + 31 * Math.cos(a),
+    y = 186 + 31 * Math.sin(a)
+  // A rigid connecting rod drives a piston with an outlet at either end.
+  const piston = x + Math.sqrt(115 ** 2 - (y - 186) ** 2)
+  box(189, 165, 95, 42, slate, gold)
+  for (const side of [-1, 1]) {
+    const port = side < 0 ? 196 : 278
+    line([port, 166, port, 135], gold, 10)
+    line([port, 166, port, 135], ink, 6)
+  }
+  line([196, 135, 296, 135], gold, 10)
+  line([196, 135, 296, 135], ink, 6)
+  for (const side of [-1, 1]) {
+    const port = side < 0 ? 196 : 278
+    const path = [port, 166, port, 135, 296, 135]
+    const pressure = Math.max(0, -side * Math.sin(a))
+    fade(pressure, () => flow(path, t * 0.52, 8, aqua, 2.4))
+  }
   line([x, y, piston, 186], pale, 5)
   bead(x, y, 6, copper)
-  box(piston, 165, 9, 42, gold, ink)
-  line([282, 186, 320, 186], gold, 15)
-  flow([284, 186, 335, 186], t, 5, aqua)
+  box(piston - 4, 166, 8, 40, gold, ink)
   shape('M305 227 L287 167 L317 52 H381 L411 167 L393 227Z', copper, gold, 3)
   shape(
     'M315 215 L300 169 L327 59 H371 L397 169 L381 215Z',
     wash(0, 59, 0, 220, ink, '#963724', ember, gold),
     pale,
   )
+  line([296, 135, 296, 186, 326, 186], gold, 12)
+  line([296, 135, 296, 186, 326, 186], ink, 8)
+  flow([296, 135, 296, 186, 326, 186], t * 0.65, 6, aqua, 2.6)
   for (let i = 0; i < 32; i++) bead(330 + 38 * noise(i), 65 + cycle(i / 32 + t * 0.09) * 87, 6, slate)
   for (let i = 0; i < 4; i++) flame(319 + i * 21, 205, 42 + rise(t, 4, 9) * 37, t + i)
   const pour = rise(t, 10, 14)

@@ -102,7 +102,7 @@ export function mountFilm(host, id, { sound, muted = false } = {}) {
     const current = ++request
     // A late decode must never start talking over the next story.
     if (!silent) {
-      voice ??= (sound || reviewAudio()).reel(src.href, { gain: 1.2 })
+      voice ??= (sound || reviewAudio()).reel(src.href, { gain: 1.2, duck: true })
       const loaded = await voice?.ready
       if (current !== request) return
       silent = !loaded || !voice.play({ at: seconds })

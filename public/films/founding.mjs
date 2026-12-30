@@ -13,13 +13,19 @@ function salt({ box, line, shape, bead, flow, flame, vapor, wheel, oval, fade },
   line([161, 61, 161, y], pale, 2)
   shape(`M151 ${y} l10 -16 l10 16 v5 h-20Z`, slate, gold)
   fade(rise(t, 5, 8), () => {
-    const gas = [278, 213, 278, 128, 422, 128, 422, 115]
+    const gas = [278, 213, 278, 138, 447, 138]
+    const brine = [167, 245, 167, 76, 366, 76, 366, 96]
+    line(brine, gold, 9)
+    line(brine, ink, 6)
+    for (let x = 201; x < 364; x += 36) line([x, 70, x, 82], gold, 3)
+    flow(brine, t * 0.29, 16, aqua, 2.2)
     line(gas, gold, 10)
     line(gas, ink, 7)
     flow(gas, t * 0.3, 9, gold)
-    flow([167, 245, 167, 139], t * 0.45, 7, aqua, 2)
+    for (const x of [397, 422, 447]) line([x, 138, x, 134], gold, 6)
   })
   shape('M355 89 Q422 146 489 89Z', slate, pale)
+  fade(rise(t, 6, 9) - rise(t, 12, 16), () => shape('M365 92 Q422 136 479 92Z', sea, aqua))
   line([348, 89, 496, 89], gold, 5)
   fade(rise(t, 10, 12), () => {
     for (const x of [397, 422, 447]) flame(x, 138, 28, t + x)
@@ -32,32 +38,47 @@ function salt({ box, line, shape, bead, flow, flame, vapor, wheel, oval, fade },
 }
 
 function bronze({ at, box, line, shape, fade, brass, glow, oval }, t) {
-  const gap = 103 * (1 - rise(t, 0, 5)) + 114 * rise(t, 12, 16)
-  const pour = rise(t, 5, 8) - rise(t, 10, 11)
+  const open = rise(t, 12, 16)
+  const gap = 114 * (1 - rise(t, 1.6, 5.6)) + 122 * open
+  const pour = rise(t, 5.6, 7) - rise(t, 10, 11.4)
   glow(300, 155, 143, ember, pour * 0.7)
-  at(300, 0, 0, () => {
-    for (const x of [-61, 61]) line([x, 197, x * 1.2, 270], gold, 11)
-    shape('M-82 102 Q-94 239 0 237 Q94 239 82 102Z', slate, pale)
-  })
-  fade(rise(t, 5, 9), () => {
-    if (pour > 0) line([249, 39, 249, 156], ember, 13 * pour)
+  shape('M219 111 Q215 227 300 227 Q385 227 381 111Z', slate, pale)
+  fade(rise(t, 6.8, 10.5), () => {
+    fade(open, () => {
+      for (const x of [240, 300, 360]) line([x, 208, x + (x - 300) * 0.2, 270], gold, 10)
+    })
     shape('M209 102 Q202 241 300 238 Q398 241 391 102Z', brass(209, 182), pale, 3)
     for (const y of [119, 129, 168, 178]) line([218, y, 382, y], ink, 2)
-    for (let i = -2; i <= 2; i++) {
-      const x = 300 + i * 30
-      line([x - 12, 149, x, 136, x + 12, 149, x, 162, x - 12, 149], sea, 4)
+    for (const x of [240, 280, 320, 360]) line([x - 12, 149, x, 136, x + 12, 149, x, 162, x - 12, 149], sea, 4)
+    for (const x of [260, 300, 340]) {
+      const bottom = x === 300 ? 239 : 230
+      line([x, 101, x, bottom], ink, 9)
+      line([x, 101, x, bottom], gold, 6)
+      for (let y = 116; y < bottom - 6; y += 15) line([x - 3, y, x + 3, y], copper, 2)
     }
     oval(300, 101, 95, 11, ink, gold, 5)
-    glow(300, 147, 113, ember, pour)
   })
-  for (const sign of [-1, 1])
-    at(300 + sign * gap, 0, 0, () => {
+  for (const sign of [-1, 1]) {
+    at(300 + sign * gap, 91 + 24 * open, sign * 0.32 * open, () => {
       const x = sign * 104
-      box(Math.min(0, x), 91, 104, 156, copper, gold, 9)
+      box(Math.min(0, x), 0, 104, 158, copper, gold, 9)
       for (let i = 0; i < 6; i++)
-        line([x * 0.08, 115 + i * 20, x * 0.56, 102 + i * 20, x * 0.92, 115 + i * 20], gold, 2)
-      fade(rise(t, 11, 13), () => line([x * 0.29, 91, x * 0.74, 154, x * 0.4, 172, x * 0.87, 247], ink, 4))
+        line([x * 0.08, 24 + i * 20, x * 0.56, 11 + i * 20, x * 0.92, 24 + i * 20], gold, 2)
+      fade(rise(t, 11, 12.6), () => line([x * 0.29, 0, x * 0.74, 63, x * 0.4, 81, x * 0.87, 158], ink, 4))
     })
+  }
+  fade(rise(t, 4.8, 5.6) - rise(t, 11.9, 13), () => {
+    shape('M270 77 H330 L309 100 H291Z', slate, gold)
+    at(300, 58, -0.15 + pour * 0.31, () => {
+      shape('M0 0 L-26 16 Q-101 40 -99 -16 H-22Z', copper, gold)
+      shape('M-96 -12 L-24 -12 L0 0 L-25 1Z', ember, pale)
+    })
+    if (pour) {
+      line([300, 58, 300, 96], ember, 10 * pour)
+      line([300, 58, 300, 90], pale, 3 * pour)
+      glow(300, 89, 48, ember, pour)
+    }
+  })
 }
 
 function glass({ line, bead, oval, glow, wash, fade, flame }, t) {
@@ -94,8 +115,10 @@ function glass({ line, bead, oval, glow, wash, fade, flame }, t) {
 function iron({ box, shape, line, flame, glow, bead, oval, brass, fade, at }, t) {
   const seal = rise(t, 3, 6) - rise(t, 13, 16),
     heat = rise(t, 5, 8) - rise(t, 11, 15)
-  const reveal = rise(t, 13, 17)
-  for (let i = 0; i < 7; i++) flame(213 + i * 29, 278, 22 + heat * 58, t + i)
+  const reveal = rise(t, 14, 17)
+  fade(1 - rise(t, 11, 14), () => {
+    for (let i = 0; i < 7; i++) flame(213 + i * 29, 278, 22 + heat * 58, t + i)
+  })
   shape('M191 92 L224 245 H376 L409 92Z', brass(191, 218), pale, 3)
   shape('M209 105 L237 226 H363 L391 105Z', ink, gold)
   fade(1 - rise(t, 6, 9), () => {
@@ -111,16 +134,21 @@ function iron({ box, shape, line, flame, glow, bead, oval, brass, fade, at }, t)
     glow(300, 182, 150, ember, 0.82 * heat)
   })
   const y = 46 + 46 * seal
-  fade(1 - rise(t, 13, 15), () => {
-    box(183, y - 15, 234, 18, brass(183, 234), pale)
-    bead(300, y - 20, 8, gold)
+  at(300 - 146 * rise(t, 14.5, 16.7), y, -0.16 * rise(t, 13, 15), () => {
+    box(-117, -15, 234, 18, brass(-117, 234), pale)
+    bead(0, -20, 8, gold)
   })
-  const u = 300 + reveal * 147,
-    v = 184 - 77 * Math.sin(reveal * Math.PI)
-  fade(rise(t, 12, 15), () => {
-    oval(u, v + 19, 61, 25, slate, pale)
-    oval(u, v, 61, 25, '#9bc8da', pale, 3)
-    line([u - 30, v + 9, u + 9, v - 12], pale, 2)
+  // The cutaway shows the cake settling inside the cooling crucible.
+  fade(rise(t, 12, 14.7), () => {
+    oval(300, 201, 61, 25, slate, pale)
+    oval(300, 182, 61, 25, '#9bc8da', pale, 3)
+    fade(reveal, () => {
+      for (let i = -2; i <= 2; i++) {
+        const pts = []
+        for (let x = -40; x <= 40; x += 2) pts.push(300 + x, 182 + i * 6 + 2.5 * Math.sin(x / 8 + i * 0.6))
+        line(pts, '#446e89', 1.5)
+      }
+    })
   })
 }
 
@@ -134,7 +162,8 @@ function concrete({ box, line, oval, flow, glow, fade, at }, t) {
   const crack = [287, 52, 320, 112, 274, 157, 315, 205, 285, 280]
   line(crack, ink, 19)
   glow(291, 142, 48, gold)
-  oval(291, 142, 16, 12, pale, gold)
+  const lime = 1 - 0.65 * rise(t, 6, 12)
+  oval(291, 142, 16 * lime, 12 * lime, pale, gold)
   fade(rise(t, 4, 6), () => {
     line(crack, sea, 9)
     flow(crack, t * 0.22, 12, aqua)
@@ -143,7 +172,8 @@ function concrete({ box, line, oval, flow, glow, fade, at }, t) {
     for (let j = 0; j < 10; j++) {
       const x = mix(crack[i * 2], crack[i * 2 + 2], j / 10),
         y = mix(crack[i * 2 + 1], crack[i * 2 + 3], j / 10)
-      const r = rise(t, 8 + noise(i * 10 + j) * 6, 17)
+      const start = 10.6 + Math.abs(i + j / 10 - 1.65) * 2 + noise(i * 10 + j) * 0.38
+      const r = rise(t, start, start + 1.65)
       if (r) at(x, y, j * 1.9, () => box(-10 * r, -9 * r, 20 * r, 18 * r, pale, gold, 1))
     }
 }
@@ -153,28 +183,41 @@ function soap({ shape, box, line, flow, oval, fade, wash, vapor, at }, t) {
   shape('M77 151 Q98 341 274 253 L315 151Z', wash(77, 0, 315, 0, copper, gold, copper), pale)
   oval(196, 151, 119, 24, ink, gold, 3)
   oval(196, 153, 109, 19, '#92a250', pale)
-  for (let i = 0; i < 2; i++) {
-    const x = 118 + i * 156
-    at(x, 78, i ? 0.64 : -0.64, () => box(-26, -28, 52, 54, i ? gold : slate, pale, 12))
-    if (t < 8) flow([x, 92, 196, 149], t * 0.65, 10, i ? gold : pale)
-  }
+  // Ash scoop and narrow-necked oil jug.
+  fade(1 - rise(t, 7, 9), () => {
+    shape('M45 41 L81 66 Q97 47 157 90 Q102 119 72 75 L40 52Z', slate, gold)
+    for (let i = 0; i < 17; i++) oval(103 + noise(i) * 32, 71 + noise(i + 22) * 12, 4, 3, pale)
+    flow([152, 90, 168, 108, 179, 150], t * 0.74, 8, pale, 2.5)
+  })
+  fade(rise(t, 2, 4) - rise(t, 7, 9), () => {
+    shape('M285 54 Q338 48 317 92 L301 89 Q322 66 287 66Z', copper, gold)
+    shape(
+      'M223 90 L251 69 C235 12 331 35 301 93 Q284 114 257 87 L227 100Z',
+      wash(243, 0, 305, 0, copper, gold, copper),
+      pale,
+    )
+    oval(225, 95, 5, 8, ink, gold)
+    flow([225, 95, 214, 114, 208, 149], t * 0.65, 10, gold)
+  })
   fade(boiling, () => {
     vapor(196, 149, 91, 83, t, pale)
     line([196 + 54 * Math.sin(t * 3), 150, 211, 55], gold, 7)
     oval(196, 151, 68, 9, null, pale, 2)
   })
-  for (let i = 0; i < 28; i++) {
-    const p = rise(t, 8 + i * 0.27, 10 + i * 0.27)
-    if (p)
-      box(
-        mix(212, 348 + 44 * (i % 4) + 13 * (Math.floor(i / 4) % 2), p),
-        mix(149, 246 - 27 * Math.floor(i / 4), p) - 55 * Math.sin(p * Math.PI),
-        40,
-        23,
-        i % 5 ? '#b5c66e' : pale,
-        gold,
-      )
-  }
+  fade(rise(t, 9, 11), () => {
+    // The slab is scored before each bar is lifted from its own place.
+    box(66, 255, 237, 51, slate, gold)
+    box(344, 270, 198, 8, copper, gold)
+    for (let i = 0; i < 20; i++) {
+      const row = Math.floor(i / 4),
+        col = i % 4
+      const p = rise(t, 11 + i * 0.223, 12.55 + i * 0.223)
+      const x = mix(73 + (i % 10) * 22, 349 + col * 47 + 10 * (row % 2), p)
+      const y = mix(259 + Math.floor(i / 10) * 22, 245 - row * 25, p) - 104 * Math.sin(p * Math.PI)
+      box(x, y, 21 + 13 * p, 21 + 4 * p, i % 5 ? '#b5c66e' : pale, gold)
+      oval(x + 10 + 7 * p, y + 11, 5, 4, null, '#797339', 1)
+    }
+  })
 }
 
 export const founding = { salt, bronze, glass, iron, concrete, 'alkali-soap': soap }

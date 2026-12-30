@@ -12,6 +12,29 @@ export const scenes = { ...founding, ...golden, ...lanterns, ...sails, ...stars,
 const beat = 6
 export const duration = 5 * beat
 
+// Choose a legible instant within each six-second cutaway. These exceptions
+// catch short actions such as the clock releasing or the water leaving the mesh.
+const stills = {
+  'ammonia-from-air': [3.55, 3.7, 3.6],
+  bronze: [1.6, 3, 4.5],
+  iron: [2.8, 4, 5],
+  glass: [2, 3.5, 4.5],
+  paper: [4.9, 3, 5],
+  printing: [3.8, 2.8, 5.2],
+  'mechanical-clock': [3.3, 3.78, 4.8],
+  'steam-condenser': [4.4, 4, 4],
+  'chlorine-bleaching': [4.8, 3, 2.3],
+  'contact-sulfuric-acid': [2.3, 3, 5],
+  superphosphate: [2.8, 2.6, 4],
+  'submarine-telegraph': [3, 4, 1.5],
+  'vulcanized-rubber': [2.7, 2.2, 4],
+  'modern-catalysts': [2.8, 3, 3.2],
+  'closed-loop-recycling': [3.5, 1, 4],
+  'lithium-ion': [2, 1.3, 2.4],
+  'periodic-table': [5.2, 3, 4.9],
+  'deep-tank-penicillin': [3.7, 3, 5],
+}
+
 // Each voice has its own pauses. Map the intervals between those pauses to
 // the five equal beats on the drawing clock. Sound stays at its recorded speed.
 export function shotAt(id, seconds, still = false) {
@@ -20,21 +43,22 @@ export function shotAt(id, seconds, still = false) {
   const index = cuts.filter((end) => time >= end).length
   const start = cuts[index - 1] ?? 0
   const end = cuts[index] ?? duration
-  const t = beat * index + (still ? 4 : (beat * (time - start)) / (end - start))
+  const offset = still ? (stills[id]?.[index - 1] ?? 4.6) : (beat * (time - start)) / (end - start)
+  const t = beat * index + offset
   return { t, index, text: captions[id][index] }
 }
 
 // Positions of the light, fire, spray or steam on the original 16:9 paintings.
 // Coordinates are in the same 600-wide space as the drawings.
 const details = {
-  salt: [386, 214, 'steam'],
+  salt: [375, 225, 'steam'],
   bronze: [178, 172, 'fire'],
   glass: [131, 192, 'fire'],
   iron: [173, 219, 'fire'],
   concrete: [390, 233, 'water'],
   'alkali-soap': [130, 227, 'steam'],
   paper: [389, 236, 'water'],
-  printing: [378, 129],
+  printing: [213, 199],
   'mechanical-clock': [249, 159],
   distillation: [114, 272, 'fire'],
   'glass-lenses': [380, 229],
@@ -53,7 +77,7 @@ const details = {
   superphosphate: [292, 124],
   'periodic-table': [186, 216],
   'bromine-from-brine': [93, 177, 'water'],
-  'ammonia-from-air': [290, 102, 'steam'],
+  'ammonia-from-air': [165, 165, 'steam'],
   'hall-heroult-aluminum': [276, 216, 'fire'],
   'solvay-soda': [329, 156, 'steam'],
   'deep-tank-penicillin': [343, 158],
