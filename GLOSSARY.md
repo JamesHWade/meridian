@@ -28,6 +28,10 @@ _Avoid_: Review, approval, rating
 What a city is known for, taken from the kind of work done there.
 _Avoid_: Specialty, class, type
 
+**Map name**:
+The short name a player gives a city or an Estate for its nameplate. Everywhere else uses the project's own name.
+_Avoid_: Nickname, alias, title
+
 **Close**:
 The optional evening step that ends the player's part of a **Turn**. Work that lands later still belongs to that **Turn**.
 _Avoid_: End turn, lock

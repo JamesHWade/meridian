@@ -10,6 +10,7 @@ import { markSeen, selectBreakthrough, syncBreakthroughs } from '../public/break
 import { breakthroughs } from '../public/breakthroughs.mjs'
 import { dayOf } from '../public/calendar.mjs'
 import { campaigns, conclude, follow } from '../public/campaigns.mjs'
+import { customizeCity } from '../public/delight.mjs'
 import * as G from '../public/game.mjs'
 import { applyActivity } from '../public/arrivals.mjs'
 import { read as readReport } from '../public/morning.mjs'
@@ -338,11 +339,27 @@ const thread = (id, title, waiting) => ({
   id, title, status: waiting ? 'idle' : 'running', waiting, resumable: true, provider: 'codex', model: 'made-up-model', mode: 'build',
   branch: 'keep-the-lamp-lit', worktree: true, pull: null, updatedAt: iso(NOW - 2 * HOUR),
 })
+// The late game after the player has named places on the map. Two cities share a
+// name, and most names are as long as they may be.
+function named(save) {
+  const game = structuredClone(save.game)
+  const [first, second, third, fourth, fifth, sixth] = game.pins[0]
+  const names = {
+    [first]: 'Winter Lamps', [second]: 'Tide Tables', [third]: 'Garden Notes', [fourth]: 'Morning Hymn',
+    [fifth]: 'Winter Lamps', [sixth]: 'Night Harbor', 'athenaeum:reading': 'Winter Shelf',
+  }
+  for (const [id, mapName] of Object.entries(names)) customizeCity(game, id, { mapName })
+  return { ...save, game }
+}
+
 export function saves() {
   const time = clock(NOW)
   try {
     const made = {}
-    for (const [name, make] of Object.entries({ new: newGame, week: ordinaryWeek, late: lateGame })) {
+    for (const [name, make] of Object.entries({
+      new: newGame, week: ordinaryWeek, late: lateGame,
+      named: () => named(made.late), 'named-dusk': () => closed(made.named),
+    })) {
       made[name] = make(time.set)
       time.set(NOW)
     }

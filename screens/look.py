@@ -62,7 +62,7 @@ FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
 SCREENS = {
-    "map": {"dusk": True},
+    "map": {"in": "new week late named", "dusk": True},
     "map-skyreach": {"act": "travel", "id": "1", "in": "late", "dusk": True},
     "map-azure": {"act": "travel", "id": "2", "in": "late", "dusk": True},
     "routes": {"act": "routes", "in": "week late", "dusk": True},
@@ -89,7 +89,7 @@ SCREENS = {
     "square-mood": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=mood]"], "in": "week late"},
     "square-history": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=scrapbook]"], "in": "week late"},
     "square-focus": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=sanctuary]"], "in": "week late"},
-    "city": {"act": "city", "id": {"new": "tidepool", "week": "tidepool", "late": LONG}},
+    "city": {"act": "city", "id": {"new": "tidepool", "week": "tidepool", "late": LONG, "named": LONG}, "in": "new week late named"},
     "projects": {"act": "projects"},
     "projects-none": {"act": "projects", "type": ("#search", "zzz"), "in": "week"},
     "choose-city": {"act": "choose", "id": "2", "in": "new late"},
@@ -134,8 +134,9 @@ SCREENS = {
     "island": {"act": "island", "id": "1", "in": "week late"},
     "bottle": {"act": "bottle", "in": "week late"},
     "growth": {"act": "growth", "in": "week late"},
-    "estate": {"act": "estate", "id": "athenaeum:reading", "in": "late"},
+    "estate": {"act": "estate", "id": "athenaeum:reading", "in": "late named"},
     "estates": {"act": "estates", "in": "late"},
+    "athenaeum-named": {"act": "athenaeum", "in": "named", "dusk": True},
     "vaults": {"act": "connections", "id": "vault", "in": "late", "wait": 150},
     "watchports": {"act": "connections", "id": "watchport", "in": "late", "wait": 150},
     "advisor": {"act": "advisor", "id": "next", "in": "late", "wait": 150},

@@ -111,6 +111,10 @@
       }
     }
 
+    // A name the player chose so that it would fit on the map.
+    for (const el of top.querySelectorAll('.plate .mapName'))
+      if (shown(el) && el.scrollWidth > el.clientWidth + 1) say('cut off', `the map name “${el.textContent}”`)
+
     // A hint that is longer than its field.
     const pen = document.createElement('canvas').getContext('2d')
     for (const el of top.querySelectorAll('input[placeholder]')) {
