@@ -1,11 +1,9 @@
 /* Review desk. One returned task, with what the player needs to judge it. */
 dialog.desk { width: min(1080px, 96vw); }
 .desk .inner { height: min(900px, calc(94dvh - 12px)); }
-.desk .heading { padding: 16px 24px; }
 .desk .heading > .crest { width: 38px; height: 44px; flex: none; }
 .desk .content { display: flex; flex-direction: column; flex: 1; gap: 0; min-height: 0; padding: 0; overflow: hidden; }
-.deskPager { display: flex; align-items: center; gap: 9px; flex: none; color: var(--muted); font-size: 15px; }
-.desk .heading > .deskPager { flex: none; }
+.deskPlace { margin-top: 2px; color: var(--muted); font-size: 14px; }
 /* The rest of a group, and where each part of it is. */
 .desk .deskShared, .desk .deskShared + .deskBody { margin: 0; }
 .deskShared { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; padding: 9px 25px; border-bottom: 1px solid var(--line); background: #12384066; color: var(--muted); font-size: 15px; }
@@ -213,7 +211,6 @@ dialog.desk { width: min(1080px, 96vw); }
 .deskFoot .sendLine { margin-top: 11px; }
 .deskFoot .sendLine span { flex: 1; max-width: none; color: var(--muted); font-size: 14px; }
 .deskFoot .sendLine .due { color: #ffbd8c; }
-.desk #notice:has(button), .desk #notice { bottom: 106px; }
 
 /* Nothing waits. The view is the reward. */
 dialog.cleared { width: min(660px, 95vw); }
@@ -228,6 +225,9 @@ dialog.cleared .inner { height: auto; }
 .deskClear .row { justify-content: center; margin-top: 20px; padding: 0 14px; }
 
 .scouting .deskBody { grid-template-rows: auto 1fr; }
+/* Nothing to put beside a scout's report, so it takes the whole width. */
+.scouting .deskBody:not(:has(.deskNotes)) { grid-template-columns: minmax(0, 1fr); background: none; }
+.scouting .deskBody:not(:has(.deskNotes)) > section { border-right: 0; }
 .scouting .deskChange, .scouting .deskChecks { display: none; }
 
 /* Merged batches, pre-report tap prompt, Follow-up draft & teammate note. */
@@ -271,15 +271,14 @@ dialog.cleared .inner { height: auto; }
 .batchOmit p { color: #ffdf9c; font-size: 14px; }
 .batchBodies { padding: 4px 0 6px 19px; display: grid; gap: 12px; }
 .batchBodies h4 { font-size: 15px; color: #ffebbf; margin: 0; }
-.batchHint { margin-right: auto; font-size: 14px; color: var(--muted); }
+.deskFoot button { white-space: nowrap; }
+.batchHint { flex: 1 1 0; margin-right: auto; font-size: 14px; color: var(--muted); }
 
 @media (max-width: 800px) {
   .desk .inner { height: calc(94dvh - 12px); }
-  .desk .heading { padding: 11px 12px; gap: 9px; }
   .desk .heading > .crest { display: none; }
   .desk .heading { align-items: flex-start; }
   .desk .heading h1 { font-size: 18px; line-height: 1.2; }
-  .desk .heading > .deskPager { flex-direction: column-reverse; gap: 2px; font-size: 13px; }
   .deskShared { padding: 8px 14px; font-size: 14px; }
   .deskBody { display: flex; flex-direction: column; background: none; }
   .deskBody > section, .deskChecks, .deskNotes { flex: none; padding: 15px 14px; border-right: 0; }
@@ -307,8 +306,6 @@ dialog.cleared .inner { height: auto; }
   .deskPromptChoices { display: grid; grid-template-columns: 1fr; }
   .deskTap { width: 100%; justify-content: flex-start; text-align: left; }
   .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; flex-wrap: wrap; gap: 8px; }
-  .desk #notice:has(button), .desk #notice { bottom: 186px; }
   .writing .deskBody { flex: 1 1 60px; }
 }
-dialog.cleared #notice, dialog.cleared #notice:has(button) { bottom: 34px; }
 @media (prefers-reduced-motion: reduce) { .deskChecks .bare[aria-busy] svg { opacity: 0.5; } }

@@ -11,6 +11,7 @@ import { button, esc } from './dom.mjs'
 import * as G from './game.mjs'
 import { coin, icon as i } from './icons.mjs'
 import { caravans } from './realm.mjs'
+import { num } from './say.mjs'
 
 export const isEvening = (hour) => hour >= 17 || hour < DAWN
 
@@ -34,7 +35,7 @@ export function written(game) {
   return game.entry?.day === G.slotFor(game).day ? game.entry.text : null
 }
 
-const paid = (gold, what) => `<p class="purse"><strong>+${gold}</strong> ${coin} ${what}</p>`
+const paid = (gold, what) => `<p class="purse"><strong>+${num(gold)}</strong> ${coin} ${what}</p>`
 
 // What the day has come to. `standing` is how the cities would count if it ended
 // now, or null until a survey has looked. A closed day shows what it paid.
@@ -55,7 +56,7 @@ export function reckoning({ game, standing, crest, projectName }) {
   const decreeHtml = copy
     ? `<div class="decreeReport">${i(summary.icon, 20)}<div><strong>${esc(summary.name)}</strong><small>${esc(copy.line)}${copy.netText ? ' · ' + esc(copy.netText) : ''}</small></div></div>`
     : ''
-  return `<p class="dayTotal"><strong>${head}</strong> ${rest}+${wins.reduce((sum, e) => sum + e.gold, 0)} gold${rec ? '' : ' so far'}</p>
+  return `<p class="dayTotal"><strong>${head}</strong> ${rest}+${num(wins.reduce((sum, e) => sum + e.gold, 0))} gold${rec ? '' : ' so far'}</p>
       ${
         !wins.length
           ? '<p>Finish one task or errand today, and your lit cities will send tribute.</p>'

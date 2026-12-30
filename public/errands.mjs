@@ -1,4 +1,6 @@
 import { gitCleanup } from './cleanup.mjs'
+import { count } from './say.mjs'
+export { count }
 
 // Errands are work the game can see in a repository or its live signals.
 // Nobody ticks them off. They clear when the next survey or check proves the
@@ -33,7 +35,6 @@ export const THREAT_KINDS = new Set([
   'detritus',
   'stashes',
 ])
-export const count = (n, word, many = word + 's') => n.toLocaleString('en') + ' ' + (n === 1 ? word : many)
 export const days = (from, now) => Math.max(0, Math.floor((now - from) / DAY))
 const ago = (from, now) => (days(from, now) ? count(days(from, now), 'day') + ' ago' : 'today')
 

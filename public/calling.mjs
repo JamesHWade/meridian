@@ -25,6 +25,7 @@ import { button, esc, option } from './dom.mjs'
 import { count } from './errands.mjs'
 import { earned, isEstate } from './game.mjs'
 import { icon } from './icons.mjs'
+import { dateOf } from './say.mjs'
 
 // The order settles a tie between kinds when a city has no calling to keep.
 export const CALLINGS = [
@@ -162,9 +163,6 @@ export function callingNews(looks, projectName = (id) => id) {
 
 // ------------------------------------------------------------- the city panel
 
-const dated = (day) =>
-  new Date(day + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-
 // Why a city has no calling yet, and what would give it one.
 function waitingFor(game, id, done) {
   if (!dailyAgentEnabled(game))
@@ -180,10 +178,10 @@ function reasons(game, suggested) {
   if (!suggested?.examples.length) return ''
   const { name, work } = calling(suggested.calling)
   return `<details class="extras"><summary>Why the daily agent suggested ${name}</summary>
-    <p>${work} made up ${suggested.matched} of the ${count(suggested.sorted, 'batch', 'batches')} it had sorted here${suggested.day ? ` by ${esc(dated(suggested.day))}` : ''}. ${suggested.examples.length > 1 ? 'The latest were:' : 'One was:'}</p>
+    <p>${work} made up ${suggested.matched} of the ${count(suggested.sorted, 'batch', 'batches')} it had sorted here${suggested.day ? ` by ${esc(dateOf(suggested.day))}` : ''}. ${suggested.examples.length > 1 ? 'The latest were:' : 'One was:'}</p>
     <ul class="callingWork">${suggested.examples
       .map(
-        (e) => `<li><span>${safeText(e.title || 'Merged batch')}<small>PR #${e.number}${e.more ? ` and ${e.more} more` : ''} · ${esc(dated(e.day))}</small></span>${
+        (e) => `<li><span>${safeText(e.title || 'Merged batch')}<small>PR #${e.number}${e.more ? ` and ${e.more} more` : ''} · ${esc(dateOf(e.day))}</small></span>${
           findBatch(game, e.batch) ? button('desk', 'Open batch', 'text', batchDeskId(e.batch)) : ''
         }</li>`,
       )

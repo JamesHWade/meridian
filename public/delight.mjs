@@ -3,6 +3,7 @@
 // and self-expression without ever paying fake gold or changing core balance.
 
 import { record, earned } from './game.mjs'
+import { dateOf } from './say.mjs'
 import { islands } from './voyage.mjs'
 
 export const SOUVENIRS = [
@@ -375,7 +376,7 @@ export function driftBottle(game, projectName = (id) => id, seed = 0) {
     }
   }
   const pick = worthy[Math.abs(Math.trunc(seed)) % worthy.length]
-  const when = pick.time ? new Date(pick.time).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : ''
+  const when = pick.time ? dateOf(pick.time) : ''
   const place = pick.project ? projectName(pick.project) : pick.island ? islands[pick.island]?.name : 'The Realm'
   const verb = {
     build: 'Wonder unveiled',

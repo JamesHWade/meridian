@@ -7,8 +7,9 @@ import { canUndoLayout } from './layout.mjs'
 import { destinations } from './destinations.mjs'
 import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
-import { esc, button, ib } from './dom.mjs'
-import { count, kinds } from './errands.mjs'
+import { esc, button, empty, ib } from './dom.mjs'
+import { kinds } from './errands.mjs'
+import { count, dateOf, num, purse, stat, stats, leaves } from './say.mjs'
 import { decree, decreeEarnedCount, decreeLocked, decrees, describeDecreeSummary } from './decrees.mjs'
 import { activeDayRule, ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
@@ -22,7 +23,6 @@ import * as R from './realm.mjs'
 import { allRevealed } from './reveal.mjs'
 import * as W from './wonders.mjs'
 
-const empty = (text) => `<p class="blank">${esc(text)}</p>`
 const row = (...cells) => `<div class="row">${cells.join('')}</div>`
 const submit = (text) => `<button class="gold" type="submit">${text}</button>`
 const field = (label, input) => `<label>${label}${input}</label>`
@@ -157,7 +157,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
     Object.values(game.verdicts?.days || {}).flat().filter((v) => v.outcome && !v.teammate).map((v) => [v.id, { words: outcomeWords(v), gold: v.outcome.gold }]),
   )
   // The verdict's own row shows what it paid later, since its gold is the first part.
-  const later = ({ words, gold }) => words + (gold ? ` · +${gold} gold` : '')
+  const later = ({ words, gold }) => words + (gold ? ` · +${num(gold)} gold` : '')
   const batchByPr = new Map()
   for (const b of game.batches || []) {
     for (const pr of b.prs || []) {
@@ -186,7 +186,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
   }
   return [
     'Chronicle',
-    `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
+    `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), stats(stat(coin, num(game.gold) + ' gold'), stat(gem, num(G.earned(game).length) + ' renown'), stat(i('cities', 19), game.built.length + '/' + G.totalWonders + ' wonders'), stat(i('crown', 19), ageName(G.ageOf(game)))))}
     ${watchHtml}
     ${rates && game.batches?.length ? repairRatesView(rates) : ''}
     ${stageHtml}
@@ -196,11 +196,11 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         .map((e) => {
           const batch = e.origin === 'pr' ? batchByPr.get(e.url) || batchByPr.get(String(e.task || '').toLowerCase()) : null
           return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', breakthrough: 'flask', unlock_buy: 'sparkle', verdict: 'scroll', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
-      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : became.has(e.batch) ? ' · ' + esc(later(became.get(e.batch))) : ''}</small>
-      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.kind === 'breakthrough' && e.breakthrough ? button('breakthrough-story', esc('Breakthrough · ' + e.title), 'text', e.breakthrough) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
+      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${dateOf(e.day || e.time)}${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + count(e.links.length, 'ticket') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : became.has(e.batch) ? ' · ' + esc(later(became.get(e.batch))) : ''}</small>
+      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.kind === 'breakthrough' && e.breakthrough ? button('breakthrough-story', esc('Breakthrough · ' + e.title), 'text', e.breakthrough) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)}${leaves(14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${batch ? ' ' + button('desk', batch.status === 'open' ? 'Judge batch' : 'Open batch', 'text', batchDeskId(batch.id)) : ''}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
-      ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`
+      ${e.gold ? `<b>${purse(e.gold, { sign: true })}</b>` : ''}</div>`
         })
         .join('') || empty('Your chronicle begins when you finish a task or build a wonder.')
     }
@@ -228,16 +228,16 @@ export function buildPanel({ game }) {
     const next = rank ? 'Raise to ' + G.numeral(rank + 1) : 'Build'
     const ground = G.standing(game, game.region).get(idx)?.name
     const deed = {
-      ready: () => button('site', `${rank ? next : 'Choose ground'} · ${price} ${coin}`, 'gold', idx),
-      saving: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, view.short + ' gold to go', 'disabled'),
-      waiting: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, '', 'disabled'),
-      paused: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, 'Wonder building pauses under Hold the Walls', 'disabled'),
+      ready: () => button('site', `<span>${rank ? next : 'Choose ground'} · ${purse(price)}</span>`, 'gold', idx),
+      saving: () => button('site', `<span>${next} · ${purse(price)}</span>`, 'secondary', idx, num(view.short) + ' gold to go', 'disabled'),
+      waiting: () => button('site', `<span>${next} · ${purse(price)}</span>`, 'secondary', idx, '', 'disabled'),
+      paused: () => button('site', `<span>${next} · ${purse(price)}</span>`, 'secondary', idx, 'Wonder building pauses under Hold the Walls', 'disabled'),
       rising: () => W.courses(view.left),
       done: () => '',
     }[state]()
     const word = {
       ready: () => (rank ? 'It rises where it stands' : 'Ready to build'),
-      saving: () => view.short + ' gold to go',
+      saving: () => num(view.short) + ' gold to go',
       waiting: () => 'After the ' + view.after,
       paused: () => 'Paused today under Hold the Walls',
       rising: () => (view.paused ? left(view) + ' · paused under Hold the Walls' : left(view)),
@@ -269,13 +269,13 @@ export function buildPanel({ game }) {
             : paused
               ? 'Paused today'
               : saving.length
-                ? Math.min(...saving) + ' gold to go'
+                ? num(Math.min(...saving)) + ' gold to go'
                 : 'All standing'
     return button('table', `<strong>${esc(m.name)}</strong><small>${news}</small>`, open || risingList.length ? 'live' : '', r, '', `aria-pressed="${r === game.region}"`)
   })
   return [
     'Build wonders',
-    `${advisorBar('ashlar', D.pages.build(D.few(G.COURSES)), `<div class="stats">${coin} ${game.gold} gold · ${game.built.length} of ${G.totalWonders} wonders</div>`)}
+    `${advisorBar('ashlar', D.pages.build(D.few(G.COURSES)), stats(stat(coin, num(game.gold) + ' gold'), stat(i('cities', 19), game.built.length + '/' + G.totalWonders + ' wonders')))}
     ${road.ready ? R.ageRoad(road, button) : ''}
     <div class="ledger">${ledger.join('')}</div>
     <div class="drafting">${G.wonders.map(sheet).join('')}</div>

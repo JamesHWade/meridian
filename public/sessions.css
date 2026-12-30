@@ -1,7 +1,6 @@
 .plan .quick .bare { flex: none; padding: 0; width: 30px; }
 dialog.sessions { width: min(1060px, 96vw); }
 .sessions .inner { height: min(760px, 92dvh); }
-.sessions .heading { padding: 15px 23px; }
 .sessions .content { display: flex; padding: 0; min-height: 0; flex: 1; }
 #sessions {
   display: grid;
@@ -130,8 +129,9 @@ dialog.sessions { width: min(1060px, 96vw); }
 .sessionOptions > * { flex: 1; }
 .sessionOptions > .modelPicker, .sessionOptions > label { flex: 1.4; }
 .sessionOptions > div:empty { display: none; }
-.sessionMessage, #sessions textarea { flex: 1; }
+.sessionMessage { flex: 1 0 auto; }
 #sessions textarea {
+  flex: 1;
   resize: none;
   padding: 13px 15px;
   line-height: 1.45;
@@ -184,7 +184,7 @@ dialog.sessions { width: min(1060px, 96vw); }
 .pullShortcut a { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
 .pullNotice { margin: 12px 0; overflow-wrap: anywhere; }
 .dispatchHint { color: var(--muted); }
-@media (max-width: 700px) { .dispatchHint { display: none; } }
+@media (max-width: 680px) { .dispatchHint { display: none; } }
 
 .handoff > span { flex: 1 1 260px; }
 .handoff em { display: block; font-style: normal; color: #9fe0d6; }
@@ -275,12 +275,8 @@ span.secondary.sending { padding: 8px 14px; border-radius: 6px; color: #b5ece3; 
   .sessionMain { overflow: visible; }
   .sessionComposer:not(:empty) { gap: 10px; }
   .sendLine {
-    position: sticky;
-    bottom: 0;
-    background: #102330;
-    padding: 10px 0;
+    padding: 10px 0 0;
     border-top: var(--stroke);
-    flex-wrap: nowrap;
   }
   .sendLine kbd { display: none; }
 }

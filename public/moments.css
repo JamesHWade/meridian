@@ -132,7 +132,7 @@ body > .moments, dialog > .moments {
 @media (prefers-reduced-motion: reduce) {
   .moments .vignette *, .moments .pennant::after { animation: none; }
 }
-@media (max-width: 540px), (max-height: 550px) {
+@media (max-width: 560px), (max-height: 590px) {
   .moments { gap: 7px; padding: 5px; }
   .vignette { width: 86px; }
   .momentLinks button { font-size: 15px; }

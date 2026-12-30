@@ -1,4 +1,5 @@
-import { icon, coin } from './icons.mjs'
+import { icon } from './icons.mjs'
+import { leaves, num, purse, shortDate } from './say.mjs'
 import { site, future, milestone, milestones, stageName } from './cities.mjs'
 import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
@@ -300,6 +301,7 @@ export function visitTown({
       <div class="townControls" aria-label="Era preview and camera viewpoints">
         <div class="townStageBar"></div>
         <div class="eraNotice frame" hidden></div>
+        <div class="townGreeting frame" role="status" hidden></div>
       </div>
       <div class="arrangeBar frame" hidden></div>
       <div class="sanctuaryBar frame" hidden></div>
@@ -311,7 +313,6 @@ export function visitTown({
         ${local('motion', '', 'Pause city')}
       </div>
       <div class="townSpeech" hidden role="status"></div>
-      <div class="townGreeting frame" role="status" hidden></div>
       <div class="quayTag"></div>
       <div class="townHud">
         <div class="townWorks">
@@ -477,7 +478,7 @@ export function visitTown({
     bar.innerHTML = `
       <span class="sanctuaryClock">${ringSvg}<b>${clock}</b></span>
       ${presets}
-      <span class="sanctuaryTask">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
+      <span class="sanctuaryTask" title="${esc(t ? t.title : projectName(id))}">${esc(t ? t.title : projectName(id) + ' · Focus Sanctuary')}</span>
       ${local('mood', icon('music', 16) + '<span>Soundscape</span>', 'Soundscape, time in town & mood', 'small')}
       ${local('sanctuary', icon('collapse', 16) + '<span>Exit zen</span>', 'Exit focus sanctuary', 'small')}
       ${button('world', icon('map', 15) + '<span>World map</span>', 'small', '', 'Return to World map')}
@@ -502,6 +503,7 @@ export function visitTown({
     const mottoText = profile.motto ? ` · “${profile.motto}”` : ''
     const title = projectLabel(id)
     $('.townName h1').textContent = title
+    $('.townName').title = title
     $('.townName').classList.toggle('qualified', title !== projectName(id))
     $('.townName small').textContent =
       (projects.get(id)?.offline ? 'Saved copy · ' : '') +
@@ -613,7 +615,7 @@ export function visitTown({
       `
     } else if (openDrawer === 'craft') {
       drawer.innerHTML = `
-        <div class="drawerHead">${icon('palette', 18)}<strong>Civic craft & identity</strong><span class="drawerGold">${coin} ${game.gold}</span>${local('closeDrawer', icon('cross', 18), 'Close craft')}</div>
+        <div class="drawerHead">${icon('palette', 18)}<strong>Civic craft & identity</strong><span class="drawerGold">${purse(game.gold)}</span>${local('closeDrawer', icon('cross', 18), 'Close craft')}</div>
         <p class="drawerSub">Commission cozy improvements for ${name}—purely expressive, never power creep.</p>
         <div class="commissionGrid">${COMMISSIONS.map((c) => {
           const owned = hasCommission(game, id, c.id)
@@ -623,13 +625,13 @@ export function visitTown({
             ${
               owned
                 ? `<div class="commActions">${c.placeable ? `<button type="button" class="secondary small" data-arrange="${c.id}" title="Move on plaza">Move</button>` : ''}<span class="commOwned">${icon('check', 14)} ${c.repeatable ? 'Active' : 'Placed'}</span></div>`
-                : `<button type="button" class="${afford ? 'gold' : 'secondary'} small" data-commission="${c.id}" ${afford ? '' : 'disabled'}>${c.cost} ${coin}</button>`
+                : `<button type="button" class="${afford ? 'gold' : 'secondary'} small" data-commission="${c.id}" ${afford ? '' : 'disabled'}>${purse(c.cost)}</button>`
             }
           </div>`
         }).join('')}</div>
         <h4>City identity</h4>
         <div class="identityForm">
-          <label>Motto<input type="text" data-id-field="motto" maxlength="72" placeholder="Carved on postcards and banners" value="${esc(profile.motto)}"></label>
+          <label>Motto<input type="text" data-id-field="motto" maxlength="72" placeholder="Carved on banners" value="${esc(profile.motto)}"></label>
           <label>Specialty trade good<select data-id-field="ware"><option value="">Default (${esc(localGoods(id, game))})</option>${CUSTOM_WARES.map(
             (w) => `<option value="${esc(w)}" ${profile.ware === w ? 'selected' : ''}>${esc(w)}</option>`,
           ).join('')}</select></label>
@@ -689,13 +691,13 @@ export function visitTown({
             const done = model.n >= at
             const ev = done ? model.events[at - 1] : null
             const when = ev?.time
-              ? new Date(ev.time).toLocaleDateString([], { month: 'short', day: 'numeric' })
+              ? shortDate(ev.time)
               : ''
             const citation = ev
               ? tasks.has(ev.task)
                 ? `<button type="button" class="scrapLink" data-nav="task" data-id="${esc(ev.task)}">${esc(ev.title)}</button>`
                 : /^https:\/\/github\.com\//i.test(ev.url || '')
-                  ? `<a class="scrapLink" href="${esc(ev.url)}" target="_blank" rel="noreferrer">${esc(ev.title)} ${icon('out', 13)}</a>`
+                  ? `<a class="scrapLink" href="${esc(ev.url)}" target="_blank" rel="noreferrer">${esc(ev.title)}${leaves(13)}</a>`
                   : `<span>${esc(ev.title)}</span>`
               : `<small>${at - model.n} more completion${at - model.n === 1 ? '' : 's'} to unlock</small>`
             return `<div class="scrapRow ${done ? 'done' : 'future'}">
@@ -798,7 +800,7 @@ export function visitTown({
       kind === 'dependency'
         ? `<small>${tasks.get(task).status === 'done' ? 'Prerequisite supplied' : 'Project dependency'}</small>${link(tasks.get(task))}<p>Required by ${esc(projectName(to))}</p>${link(tasks.get(target))}`
         : kind === 'activity' && event
-          ? `<small>Latest work in ${esc(projectName(from))}</small>${/^https:\/\/github\.com\//i.test(event.url) ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${esc(event.title)} ${icon('out', 14)}</a>` : tasks.has(event.task) ? link(tasks.get(event.task)) : esc(event.title)}`
+          ? `<small>Latest work in ${esc(projectName(from))}</small>${/^https:\/\/github\.com\//i.test(event.url) ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${esc(event.title)}${leaves(14)}</a>` : tasks.has(event.task) ? link(tasks.get(event.task)) : esc(event.title)}`
           : ''
     const cargo = shownCargo
     const cell = wareCell(cargo)
@@ -1068,8 +1070,8 @@ export function visitTown({
       ping(hit.x, hit.y, 36)
       const st = hit.standing
       const bits = [
-        st.stars ? `${st.stars.toLocaleString('en')} stars` : '',
-        st.downloadsMonth ? `${st.downloadsMonth.toLocaleString('en')} monthly downloads` : '',
+        st.stars ? `${num(st.stars)} stars` : '',
+        st.downloadsMonth ? `${num(st.downloadsMonth)} monthly downloads` : '',
         st.contributors ? `${st.contributors} contributor${st.contributors === 1 ? '' : 's'}` : '',
       ].filter(Boolean)
       return say(

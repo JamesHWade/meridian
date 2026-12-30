@@ -5,6 +5,7 @@ import * as G from './game.mjs'
 import { wonderSiteLimit } from './breakthrough-rules.mjs'
 import { icon as i, coin } from './icons.mjs'
 import { button, esc } from './dom.mjs'
+import { num } from './say.mjs'
 import { laurel } from './realm.mjs'
 import { aside } from './cast.mjs'
 import { unveiling } from './dialogue.mjs'
@@ -164,7 +165,7 @@ export function craft(game, region) {
       (view.paused ? ' · paused' : ''),
     ready: view.rank ? 'Ready for rank ' + G.numeral(view.rank + 1) : 'Ready to build',
     paused: 'Paused · Hold the Walls',
-    saving: view.short + ' gold to go',
+    saving: num(view.short) + ' gold to go',
   }[view.state]
   const rising = view.state === 'rising'
   const face = rising
@@ -449,8 +450,10 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
       <p>${esc(gives(state(), index))}</p>${state().chatter === false ? '' : aside(...unveiling(typeOf(index), rank))}`
   }
   function proclaim(index) {
-    // Take the half of the screen that the wonder leaves free.
-    const el = node('proclaim still' + (spot(index).at[1] < 45 ? ' low' : ''), banner(index))
+    // Take the half of the screen that the wonder leaves free. The upper half
+    // is where the news goes, so the two share it.
+    const low = spot(index).at[1] < 45
+    const el = node('proclaim still' + (low ? ' low' : ''), banner(index), low ? world : document.querySelector('#news'))
     el.dataset.wonder = index
     setTimeout(() => el.remove(), 6000)
   }
@@ -558,7 +561,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     const rising = new Set(G.works(state()).map((s) => s.wonder))
     const index = G.unseen(state()).find((n) => !rising.has(n))
     const page = !!document.querySelector('dialog[open]')
-    if (!owed || index === undefined || (onMap() && regionOf(index) === state().region)) return
+    if (!owed || index === undefined || document.querySelector('#notice.visible [data-act="marvel"]') || (onMap() && regionOf(index) === state().region)) return
     const { name } = G.wonders[typeOf(index)]
     const notice = document.querySelector('#notice')
     if (!notice.classList.contains('visible'))

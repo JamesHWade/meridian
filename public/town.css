@@ -58,13 +58,6 @@ dialog.town {
   height: 100%;
   max-height: none;
 }
-.town #heading {
-  outline: none;
-}
-.townName > div:has(h1:focus-visible) {
-  outline: 2px solid var(--bright);
-  outline-offset: 2px;
-}
 .town .heading {
   flex: none;
   padding: 0 clamp(12px, 2vw, 32px);
@@ -183,8 +176,9 @@ dialog.town {
 .townLoading {
   position: absolute;
   z-index: 4;
-  inset: 45% 0 auto;
+  inset: 45% 64px auto;
   text-align: center;
+  text-wrap: balance;
   color: var(--bright);
   font: 600 21px var(--serif);
 }
@@ -504,7 +498,7 @@ dialog.town {
     }
   }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1200px) {
   .townNavRight .townAction span,
   .townNavRight .townHistory span {
     display: none;
@@ -545,7 +539,7 @@ dialog.town {
     padding: 20px 14px 12px;
   }
   .townHud small {
-    font-size: 10px;
+    font-size: 11px;
     letter-spacing: 0.04em;
   }
   .townWorks,
@@ -619,11 +613,6 @@ dialog.town {
   .townNav .townMap {
     padding: 5px;
   }
-}
-@media (max-width: 420px) {
-  .townName .crest {
-    display: none;
-  }
   .townNav button {
     min-width: 34px;
   }
@@ -631,7 +620,7 @@ dialog.town {
     gap: 0;
   }
 }
-@media (max-height: 525px) {
+@media (max-height: 590px) {
   .town .heading {
     min-height: 45px;
   }
@@ -648,7 +637,7 @@ dialog.town {
     font-size: 15px;
   }
   .townHud small {
-    font-size: 10px;
+    font-size: 11px;
   }
   .townTrade,
   .townWorks {
@@ -789,10 +778,30 @@ dialog.town {
   padding: 14px 18px 18px;
   border-radius: 10px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .townDrawer[hidden] {
   display: none;
+}
+/* An open drawer lies over these, so put them away until it closes. */
+.square:has(.townDrawer:not([hidden])) :is(.townGreeting, .townCamera) {
+  visibility: hidden;
+}
+@media (max-width: 1200px) {
+  .square:has(.townDrawer:not([hidden])) .townControls {
+    visibility: hidden;
+  }
+  .townDrawer {
+    top: 14px;
+    max-height: calc(100% - 90px);
+  }
+}
+/* The foot of a tall window is a solid strip. */
+@media (max-width: 1200px) and (max-aspect-ratio: 1/1) {
+  .townDrawer {
+    max-height: calc(100% - 118px);
+  }
 }
 .drawerHead {
   display: flex;
@@ -804,6 +813,7 @@ dialog.town {
   font: 700 18px var(--serif);
 }
 .drawerHead [data-town='closeDrawer'] {
+  flex: none;
   margin-left: auto;
   width: 32px;
   height: 32px;
@@ -859,9 +869,7 @@ dialog.town {
   display: block;
   color: #fff2d2;
   font-size: 14.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
 }
 .boardTitle small,
 .commRow small {
@@ -943,6 +951,7 @@ dialog.town {
   gap: 5px;
 }
 .swatchList button {
+  flex: none;
   width: 28px;
   height: 28px;
   border-radius: 6px;
@@ -1014,6 +1023,38 @@ dialog.town.inSanctuary .heading {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sanctuaryBar button {
+  flex: none;
+  white-space: nowrap;
+}
+/* The name of the task goes above what you can press. */
+@media (max-width: 680px) {
+  .sanctuaryBar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    width: max-content;
+    border-radius: 18px;
+  }
+  .sanctuaryBar .sanctuaryTask {
+    order: -1;
+    flex: 1 0 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .sanctuaryBar > button > span {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .sanctuaryBar {
+    gap: 6px 4px;
+    padding-inline: 8px;
+  }
+  .sanctuaryBar > button {
+    padding-inline: 5px;
+  }
 }
 .arrangeBar {
   position: absolute;
@@ -1102,6 +1143,7 @@ dialog.town.inSanctuary .heading {
   text-align: left;
   font-size: 13px;
   display: inline;
+  padding-block: 4px;
 }
 .scrapChips {
   display: flex;
@@ -1124,11 +1166,8 @@ dialog.town.inSanctuary .heading {
   .stagePill {
     padding: 3px 5px 3px 8px;
   }
-  .sanctuaryTask {
-    max-width: 140px;
-  }
 }
-@media (max-width: 540px) {
+@media (max-width: 560px) {
   .townStageBar,
   .stagePill {
     max-width: calc(100vw - 24px);
@@ -1148,21 +1187,8 @@ dialog.town.inSanctuary .heading {
     padding-inline: 7px;
   }
 }
+/* The city's name gets a row of its own, above what you can do there. */
 @media (max-width: 680px) {
-  .town .heading:has(.townName.qualified) {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 8px;
-    padding-block: 4px;
-  }
-  .townName.qualified {
-    justify-content: flex-start;
-  }
-  .townName.qualified + .townNavRight:last-child {
-    grid-column: 1 / -1;
-    justify-content: space-between;
-  }
-}
-@media (max-width: 379px) {
   .town .heading {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 0 8px;

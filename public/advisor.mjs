@@ -2,6 +2,7 @@
 // Off by default. Never runs on background checks, never changes files or
 // hosts, never pays gold, and keeps results only in memory for this tab.
 
+import { callHost } from './host.mjs'
 import { button, esc, ib, morphChildren } from './dom.mjs'
 import { icon as i } from './icons.mjs'
 import { count } from './errands.mjs'
@@ -104,7 +105,7 @@ export function advisorSettingsView(game, backends = []) {
 }
 
 export async function advisorRequest(body, signal) {
-  const response = await fetch('/api/advisor', {
+  const response = await callHost('/api/advisor', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify(body),
@@ -456,7 +457,7 @@ export function openAdvisorModal({
               error,
             })
           : error
-            ? `<p class="caution" role="alert">${esc(error)}</p><button type="button" class="small" data-adv="reload">Try again</button>`
+            ? `<p class="caution" role="alert">${esc(error)}</p><div class="row"><button type="button" class="gold" data-adv="reload">${i('repeat', 16)}Try again</button></div>`
             : '<p class="hush">Preparing scope preview…</p>'
     morphChildren(body(), html)
     if (within && !root.contains(document.activeElement)) body().focus({ preventScroll: true })

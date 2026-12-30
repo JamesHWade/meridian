@@ -4,12 +4,26 @@ import * as G from './public/game.mjs'
 import { createMorning, crowding, startRequest } from './public/dispatch.mjs'
 import { groupName, groupOf, groupWaiting, join, mates, NAME_LIMIT, outings, sharedNote, strayed, tidyGroups } from './public/groups.mjs'
 import { envoys, send } from './public/handoff.mjs'
+import { request } from './public/sessions.mjs'
 
 const crew = { id: 'crew', name: 'Keep names intact', outcome: 'Keep names intact when moving a crew list' }
 const names = { harbor: 'Harbor', tidepool: 'Tidepool', beacon: 'Beacon' }
 const task = (id, project, title, fields = {}) =>
   ({ id, project, title, source: 'local', ref: id, status: 'todo', blockedBy: [], checklist: [{ text: 'Tests pass', done: false }], ...fields })
 const input = (text) => JSON.parse(text.split('\n').find((line) => line.startsWith('{')))
+
+// The connection drops, as the page's own request reports it.
+async function lost(action, body) {
+  const { fetch } = globalThis
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch')
+  }
+  try {
+    return await request(action, body)
+  } finally {
+    globalThis.fetch = fetch
+  }
+}
 
 // An invented realm with a T3 that answers, and a page without a browser.
 function realm({ backend = 't3', t3 = 'ready', groups = [] } = {}) {
@@ -45,7 +59,7 @@ function realm({ backend = 't3', t3 = 'ready', groups = [] } = {}) {
       starts.push(body)
       await reply.during?.(body.task)
       if (reply.fail.delete(body.task)) throw new Error('T3 refused.')
-      if (reply.lose.delete(body.task)) throw new TypeError('lost')
+      if (reply.lose.delete(body.task)) return lost(action, body)
       return { id: 'thread-' + body.task }
     },
     sent(id, thread, mode, group) {

@@ -1,3 +1,16 @@
+/* The windows every stylesheet designs for. Pick one of these before adding
+   another.
+     1700  a large screen, where there is only more room
+     1200  the smallest desktop with its labels
+     1150  labels go, and what stands side by side starts to stack
+      940  a tablet held sideways
+      800  a tablet held upright
+      680  a phone: the plan folds and panels fill the width
+      560  a phone in the hand, upright
+      360  the narrowest phone
+   Heights are 815 and 740 for laptops, 590 for a short window and 500 for a
+   short phone or a page at 200%. The bar on the map and the header measure
+   themselves instead, with container queries. */
 @font-face {
   font-family: Cinzel;
   src: url(fonts/Cinzel-Semibold.ttf);
@@ -90,10 +103,14 @@ button:disabled {
   cursor: default;
   opacity: 0.55;
 }
-button:focus-visible,
-a:focus-visible {
+:focus-visible {
   outline: 2px solid var(--bright);
   outline-offset: 3px;
+}
+/* A page's title takes the focus when it opens, so a screen reader starts
+   there. It can't be pressed, so it shows no ring. */
+h1:focus-visible {
+  outline: 0;
 }
 button:hover:not(:disabled) {
   color: var(--bright);
@@ -118,6 +135,13 @@ p {
 a {
   color: var(--gold);
   text-underline-offset: 3px;
+}
+/* Room to tap a link in a line of its own, without moving the line. */
+:where(a) {
+  padding-block: 3px;
+}
+summary {
+  min-height: 24px;
 }
 /* Size the destinations to the space inside the phone's safe area. */
 #top {
@@ -169,6 +193,11 @@ nav {
   flex: 1;
   justify-content: space-evenly;
   max-width: 1100px;
+}
+/* A new realm opens a few places at a time. Keep those together. */
+nav:not(:has(> :nth-child(5))) {
+  justify-content: center;
+  gap: 12px;
 }
 nav button {
   gap: 7px;
@@ -286,6 +315,7 @@ nav button:focus-visible {
 @container header (max-width: 1180px) {
   nav button {
     flex: 1;
+    max-width: 116px;
     flex-direction: column;
     padding: 0;
     gap: 3px;
@@ -342,7 +372,9 @@ nav button:focus-visible {
   width: 100%;
   height: calc(100dvh - var(--top));
   isolation: isolate;
-  overflow: hidden;
+  /* Clipped, not hidden: a hidden box still scrolls sideways when the focus
+     reaches a city beyond its edge. The camera does the moving. */
+  overflow: clip;
   background: #18434a;
 }
 #stage {
@@ -544,7 +576,7 @@ nav button:focus-visible {
     max-width: clamp(88px, calc(22vw - 90px), 132px);
   }
 }
-@media (max-width: 800px) and (min-width: 681px) {
+@media (min-width: 681px) and (max-width: 800px) {
   .slot5 {
     margin-left: -1.5vw;
   }
@@ -595,14 +627,26 @@ nav button:focus-visible {
     inset 0 0 0 3px #f3d59738;
   border-radius: 7px;
 }
-.region,
-.economy,
 .camera,
 .plan,
-.turnDock,
-.guide,
-.loading {
+.turnDock {
   position: absolute;
+}
+/* One bar across the top of the map: where you are, what you have and the way
+   to other views. Each part keeps its own frame, and the middle gives way first. */
+.mapBar {
+  container: mapbar / inline-size;
+  position: absolute;
+  inset: 22px var(--pad) auto;
+}
+.mapBar,
+.barLinks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mapBar .frame {
+  height: 42px;
 }
 .region,
 .economy,
@@ -610,14 +654,21 @@ nav button:focus-visible {
   display: flex;
   align-items: center;
 }
-.region,
-.economy,
-.guide {
-  top: 22px;
+#hud > .mapBar,
+.barLinks {
+  pointer-events: none;
+}
+.mapBar .frame,
+.barLinks > * {
+  pointer-events: auto;
 }
 .region {
-  left: var(--pad);
-  padding: 2px 3px;
+  flex: none;
+  padding: 0 3px;
+}
+.barLinks {
+  flex: none;
+  margin-left: auto;
 }
 .mapTitle {
   font: 700 15px var(--serif);
@@ -635,16 +686,18 @@ nav button:focus-visible {
   color: var(--gold);
 }
 .economy {
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 7px;
-  border-radius: 7px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 7px;
 }
 .resource {
   height: 36px;
+  flex: none;
   position: relative;
   gap: 10px;
-  padding: 0 17px;
+  padding: 0 15px;
+  white-space: nowrap;
 }
 .resource + .resource:before {
   position: absolute;
@@ -664,13 +717,22 @@ nav button:focus-visible {
   color: var(--bright);
   font-weight: 600;
 }
+/* A long name ends in an ellipsis here. The button's title gives it in full. */
 .milestone {
-  display: grid;
+  min-width: 0;
   text-align: left;
-  line-height: 1.1;
-  gap: 2px;
+  font-size: 15px;
+  line-height: 1.15;
+}
+.milestone,
+.milestone small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .milestone small {
+  display: block;
+  margin-top: 1px;
   font-size: 13px;
   color: #c3d3dd;
   font-weight: 500;
@@ -682,16 +744,108 @@ nav button:focus-visible {
 .affordable svg {
   filter: drop-shadow(0 0 5px #6dedc7);
 }
-@media (max-width: 1000px) {
-  .craft .milestone {
+.routes,
+.watchLink {
+  gap: 8px;
+  padding: 0 14px;
+  color: var(--bright);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.routes[aria-pressed='true'],
+.routes[aria-pressed='true']:hover:not(:disabled) {
+  color: #071c27;
+  background: var(--gild);
+}
+.watchLink {
+  position: relative;
+}
+.watchLink svg {
+  display: none;
+}
+/* The numbers always stay. Labels go first, then names, and the pictures last.
+   Counting the parts keeps the names for as long as a quiet day leaves room. */
+@container mapbar (max-width: 1400px) {
+  .barLinks .frame {
+    width: 42px;
+    padding: 0;
+  }
+  .barLinks .frame span,
+  .milestone + .courses {
     display: none;
   }
-  .affordable::after {
-    content: '';
-    width: 6px;
-    height: 6px;
-    background: #94efcb;
-    border-radius: 50%;
+  .watchLink svg {
+    display: block;
+  }
+  .watchLink .lamp {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+  }
+  .mapTitle {
+    min-width: 0;
+    padding: 0 6px;
+  }
+  .resource {
+    gap: 8px;
+    padding: 0 12px;
+  }
+}
+@container mapbar (max-width: 1160px) {
+  .mapTitle svg {
+    display: none;
+  }
+  .economy:has(> :nth-child(6)) .milestone {
+    display: none;
+  }
+  .economy:has(> :nth-child(6)) .courses {
+    display: inline-flex;
+  }
+}
+@container mapbar (max-width: 910px) {
+  .mapTitle {
+    font-size: 13px;
+  }
+  .milestone,
+  .economy:has(> :nth-child(6)) .face {
+    display: none;
+  }
+  .milestone + .courses {
+    display: inline-flex;
+  }
+  .btHud {
+    flex: none;
+  }
+  .resource {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .resource b {
+    font-size: 16px;
+  }
+}
+/* A phone's bar shows where you are and what you have. Sync status is in the
+   Chronicle, and How to play is in Settings. */
+@container mapbar (max-width: 780px) {
+  .watchLink,
+  .siegeAlert span,
+  .economy [data-key='res-renown'],
+  .economy:has(.siegeAlert) .realmLight {
+    display: none;
+  }
+}
+@container mapbar (max-width: 660px) {
+  .guide {
+    display: none;
+  }
+}
+@container mapbar (max-width: 360px) {
+  .region:has(+ .economy > :nth-child(5)) .mapTitle span {
+    display: none;
+  }
+  .region:has(+ .economy > :nth-child(5)) .mapTitle svg {
+    display: block;
   }
 }
 .coin,
@@ -743,9 +897,8 @@ nav button:focus-visible {
   width: 21px;
 }
 .guide {
-  right: var(--pad);
-  width: 41px;
-  height: 41px;
+  width: 42px;
+  height: 42px;
   border: 1px solid #d8b878;
   background: #102333f2;
   box-shadow:
@@ -807,16 +960,14 @@ nav button:focus-visible {
   flex: 1;
   justify-content: flex-start;
   gap: 10px;
+  height: 100%;
+  padding-left: 87px;
   color: var(--gold);
 }
 .fold strong,
 .endturn {
   font: 700 18px var(--serif);
   letter-spacing: 0.035em;
-}
-.fold {
-  height: 100%;
-  padding-left: 87px;
 }
 .fold strong {
   color: var(--bright);
@@ -901,15 +1052,19 @@ nav button:focus-visible {
 }
 .quick {
   display: flex;
-  gap: 9px;
+  gap: 7px;
   margin-top: 6px;
 }
 .quick button {
   min-height: 32px;
-  padding: 5px 10px;
-  flex: 1;
+  padding: 5px 8px;
+  flex: 1 1 auto;
   gap: 6px;
   white-space: nowrap;
+}
+.quick .bare {
+  flex: none;
+  padding: 0;
 }
 .order.idea .box {
   border-style: dashed;
@@ -931,6 +1086,10 @@ nav button:focus-visible {
   font-weight: 600;
   color: var(--bright);
   padding: 6px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #6e4e184d, #b8882e40, #6e4e184d);
+  border: 1px solid #f0cb7266;
 }
 .order:first-child,
 .empty:first-child {
@@ -973,6 +1132,15 @@ nav button:focus-visible {
   background-color: #0918248c;
   box-shadow: inset 0 0 3px #081416;
   color: #fad283;
+}
+/* The box looks small and takes a fingertip. */
+button.box {
+  position: relative;
+}
+button.box::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
 }
 .box:hover {
   background: #eed57833;
@@ -1143,8 +1311,10 @@ dialog.detail {
   flex: 1;
 }
 .heading .bare {
-  background-color: #091a2855;
-  border: 1px solid #b798563a;
+  width: 38px;
+  height: 38px;
+  background-color: #091a2877;
+  border: 1px solid #b7985680;
 }
 .heading .bare:hover {
   background-color: #d7b66e22;
@@ -1163,8 +1333,9 @@ h1 {
     700 26px/1.2 Georgia,
     serif;
   overflow-wrap: anywhere;
-  max-height: 18dvh;
+  max-height: 40dvh;
   overflow: auto;
+  text-wrap: balance;
 }
 h2 {
   font: 600 20px var(--serif);
@@ -1232,6 +1403,9 @@ form > * + * {
   align-items: center;
   gap: 10px;
 }
+.inline {
+  min-height: 24px;
+}
 .meta,
 .row,
 .pinlist {
@@ -1294,6 +1468,10 @@ textarea:focus,
 select:focus,
 .query:focus-within {
   border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.query > input[type='search']:focus {
+  box-shadow: none;
 }
 textarea {
   resize: vertical;
@@ -1319,9 +1497,6 @@ input[type='checkbox'] {
 }
 .query svg {
   color: var(--muted);
-}
-.row > select[name='project'] {
-  max-width: 200px;
 }
 .gold,
 .secondary,
@@ -1374,9 +1549,29 @@ input[type='checkbox'] {
   color: var(--gold);
   text-align: left;
 }
+button.text,
+a.text {
+  min-height: 24px;
+}
 .text:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* In a row of buttons, a quiet one lines up with the rest. */
+.row > button.text {
+  min-height: 39px;
+  padding: 0 4px;
+}
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  line-height: 1.25;
+  text-decoration: none;
+}
+a.btn.gold {
+  color: #312611;
 }
 .chip {
   display: inline-flex;
@@ -1389,9 +1584,57 @@ input[type='checkbox'] {
   border: 1px solid #e1ce8e3b;
 }
 .blank {
-  padding: 32px 0;
+  padding: 28px 12px;
   text-align: center;
-  color: #a7bac7;
+  color: #b7c7d1;
+}
+.blank p {
+  max-width: 52ch;
+  margin: 0 auto;
+  text-wrap: balance;
+}
+.blank .row {
+  justify-content: center;
+  margin-top: 14px;
+}
+/* What to look for on one side, what to do on the other. Each group stays
+   whole when there isn't room for both. */
+.toolbar,
+.find,
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.find {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+.find:has(> :nth-child(3)) {
+  flex-basis: 100%;
+}
+.find > .query {
+  flex: 1 1 210px;
+}
+.find > select {
+  flex: 0 1 auto;
+  max-width: 230px;
+}
+.fact {
+  display: inline-block;
+  max-width: 100%;
+}
+.tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid #d6ae6855;
+  border-radius: 10px;
+  color: #f0dcae;
+  background: #0b1c2899;
+  font: 600 12.5px/1.45 Source, sans-serif;
+  vertical-align: 2px;
+  white-space: nowrap;
 }
 .cards {
   display: grid;
@@ -1416,6 +1659,18 @@ input[type='checkbox'] {
   margin-bottom: 3px;
   font-size: 17px;
 }
+.card small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: #d3dde1;
+}
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
 .card:hover,
 .regioncard:hover {
   border-color: #c4a363;
@@ -1427,10 +1682,17 @@ input[type='checkbox'] {
   color: var(--gold);
 }
 .listhead {
+  flex-wrap: wrap;
+  gap: 4px 18px;
   font-size: 14px;
   color: var(--muted);
-  justify-content: space-between;
   margin: 8px 0;
+}
+.listhead > :first-child {
+  margin-right: auto;
+}
+.listhead .text {
+  min-height: 32px;
 }
 .taskrow,
 .event {
@@ -1526,11 +1788,24 @@ input[type='checkbox'] {
   color: #f4dfbc;
   font-size: 17px;
   font-weight: 600;
-  gap: 8px;
+  gap: 6px 18px;
   flex-wrap: wrap;
 }
-.stats :is(svg, .coin, .gem):not(:first-child) {
-  margin-left: 12px;
+/* An icon never parts from its words, or a sum from its coin. */
+.stat,
+.amount {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.stat {
+  gap: 8px;
+}
+.stat > span:last-child {
+  white-space: normal;
+}
+.amount {
+  gap: 5px;
 }
 .event {
   align-items: flex-start;
@@ -1605,6 +1880,22 @@ input[type='checkbox'] {
   z-index: 4;
   max-width: 95vw;
 }
+/* A campaign's ribbon hangs on the left. Stand beside it, and where there isn't
+   room for both, the timer is what matters. */
+body:has(.wayRibbon) #focusbar {
+  left: max(50%, calc(var(--pad) + 654px));
+}
+@media (max-width: 1150px) {
+  body:has([id='time']) .wayRibbon {
+    display: none;
+  }
+  body:has(.wayRibbon) #focusbar {
+    left: 50%;
+  }
+  body:has(.wayRibbon) #news {
+    top: calc(var(--top) + 140px);
+  }
+}
 #focusbar > div {
   display: flex;
   gap: 6px;
@@ -1613,6 +1904,7 @@ input[type='checkbox'] {
 }
 .timer {
   max-width: min(390px, 77vw);
+  min-height: 30px;
 }
 .timer b,
 .timer svg {
@@ -1623,64 +1915,171 @@ input[type='checkbox'] {
   white-space: nowrap;
   overflow: hidden;
 }
-#notice,
-.loading,
-#save-error {
+/* News comes in at the top, under the bar, so it never covers a page's own
+   buttons or the ones at the bottom of the map. */
+#news {
   position: fixed;
   z-index: 12;
-  left: 50%;
+  top: calc(var(--top) + 78px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#notice,
+#save-error {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  width: max-content;
+  max-width: min(620px, 100%);
+  padding: 10px 16px;
   border: 1px solid #b79a57;
-  padding: 10px 18px;
+  border-radius: 8px;
   color: #ffe9b7;
   background: #122737;
   box-shadow: var(--shadow);
-  border-radius: 8px;
-  max-width: 90vw;
-  min-width: 200px;
-  text-align: center;
-  transform: translateX(-50%);
 }
 #notice {
-  bottom: 15%;
-  opacity: 0;
-  pointer-events: none;
+  font-weight: 600;
   transition:
     opacity 0.22s,
-    transform 0.22s;
-  font-weight: 600;
+    transform 0.22s,
+    display 0.22s allow-discrete;
 }
-#overlay #notice:has(button) {
-  bottom: 7%;
-}
-#notice:has(button) {
-  bottom: 19%;
-  width: max-content;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 9px 14px;
-}
+/* Old news leaves its place to whatever comes next. */
 #notice:not(.visible) {
+  display: none;
+  opacity: 0;
+  transform: translateY(-6px);
+}
+@starting-style {
+  #notice.visible {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+#notice > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#notice small {
+  display: block;
+  margin-top: 2px;
+  color: #d6e2e6;
+  font-size: 15px;
+  font-weight: 400;
+}
+#notice button,
+#save-error button {
+  flex: none;
+}
+/* Over a page it sits on the heading, and leaves the close button clear. */
+#overlay > #notice {
+  position: fixed;
+  z-index: 12;
+  top: 12px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  max-width: min(620px, calc(100vw - 150px));
+}
+/* In a square, news takes the place of the greeting, under the eras and views.
+   While a drawer is open it stands beside the drawer. */
+#overlay.town > #notice {
+  top: 168px;
+}
+#overlay.town:has(> #notice.visible) .townGreeting {
   visibility: hidden;
 }
-#notice.visible:has(button) {
-  pointer-events: auto;
+#overlay.town.inSanctuary > #notice {
+  top: 20px;
 }
-#notice.visible {
-  opacity: 1;
-  transform: translate(-50%, -5px);
+@media (min-width: 681px) {
+  #overlay.town:has(.townDrawer:not([hidden])) > #notice {
+    left: 14px;
+    right: calc(404px + 2 * clamp(14px, 2.4vw, 38px));
+    max-width: fit-content;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 1200px) {
+    #overlay.town:has(.townDrawer:not([hidden])) > #notice {
+      top: 80px;
+    }
+  }
+}
+/* Something else already stands under the bar. */
+body:has([id='time'], .routeList, .athenaeumHead, .seaRealms) #news {
+  top: calc(var(--top) + 140px);
+}
+/* The timer's sounds, while they are open. */
+body:has(.mixPopover) #news {
+  margin-top: 44px;
+}
+/* Below what the Athenaeum has to say. On a phone that is halfway down. */
+body:has(.athenaeumHead .athenaeumBanner) #news {
+  top: calc(var(--top) + 294px);
+}
+@media (max-width: 680px) {
+  body:has(.athenaeumHead .athenaeumBanner) #news {
+    top: auto;
+    bottom: 138px;
+  }
+}
+/* The smallest windows have no room for both, so the message waits. */
+@media (max-width: 360px), (max-width: 680px) and (max-height: 590px) {
+  body:has(.athenaeumHead .athenaeumBanner) #news {
+    top: calc(var(--top) + 146px);
+    bottom: auto;
+  }
+  body:has(#notice.visible) .athenaeumBanner {
+    visibility: hidden;
+  }
 }
 #save-error {
-  top: 10px;
-  color: #ffbfab;
+  border-color: #e5a55c;
 }
 #save-error:empty {
   display: none;
 }
+#save-error p {
+  flex: 0 1 auto;
+}
+#save-error strong {
+  display: block;
+  color: #ffc589;
+}
+dialog #save-error {
+  flex: none;
+  width: 100%;
+}
 .loading {
+  position: fixed;
+  z-index: 12;
   top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: min(440px, 90vw);
+  padding: 14px 24px;
+  border: 1px solid #b79a57;
+  border-radius: 8px;
+  color: #ffe9b7;
+  background: #122737;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.loading h1 {
+  font-size: 22px;
+}
+.loading p {
+  margin: 8px 0 16px;
+  color: #d6e2e6;
 }
 @media (min-width: 1700px) {
   :root {
@@ -1787,26 +2186,11 @@ input[type='checkbox'] {
   :root {
     --pad: 14px;
   }
-  .mapTitle {
-    min-width: 126px;
-    font-size: 13px;
-  }
-  .mapTitle svg {
-    display: none;
-  }
-  .resource {
-    gap: 7px;
-    padding: 0 12px;
-    font-size: 14px;
-  }
-  .resource b {
-    font-size: 16px;
-  }
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-height: 815px) and (min-width: 681px) {
+@media (min-width: 681px) and (max-height: 815px) {
   .plan {
     bottom: 14px;
     padding-bottom: 5px;
@@ -1833,9 +2217,7 @@ input[type='checkbox'] {
     --pad: 16px;
     --bar-height: 58px;
   }
-  .region,
-  .economy,
-  .guide {
+  .mapBar {
     top: 14px;
   }
   .order,
@@ -1859,7 +2241,7 @@ input[type='checkbox'] {
     bottom: 21px;
   }
 }
-@media (max-height: 590px) and (min-width: 681px) {
+@media (min-width: 681px) and (max-height: 590px) {
   .plan {
     transform: scale(0.84);
     transform-origin: left bottom;
@@ -1871,6 +2253,10 @@ input[type='checkbox'] {
   }
   .camera {
     bottom: 100px;
+  }
+  .camera button {
+    width: 31px;
+    height: 31px;
   }
   .city {
     font-size: 15px;
@@ -1884,32 +2270,41 @@ input[type='checkbox'] {
     --bar-height: 57px;
     --pad: 11px;
   }
-  .guide,
-  .craft span {
-    display: none;
-  }
-  .region,
-  .economy {
+  .mapBar {
     top: 12px;
-    padding: 1px 2px;
+    gap: 8px;
+  }
+  .mapBar .frame {
+    height: 38px;
+  }
+  .region {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 1px;
   }
   .mapTitle {
-    min-width: 0;
-    font-size: 12px;
-    height: 34px;
+    flex: 1;
+    min-width: 24px;
+    font-size: 11.5px;
     letter-spacing: 0;
+    padding: 0;
+  }
+  .mapTitle span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .region .bare {
     width: 24px;
   }
   .economy {
-    right: var(--pad);
-    left: auto;
-    transform: none;
+    flex: none;
+    margin-right: 0;
+    padding: 0 2px;
   }
   .resource {
     height: 34px;
-    padding: 0 9px;
+    padding: 0 6px;
     gap: 5px;
   }
   .resource b {
@@ -1920,7 +2315,7 @@ input[type='checkbox'] {
     scale: 0.85;
   }
   #stage {
-    min-width: calc((100dvh - var(--top)) * 1.12);
+    min-width: calc((100dvh - var(--top)) * 1.42);
   }
   .city {
     font-size: 16px;
@@ -1943,10 +2338,9 @@ input[type='checkbox'] {
     bottom: 79px;
     background: linear-gradient(135deg, #172d3cf0, #091722ec);
   }
+  /* Above the next step, which spans the bottom of the map. */
   .plan.folded {
-    width: calc(100vw - 189px);
-    max-width: 230px;
-    bottom: 18px;
+    width: min(230px, calc(100vw - 74px));
     padding: 3px 8px;
   }
   .plan.folded .fold {
@@ -1996,8 +2390,8 @@ input[type='checkbox'] {
     width: 15px;
   }
   .heading {
-    padding: 14px 12px;
-    gap: 6px;
+    padding: 13px;
+    gap: 10px;
   }
   h1 {
     font-size: 22px;
@@ -2027,9 +2421,16 @@ input[type='checkbox'] {
   .row {
     gap: 8px;
   }
-  .row > select[name='project'] {
-    flex: 1;
-    max-width: 55%;
+  .find > .query,
+  .acts {
+    flex: 1 1 100%;
+  }
+  .find > select {
+    flex: 1 1 40%;
+    max-width: 100%;
+  }
+  .acts > * {
+    flex: 1 1 auto;
   }
   .gold,
   .secondary {
@@ -2038,13 +2439,82 @@ input[type='checkbox'] {
   .taskrow {
     gap: 10px;
   }
-  #notice:has(button) {
-    bottom: 47%;
-    gap: 7px;
+  .slotbutton > span {
+    display: none;
   }
-  #notice {
-    width: max-content;
-    bottom: 30%;
+  /* Beside the map's own controls, which keep the right edge. */
+  #focusbar,
+  body:has(.wayRibbon) #focusbar {
+    top: calc(var(--top) + 56px);
+    left: 11px;
+    right: 60px;
+    max-width: 520px;
+    transform: none;
+  }
+  #focusbar > div:not(.mixPopover) {
+    justify-content: flex-end;
+    padding-left: 10px;
+  }
+  .timer {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    justify-content: flex-start;
+  }
+  #news {
+    top: calc(var(--top) + 60px);
+    left: 11px;
+    right: 60px;
+    align-items: flex-start;
+  }
+  body:has([id='time'], .routeList, .wayRibbon, .athenaeumHead, .seaRealms) #news {
+    top: calc(var(--top) + 120px);
+  }
+  body:has(.athenaeumHead) #news {
+    top: calc(var(--top) + 146px);
+  }
+  /* What to press goes under the clock and the name of the task. */
+  @media (max-width: 560px) {
+    #focusbar > div:not(.mixPopover) {
+      flex-wrap: wrap;
+      padding-block: 5px;
+    }
+    .timer {
+      flex: 1 0 calc(100% - 40px);
+      order: -2;
+    }
+    #focusbar [data-act='stop'] {
+      order: -1;
+    }
+    #focusbar .focusPresets {
+      margin-right: auto;
+    }
+    body:has([id='time']) #news {
+      top: calc(var(--top) + 146px);
+    }
+  }
+  #overlay > #notice {
+    left: 11px;
+    right: auto;
+    max-width: calc(100vw - 92px);
+  }
+  #overlay.town > #notice {
+    top: 206px;
+  }
+  #overlay.town:has(.townDrawer:not([hidden])) > #notice {
+    top: 106px;
+  }
+  #notice:has(button) {
+    flex-wrap: wrap;
+  }
+  #notice > span {
+    flex: 1 1 150px;
+  }
+  #notice button {
+    margin-left: auto;
+  }
+  #save-error {
+    flex-wrap: wrap;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2064,12 +2534,6 @@ input[type='checkbox'] {
   text-underline-offset: 3px;
 }
 .matches,
-.gain {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .matches {
   padding-top: 14px;
 }
@@ -2078,20 +2542,6 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 .matches .crest,
-.gain .crest {
-  width: 23px;
-  height: 27px;
-}
-.gain {
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 7px 13px;
-  background: #23445266;
-  font-weight: 600;
-}
-.gain .gem {
-  scale: 0.78;
-}
 .extras {
   overflow-wrap: anywhere;
 }
@@ -2136,29 +2586,6 @@ input[type='checkbox'] {
   font-weight: 600;
   cursor: pointer;
 }
-.reward {
-  position: absolute;
-  bottom: 110%;
-  background: #0e1d2bf5;
-  border: 1px solid #ffe48c;
-  color: #ffdf95;
-  font: 700 19px Source;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 15px;
-  padding: 3px 11px;
-  animation: float 1.75s ease-out both;
-  pointer-events: none;
-}
-.reward b {
-  position: absolute;
-  left: 40%;
-  font-size: 15px;
-  color: #fff5c6;
-  text-shadow: 0 0 5px #ffb300;
-  opacity: 0;
-}
 @keyframes float {
   0% {
     opacity: 0;
@@ -2175,35 +2602,6 @@ input[type='checkbox'] {
     transform: translateY(-82px);
   }
 }
-#save-error:not(:empty) {
-  width: max-content;
-}
-dialog #save-error:not(:empty) {
-  position: sticky;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  transform: none;
-}
-@media (max-width: 680px) {
-  #stage {
-    min-width: calc((100dvh - var(--top)) * 1.42);
-  }
-}
-dialog #save-error:not(:empty) {
-  position: relative;
-  bottom: auto;
-  max-width: 100%;
-  flex: none;
-  font-size: 15px;
-}
-/* Keep the way into the turn plan clear of the decree medal. */
-@media (max-width: 470px) {
-  .plan.folded {
-    bottom: 79px;
-    width: min(230px, calc(100vw - 74px));
-  }
-}
 @media (max-width: 360px) {
   .plan:not(.folded) .fold {
     padding-left: 53px;
@@ -2217,41 +2615,26 @@ dialog #save-error:not(:empty) {
     gap: 4px;
     padding: 4px 6px;
   }
-  .mapTitle {
-    font-size: 10px;
-  }
-  .region .bare {
-    width: 21px;
-  }
   .resource {
-    padding: 0 7px;
+    padding: 0 6px;
   }
   .plan.folded .fold {
     padding-left: 0;
   }
+  #focusbar .sanctuaryBtn > span {
+    display: none;
+  }
 }
-.routes,
 .routeList {
   position: absolute;
-  right: calc(var(--pad) + 52px);
-  top: 22px;
-  color: var(--bright);
-  font-size: 16px;
-  font-weight: 600;
-  height: 42px;
-  padding: 0 16px;
-}
-.routes[aria-pressed='true'],
-.routes[aria-pressed='true']:hover:not(:disabled) {
-  color: #071c27;
-  background: var(--gild);
-}
-.routeList {
   top: 79px;
   left: 50%;
   transform: translateX(-50%);
-  right: auto;
+  height: 42px;
+  padding: 0 16px;
   color: #fff0c9;
+  font-size: 16px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .lines {
@@ -2318,6 +2701,10 @@ dialog #save-error:not(:empty) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Clear of the errands that hang below the city's name. */
+.site:has(> .pips) .peek {
+  top: calc(100% + 42px);
 }
 .slot4 .peek {
   right: 0;
@@ -2402,35 +2789,24 @@ dialog #save-error:not(:empty) {
   margin-bottom: 4px;
   font-weight: 600;
 }
-@media (max-height: 740px) {
-  .routes {
-    top: 14px;
-  }
-}
-@media (max-width: 940px) {
-  .routes span {
-    display: none;
-  }
-  .routes {
-    padding: 0;
-    width: 42px;
-  }
-}
 @media (max-width: 680px) {
   .camera {
     bottom: auto;
     top: 109px;
   }
-  .routes {
+  .barLinks .routes {
+    position: absolute;
+    top: 50px;
+    right: 0;
     width: 38px;
-    height: 38px;
-    right: 11px;
-    top: 62px;
   }
   .routeList {
     top: 62px;
     height: 38px;
     font-size: 14px;
+  }
+  body:has(.routeList) .wayRibbon {
+    display: none;
   }
   .routePair {
     flex-direction: column;
@@ -2448,6 +2824,11 @@ dialog #save-error:not(:empty) {
 
 body:has(#time) .routeList {
   top: 132px;
+}
+@media (max-width: 560px) {
+  body:has(#time) .routeList {
+    top: 144px;
+  }
 }
 
 /* Persistent celebration & feedback layer above the world map */
@@ -2484,14 +2865,6 @@ body:has(#time) .routeList {
   border-width: 2.5px;
   box-shadow: 0 0 24px #ffd464cc, inset 0 0 18px #fff5c888;
   animation-duration: 1.25s;
-}
-.fxDust {
-  position: absolute;
-  width: 110px;
-  height: 44px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse, #fff1c288, #ffd68033 55%, transparent 72%);
-  animation: fxDustOut 0.95s ease-out forwards;
 }
 .fxPill,
 .fxBanner {
@@ -2546,16 +2919,6 @@ body:has(#time) .routeList {
     transform: scale(2.15);
   }
 }
-@keyframes fxDustOut {
-  0% {
-    opacity: 0.9;
-    transform: translateY(10px) scale(0.5);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-6px) scale(1.6);
-  }
-}
 
 /* Tactile turn-plan pips & micro-delight cues */
 .turnPips {
@@ -2600,12 +2963,6 @@ body:has(#time) .routeList {
   50% {
     filter: brightness(1.14) drop-shadow(0 0 6px #78f0cc66);
   }
-}
-.victory {
-  border-radius: 6px;
-  margin-top: 4px;
-  background: linear-gradient(90deg, #6e4e184d, #b8882e40, #6e4e184d);
-  border: 1px solid #f0cb7266;
 }
 .victory:hover {
   background: linear-gradient(90deg, #87601f66, #d09b3859, #87601f66);
@@ -3106,13 +3463,7 @@ body:has(#time) .routeList {
   color: #fff1cf;
   margin: 0;
 }
-.tasks .listhead {
-  flex-wrap: wrap;
-}
-.tasks .clearWork {
-  margin-top: 8px;
-}
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .portfolio > summary span {
     display: block;
     margin: 4px 0 0;
@@ -3128,38 +3479,19 @@ body:has(#time) .routeList {
   .projectWork details[open] {
     grid-column: 1 / -1;
   }
-  .tasks .portfolio + .row,
-  .tasks .azureBanner + .row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .tasks .portfolio + .row > button,
-  .tasks .azureBanner + .row > button {
-    padding: 8px 4px;
-  }
   #themes > section {
     padding: 12px;
-  }
-  .tasks .portfolio + .row > .query,
-  .tasks .azureBanner + .row > .query {
-    grid-column: 1 / -1;
-  }
-  .tasks .row > select[name='project'] {
-    max-width: 100%;
   }
 }
 
 /* Calm one-at-a-time council introductions for newly revealed parts (#84). */
-.revealIntro[hidden] {
+.revealIntro[hidden],
+/* A change that isn't saved comes first. The introduction waits. */
+#news:has(#save-error:not(:empty)) .revealIntro {
   display: none;
 }
 .revealIntro {
-  position: fixed;
-  z-index: 14;
-  top: calc(var(--top) + 74px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(468px, calc(100vw - 24px));
+  width: min(468px, 100%);
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -3167,9 +3499,6 @@ body:has(#time) .routeList {
   border-radius: 10px;
   pointer-events: auto;
   animation: revealIn 0.24s ease-out both;
-}
-body:has(#time) .revealIntro {
-  top: calc(var(--top) + 134px);
 }
 .revealIntro .castFace {
   width: 56px;
@@ -3241,11 +3570,7 @@ nav .revealGlow {
 @keyframes revealIn {
   from {
     opacity: 0;
-    transform: translate(-50%, -8px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
+    translate: 0 -8px;
   }
 }
 @keyframes revealPulse {
@@ -3259,14 +3584,9 @@ nav .revealGlow {
 }
 @media (max-width: 680px) {
   .revealIntro {
-    top: calc(var(--top) + 58px);
-    width: calc(100vw - 20px);
-    max-width: 410px;
+    width: min(410px, 100%);
     gap: 10px;
     padding: 10px 10px 10px 12px;
-  }
-  body:has(#time) .revealIntro {
-    top: calc(var(--top) + 122px);
   }
   .revealIntro .castFace {
     width: 44px;
@@ -3278,6 +3598,17 @@ nav .revealGlow {
   .revealActions .revealCta,
   .revealActions .text {
     min-height: 38px;
+  }
+}
+@media (max-width: 360px) {
+  .revealIntro .castFace {
+    display: none;
+  }
+}
+/* A small window has room for two pieces of news, but not for a remark too. */
+@media (max-width: 360px), (max-height: 590px) {
+  #news:has(.revealIntro:not([hidden]), .proclaim) #notice :is(small, .castFace) {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

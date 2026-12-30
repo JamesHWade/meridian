@@ -3,7 +3,7 @@
 
 import { day, saga } from './campaigns.mjs'
 import { site, vista } from './cities.mjs'
-import { button, esc } from './dom.mjs'
+import { button, empty, esc } from './dom.mjs'
 import { count } from './errands.mjs'
 import { icon as i } from './icons.mjs'
 
@@ -89,7 +89,7 @@ export function campaignsPage(list, followed, city, ctx) {
     'Campaigns',
     `<p>A campaign is one effort made of related tasks, with an order and an end. Follow one to keep its next step in sight.</p>
     ${ctx.advisorBtn ? row(ctx.advisorBtn) : ''}
-    ${body || '<p class="blank">No campaigns here yet. One appears when three or more tasks share a ticket folder, a parent issue or a chain of prerequisites.</p>'}
+    ${body || empty('No campaigns here yet. One appears when three or more tasks share a ticket folder, a parent issue or a chain of prerequisites.')}
     ${city ? row(button('campaigns', 'See every campaign', 'text')) : ''}`,
     'wide',
     city ? ctx.projectName(city) : count(list.length, 'effort') + ' under way',

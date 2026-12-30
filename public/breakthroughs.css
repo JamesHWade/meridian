@@ -1,5 +1,10 @@
 /* Hall of Breakthroughs, illustrated story folio, and unlock controls. */
 
+/* The name of a breakthrough can be long, so it gives way before anything else. */
+.btHud {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .btHud .btThumb {
   position: relative;
   width: 38px;
@@ -19,11 +24,17 @@
 .btHud .btMiniBar {
   display: block;
   width: 100%;
-  height: 3px;
-  margin-top: 3px;
+  height: 2px;
+  margin-top: 2px;
   border-radius: 2px;
   background: #ffffff22;
   overflow: hidden;
+}
+@container mapbar (max-width: 660px) {
+  .btHud .btThumb {
+    width: 32px;
+    height: 24px;
+  }
 }
 .btHud .btMiniBar b {
   display: block;
@@ -788,7 +799,7 @@
   gap: 6px 16px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 940px) {
   .slots.four {
     grid-template-columns: repeat(2, 1fr);
   }

@@ -1,6 +1,7 @@
 // Briefs that an agent writes after reading the project. The server runs the
 // agent and holds the drafts in memory. This keeps track of them for the page,
 // decides which ones to ask for ahead of time, and draws what they say.
+import { callHost } from './host.mjs'
 import { answersText } from './brief.mjs'
 import { esc } from './dom.mjs'
 import { icon } from './icons.mjs'
@@ -24,7 +25,7 @@ export function tidyDrafter(raw) {
 export const validModel = (id) => MODEL_RE.test(id)
 
 export async function draftRequest(action, fields = {}) {
-  const response = await fetch('/api/drafts', {
+  const response = await callHost('/api/drafts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify({ action, ...fields }),
@@ -258,7 +259,7 @@ export function draftSettings(raw, backends = null) {
         <option value="morning" ${when === 'morning' ? 'selected' : ''}>Ahead of Morning dispatch</option>
       </select></label>
       <label>Model${modelPicker(model)}</label>
-      <label>Another model ID (optional)<input type="text" data-drafter-model value="${listed ? '' : esc(model)}" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Leave blank to use the choice above"></label>
+      <label>Another model ID (optional)<input type="text" data-drafter-model value="${listed ? '' : esc(model)}" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Same as above"></label>
     </div>
     <p class="subtle">${when === 'morning' ? 'Meridian drafts the day’s builds when you open it, up to six a day. Sending never waits for a draft.' : 'Choose Draft this brief on a task, or Draft briefs in Morning dispatch.'} In our trials each took about a minute. Opus wrote the most detailed briefs, Sonnet cost about a third as much and Haiku about a fiftieth.</p>
   </div>`
