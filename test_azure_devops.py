@@ -166,7 +166,7 @@ def test_counts_what_the_player_wrote_or_completed_and_nothing_else(az: Az) -> N
 def test_only_reads_and_never_puts_a_chosen_name_on_the_command_line(az: Az) -> None:
     az.says(**{PULLS: {"value": [pull(1)]}})
     az.merged()
-    assert len(az.asked()) == 5  # The list takes two: its page, then the empty one.
+    assert len(az.asked()) == 6  # PR list takes two (page + empty) plus work item types.
     for args in az.asked():
         if args[:2] == ["account", "show"]:
             continue

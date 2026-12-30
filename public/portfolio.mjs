@@ -20,7 +20,7 @@ export const filters = {
   underway: 'With an agent', waiting: 'Waiting', covered: 'PR or branch', held: 'On hold',
 }
 
-const sources = { github: 'GitHub', local: 'Ticket', manual: 'Meridian' }
+const sources = { github: 'GitHub', azure: 'Work item', local: 'Ticket', manual: 'Meridian' }
 
 export function matchesWork(data, filter, task) {
   const item = data.items.get(task.id)
@@ -66,7 +66,7 @@ export function portfolio(world) {
     const p = projects.get(row.id)
     const source = backlog(p, row.items.map((item) => item.task), inventory, viewer)
     const flags = []
-    if (p.host?.reads === false || (p.repo && !source.read)) {
+    if ((p.host?.reads === false && !p.host?.work) || ((p.repo || p.host?.work) && !source.read)) {
       flags.push('Unread')
       unread++
     }

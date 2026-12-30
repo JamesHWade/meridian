@@ -72,8 +72,8 @@ function groups(tasks, inventory, game = null) {
     })
   }
 
-  // A parent issue leads its sub-issues. One with only a few of its own joins
-  // the parent above it, and still comes after its children.
+  // A parent issue or Azure DevOps work item leads its children. One with only
+  // a few of its own joins the parent above it, and still comes after its children.
   const kids = new Map()
   for (const t of pool) {
     const parent = parentOf(t)
@@ -82,7 +82,11 @@ function groups(tasks, inventory, game = null) {
   const leads = (id) => {
     const t = tasks.get(id)
     const count = new Set([...(kids.get(id) || []), ...past(id).map((x) => x.id)]).size
-    return t && t.status !== 'done' && !t.missing && !t.archived && count >= LEAST
+    if (t) return t.status !== 'done' && !t.missing && !t.archived && count >= LEAST
+    // An Azure DevOps parent work item (such as an Epic or Feature assigned to
+    // someone else) can still unite the player's child work items via efforts.
+    const effort = known.get(id)
+    return !!effort && id.startsWith('ado:') && count >= LEAST
   }
   const head = (id, seen = new Set()) => {
     if (!id || seen.has(id)) return ''
@@ -91,20 +95,21 @@ function groups(tasks, inventory, game = null) {
   }
   const teams = new Map()
   for (const t of pool) {
-    const lead = t.source === 'github' && head(t.id)
+    const lead = (t.source === 'github' || t.source === 'azure') && head(t.id)
     if (lead) push(teams, lead, t.id)
   }
   for (const [id, ids] of teams) {
     const t = tasks.get(id)
+    const effort = known.get(id)
     claim({
       id,
-      title: named(t.title),
-      goal: known.get(id)?.goal,
-      began: Date.parse(known.get(id)?.began) || 0,
-      project: t.project,
+      title: named(t?.title || effort?.title || id),
+      goal: effort?.goal,
+      began: Date.parse(effort?.began) || 0,
+      project: t?.project || effort?.project || tasks.get(ids[0])?.project,
       ids,
       kids,
-      last: id,
+      ...(t ? { last: id } : {}),
       past: [id, ...ids].flatMap(past),
     })
   }
@@ -180,7 +185,7 @@ function stopsOf(group, tasks, projects) {
         title: plain(x.title),
         project: x.id.startsWith('local:')
           ? folder(x.id).slice(6).split('/')[0]
-          : projects.get(repo(x.id).slice(3)) || group.project,
+          : x.project || projects.get(repo(x.id).slice(3)) || group.project,
         after: [],
         done: Date.parse(x.at) || 1,
         before: true,
@@ -321,7 +326,7 @@ function fate(s, since, closed, tasks, inventory) {
   if (t?.archived) return { left: true }
   if (t && !t.missing) return {}
   if (s.done) return { done: s.done }
-  if (s.id.startsWith('gh:')) {
+  if (s.id.startsWith('gh:') || s.id.startsWith('ado:')) {
     const read = Date.parse(inventory.synced?.[s.project])
     const whole = !inventory.errors?.[s.project] && !inventory.truncated?.includes(s.project)
     return read > since && whole ? { done: read } : {}
@@ -422,7 +427,13 @@ function recount(game, c, now) {
     before: done.filter((s) => s.before).length,
     left: c.stops.length - done.length,
     pulls: game.history.filter((e) => e.origin === 'pr' && e.links?.some((id) => ids.has(id))).length,
-    ...(c.last?.startsWith('gh:') && c.began ? { began: c.began, issue: c.last.slice(c.last.indexOf('#')) } : {}),
+    ...((c.last?.startsWith('gh:') || c.last?.startsWith('ado:')) && c.began
+      ? {
+          began: c.began,
+          issue: c.last.slice(c.last.indexOf('#')),
+          ...(c.last.startsWith('ado:') ? { workItem: true } : {}),
+        }
+      : {}),
     since: c.since,
     // Without a date for every task, how long it took is anyone's guess.
     ...(dated.length === done.length ? { first: dated[0].done } : {}),
@@ -445,7 +456,9 @@ const list = (names) => (names.length < 2 ? names.join('') : names.slice(0, -1).
 export function saga(p, projectName) {
   const span = p.first && Math.round((p.last.at - p.first) / DAY) + 1
   const took = !span ? '' : span > 1 ? ' over ' + count(span, 'day') : ' in a single day'
-  const began = p.issue ? `It began on ${day(p.began)} with issue ${p.issue}. ` : ''
+  const began = p.issue
+    ? `It began on ${day(p.began)} with ${p.workItem ? 'work item' : 'issue'} ${p.issue}. `
+    : ''
   const start = p.before
     ? `You took it up on ${day(p.since)}, when ${count(p.before, 'task')} ${p.before === 1 ? 'was' : 'were'} already finished.`
     : `You took it up on ${day(p.since)}, before any of it was finished.`

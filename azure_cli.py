@@ -1,17 +1,20 @@
 """Read Azure DevOps through the player's own signed-in ``az``.
 
-Every request is ``az rest --method get`` to ``https://dev.azure.com``. The
-tool adds the sign-in itself, so Meridian never sees or stores a token. ``az
-rest`` is part of the tool, so players need no extension.
+Every request is ``az rest --method get`` (or an explicitly allowlisted
+read-only WIQL query via ``POST /_apis/wit/wiql``) to ``https://dev.azure.com``.
+The tool adds the sign-in itself, so Meridian never sees or stores a token.
+``az rest`` is part of the tool, so players need no extension.
 """
 
 from __future__ import annotations
 
 import json
 import locale
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from typing import Any
 
@@ -30,6 +33,15 @@ _ID = re.compile(r"[0-9a-fA-F-]{36}")
 _NOBODY = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"  # A visitor who isn't signed in.
 # On Windows ``az`` is a batch file, and these would mean something to it.
 _SPECIAL = re.compile(r'[&|<>^%"!\r\n]')
+# Only Azure DevOps's read-only WIQL query endpoint may ever use POST.
+_READ_ONLY_POST = re.compile(
+    r"^[0-9a-fA-F-]{36}(?:/[0-9a-fA-F-]{36})?/_apis/wit/wiql$"
+)
+# Comments, history revisions, and attachments are never read.
+_FORBIDDEN_GET = re.compile(
+    r"/_apis/wit/(?:workitems(?:/\d+)?/(?:comments|revisions|updates)|attachments)",
+    re.IGNORECASE,
+)
 
 _SIGN_IN = "Your Azure sign-in is missing or has expired. Run az login in a terminal, then check again."
 
@@ -64,6 +76,8 @@ def get(org: str, path: str, version: str = API, /, **query: str) -> Mapping[str
 
     if not _ORG.fullmatch(org) or not re.fullmatch(r"[\w./-]+", path) or ".." in path:
         raise Missing("Meridian can’t read this Azure DevOps address.")
+    if _FORBIDDEN_GET.search(path):
+        raise Denied("Meridian does not read work item comments or attachments.")
     answer = _read(
         [
             "rest",
@@ -81,6 +95,65 @@ def get(org: str, path: str, version: str = API, /, **query: str) -> Mapping[str
             *(f"{name}={value}" for name, value in query.items()),
         ]
     )
+    if not isinstance(answer, Mapping):
+        raise HostError("Azure DevOps sent an answer Meridian could not read.")
+    return answer
+
+
+def post(
+    org: str,
+    path: str,
+    body: Mapping[str, Any],
+    version: str = API,
+    /,
+    **query: str,
+) -> Mapping[str, Any]:
+    """Run an allowlisted read-only WIQL query.
+
+    Only ``{projectId}/_apis/wit/wiql`` and ``{projectId}/{teamId}/_apis/wit/wiql``
+    with a ``{"query": ...}`` payload are accepted; every mutation endpoint is
+    refused before ``az`` is ever started.
+    """
+
+    if not _ORG.fullmatch(org) or ".." in path or not _READ_ONLY_POST.fullmatch(path):
+        raise Denied("Meridian only uses read-only Azure DevOps queries.")
+    if (
+        not isinstance(body, Mapping)
+        or set(body.keys()) != {"query"}
+        or not isinstance(body["query"], str)
+        or not body["query"].strip()
+    ):
+        raise Denied("Meridian only sends read-only WIQL queries.")
+
+    payload = json.dumps({"query": body["query"]}, ensure_ascii=False)
+    fd, tmp_path = tempfile.mkstemp(prefix="meridian-wiql-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+        answer = _read(
+            [
+                "rest",
+                "--method",
+                "post",
+                "--url",
+                f"https://dev.azure.com/{org}/{path}",
+                "--resource",
+                _RESOURCE,
+                "--headers",
+                "X-TFS-FedAuthRedirect=Suppress",
+                "Content-Type=application/json",
+                "--url-parameters",
+                f"api-version={version}",
+                *(f"{name}={value}" for name, value in query.items()),
+                "--body",
+                f"@{tmp_path}",
+            ]
+        )
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
     if not isinstance(answer, Mapping):
         raise HostError("Azure DevOps sent an answer Meridian could not read.")
     return answer

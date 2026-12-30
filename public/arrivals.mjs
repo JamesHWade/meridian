@@ -10,7 +10,7 @@ const valid = (e) =>
   // paying it. It must never be paid as GitHub work with the same name.
   (eventHost(e) === 'github'
     ? ['pr', 'issue'].includes(e.kind) && /^[\w.-]+\/[\w.-]+$/.test(e.repo)
-    : eventHost(e) === 'azure' && e.kind === 'pr' && AZURE_REPO.test(e.repo)) &&
+    : eventHost(e) === 'azure' && ['pr', 'workitem'].includes(e.kind) && AZURE_REPO.test(e.repo)) &&
   typeof e.personal === 'boolean' &&
   typeof e.title === 'string' &&
   typeof e.url === 'string' &&
@@ -24,40 +24,130 @@ const homeOf = (p) => lower(projectHost(p) === 'github' ? p?.repo : p?.host?.key
 
 // One receipt per piece of work. Azure DevOps numbers pull requests across a
 // whole organization, so renaming a repository can't pay for one again.
+const azureOrg = (repo) => lower(repo).split('/')[1] || ''
 const refOf = (host, repo, number) =>
   (host === 'azure' ? lower(repo).split('/').slice(0, 2).join('/') : lower(repo)) + '#' + number
-const receiptOf = (host, repo, number) => (host === 'github' ? 'gh:' : host + ':') + refOf(host, repo, number)
+const receiptOf = (host, repo, number, kind = 'pr') =>
+  host === 'azure' && kind === 'workitem'
+    ? 'ado:' + azureOrg(repo) + '#' + number
+    : (host === 'github' ? 'gh:' : host + ':') + refOf(host, repo, number)
+
+// Process events oldest-first, ensuring any Azure work item that links a
+// personal PR in the same batch runs after that PR so the PR pays once and
+// the work item links to it without paying a second time.
+function orderEvents(events) {
+  const azurePrTime = new Map()
+  for (const e of events) {
+    if (eventHost(e) === 'azure' && e.kind === 'pr' && e.personal) {
+      azurePrTime.set(receiptOf('azure', e.repo, e.number, 'pr'), Date.parse(e.at))
+    }
+  }
+  const effectiveTime = (e) => {
+    let time = Date.parse(e.at)
+    if (eventHost(e) === 'azure' && e.kind === 'workitem' && Array.isArray(e.linkedPrs)) {
+      for (const n of e.linkedPrs) {
+        if (!Number.isSafeInteger(n) || n < 1) continue
+        const prAt = azurePrTime.get(receiptOf('azure', e.repo, n, 'pr'))
+        if (prAt !== undefined && prAt > time) time = prAt
+      }
+    }
+    return time
+  }
+  return events.sort(
+    (a, b) =>
+      effectiveTime(a) - effectiveTime(b) ||
+      Number(a.kind === 'workitem') - Number(b.kind === 'workitem') ||
+      Date.parse(a.at) - Date.parse(b.at),
+  )
+}
 
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
 export function applyActivity(game, inventory, events, tickets = []) {
   const { tasks, projects } = G.catalog(inventory, game)
-  const issues = new Map(
-    [...tasks.values()].filter((t) => t.source === 'github').map((t) => [lower(t.id), t]),
+  const tracked = new Map(
+    [...tasks.values()]
+      .filter((t) => t.source === 'github' || t.source === 'azure')
+      .map((t) => [lower(t.id), t]),
   )
-  const receipts = new Map(G.earned(game).map((e) => [lower(e.task), e]))
+  const receipts = new Map()
+  for (const entry of G.earned(game)) {
+    if (entry.task) receipts.set(lower(entry.task), entry)
+    for (const linkId of entry.links || []) {
+      const k = lower(linkId)
+      if (k && !receipts.has(k)) receipts.set(k, entry)
+    }
+  }
   const awarded = []
-  for (const e of events.filter(valid).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+  for (const e of orderEvents(events.filter(valid))) {
     const host = eventHost(e)
     const home = projects.get(e.project)
     if (projectHost(home) !== host || homeOf(home) !== lower(e.repo)) continue
-    const id = receiptOf(host, e.repo, e.number),
+    const id = receiptOf(host, e.repo, e.number, e.kind),
       key = e.kind + ':' + refOf(host, e.repo, e.number)
-    const t = e.kind === 'issue' ? issues.get(id) : null
+    const t = e.kind === 'issue' || e.kind === 'workitem' ? tracked.get(id) : null
     if ((t && t.project !== e.project) || (!e.personal && !t)) continue
     const seen = game.arrivals?.[key]
     const time = Date.parse(e.at)
+    const wasDone = t ? game.changes[t.id]?.status === 'done' : false
+
+    // If a merged Azure DevOps PR already paid for this work item, finish the
+    // task and attach it to that PR's receipt without paying a second time.
+    let linkedPr = 0
+    let linkedReceipt = null
+    if (host === 'azure' && e.kind === 'workitem' && Array.isArray(e.linkedPrs)) {
+      for (const n of e.linkedPrs) {
+        if (!Number.isSafeInteger(n) || n < 1) continue
+        const hit = receipts.get(receiptOf('azure', e.repo, n, 'pr'))
+        if (hit?.origin === 'pr') {
+          linkedPr = n
+          linkedReceipt = hit
+          break
+        }
+      }
+    }
+
     if (t && seen !== t.id) {
       G.change(
         game,
         t,
         t.status === 'done'
-          ? { activityEventKey: key }
-          : { activityEventKey: key, status: 'done', finished: time },
+          ? { activityEventKey: key, ...(linkedPr ? { mergedPR: linkedPr } : {}) }
+          : {
+              activityEventKey: key,
+              status: 'done',
+              finished: time,
+              ...(linkedPr ? { mergedPR: linkedPr } : {}),
+            },
       )
       if (game.timer?.id === t.id) game.timer = null
     }
-    if (e.personal && !receipts.has(id)) {
+    if (linkedReceipt) {
+      const linkTarget = t?.id || id
+      linkedReceipt.links ||= []
+      if (!linkedReceipt.links.includes(linkTarget)) linkedReceipt.links.push(linkTarget)
+      if (t) {
+        const slot = G.slotFor(game, linkedReceipt.time)
+        if (
+          !linkedReceipt.planned &&
+          G.planOf(game, slot).includes(t.id) &&
+          linkedReceipt.turn === slot.turn &&
+          !wasDone
+        ) {
+          linkedReceipt.planned = true
+          if (G.decreeCatchOn(game, slot, linkedReceipt.time) === 'harbor') {
+            linkedReceipt.decree ||= 'harbor'
+            linkedReceipt.decreeCost = (linkedReceipt.decreeCost || 0) + rules.planned
+          } else {
+            linkedReceipt.gold += rules.planned
+            game.gold += rules.planned
+          }
+          if (slot.rec) slot.rec.owed = true
+          G.strike(game, slot, linkedReceipt)
+        }
+      }
+      receipts.set(id, linkedReceipt)
+    } else if (e.personal && !receipts.has(id)) {
       const detail = G.payoutDetail(game, t || { id, project: e.project }, time)
       const gold = detail.gold
       game.gold += gold

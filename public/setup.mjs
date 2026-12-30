@@ -56,11 +56,28 @@ export function projectsSetup(game, inventory, { ports = [], feed, failed, busy,
     <div class="row">${button('connections', feed?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault', 'gold', 'vault')}${button('athenaeum', 'The Athenaeum', 'secondary')}${button('new-project', 'New personal study', 'secondary', 'study')}${button('rescan-notes', 'Rescan notes', 'secondary')}</div>`
 }
 
-export function issueStatus(inventory, imported) {
+export function issueStatus(inventory, imported, azureImported = 0) {
   const latest = Object.values(inventory.synced || {}).sort().at(-1)
   const errors = Object.keys(inventory.errors || {}).length
-  const status = errors ? count(errors, 'repository', 'repositories') + ' unavailable · Cached results retained'
-    : latest ? count(imported, 'open GitHub issue') : inventory.projects.some((p) => p.repo)
-      ? 'GitHub issues have not been read yet' : 'No GitHub repositories configured'
+  const hasGithub = inventory.projects.some((p) => p.repo)
+  const hasAzure = inventory.projects.some((p) => p.host?.kind === 'azure' && p.host?.work)
+  if (!hasAzure) {
+    const status = errors
+      ? count(errors, 'repository', 'repositories') + ' unavailable · Cached results retained'
+      : latest
+        ? count(imported, 'open GitHub issue')
+        : hasGithub
+          ? 'GitHub issues have not been read yet'
+          : 'No GitHub repositories configured'
+    return `<p>${status}</p><p class="subtle">${lastRefresh(latest, 3600000)}</p>`
+  }
+  const parts = []
+  if (hasGithub) parts.push(count(imported, 'open GitHub issue'))
+  parts.push(count(azureImported, 'open Azure DevOps work item'))
+  const status = errors
+    ? count(errors, 'repository', 'repositories') + ' unavailable · Cached results retained'
+    : latest
+      ? parts.join(' · ')
+      : 'Work items have not been read yet'
   return `<p>${status}</p><p class="subtle">${lastRefresh(latest, 3600000)}</p>`
 }

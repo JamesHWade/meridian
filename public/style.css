@@ -3128,17 +3128,20 @@ body:has(#time) .routeList {
   .projectWork details[open] {
     grid-column: 1 / -1;
   }
-  .tasks .portfolio + .row {
+  .tasks .portfolio + .row,
+  .tasks .azureBanner + .row {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .tasks .portfolio + .row > button {
+  .tasks .portfolio + .row > button,
+  .tasks .azureBanner + .row > button {
     padding: 8px 4px;
   }
   #themes > section {
     padding: 12px;
   }
-  .tasks .portfolio + .row > .query {
+  .tasks .portfolio + .row > .query,
+  .tasks .azureBanner + .row > .query {
     grid-column: 1 / -1;
   }
   .tasks .row > select[name='project'] {
@@ -3281,5 +3284,150 @@ nav .revealGlow {
   .revealIntro,
   .revealGlow {
     animation: none;
+  }
+}
+
+/* Azure DevOps work item ambiguity picker and unassigned team work items */
+.azureBanner,
+.azureTeamBox,
+.azureUnassigned {
+  margin: 0 0 14px;
+  padding: 13px 15px;
+  background: #091a2690;
+  border: 1px solid #bd9c5e66;
+  border-radius: 9px;
+}
+.azureTeamBox,
+.azureUnassigned {
+  border-color: var(--line);
+}
+.azureBannerHead strong {
+  color: var(--gold);
+  display: block;
+}
+.azureBannerHead p {
+  margin: 4px 0 0;
+}
+.azureCityRow,
+.azureUnassignedRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.azureCityInfo,
+.azureUnassignedBody {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.azureCityInfo strong,
+.azureUnassignedBody strong {
+  display: block;
+  color: #fff1cf;
+}
+.azureCityInfo small,
+.azureUnassignedBody small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.azureCityForm,
+.azureUnassignedForm,
+.azureUnassignedActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.azureSelectWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.azureSelectWrap span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.azureSelectWrap select {
+  max-width: 220px;
+}
+.azureTeamGroup {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.azureTeamGroup legend {
+  padding: 0 6px;
+  color: #fff1cf;
+  font-weight: 600;
+}
+.azureTeamChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.azureTeamCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  margin: 0;
+  cursor: pointer;
+}
+.azureTeamCheck input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.azureExcerpt {
+  margin: 6px 0 0;
+}
+.azureChecks {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+  color: #dce5e9;
+}
+.azureReadOnlyNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #102636a0;
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+@media (max-width: 680px) {
+  .azureCityRow,
+  .azureUnassignedRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .azureCityInfo,
+  .azureUnassignedBody {
+    flex: 0 0 auto;
+  }
+  .azureCityForm,
+  .azureUnassignedForm,
+  .azureUnassignedActions {
+    width: 100%;
+  }
+  .azureSelectWrap {
+    flex: 1 1 auto;
+  }
+  .azureSelectWrap select {
+    width: 100%;
+    max-width: 100%;
   }
 }

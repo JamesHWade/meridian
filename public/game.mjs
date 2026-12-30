@@ -105,6 +105,29 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
     }
   }
   const source = new Map(inventory.tasks.map((t) => [t.id, t]))
+  const savedAzureCities = game.azure?.cities || {}
+  for (const [id, task] of source) {
+    if (task.source === 'azure') {
+      const chosen = savedAzureCities[id]
+      if (chosen && projects.has(chosen) && chosen !== task.project) {
+        source.set(id, { ...task, project: chosen })
+      }
+    }
+  }
+  for (const item of inventory.azure?.ambiguous || []) {
+    if (!item?.id || source.has(item.id)) continue
+    const chosen = savedAzureCities[item.id]
+    if (chosen && projects.has(chosen)) {
+      const resolved = { ...item, project: chosen }
+      delete resolved.candidates
+      source.set(item.id, resolved)
+    }
+  }
+  const unassignedAzure = new Map(
+    (inventory.azure?.unassigned || [])
+      .filter((u) => u && typeof u.id === 'string')
+      .map((u) => [u.id, u]),
+  )
   const doneNotes = new Set()
   for (const nt of correspondents?.tasks || []) {
     if (!nt?.id || !nt.estate) continue
@@ -136,6 +159,16 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
   // Preserve local notes and planned work if a refresh drops a ticket.
   for (const [id, copy] of Object.entries(game.copies)) {
     if (!source.has(id)) {
+      if (copy.source === 'azure' && unassignedAzure.has(id)) {
+        const fresh = unassignedAzure.get(id)
+        const chosen = savedAzureCities[id]
+        const project =
+          (chosen && projects.has(chosen) ? chosen : '') || fresh.project || copy.project
+        const merged = { ...copy, ...fresh, project, unassigned: true, missing: false }
+        delete merged.candidates
+        source.set(id, merged)
+        continue
+      }
       const done = copy.source === 'notes' && doneNotes.has(id)
       source.set(id, {
         ...copy,
@@ -189,7 +222,9 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
 }
 
 export function externalGate(t, tasks) {
-  const unresolved = t.waiting.filter((id) => !tasks.has(id)).map((id) => id.replace(/^gh:/, ''))
+  const unresolved = t.waiting
+    .filter((id) => !tasks.has(id))
+    .map((id) => id.replace(/^gh:/, '').replace(/^ado:[^#]+#/, 'Work item #'))
   const sourceLock = t.source !== 'manual' && t.sourceBlocked
   return [t.requires, ...unresolved, sourceLock ? 'Source marked blocked' : '']
     .filter(Boolean)
@@ -221,6 +256,40 @@ function tidyStances(raw) {
     if (target && VALID_STANCES.has(stance)) clean[target] = stance
   }
   return clean
+}
+
+const AZURE_WI_ID = /^ado:[a-z0-9-]+#\d+$/i
+const AZURE_SCOPE = /^[a-z0-9-]+\/[0-9a-f-]{36}$/i
+const AZURE_GUID = /^[0-9a-f-]{36}$/i
+
+function tidyAzure(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const cities = {}
+  if (raw.cities && typeof raw.cities === 'object' && !Array.isArray(raw.cities)) {
+    for (const [wiId, projectId] of Object.entries(raw.cities)) {
+      if (
+        typeof wiId === 'string' &&
+        AZURE_WI_ID.test(wiId) &&
+        typeof projectId === 'string' &&
+        projectId.trim()
+      ) {
+        cities[wiId.toLowerCase()] = projectId.trim()
+      }
+    }
+  }
+  const teams = {}
+  if (raw.teams && typeof raw.teams === 'object' && !Array.isArray(raw.teams)) {
+    for (const [scope, ids] of Object.entries(raw.teams)) {
+      if (typeof scope !== 'string' || !AZURE_SCOPE.test(scope) || !Array.isArray(ids)) continue
+      const clean = [...new Set(ids.filter((x) => typeof x === 'string' && AZURE_GUID.test(x)).map((x) => x.toLowerCase()))]
+      if (clean.length) teams[scope.toLowerCase()] = clean
+    }
+  }
+  if (!Object.keys(cities).length && !Object.keys(teams).length) return null
+  return {
+    ...(Object.keys(cities).length ? { cities } : {}),
+    ...(Object.keys(teams).length ? { teams } : {}),
+  }
 }
 
 function tidyLeagues(raw) {
@@ -454,6 +523,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   } else if ('decree' in game) {
     delete game.decree
   }
+  const azure = tidyAzure(game.azure)
+  if (azure) game.azure = azure
+  else delete game.azure
   tidy(game)
   return game
 }
@@ -484,6 +556,7 @@ export function remember(game, t) {
     delete copy.hasOpenChildren
     delete copy.openPulls
     delete copy.pullsStale
+    delete copy.candidates
     game.copies[t.id] = copy
   }
 }

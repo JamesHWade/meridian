@@ -9,10 +9,10 @@ from pathlib import Path
 
 if __package__:
     from . import hosts
-    from .identity import GITHUB, HostError
+    from .identity import AZURE, GITHUB, HostError
 else:
     import hosts
-    from identity import GITHUB, HostError
+    from identity import AZURE, GITHUB, HostError
 
 
 def stamp(when: dt.datetime) -> str:
@@ -202,6 +202,17 @@ class Watch:
                 }
             )
         game = self.state.load_save()["game"] or {}
+        azure_cfg = game.get("azure") if isinstance(game.get("azure"), dict) else {}
+        azure_cities = (
+            azure_cfg.get("cities") if isinstance(azure_cfg.get("cities"), dict) else {}
+        )
+        if azure_cities:
+            projects = [
+                {**p, "azureCities": azure_cities}
+                if isinstance(p.get("host"), dict) and p["host"].get("kind") == AZURE
+                else p
+                for p in projects
+            ]
         return projects, {
             # A fetch can close a ticket here before its merge is noticed.
             **{t["id"]: t for t in portfolio.get("closed", [])},
@@ -325,5 +336,9 @@ def _host_of(event):
 
 def key(event):
     host = _host_of(event)
+    if host == AZURE and event.get("kind") == "workitem":
+        parts = event["repo"].lower().split("/")
+        org = parts[1] if len(parts) >= 2 else event["repo"].lower()
+        return f"ado:{org}#{event['number']}"
     prefix = "gh" if host == GITHUB else host
     return f"{prefix}:{event['repo'].lower()}#{event['number']}"

@@ -300,7 +300,9 @@ export function linkedTasks(
   const ghTaskIds = new Set(
     batch.host === 'github' && batch.repo
       ? [...nums].map((n) => `gh:${lower(batch.repo)}#${n}`)
-      : [],
+      : batch.host === 'azure' && batch.repo
+        ? [...nums].map((n) => `azure:${lower(batch.repo).split('/').slice(0, 2).join('/')}#${n}`)
+        : [],
   )
   const closedById = new Map((inventory?.closed || []).map((t) => [t.id, t]))
   const tasksLower = new Map([...tasks.values()].map((t) => [lower(t.id), t]))

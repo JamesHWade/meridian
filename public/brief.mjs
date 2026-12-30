@@ -60,6 +60,14 @@ function delivery(t, project, stanceOrGuest) {
   const stance = resolveStance(stanceOrGuest)
   if (stance === 'foreign')
     return 'Deliver: if you change files, commit them to your own branch. This repository belongs to someone else, so do not push or open a pull request.'
+  if (project.host?.kind === 'azure') {
+    const ref = t.source === 'azure' && t.ref ? ` linked to work item ${t.ref}` : ''
+    return (
+      'Deliver: if you change files, commit them to your own branch and open a draft pull request in Azure DevOps' +
+      ref +
+      '. Leave the merge to me.'
+    )
+  }
   if (!project.repo)
     return 'Deliver: if you change files, commit them to your own branch and leave the merge to me.'
   const issue = t.source === 'github' && issueOf(t)
@@ -96,13 +104,22 @@ function description(t, projects, tasks, survey, kept, signals = null, extraCont
   }
   lines.push(`${project?.name || t.project} · ${t.title}`)
   if (project?.path) lines.push('Project: ' + project.path)
-  const kind = t.source === 'github' ? 'GitHub' : t.source === 'local' ? 'Tracker' : 'Source'
+  const kind =
+    t.source === 'github'
+      ? 'GitHub'
+      : t.source === 'azure'
+        ? 'Work item'
+        : t.source === 'local'
+          ? 'Tracker'
+          : 'Source'
   lines.push(kind + ': ' + source(t, project))
   lines.push(
     [
       'Status: ' + t.status,
+      t.workItemType && 'Type: ' + t.workItemType,
+      t.sourceState && 'State: ' + t.sourceState,
       t.role && 'Triage: ' + t.role,
-      t.priority && 'Priority: ' + t.priority,
+      t.priority && 'Priority: ' + t.priority + (t.sourcePriority ? ` (P${t.sourcePriority})` : ''),
       t.due && 'Due: ' + t.due,
     ]
       .filter(Boolean)
@@ -127,7 +144,14 @@ function description(t, projects, tasks, survey, kept, signals = null, extraCont
     if (body) lines.push(name + ':\n  ' + body.replaceAll('\n', '\n  '))
   }
   section('Requirements', t.requires)
-  section(t.source === 'github' ? 'Notes (GitHub excerpt)' : 'Notes', t.notes)
+  section(
+    t.source === 'github'
+      ? 'Notes (GitHub excerpt)'
+      : t.source === 'azure'
+        ? 'Notes (Work item excerpt)'
+        : 'Notes',
+    t.notes,
+  )
   section('Meridian notes (local-only)', t.memo)
   if (t.checklist?.length) lines.push('Acceptance:')
   for (const c of t.checklist || []) lines.push(`- [${c.done ? 'x' : ' '}] ${c.text}`)

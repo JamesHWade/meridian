@@ -11,11 +11,12 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 if __package__:
-    from . import azure_cli, github_tickets
+    from . import azure_cli, azure_work_items, github_tickets
     from .azure_cli import Denied, Missing, Unavailable
     from .identity import HostError
 else:
     import azure_cli
+    import azure_work_items
     import github_tickets
     from azure_cli import Denied, Missing, Unavailable
     from identity import HostError
@@ -32,6 +33,7 @@ class Repository:
     org: str
     area: str  # The id of the Azure DevOps project it belongs to.
     id: str
+    area_name: str = ""
 
     @property
     def path(self) -> str:
@@ -98,11 +100,12 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
     """
 
     viewer = azure_cli.account()
-    events: dict[tuple[str, int], dict] = {}
+    events: dict[tuple[str, str, int], dict] = {}
     errors: list[str] = []
     missing: list[str] = []
     outages: dict[str, str] = {}  # What stopped each organization's reads.
     answered = False
+    saved_cities, _ = azure_work_items._extract_config(projects, None, None)
     wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
         this = _Round(pool)
@@ -123,15 +126,45 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                 continue
             answered = True
             starts = {}
+            by_area: dict[str, list[tuple[Repository, dict]]] = {}
             for key, project in by_key.items():
                 if key in found:
                     start = dt.datetime.fromisoformat(project.get("since", since))
                     starts[found[key]] = start
+                    by_area.setdefault(found[key].area.lower(), []).append(
+                        (found[key], project)
+                    )
                 else:
                     this.unread.add(key)
                     missing.append(_name(key))
+            wi_jobs = [
+                (
+                    [r.key for r, _ in area_projects],
+                    this.ask(
+                        azure_work_items.completed_events,
+                        org,
+                        area_id,
+                        area_projects[0][0].area_name
+                        or unquote(area_projects[0][0].key.split("/")[2]),
+                        area_projects,
+                        {r: starts[r] for r, _ in area_projects},
+                        me,
+                        viewer,
+                        saved_cities,
+                    ),
+                )
+                for area_id, area_projects in by_area.items()
+            ]
             for key, number, pull in _mine(this, _listed(this, starts), starts, me):
-                events[key, number] = _event(pull, number, key, by_key[key]["id"])
+                events["pr", key, number] = _event(pull, number, key, by_key[key]["id"])
+            for keys, job in wi_jobs:
+                if (answer := this.answer(job, keys)) is None:
+                    continue
+                wi_events, wi_errors = answer
+                for problem in wi_errors:
+                    this.trouble(keys, problem)
+                for ev in wi_events:
+                    events["workitem", ev["repo"], ev["number"]] = ev
             if this.outage:
                 outages[org] = this.outage
     if outages and not answered:
@@ -239,7 +272,7 @@ def _repositories(org: str) -> dict[str, Repository]:
         if all(isinstance(n, str) for n in names) and all(map(azure_cli.is_id, ids)):
             words = [quote(n.strip().lower(), safe="") for n in (org, *names)]
             key = "dev.azure.com/" + "/".join(words)
-            found[key] = Repository(key, org, *ids)
+            found[key] = Repository(key, org, *ids, area_name=names[0].strip())
     return found
 
 

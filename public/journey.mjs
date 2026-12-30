@@ -116,13 +116,16 @@ function stop(s, c, ctx) {
 function goal(c, ctx) {
   const last = c.route.find((s) => s.id === c.last)
   const issue = last?.id.startsWith('gh:')
+  const workItem = last?.id.startsWith('ado:')
   const words = !last
     ? 'The end'
     : last.done
       ? 'Reached'
       : issue
         ? `Close ${last.id.slice(last.id.indexOf('#'))}`
-        : last.title
+        : workItem
+          ? `Close work item ${last.id.slice(last.id.indexOf('#'))}`
+          : last.title
   const inner = `${flag(ctx.tint(c.project), 58)}<span class="name">${esc(words)}</span>${last && c.next !== last ? '<small>The last step</small>' : ''}`
   return `<li class="finish ${last === c.next ? 'next' : ''}">${
     last?.task
