@@ -312,6 +312,54 @@ def test_practice_classifies_all_seven_kinds_offline_without_network(
     # Repair in Moth cannot link to Tidepool #41 (different project).
     assert by_id["github:harbor/moth#51"]["kind"] == "repair"
     assert by_id["github:harbor/moth#51"]["repairOf"] is None
+    # Every classification returns the exact sorted PR snapshot examined by the agent.
+    assert by_id["github:harbor/tidepool#41"]["prs"] == [41]
+    assert by_id["github:harbor/tidepool#42"]["prs"] == [42]
+    assert by_id["github:harbor/moth#51"]["prs"] == [51]
+
+
+def test_response_includes_examined_pr_snapshot_and_resorts_when_extended(tmp_path: Path) -> None:
+    inv, save = _sample_world(backend="practice")
+    res = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now(),
+    )
+    by_id = {c["batchId"]: c for c in res["classifications"]}
+    assert by_id["github:harbor/tidepool#42"]["prs"] == [42]
+
+    # Simulate PR #43 joining open batch #42 while the request was in flight,
+    # so the save ends up with sortedPrs=[42] while live prs=[42, 43].
+    b41, b42 = save["game"]["batches"][0], save["game"]["batches"][1]
+    b41["kind"] = "feature"
+    b41["sortedPrs"] = [41]
+    b42["kind"] = "repair"
+    b42["sortedPrs"] = by_id["github:harbor/tidepool#42"]["prs"]
+    b42["prs"].append(
+        {
+            "number": 43,
+            "title": "Add follow-up docs",
+            "url": "https://github.com/harbor/tidepool/pull/43",
+            "at": "2026-03-10T10:05:00Z",
+        }
+    )
+
+    # Next day's run must detect the unexamined PR #43 and re-sort batch #42 with [42, 43].
+    next_now = _now() + dt.timedelta(days=1)
+    save["game"]["dailyAgent"]["lastDailyDay"] = "2026-03-10"
+    res2 = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-11"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=next_now,
+    )
+    assert [c["batchId"] for c in res2["classifications"]] == ["github:harbor/tidepool#42"]
+    assert res2["classifications"][0]["prs"] == [42, 43]
 
 
 def test_practice_links_by_pr_reference_and_revert(tmp_path: Path) -> None:

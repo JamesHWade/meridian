@@ -407,6 +407,94 @@ test('late PR extending an open batch marks it for re-sorting while preserving p
   assert.equal(batchNeedsSorting(extended), true)
 })
 
+test('PR joining an open batch while daily agent request is in flight stays unsorted until re-examined', () => {
+  const { inv, game } = makeWorld()
+  game.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  const b42Id = 'github:harbor/tidepool#42'
+
+  // Simulate an activity poll extending open batch #42 with PR #43 while the
+  // request (which only examined PR #42) is still in flight.
+  syncBatches(game, inv, [
+    {
+      kind: 'pr',
+      personal: true,
+      project: 'tidepool',
+      repo: 'harbor/tidepool',
+      number: 43,
+      title: 'Add follow-up docs',
+      url: 'https://github.com/harbor/tidepool/pull/43',
+      at: '2026-03-10T10:05:00Z',
+    },
+  ])
+  const liveBatch = game.batches.find((b) => b.id === b42Id)
+  assert.deepEqual(
+    liveBatch.prs.map((p) => p.number),
+    [42, 43],
+  )
+
+  // Response returns the snapshot of PRs actually classified by the server ([42]).
+  applyDailyRun(game, {
+    trigger: 'daily',
+    day: '2026-03-10',
+    backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+    classifications: [
+      { batchId: 'github:harbor/tidepool#41', kind: 'feature', repairOf: null, prs: [41] },
+      {
+        batchId: b42Id,
+        kind: 'repair',
+        repairOf: { batchId: 'github:harbor/tidepool#41', reason: 'Fixes calibration reader.' },
+        prs: [42],
+      },
+    ],
+  })
+
+  // Batch #41 matched its snapshot so it is done; batch #42 recorded only [42]
+  // so batchNeedsSorting() remains true and the next daily run picks it up.
+  const b41 = game.batches.find((b) => b.id === 'github:harbor/tidepool#41')
+  assert.equal(batchNeedsSorting(b41), false)
+  assert.deepEqual(liveBatch.sortedPrs, [42])
+  assert.equal(batchNeedsSorting(liveBatch), true)
+
+  const nextDayJob = nextDailyJob(game, {
+    day: '2026-03-11',
+    projects: inv.projects,
+    deeds: () => 2,
+  })
+  assert.deepEqual(nextDayJob, { trigger: 'daily', day: '2026-03-11', count: 1 })
+
+  // Once the full [42, 43] snapshot is classified, batchNeedsSorting() clears.
+  applyDailyRun(game, {
+    trigger: 'daily',
+    day: '2026-03-11',
+    backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+    classifications: [
+      {
+        batchId: b42Id,
+        kind: 'repair',
+        repairOf: { batchId: 'github:harbor/tidepool#41', reason: 'Fixes calibration reader.' },
+        prs: [42, 43],
+      },
+    ],
+  })
+  assert.deepEqual(liveBatch.sortedPrs, [42, 43])
+  assert.equal(batchNeedsSorting(liveBatch), false)
+
+  // A stale response covering only [42] or a mismatched PR never downgrades [42, 43].
+  applyDailyRun(game, {
+    trigger: 'milestone',
+    day: '2026-03-11',
+    project: 'tidepool',
+    milestone: 12,
+    backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+    classifications: [
+      { batchId: b42Id, kind: 'feature', repairOf: null, prs: [42] },
+      { batchId: b42Id, kind: 'writing', repairOf: null, prs: [999] },
+    ],
+  })
+  assert.equal(liveBatch.kind, 'repair')
+  assert.deepEqual(liveBatch.sortedPrs, [42, 43])
+})
+
 test('settings disclosures, chosenDailyBackend, and review desk classification views work cleanly', () => {
   const backends = [
     { id: 'claude', name: 'Claude Code', state: 'ready', offline: false, supportsModel: true, custom: false },

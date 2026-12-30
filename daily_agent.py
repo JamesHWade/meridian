@@ -169,7 +169,7 @@ def handle(
 
     active_guard = guard or RunGuard()
     with active_guard.claim(run_key, save_version):
-        payload, target_ids, earlier_ids_by_target, target_lookup = _build_payload(
+        payload, target_ids, earlier_ids_by_target, target_lookup, target_prs_by_id = _build_payload(
             trigger=trigger,
             day=day,
             project_id=project_id,
@@ -203,6 +203,7 @@ def handle(
             raw_result,
             target_ids=target_ids,
             earlier_ids_by_target=earlier_ids_by_target,
+            target_prs_by_id=target_prs_by_id,
         )
         active_guard.mark_completed(run_key, save_version)
 
@@ -504,7 +505,7 @@ def _compact_batch_record(
                 "number": int(p["number"]),
                 "title": _clean_text(p.get("title"), 200),
             }
-            for p in (batch.get("prs") or [])[:12]
+            for p in (batch.get("prs") or [])[:15]
             if isinstance(p, Mapping) and type(p.get("number")) is int
         ],
     }
@@ -535,6 +536,7 @@ def _build_payload(
     list[str],
     dict[str, set[str]],
     dict[str, dict[str, Any]],
+    dict[str, list[int]],
 ]:
     raw_batches = [
         dict(b)
@@ -558,7 +560,7 @@ def _build_payload(
         targets = [b for b in ordered if _needs_sorting(b)][:MAX_TARGETS]
 
     if not targets:
-        return {}, [], {}, {}
+        return {}, [], {}, {}, {}
 
     watch_tickets = [
         item
@@ -571,17 +573,19 @@ def _build_payload(
 
     target_records: list[dict[str, Any]] = []
     target_lookup: dict[str, dict[str, Any]] = {}
+    target_prs_by_id: dict[str, list[int]] = {}
     earlier_ids_by_target: dict[str, set[str]] = {}
     earlier_pool: dict[str, Mapping[str, Any]] = {}
 
     diff_remaining = MAX_TOTAL_DIFF_BUDGET
     for b in targets:
+        nums = _pr_numbers(b)
+        target_prs_by_id[b["id"]] = nums
         rec = _compact_batch_record(
             b, projects=projects, all_tasks=all_tasks, watch_tickets=watch_tickets
         )
         # Optionally enrich with read-only changed files & bounded trimmed diffs.
         if reader is not None and diff_remaining > 0:
-            nums = _pr_numbers(b)
             try:
                 read = reader(
                     {"kind": "batch", "project": b["project"], "pulls": nums},
@@ -678,7 +682,8 @@ def _build_payload(
     }
     _fit_daily_payload(payload, earlier_ids_by_target)
     target_ids = [rec["id"] for rec in payload["targetBatches"]]
-    return payload, target_ids, earlier_ids_by_target, target_lookup
+    kept_prs = {bid: target_prs_by_id[bid] for bid in target_ids if bid in target_prs_by_id}
+    return payload, target_ids, earlier_ids_by_target, target_lookup, kept_prs
 
 
 def _fit_daily_payload(
@@ -787,6 +792,7 @@ def _validate(
     *,
     target_ids: list[str],
     earlier_ids_by_target: Mapping[str, set[str]],
+    target_prs_by_id: Mapping[str, list[int]] | None = None,
 ) -> list[dict[str, Any]]:
     if not isinstance(raw, Mapping) or set(raw.keys()) != {"batches"}:
         raise DailyAgentError("The daily agent reply did not match the expected schema.")
@@ -833,11 +839,14 @@ def _validate(
             repair_of = {"batchId": earlier_id, "reason": reason}
 
         seen.add(batch_id)
-        by_id[batch_id] = {
+        entry: dict[str, Any] = {
             "batchId": batch_id,
             "kind": kind,
             "repairOf": repair_of,
         }
+        if target_prs_by_id and batch_id in target_prs_by_id:
+            entry["prs"] = list(target_prs_by_id[batch_id])
+        by_id[batch_id] = entry
 
     if seen != target_set:
         raise DailyAgentError("The daily agent did not return one kind for every batch.")

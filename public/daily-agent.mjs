@@ -237,9 +237,29 @@ export function applyDailyRun(game, response, now = Date.now()) {
     const batch = byId.get(item.batchId)
     if (!batch || typeof item.kind !== 'string' || !VALID_BATCH_KINDS.has(item.kind)) continue
 
+    const livePrs = batchPrNumbers(batch)
+    const liveSet = new Set(livePrs)
+    const hasSnapshot = Array.isArray(item.prs)
+    const classifiedPrs = hasSnapshot
+      ? [...new Set(item.prs.filter((n) => Number.isSafeInteger(n) && n >= 1))].sort((a, b) => a - b)
+      : livePrs
+    if (!classifiedPrs.length || !classifiedPrs.every((n) => liveSet.has(n))) continue
+
+    // Never downgrade if the batch already has a classification covering a strictly larger PR set.
+    const prevSorted = Array.isArray(batch.sortedPrs)
+      ? [...new Set(batch.sortedPrs.filter((n) => Number.isSafeInteger(n) && n >= 1))].sort((a, b) => a - b)
+      : []
+    const prevSet = new Set(prevSorted)
+    if (
+      prevSorted.length > classifiedPrs.length &&
+      classifiedPrs.every((n) => prevSet.has(n))
+    ) {
+      continue
+    }
+
     // Respect a player's recorded dispute: never overwrite a disputed repair batch.
     if (batch.repairOf?.disputed === true) {
-      batch.sortedPrs = batchPrNumbers(batch)
+      batch.sortedPrs = classifiedPrs
       sorted++
       continue
     }
@@ -247,7 +267,9 @@ export function applyDailyRun(game, response, now = Date.now()) {
     batch.kind = item.kind
     batch.sortedAt = now
     batch.sortedBy = backendId
-    batch.sortedPrs = batchPrNumbers(batch)
+    // Record only the PRs the agent actually examined, so any PR that joined
+    // this open batch while the request was in flight keeps batchNeedsSorting() true.
+    batch.sortedPrs = classifiedPrs
 
     const rawRepair = item.repairOf
     if (item.kind === 'repair' && rawRepair && typeof rawRepair === 'object') {
