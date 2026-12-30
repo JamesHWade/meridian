@@ -1,4 +1,4 @@
-import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
+import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend, unavailableGuide } from './backends.mjs'
 import { icon, meridianIcon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
@@ -28,8 +28,22 @@ export function agentSelection(models, hasDefault, saved = {}) {
 export const effortLevels = (efforts, provider, model) =>
   efforts?.[provider]?.[model] ?? efforts?.[provider]?.[''] ?? []
 
+const VALID_MODES = new Set(['build', 'scout', 'review'])
+
 export const sessionMode = (project, jobMode = '') =>
   project?.estate && project?.vault ? 'scout' : jobMode || 'build'
+
+export function effectiveSessionMode(project, { jobMode = '', draftMode = '' } = {}) {
+  const mode = jobMode || (VALID_MODES.has(draftMode) ? draftMode : '')
+  return sessionMode(project, mode)
+}
+
+export function restoredDraft(detail) {
+  const message = detail?.messages?.findLast((m) => m.role === 'user')?.text || ''
+  if (!message) return null
+  const mode = VALID_MODES.has(detail?.thread?.mode) ? detail.thread.mode : ''
+  return mode ? { message, mode } : { message }
+}
 
 export function chooseSessionBackend(catalog, { vault = false, preferred = '', selected = '' } = {}) {
   if (vault && !selected) {
@@ -221,10 +235,14 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     reading = false,
     revision = 0
   const isVault = () => !!(current?.estate && current?.vault)
+  const restoredMode = () => (!selected ? drafts.get(current.id, '').mode || '' : '')
   const effectiveMode = (forTask = handingOff()) =>
-    sessionMode(current, forTask && routed() ? job.mode : '')
+    effectiveSessionMode(current, {
+      jobMode: forTask && routed() ? job.mode : '',
+      draftMode: restoredMode(),
+    })
   const handingOff = () => drafts.get(current.id, selected).task
-  const readOnly = () => isVault() || (routed() && job.mode !== 'build')
+  const readOnly = () => effectiveMode() !== 'build'
   const agentKey = () => JSON.stringify([host.environment, current.path || current.id])
   const routed = () => !!job && job.project === current.id
   const route = () => routed() && job.mode !== 'review'
@@ -319,9 +337,11 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     const bottom = !detail || box.scrollHeight - box.clientHeight - box.scrollTop < 36
     const scroll = box.scrollTop
     detail = result
+    const lastPrompt = result.messages.findLast((m) => m.role === 'user')?.text || ''
     $('.threadHead').innerHTML = `<div><h3>${esc(t.title)}</h3>
       <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}
       ${host.capabilities?.cancel && t.status === 'running' ? button('cancel', 'Stop agent') : ''}
+      ${direct() && t.status === 'failed' && lastPrompt ? button('restore', 'Edit draft again') : ''}
       ${host.capabilities?.resumeDesktop && t.status !== 'running' && t.resumable ? button('resume', 'Continue in ' + esc(host.desktopName)) : ''}`
     box.innerHTML =
       result.messages
@@ -513,10 +533,9 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       ? 'Resolve the pending question in T3 or choose another session.'
       : draftError(draft, useDefault))
     const cleanup = $('[data-session="cleanup"]')
-    if (cleanup) {
-      cleanup.hidden = !!withoutSkills(draft.message).trim()
-      $('[data-session="guidance"]').hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
-    }
+    if (cleanup) cleanup.hidden = !!withoutSkills(draft.message).trim()
+    const guidance = $('[data-session="guidance"]')
+    if (guidance) guidance.hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
     if (direct() && selected) {
       $('.sessionMessage').hidden = !!target && !target.resumable && target.status !== 'running' && !handingOff()
       $('.sendLine').hidden = $('.sessionMessage').hidden
@@ -539,8 +558,22 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     }
     if (!host) return intro('Connecting', 'Looking for agents on this computer…')
     if (!connected()) {
-      if (direct()) return intro(esc(host.name || 'Unavailable agent'),
-        'Check the installation and restart Meridian, or choose Copy brief to use any app.')
+      if (direct()) {
+        const guide = unavailableGuide(host)
+        const hasDraft = !!drafts.get(current?.id || '', selected)?.message?.trim()
+        const cmd = guide.command ? `<pre class="setupCommand"><code>${esc(guide.command)}</code></pre>` : ''
+        const draftNote = hasDraft
+          ? '<p class="draftSaved">Your draft is still here. Switch to Copy brief or another destination, or fix this tool and check again without losing edits.</p>'
+          : ''
+        const docs = guide.docsUrl
+          ? `<a href="${esc(guide.docsUrl)}" target="_blank" rel="noreferrer">Setup guide ↗</a>`
+          : ''
+        return intro(
+          esc(guide.title),
+          esc(guide.text),
+          `${cmd}${draftNote}<div class="introActions">${button('use-manual', 'Use Copy brief', 'gold')}${button('refresh', 'Check again', 'secondary')}${docs}</div>`,
+        )
+      }
       if (host.state === 'unavailable') return intro('Agent unavailable', 'Check T3 or choose another destination.')
       if (host.state === 'missing')
         return intro(
@@ -564,7 +597,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       if (isVault())
         return intro(
           esc(current.name) + ' · Read-only vault',
-          'Vault sessions run read-only through Claude Code, Codex, or Copy brief so your notes stay untouched. Choose one under Destination.',
+          'Vault sessions run read-only through Claude Code, Codex, GitHub Copilot, or Copy brief so your notes stay untouched. Choose one under Destination.',
         )
       return intro(
         'Add ' + esc(current.name),
@@ -576,9 +609,13 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     if (selected) box.innerHTML = '<p>Loading session…</p>'
     else if (backend === 'desktop') return intro('Desktop reports', 'Choose a report or switch destinations to draft new work.')
     else {
+      const preserved = !handingOff() && restoredMode()
+      const preservedReadOnly = preserved && preserved !== 'build'
       $('.threadHead').innerHTML = isVault()
         ? `<div><h3>New read-only session</h3><div class="subtle">${esc(current.name)} · Vault stays untouched</div></div>`
-        : `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
+        : preservedReadOnly
+          ? `<div><h3>New ${esc((modes[preserved] || preserved).toLowerCase())} session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''} · Read-only</div></div>${button('clear-mode', 'Switch to Build')}${button('guidance', 'Add repo checks')}`
+          : `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
       box.replaceChildren()
     }
     if (backend !== 'desktop') compose()
@@ -647,7 +684,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       if (action === 'cleanup' && body.trim()) return
       if (action === 'cleanup') {
         job = null
-        drafts.save(current.id, '', { task: true, ...fields(), message: withSkills(cleanupBrief(current), names) })
+        drafts.save(current.id, '', { task: true, mode: '', ...fields(), message: withSkills(cleanupBrief(current), names) })
         return change()
       }
       message.value = withSkills(withRepoChecks(body, current), names, readOnly())
@@ -672,7 +709,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         action === 'build'
           ? handoff.build(actions.envoy.id, actions.checks, actions.report)
           : handoff.review(actions.envoy.id, actions.thread)
-      drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
+      drafts.save(job.project, '', { task: true, mode: '', message: job.briefs[job.mode], worktree: job.worktree })
       selected = ''
       if (backend === 'desktop') {
         catalog = catalog.filter((b) => b.id !== 'desktop')
@@ -681,6 +718,36 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         return act('switch')
       }
       return change()
+    }
+    if (action === 'use-manual') {
+      backend = 'manual'
+      selected = lastThread = ''
+      host = undefined
+      return act('switch')
+    }
+    if (action === 'restore') {
+      const restored = restoredDraft(detail)
+      if (restored) {
+        job = null
+        drafts.save(current.id, '', { task: false, mode: '', ...restored })
+        selected = ''
+        const keptReadOnly = restored.mode && restored.mode !== 'build'
+        report(
+          keptReadOnly
+            ? `Draft restored in ${(modes[restored.mode] || restored.mode).toLowerCase()} (read-only) mode. Review your message or choose another destination.`
+            : 'Draft restored. Review your message or choose another destination.',
+        )
+        return change()
+      }
+      return
+    }
+    if (action === 'clear-mode') {
+      if (!selected && !isVault()) {
+        drafts.save(current.id, '', { ...fields(), mode: '' })
+        report('Switched to Build mode.')
+        return change()
+      }
+      return
     }
     if (action === 'new' || action === 'view') {
       selected = thread || ''
@@ -840,6 +907,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
   root.onchange = (event) => {
     event.stopPropagation()
     if (event.target.matches('[data-backend]')) {
+      if (current && $('textarea')) drafts.save(current.id, selected, fields())
       backend = event.target.value
       catalog = catalog.filter((b) => b.id !== 'desktop')
       rememberBackend(backend)

@@ -7,7 +7,9 @@ import {
   chooseSessionBackend,
   dispatchable,
   draftError,
+  effectiveSessionMode,
   effortLevels,
+  restoredDraft,
   SessionDrafts,
   sessionBrief,
   sessionMode,
@@ -215,12 +217,78 @@ test('dispatchable admits vault-backed knowledge tasks and errands while excludi
     { id: 't3', state: 'ready', capabilities: {} },
     { id: 'claude', state: 'ready', capabilities: { vaultReadOnly: true } },
     { id: 'codex', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'copilot', state: 'ready', capabilities: { vaultReadOnly: true } },
     { id: 'custom-cli', state: 'ready', capabilities: { vaultReadOnly: false } },
     { id: 'manual', state: 'ready', capabilities: {} },
   ]
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'manual' }), 'manual')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'codex' }), 'codex')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'copilot' }), 'copilot')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 't3' }), 'claude')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'custom-cli' }), 'claude')
   assert.equal(chooseSessionBackend(backends, { vault: false, preferred: 't3' }), 't3')
+  assert.equal(
+    chooseSessionBackend(
+      [
+        { id: 'claude', state: 'missing', capabilities: { vaultReadOnly: true } },
+        { id: 'codex', state: 'missing', capabilities: { vaultReadOnly: true } },
+        { id: 'copilot', state: 'ready', capabilities: { vaultReadOnly: true } },
+        { id: 'manual', state: 'ready', capabilities: {} },
+      ],
+      { vault: true, preferred: 't3' },
+    ),
+    'copilot',
+  )
+})
+
+test('restoring a failed read-only session preserves scout and review mode without leaking to other drafts', () => {
+  const drafts = new SessionDrafts()
+  const checkout = { id: 'port', name: 'Port', path: 'lab/port' }
+  const other = { id: 'cove', name: 'Cove', path: 'lab/cove' }
+
+  for (const mode of ['scout', 'review']) {
+    const restored = restoredDraft({
+      thread: { id: 'local/copilot/1', status: 'failed', mode },
+      messages: [
+        { role: 'user', text: 'First prompt' },
+        { role: 'user', text: 'Check calibration drift without editing files' },
+      ],
+    })
+    assert.deepEqual(restored, {
+      message: 'Check calibration drift without editing files',
+      mode,
+    })
+
+    drafts.save(checkout.id, '', { task: false, mode: '', ...restored })
+    // Editing the restored prompt keeps its preserved read-only mode.
+    drafts.save(checkout.id, '', { message: 'Check calibration drift (edited)' })
+    assert.equal(drafts.get(checkout.id, '').mode, mode)
+    assert.equal(
+      effectiveSessionMode(checkout, { draftMode: drafts.get(checkout.id, '').mode }),
+      mode,
+    )
+    // Switching to another project does not inherit the restored read-only mode.
+    assert.equal(
+      effectiveSessionMode(other, { draftMode: drafts.get(other.id, '').mode }),
+      'build',
+    )
+    // Sending clears the draft so the next new session returns to default build mode.
+    drafts.sent(checkout.id, '')
+    assert.equal(
+      effectiveSessionMode(checkout, { draftMode: drafts.get(checkout.id, '').mode }),
+      'build',
+    )
+  }
+
+  // An explicit handoff job mode takes precedence, and invalid restored modes fall back to build.
+  assert.equal(effectiveSessionMode(checkout, { jobMode: 'build', draftMode: 'scout' }), 'build')
+  assert.equal(effectiveSessionMode(checkout, { draftMode: 'unknown' }), 'build')
+  assert.deepEqual(
+    restoredDraft({
+      thread: { id: 'local/copilot/2', status: 'failed', mode: 'unexpected' },
+      messages: [{ role: 'user', text: 'Retry this' }],
+    }),
+    { message: 'Retry this' },
+  )
+  assert.equal(restoredDraft({ thread: { mode: 'scout' }, messages: [] }), null)
 })

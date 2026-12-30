@@ -4963,6 +4963,7 @@ function sourcesView(p) {
     <div class="subtle projectpath">${[p.path, p.branch].filter(Boolean).map(esc).join(' · ')} ${projectLink(p)}</div>${notesView(b)}</details>`
 }
 let scanFailed = false
+let sessionBackends = null
 let advisorBackends = []
 function renderAdvisorSettings() {
   const box = $('#advisorOptions')
@@ -4976,7 +4977,8 @@ async function loadDestinations() {
     target ? request('backends').catch(() => null) : null,
     advisorBox ? advisorRequest({ action: 'backends' }).catch(() => null) : null,
   ])
-  if (target?.isConnected) target.innerHTML = agentOptions(response?.backends, preferredBackend())
+  sessionBackends = response?.backends || null
+  if (target?.isConnected) target.innerHTML = agentOptions(sessionBackends, preferredBackend())
   if (adv?.backends) advisorBackends = adv.backends
   renderAdvisorSettings()
 }
@@ -6555,6 +6557,11 @@ dialog.addEventListener('change', (e) => {
   }
   if (el.matches('#agentOptions [data-backend]')) {
     rememberBackend(el.value)
+    const box = $('#agentOptions')
+    if (box?.isConnected && sessionBackends) {
+      box.innerHTML = agentOptions(sessionBackends, el.value)
+      box.querySelector('[data-backend]')?.focus({ preventScroll: true })
+    }
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
   }
   if (el.hasAttribute('data-advisor-backend')) {

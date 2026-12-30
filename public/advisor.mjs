@@ -51,15 +51,34 @@ export function advisorSettingsView(game, backends = []) {
   const options = backends.length
     ? backends
         .map((b) => {
-          const suffix = b.state === 'missing' ? ' · Not installed' : b.offline ? ' · Zero tokens' : ''
+          const suffix =
+            b.state === 'missing'
+              ? ' · Not installed'
+              : b.state === 'signed_out'
+                ? ' · Sign in required'
+                : b.offline
+                  ? ' · Zero tokens'
+                  : ''
           return `<option value="${esc(b.id)}" ${b.id === selected ? 'selected' : ''}>${esc(b.name)}${suffix}</option>`
         })
         .join('')
     : '<option value="practice" selected>Practice advisor (offline) · Zero tokens</option>'
+  const setupCmd =
+    current?.state === 'signed_out'
+      ? current.setup?.loginCommand || ''
+      : current?.state === 'missing'
+        ? current.setup?.installCommand || ''
+        : ''
+  const statusHint =
+    current?.state === 'signed_out'
+      ? `<p class="subtle">${esc(current.name)} is not signed in.${setupCmd ? ` Run <code>${esc(setupCmd)}</code> in a terminal, then check destinations.` : ''}</p>`
+      : current?.state === 'missing'
+        ? `<p class="subtle">${esc(current.name)} is not installed.${setupCmd ? ` Run <code>${esc(setupCmd)}</code> in a terminal.` : ''}</p>`
+        : ''
   return `<div class="advisorSetup">
     <h3>On-demand advisor passes</h3>
     <p>Optional read-only passes that help prioritize next steps, check a merged batch against its finish line, pre-flight Morning Dispatch, spot roadmap drift, reflect on the week, or find cross-project links.</p>
-    <p class="subtle">Off by default. Runs only when you press the button—never on background polls. Tools are disabled; it edits no files, makes no GitHub or Azure DevOps writes, and changes no gold. Claude Code and Codex may consume provider tokens; Practice advisor runs offline at zero cost.</p>
+    <p class="subtle">Off by default. Runs only when you press the button—never on background polls. Tools are disabled; it edits no files, makes no GitHub or Azure DevOps writes, and changes no gold. Claude Code, Codex, and GitHub Copilot may consume provider tokens; Practice advisor runs offline at zero cost.</p>
     <div class="row">
       ${button('advisor-toggle', i('compass', 16) + (cfg.enabled ? 'Advisor passes: On' : 'Advisor passes: Off'), cfg.enabled ? 'gold' : 'secondary')}
     </div>
@@ -77,6 +96,7 @@ export function advisorSettingsView(game, backends = []) {
               : ''
           }
         </div>
+        ${statusHint}
         ${current?.custom ? '<p class="subtle">Custom commands run in an empty temp folder; verify their permissions before use.</p>' : ''}`
         : ''
     }
@@ -148,6 +168,18 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
       ? 'Run offline practice pass'
       : `Run with ${preview?.backend?.name || 'advisor'}`
   const missing = preview?.backend?.state === 'missing'
+  const signedOut = preview?.backend?.state === 'signed_out'
+  const unavailable = missing || signedOut
+  const setupCmd = signedOut
+    ? preview?.backend?.setup?.loginCommand || ''
+    : missing
+      ? preview?.backend?.setup?.installCommand || ''
+      : ''
+  const unavailableMsg = signedOut
+    ? `<p class="caution">${esc(preview?.backend?.name || 'The selected CLI')} is not signed in.${setupCmd ? ` Run <code>${esc(setupCmd)}</code> in a terminal, then try again.` : ' Sign in or pick another agent in Settings → Agents.'}</p>`
+    : missing
+      ? `<p class="caution">${esc(preview?.backend?.name || 'The selected CLI')} is not installed.${setupCmd ? ` Run <code>${esc(setupCmd)}</code> in a terminal, or pick another agent in Settings → Agents.` : ' Pick another agent in Settings → Agents.'}</p>`
+      : ''
   const noSelection = selectableProjects.length > 0 && chosenProjects.size === 0
   return `<div class="advPreview">
     <p class="advLead">${esc(preview?.description || '')}</p>
@@ -165,9 +197,9 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
       </div>
     </details>
     ${error ? `<p class="caution" role="alert">${esc(error)}</p>` : ''}
-    ${missing ? '<p class="caution">The selected CLI is not installed. Pick another agent in Settings → Agents.</p>' : ''}
+    ${unavailableMsg}
     <div class="row advActions">
-      <button type="button" class="gold" data-adv="run" ${busy || missing || noSelection ? 'disabled' : ''}>${i('compass', 16)}${esc(runLabel)}</button>
+      <button type="button" class="gold" data-adv="run" ${busy || unavailable || noSelection ? 'disabled' : ''}>${i('compass', 16)}${esc(runLabel)}</button>
       ${button('settings', 'Change agent in Settings', 'text', 'agents')}
     </div>
   </div>`

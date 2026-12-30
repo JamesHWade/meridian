@@ -104,9 +104,18 @@ button.morningTask:hover u { text-decoration: underline; text-underline-offset: 
   background: linear-gradient(180deg, #14293a, #0c1c29);
 }
 .morningFoot small { color: var(--muted); font-size: 14px; }
-.morningSays { color: #d6e2e6; font-size: 15px; line-height: 1.4; }
-.morningGo { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.morningSays { color: #d6e2e6; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.morningSays code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #0b1822;
+  border: 1px solid #95b3c333;
+  color: #f3e4bc;
+  font: 13.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.morningGo { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .morningGo .gold { flex: 0 1 auto; min-width: 210px; min-height: 46px; font-size: 17px; }
+.morningGo .secondary { min-height: 46px; }
 .morningGo .later { min-height: 46px; margin-right: auto; }
 .morningGo .gauge { flex: 1; }
 .morningGo .gauge b { transition: width 0.4s; }
@@ -181,6 +190,7 @@ button.morningTask:hover u { text-decoration: underline; text-underline-offset: 
   .morningBrief { margin-left: 0; }
   .morningFoot { padding: 11px 13px 13px; }
   .morningGo .gold { flex: 1; min-width: 0; min-height: 50px; padding: 8px; }
+  .morningGo .secondary { min-height: 50px; }
   .morningGo .later { min-height: 50px; }
   .morningAgent { display: grid; grid-template-columns: minmax(0, 5fr) repeat(2, minmax(0, 7fr)); }
   .morningAgent select { width: 100%; padding: 4px 2px 4px 6px; }
