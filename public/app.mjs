@@ -762,6 +762,9 @@ function collect(initial = false) {
       pendingTreaties.add(e.project)
   }
   const revealed = tasks && projects ? syncReveals() : []
+  // The journal brings arrivals back on the next load, but not an outcome, whose
+  // week may have run out by then.
+  if (followed) store(true)
   return {
     marked: marked || live.some((e) => pendingTreaties.has(e.project)),
     earned,
