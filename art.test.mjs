@@ -49,7 +49,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
       `clearing-${r}.webp`,
       `village-${r}.webp`,
     ]),
-    ...islands.map((_, n) => `isle-${n}.webp`),
+    ...islands.flatMap((_, n) => [`isle-${n}.webp`, `isle-${n}-lights.webp`]),
     ...Object.values(decrees).map((d) => `${d.advisor}.webp`),
     'guild.webp',
     'spires.webp',
@@ -257,6 +257,24 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
     assert.equal(purposes.includes('maskable'), size !== 1024)
     checkPng(path.join(path.dirname(file), image.src), size)
   }
+})
+
+test('each island’s evening lights are clear around the edges and lie true to the chart', () => {
+  const size = (file) => {
+    const data = fs.readFileSync(path.join(artDir, file))
+    const kind = data.toString('ascii', 12, 16)
+    if (kind === 'VP8X') return { alpha: !!(data[20] & 16), wide: data.readUIntLE(24, 3) + 1, high: data.readUIntLE(27, 3) + 1 }
+    return { alpha: false, wide: data.readUInt16LE(26) & 0x3fff, high: data.readUInt16LE(28) & 0x3fff }
+  }
+  const chart = size(`${seaData.art}.webp`)
+  assert.deepEqual(chart, { alpha: false, wide: 1672, high: 941 })
+  islands.forEach(({ lights: [, , w, h] }, n) => {
+    const cut = size(`isle-${n}-lights.webp`)
+    assert.ok(cut.alpha, `The lights of island ${n} need transparency`)
+    // Cut from the painting at its own size, so every window lands on its house.
+    assert.ok(Math.abs((w * chart.wide) / 100 - cut.wide) < 0.2, `island ${n} is ${cut.wide} wide`)
+    assert.ok(Math.abs((h * chart.high) / 100 - cut.high) < 0.2, `island ${n} is ${cut.high} high`)
+  })
 })
 
 test('calling district sheets and dusk light masks cover all three regions and six callings with clean transparency', () => {

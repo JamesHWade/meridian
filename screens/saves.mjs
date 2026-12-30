@@ -1,4 +1,4 @@
-// Three made-up saves, and what the server would say about each, for looking at
+// Made-up saves, and what the server would say about each, for looking at
 // every screen. The game's own rules play them, so they hold what a real save
 // holds. Every project, person and number here is invented.
 //
@@ -326,6 +326,15 @@ function lateGame(tick) {
   }
 }
 
+// The late game with its last island reached, so the whole sea is on the chart.
+function charted(save) {
+  const game = structuredClone(save.game)
+  const { gold } = game
+  game.gold = 1e6
+  while (sail(game, true).length);
+  return { ...save, game: Object.assign(game, { gold }) }
+}
+
 // The day is closed in each of these, so the map keeps its evening light.
 function closed(save) {
   const game = structuredClone(save.game)
@@ -346,8 +355,8 @@ export function saves() {
       made[name] = make(time.set)
       time.set(NOW)
     }
-    made['week-dusk'] = closed(made.week)
-    made['late-dusk'] = closed(made.late)
+    made.charted = charted(made.late)
+    for (const name of ['week', 'late', 'charted']) made[name + '-dusk'] = closed(made[name])
     for (const save of Object.values(made)) {
       // Every wonder has been seen, so none is unveiled over another screen.
       if (save.game) save.game.shown = {}

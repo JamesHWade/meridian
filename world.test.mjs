@@ -72,6 +72,8 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   broken.regions[0].slots[0].site = [120, 50]
   broken.regions[0].slots[0].districtSpots = [[105, 50, 5]]
   broken.sea.islands[2].from = 5
+  delete broken.sea.islands[3].lights
+  broken.sea.islands[4].lights = [90, 10, 20, 5]
   broken.music = { crownlands: '../secret.mp3' }
   const errors = validateWorld(broken)
   assert.ok(errors.some((e) => e.includes('a favourite for each wonder')))
@@ -79,6 +81,7 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   assert.ok(errors.some((e) => e.includes('invalid site coordinates')))
   assert.ok(errors.some((e) => e.includes('invalid districtSpots')))
   assert.ok(errors.some((e) => e.includes('acyclic chart')))
+  for (const n of [3, 4]) assert.ok(errors.some((e) => e.includes(`Sea island ${n} needs a place on the chart`)))
   assert.ok(errors.some((e) => e.includes('safe relative path')))
   assert.equal(world.musicTracks.crownlands[0], 'audio/crownlands.mp3')
   assert.equal(world.musicTracks.crownlands.length, 3)

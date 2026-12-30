@@ -74,7 +74,7 @@ SCREENS = {
     "wonder-high": {"unseen": "1", "until": ".proclaim", "in": "week late"},
     "wonder-low": {"unseen": "0", "until": ".proclaim", "in": "week"},
     "wonder-focus": {"unseen": "4", "act": "focus", "id": f"gh:player/{LONG}#90", "then": ("travel", "1"), "until": ".proclaim", "in": "late"},
-    "explore": {"act": "explore", "in": "week late", "dusk": True},
+    "explore": {"act": "explore", "in": "week late charted", "dusk": True},
     "athenaeum": {"act": "athenaeum", "in": "week late", "dusk": True},
     "routes-news": {"act": "routes", "then": FINISH, "in": "week late"},
     "explore-news": {"act": "explore", "then": FINISH, "in": "week late"},
@@ -454,7 +454,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="screens to open, as names or patterns. All of them if left out")
     parser.add_argument("--sizes", type=lambda v: v.split(","), default=list(SIZES), help="some of " + ",".join(SIZES))
-    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, week-dusk, late-dusk")
+    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, charted, week-dusk, late-dusk, charted-dusk")
     parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "meridian-screens"))
     parser.add_argument("--long", action="store_true", help="also save each page at its full height")
     parser.add_argument("--focus", action="store_true", help="also walk through each screen with the Tab key")

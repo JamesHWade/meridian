@@ -548,6 +548,8 @@ The light drops, and caravans come in from your lit cities. The page shows what 
 
 Work that lands before 4 a.m. still counts for the day you closed. The next morning report includes it, along with any extra tribute or bonus. Nothing already paid is taken back. Until then the button says **Day closed**, and opens the page again if you want to change the entry.
 
+Evening stays over the regions, The Athenaeum and the Veiled Sea until 4 a.m. At sea, lamps light the harbor and every island you have reached. An island still in the mist stays dark. When your ship lands in the evening, the mist parts first and then the lamps come on.
+
 Press any key or click to skip the scene. With reduced motion, the page opens without it.
 
 ### Compare the last slot
@@ -732,7 +734,7 @@ After changing how something looks, open the whole game at every size and read t
 uvx --with playwright==1.66.1 python screens/look.py
 ```
 
-It takes about a minute and a half on a recent laptop. It opens each screen in three made-up saves: a new game, an ordinary week and a late game with a raid. It uses seven widths from 320 to 1920, a short laptop window and a page at 200% zoom, and shows the map in daylight and at dusk. It saves the pictures and an `index.html` that puts them side by side, prints where, and lists any text that is cut off, controls that overlap, spill out or are too small to tap, and errors. It misses most of what makes a screen look wrong, so open the pictures too.
+It takes about a minute and a half on a recent laptop. It opens each screen in three made-up saves: a new game, an ordinary week and a late game with a raid. A fourth shows the Veiled Sea with every island reached. It uses seven widths from 320 to 1920, a short laptop window and a page at 200% zoom, and shows the maps in daylight and at dusk. It saves the pictures and an `index.html` that puts them side by side, prints where, and lists any text that is cut off, controls that overlap, spill out or are too small to tap, and errors. It misses most of what makes a screen look wrong, so open the pictures too.
 
 Name a screen to open only that one, and choose sizes and saves:
 

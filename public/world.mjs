@@ -10,6 +10,10 @@ const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isIn
   (g.footprint === undefined || (pct(g.footprint) && g.footprint > 0))
 const box = (b) => Array.isArray(b) && b.length === 3 && pct(b[0]) && pct(b[1]) && b[2] > 0 && b[2] <= 100
 
+// Where a picture lies on a map: left, top, width and height, in percent.
+const frame = (f) => Array.isArray(f) && f.length === 4 && f.every(pct) && f[2] > 0 && f[3] > 0 &&
+  f[0] + f[2] <= 100 && f[1] + f[3] <= 100
+
 const assetName = (s) => typeof s === 'string' && /^[a-z][a-z0-9-]*$/.test(s)
 
 export function validateWorld(data) {
@@ -104,6 +108,7 @@ export function validateWorld(data) {
     islands.forEach((isle, n) => {
       if (!isle?.name || !pct(isle.x) || !pct(isle.y) || !point(isle.port))
         errors.push(`Sea island ${n} has invalid metadata or coordinates.`)
+      if (!frame(isle?.lights)) errors.push(`Sea island ${n} needs a place on the chart for its evening lights.`)
       if (n > 0) {
         if (!Number.isInteger(isle.from) || isle.from < 0 || isle.from >= n)
           errors.push(`Sea island ${n} must link from an earlier island (acyclic chart).`)

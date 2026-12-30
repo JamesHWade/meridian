@@ -11,6 +11,7 @@ import { STOPPED, callHost, troubleSaving } from './public/host.mjs'
 import { icon } from './public/icons.mjs'
 import { count, dateOf, facts, leaves, num, purse, shortDate, signed, stat } from './public/say.mjs'
 import { staleRefresh } from './public/setup.mjs'
+import { charted } from './public/voyage.mjs'
 import { NOW, saves } from './screens/saves.mjs'
 
 const from = (kind) =>
@@ -103,6 +104,16 @@ test('the stylesheets share one short list of window sizes', () => {
     }
 })
 
+test('nothing else on the page replaces the way the sea moves', () => {
+  // Every stylesheet is loaded at once, so the last animation of a name wins.
+  const moves = (text) => [...text.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1])
+  const sheets = from('.css')
+  const own = moves(sheets.find(([file]) => file === 'sea.css')[1])
+  assert.ok(own.includes('swell'), 'the ship rides the swell')
+  for (const [file, text] of sheets)
+    if (file !== 'sea.css') assert.deepEqual(moves(text).filter((name) => own.includes(name)), [], file)
+})
+
 test('the made-up saves hold what the screens are checked with', () => {
   const made = saves()
   assert.equal(made.new.game, null)
@@ -115,7 +126,10 @@ test('the made-up saves hold what the screens are checked with', () => {
   assert.ok(late.inventory.tasks.some((t) => t.title.length > 100))
   assert.ok(Object.values(late.signals.cities).some((c) => c.github.alerts.length))
   // They are real saves: reading one again loses nothing that was earned.
-  for (const { game, inventory } of [week, late, made['week-dusk'], made['late-dusk']]) {
+  // The late game still has mist to look at, and a charted sea has none.
+  assert.ok(!charted(late.game) && charted(made.charted.game))
+  assert.equal(made.charted.game.gold, late.game.gold)
+  for (const { game, inventory } of Object.values(made).filter((save) => save.game)) {
     const read = G.migrate(structuredClone(game), inventory)
     for (const part of ['gold', 'turn', 'history', 'built', 'pins', 'batches', 'breakthroughs']) assert.deepEqual(read[part], game[part], part)
     assert.ok(game.history.every((e) => e.time <= NOW))
