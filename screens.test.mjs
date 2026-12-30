@@ -46,11 +46,12 @@ test('toolbars, links and empty places are built one way', () => {
   assert.ok(!linkButton('#tasks', 'Tasks', 'gold', { away: false, icon: '' }).includes('target'))
 })
 
-test('a server that has stopped is named, with what to do next', async (t) => {
+test('a server that can’t be reached is named, with what to do next', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => {
     throw new TypeError('Failed to fetch')
   })
-  await assert.rejects(callHost('/api/save'), { message: STOPPED })
+  // Sending work tells a lost answer from a refusal by its kind.
+  await assert.rejects(callHost('/api/save'), { name: 'TypeError', message: STOPPED })
   // Leaving a page isn't trouble, so the caller still hears it as it was.
   globalThis.fetch = async () => {
     throw Object.assign(new Error('gone'), { name: 'AbortError' })

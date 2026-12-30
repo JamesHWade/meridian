@@ -584,9 +584,11 @@ function notify(text, actions = '', prior = null, said = null) {
   const line = said ? `<small><b>${cast[said.who].name}</b> ${esc(said.line)}</small>` : ''
   target.innerHTML = (said ? face(said.who) : '') + '<span>' + esc(text) + line + '</span>' + actions
   target.classList.add('visible')
+  // It waits a while for anyone still reading it or reaching for its button. A
+  // pointer left there can't hold it, because surveys wait for an Undo to go.
+  let waits = 8
   noticeTimer = setTimeout(function rest() {
-    // It waits for anyone still reading it or reaching for its button.
-    if ($('#notice:is(:hover, :focus-within)')) noticeTimer = setTimeout(rest, 2500)
+    if (waits-- && $('#notice:is(:hover, :focus-within)')) noticeTimer = setTimeout(rest, 2500)
     else dismissNotice()
   }, actions ? 9500 : said ? 6500 : 3400)
 }

@@ -1,15 +1,18 @@
 // Meridian's own server runs on the player's computer. When it doesn't answer,
 // the browser only says "Failed to fetch", so every screen asks through here
-// and says what happened and what to do instead.
+// and says what happened and what to do instead. The server may have stopped or
+// this device may be offline, and the browser can't tell which.
 
-export const STOPPED = 'Meridian isn’t running. Start it again on your computer, then try again.'
+export const STOPPED = 'Can’t reach Meridian. Check that it’s running and this device is online, then try again.'
 
 export async function callHost(url, options) {
   try {
     return await fetch(url, options)
   } catch (err) {
     if (err?.name === 'AbortError') throw err
-    throw new Error(STOPPED, { cause: err })
+    // Still a TypeError, as the browser's own was. Sending work reads that as
+    // "it may have started", so it never starts the same work twice.
+    throw new TypeError(STOPPED, { cause: err })
   }
 }
 
