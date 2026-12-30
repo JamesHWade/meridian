@@ -9,6 +9,7 @@ import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
+import { freshReveal, tidyReveal } from './reveal.mjs'
 import { tidySeen } from './upkeep.mjs'
 import { rules, estateStageFor } from './rules.mjs'
 import { adoptDays, adoptMorning, book, dayFor, dayOn, decreeOn, due, planOf, slotFor, strike, winsOf } from './turns.mjs'
@@ -279,6 +280,7 @@ export function initial(inventory) {
     sound: false,
     ambience: true,
     music: true,
+    reveal: freshReveal(),
   }
 }
 
@@ -338,6 +340,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.music = game.music !== false
   game.chatter = game.chatter !== false
   game.peril = game.peril === 'cozy' ? 'cozy' : 'standard'
+  game.reveal = tidyReveal(Object.hasOwn(raw, 'reveal') ? raw.reveal : undefined)
   if (FOCUS_PRESETS.includes(game.focusMin)) game.focusMin = game.focusMin
   else delete game.focusMin
   if (game.milestones && typeof game.milestones === 'object' && !Array.isArray(game.milestones)) {

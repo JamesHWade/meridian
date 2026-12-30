@@ -13,14 +13,19 @@ const tabs = [
   ['chronicle', 'book', 'Chronicle'],
 ]
 
-export function navigation(current) {
+export function navigation(current, visible = null) {
   const parent = ['dispatch', 'cleanup', 'roadmap', 'envoy', 'morning', 'desk', 'follow', 'charter', 'charter-pick', 'critique'].includes(current)
     ? 'sessions'
     : ['estate', 'estates', 'choose-estate', 'pin-estate'].includes(current)
       ? 'athenaeum'
       : current
   const [active, , title] = tabs.find(([key]) => key === parent) || tabs[0]
-  const items = tabs.map(([key, glyph, label]) => {
+  const allowed =
+    visible == null ? null : visible instanceof Set ? visible : new Set(visible)
+  const shown = allowed
+    ? tabs.filter(([key]) => key === 'world' || key === active || allowed.has(key))
+    : tabs
+  const items = shown.map(([key, glyph, label]) => {
     const here = key === active ? ' aria-current="page"' : ''
     return button(key, icon(glyph, 19) + `<span>${label}</span>`, '', '', label, `data-key="nav-${key}"${here}`)
   })

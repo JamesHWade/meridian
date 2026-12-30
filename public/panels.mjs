@@ -17,6 +17,7 @@ import { snapshot } from './visits.mjs'
 import * as D from './dialogue.mjs'
 import { advisorBar, aside, gallery, hall } from './cast.mjs'
 import * as R from './realm.mjs'
+import { allRevealed } from './reveal.mjs'
 import * as W from './wonders.mjs'
 
 const empty = (text) => `<p class="blank">${esc(text)}</p>`
@@ -340,6 +341,16 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
         'secondary',
         '',
         'Standard pauses tribute during raids and sieges; Cozy keeps visuals and bounties without reducing tribute',
+      ),
+      button(
+        'reveal-all',
+        i('eye', 16) + (allRevealed(game) ? 'Everything shown' : 'Show everything'),
+        'secondary',
+        '',
+        allRevealed(game)
+          ? 'Every destination and map control is visible'
+          : 'Reveal every destination, HUD control, and map city immediately',
+        allRevealed(game) ? 'aria-pressed="true" disabled' : 'aria-pressed="false"',
       ),
     )}
     ${storyPacksHtml}

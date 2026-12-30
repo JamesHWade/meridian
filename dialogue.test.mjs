@@ -8,6 +8,7 @@ import { decrees } from './public/decrees.mjs'
 import { goods } from './public/town.mjs'
 import { islands } from './public/voyage.mjs'
 import * as P from './public/panels.mjs'
+import { REVEAL_PARTS } from './public/reveal.mjs'
 import { seaControls } from './public/sea.mjs'
 import { button, ib } from './public/dom.mjs'
 import { pins } from './fixtures.mjs'
@@ -302,4 +303,13 @@ test('the square, the hold and every shore have something to say', () => {
     }
   sound(D.townMist)
   sound(D.raised('Cottage', 'x'.repeat(200)), 140)
+})
+
+test('every progressive reveal part has a council member introduction in clean prose', () => {
+  assert.deepEqual(Object.keys(D.introductions).sort(), [...REVEAL_PARTS].sort())
+  for (const part of REVEAL_PARTS) {
+    const [who, line] = D.introductions[part]
+    assert.ok(cast[who], part + ' speaker ' + who)
+    sound(line, 130)
+  }
 })
