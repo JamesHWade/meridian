@@ -318,7 +318,10 @@ def test_watch_keeps_bounded_teammate_prs_for_shared_projects_only(tmp_path):
             ],
             "tasks": [],
             "portfolio": {
-                "stances": {"upstream/foreign-lib": "foreign"},
+                "stances": {
+                    "team/tidepool": "allied",
+                    "upstream/foreign-lib": "foreign",
+                },
                 "watchports": [{"repo": "org/lighthouse", "name": "Lighthouse"}],
             },
         },
@@ -419,3 +422,94 @@ def test_watch_stores_second_host_teammates_at_top_level(tmp_path):
     assert [(e["project"], e["host"], e["number"]) for e in w.status()["teammates"]] == [
         ("quay", "azure", 14)
     ]
+
+
+def test_watch_excludes_inferred_foreign_projects_before_bounding_teammates(tmp_path):
+    import time
+    import survey
+
+    now = int(time.time())
+    projects = [
+        {"id": "shared-team", "repo": "team/shared-team", "path": "shared-team"},
+        {"id": "my-repo", "repo": "me/my-repo", "path": "my-repo"},
+        {"id": "old-contrib", "repo": "upstream/old-contrib", "path": "old-contrib"},
+        *[
+            {"id": f"upstream-{i}", "repo": f"upstream/lib-{i}", "path": f"upstream-{i}"}
+            for i in range(1, 7)
+        ],
+    ]
+    state = MeridianState(
+        root=tmp_path / "projects",
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": projects, "tasks": []},
+    )
+    # Six inferred-foreign upstream repos (no stance override, no personal commits)
+    # each with 5 newer merges (= 30 total) plus one stale >90d upstream checkout.
+    # None of them may evict older changes from an inferred-allied or owned project.
+    teammates = [
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "shared-team",
+            "repo": "team/shared-team",
+            "number": 10,
+            "title": "Shared team PR",
+            "url": "https://github.com/team/shared-team/pull/10",
+            "at": "2026-12-20T01:00:00Z",
+        },
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "my-repo",
+            "repo": "me/my-repo",
+            "number": 11,
+            "title": "Contributor PR on owned repo",
+            "url": "https://github.com/me/my-repo/pull/11",
+            "at": "2026-12-20T01:30:00Z",
+        },
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "old-contrib",
+            "repo": "upstream/old-contrib",
+            "number": 12,
+            "title": "Stale upstream PR",
+            "url": "https://github.com/upstream/old-contrib/pull/12",
+            "at": "2026-12-20T09:00:00Z",
+        },
+    ]
+    for i in range(1, 7):
+        for n in range(1, 6):
+            teammates.append(
+                {
+                    "kind": "pr",
+                    "personal": False,
+                    "project": f"upstream-{i}",
+                    "repo": f"upstream/lib-{i}",
+                    "number": i * 100 + n,
+                    "title": f"Upstream #{i}-{n}",
+                    "url": f"https://github.com/upstream/lib-{i}/pull/{i * 100 + n}",
+                    "at": f"2026-12-20T0{i + 2}:0{n}:00Z",
+                }
+            )
+
+    mine_by_name = {
+        "shared-team": now - 10 * 86400,   # Recent personal commit -> inferred allied.
+        "old-contrib": now - 120 * 86400,  # >90 days -> inferred foreign.
+    }
+    surveyor = survey.Surveyor(
+        state.root,
+        look=lambda path: {"mine": mine_by_name.get(path.name, 0)},
+    )
+    surveyor.cities["my-repo"] = {"at": now, "mine": now}
+    feed = {"viewer": "Me", "events": [], "teammates": teammates, "errors": []}
+    w = Watch(state, [github(lambda *_: feed, lambda *_: ([], []))], surveyor=surveyor)
+    w.check()
+
+    kept = w.status()["teammates"]
+    assert [(e["project"], e["number"]) for e in kept] == [
+        ("shared-team", 10),
+        ("my-repo", 11),
+    ]
+    # Pre-existing cached cities in surveyor must stay intact.
+    assert "my-repo" in surveyor.cities
