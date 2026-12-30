@@ -48,10 +48,14 @@ class _Round:
 
     def __init__(self, pool: ThreadPoolExecutor) -> None:
         self.pool = pool
-        self.down = threading.Event()  # Nothing else will be answered this time.
-        self.outage = ""
+        self.reach()
         self.unread: set[str] = set()
         self.troubles: dict[str, list[str]] = {}  # What went wrong, and where.
+
+    def reach(self) -> None:
+        """Start on another organization, which may answer if the last didn't."""
+        self.down = threading.Event()  # Nothing else there will be answered.
+        self.outage = ""
 
     def ask(self, read: Callable[..., Any], *args: Any) -> Future:
         def run():
@@ -97,22 +101,27 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
     events: dict[tuple[str, int], dict] = {}
     errors: list[str] = []
     missing: list[str] = []
+    outages: dict[str, str] = {}  # What stopped each organization's reads.
+    answered = False
+    wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
         this = _Round(pool)
-        for org, mine in _by_org(projects).items():
+        for org, mine in wanted.items():
+            this.reach()
             by_key = {p["host"]["key"]: p for p in mine}
-            if this.outage:
-                this.unread.update(by_key)
-                continue
             try:
                 me = _me(org)
                 found = _repositories(org)
-            except Unavailable:
-                raise
+            except Unavailable as exc:
+                outages[org] = str(exc)
+                this.unread.update(by_key)
+                continue
             except HostError as exc:
+                answered = True
                 errors.append(_about(org, exc))
                 this.unread.update(by_key)
                 continue
+            answered = True
             starts = {}
             for key, project in by_key.items():
                 if key in found:
@@ -123,16 +132,25 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                     missing.append(_name(key))
             for key, number, pull in _mine(this, _listed(this, starts), starts, me):
                 events[key, number] = _event(pull, number, key, by_key[key]["id"])
+            if this.outage:
+                outages[org] = this.outage
+    if outages and not answered:
+        raise Unavailable(next(iter(outages.values())))
     # Each thing that went wrong is said once, however many places it touched.
     if missing:
         errors.append(_missing(missing, viewer))
     errors.extend(
         f"{_several(names)}: {problem}" for problem, names in this.troubles.items()
     )
+    # An outage everywhere needs no names.
+    stopped = [
+        problem if len(outages) == len(wanted) else f"{org}: {problem}"
+        for org, problem in outages.items()
+    ]
     return {
         "viewer": viewer,
         "events": sorted(events.values(), key=lambda e: e["at"], reverse=True),
-        "errors": [this.outage, *errors] if this.outage else errors,
+        "errors": [*dict.fromkeys(stopped), *errors],
         "unread": sorted(this.unread),
     }
 
@@ -148,9 +166,12 @@ def tickets(
     pending = github_tickets.personal_merges(merges, local, repos, errors)
     found: dict[str, dict[str, Repository]] = {}
     changed = {}
+    down: set[str] = set()  # Organizations that stopped answering.
     for pull in pending:
         key, number = pull["repo"], pull["number"]
         org = _org(key)
+        if org in down:
+            continue
         try:
             if org not in found:
                 found[org] = _repositories(org)
@@ -159,7 +180,9 @@ def tickets(
             paths = _changed(found[org][key], number)
         except Unavailable as exc:
             # The merges are already known, so they mustn't be lost with this.
-            return [], [*errors, str(exc)]
+            down.add(org)
+            errors.append(str(exc))
+            continue
         except HostError as exc:
             errors.append(f"Changed files in {_name(key)} pull request {number}: {exc}")
             continue
@@ -167,12 +190,15 @@ def tickets(
     candidates = github_tickets.candidates(changed, local)
     texts = {}
     for (key, path), item in candidates.items():
+        org = _org(key)
+        if org in down:
+            continue
         if not azure_cli.passable(path):
             continue  # Left for the player to finish, on every system alike.
         try:
             answer = azure_cli.get(
-                _org(key),
-                found[_org(key)][item["repo"]].path + "/items",
+                org,
+                found[org][item["repo"]].path + "/items",
                 **{"path": "/" + path, "includeContent": "true", "$format": "json"},
             )
             if not isinstance(answer.get("content"), str):
@@ -182,7 +208,8 @@ def tickets(
             continue  # The ticket has since been moved or deleted.
         except Unavailable as exc:
             # The merges are already known, so they mustn't be lost with this.
-            return [], [*errors, str(exc)]
+            down.add(org)
+            errors.append(str(exc))
         except HostError as exc:
             errors.append(f"Ticket {path} in {_name(key)}: {exc}")
     return github_tickets.snapshots(candidates, texts), errors
