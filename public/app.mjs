@@ -1320,9 +1320,9 @@ const drafting = {
     return true
   },
   // Not while Settings is open: the player may be about to pick a cheaper model.
+  early: () => game?.drafter?.when === 'morning' && !$('dialog[open] #draftOptions'),
   ahead() {
-    if (game?.drafter?.when !== 'morning' || $('dialog[open] #draftOptions')) return
-    drafts.prepare(() => (game.drafter?.when === 'morning' ? morning.wanted().map(drafting.job).filter(Boolean) : null))
+    if (drafting.early()) drafts.prepare(() => (drafting.early() ? morning.wanted().map(drafting.job).filter(Boolean) : null))
   },
   watch(fn) {
     draftWatcher = fn

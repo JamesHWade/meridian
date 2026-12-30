@@ -36,6 +36,7 @@ function desk(t, { left = 6 } = {}) {
       server.drafts = [...server.drafts.filter((d) => d.task !== body.task), draft]
       return { draft: { ...draft }, left: server.left }
     }
+    if (action === 'list') server.list?.()
     if (action === 'stop') server.drafts = server.drafts.filter((d) => d.task !== body.task)
     return { drafts: server.drafts.map((d) => ({ ...d })), left: server.left }
   }
@@ -178,6 +179,23 @@ test('drafting ahead leaves the player’s own drafts and past failures alone', 
   store.prepare(() => null)
   await pause()
   assert.equal(starts().length, 1)
+})
+
+test('opening Settings just before drafting starts holds it back', async (t) => {
+  const { store, server, starts } = desk(t)
+  let settings = false
+  const wanted = () => (settings ? null : [job('a'), job('b')])
+  // Settings opens while the first list is still on its way.
+  const { list } = server
+  server.list = () => (settings = true)
+  store.prepare(wanted)
+  await until(() => settings)
+  await pause()
+  assert.deepEqual(starts(), [])
+  server.list = list
+  settings = false
+  store.prepare(wanted)
+  await until(() => starts().length === 2)
 })
 
 test('a new brief replaces only what Meridian put there', () => {

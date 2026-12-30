@@ -120,10 +120,10 @@ export function createDrafts({ ask, changed, every = 2000, settle = 3000 }) {
   function prepare(jobs) {
     clearTimeout(ahead)
     ahead = setTimeout(async () => {
-      const wanted = jobs()
-      if (!wanted) return
       if (!known) await pull()
-      if (!known) return
+      // Ask last, because the player can change their mind while this waits.
+      const wanted = known && jobs()
+      if (!wanted) return
       for (const row of rows.values())
         if (row.automatic && busy(row) && !wanted.some((job) => job.task === row.task)) stop(row.task)
       for (const job of wanted) {
