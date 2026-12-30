@@ -1278,7 +1278,8 @@ function deskPage() {
       go('follow', e.id)
     },
     build(checks, report) {
-      advanceBreakthroughs({ sparkKinds: ['scout_or_research'], announce: true, autoOpen: false })
+      const btRes = advanceBreakthroughs({ sparkKinds: ['scout_or_research'], announce: true, autoOpen: false })
+      if (btRes.changed) save()
       follow = handoffFor().build(e.id, checks, report)
       go('follow', e.id)
     },
@@ -6430,19 +6431,29 @@ async function start() {
     else watch.errors = ['Unavailable']
     if (sigs) signals = sigs
     else signals.errors = ['Unavailable']
+    let startupStudies = []
     if (corr) {
       correspondents = corr
-      applyAthenaeum(game, correspondents)
+      startupStudies = applyAthenaeum(game, correspondents)
     }
     syncAudio()
     visits = homecoming(game, watch.viewer)
     collect(true)
     G.roll(game)
-    if (syncBreakthroughs(game, { cat: btCatalog }).advanced > 0) store(true)
+    const startupSparkKinds = startupStudies
+      .filter((e) => e.kind === 'complete')
+      .flatMap((e) => sparkKindsForTask({ title: e.title, source: 'notes', kind: e.errand }))
+    if (advanceBreakthroughs({ sparkKinds: startupSparkKinds, announce: false }).changed) store(true)
     recalculate()
     if (correspondents && !correspondents.errors?.length) {
-      const { changed } = applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
-      if (changed) {
+      const { cleared, changed } = applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
+      const errandSparks = (cleared || []).flatMap((e) =>
+        sparkKindsForTask({ errand: true, kind: e.errand, title: e.title }),
+      )
+      const btErrand = errandSparks.length
+        ? advanceBreakthroughs({ sparkKinds: errandSparks, announce: false }).changed
+        : false
+      if (changed || btErrand) {
         recalculate()
         store(true)
       }
