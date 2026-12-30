@@ -3,6 +3,7 @@
 // gold, so nothing here should read as a deadline.
 
 import { DAWN, weekday } from './calendar.mjs'
+import { planLimit } from './breakthrough-rules.mjs'
 import { face } from './cast.mjs'
 import { dusk } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
@@ -21,7 +22,7 @@ export function offer(game, { next = null, reviews = 0, done = 0, hour = new Dat
   if (reviews) return 'reviews'
   if (next) return 'next'
   // A plan with no room left has nothing more to ask for, finished or not.
-  if (open && game.plan.length && (done === game.plan.length || game.plan.length === 3)) return 'close'
+  if (open && game.plan.length && (done === game.plan.length || game.plan.length >= planLimit(game))) return 'close'
   return 'pick'
 }
 
@@ -59,7 +60,7 @@ export function reckoning({ game, standing, crest, projectName }) {
       ${bonus ? paid(bonus, 'for finishing the whole plan') : ''}`
 }
 
-export function closePage({ game, standing, text, ghost, carry = [], crest, projectName, advisorBtn = '', hour = new Date().getHours() }) {
+export function closePage({ game, standing, text, ghost, carry = [], crest, projectName, advisorBtn = '', tomorrowHtml = '', hour = new Date().getHours() }) {
   const slot = G.slotFor(game)
   const rec = G.closedDay(game)
   const wins = G.winsOf(game, slot)
@@ -72,6 +73,7 @@ export function closePage({ game, standing, text, ghost, carry = [], crest, proj
     body: `<div class="storyBanner hall nightfall"><img class="view" src="art/council-hall.webp" alt="" draggable="false">${face('hartley', 'player')}
         <ol class="exchange" role="list"><li style="--n:0"><b>Hartley</b> ${esc(line)}</li></ol></div>
       <div id="reckoning">${reckoning({ game, standing, crest, projectName })}</div>
+      ${tomorrowHtml}
       <div class="entryHead"><label for="note">${ghost ? 'Hartley’s entry' : 'Chronicle entry'}</label><span id="noted" role="status"></span>${advisorBtn}${button('draft', ghost ? 'Have another go' : 'Let Hartley add a line', 'text')}</div>
       <textarea id="note" name="note" rows="3" placeholder="What changed? What comes next?">${esc(text)}</textarea>
       <p class="tonight">${left}Anything that lands ${isEvening(hour) ? 'tonight' : 'later'} still counts for ${day}.</p>`,

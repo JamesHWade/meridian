@@ -295,7 +295,7 @@ function ledger(game, story, { crest, projectName, light, now }) {
   return cities.slice(0, cut).join('') + folded + bonus + tribute + others + late
 }
 
-export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', now = today(game), hour = new Date().getHours() }) {
+export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', breakthroughHtml = '', now = today(game), hour = new Date().getHours() }) {
   const seen = game.rise.was?.seen || ''
   const away = !!seen && seen < dayBefore(now)
   const fresh = game.rise.on === now
@@ -312,20 +312,21 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
   return {
     title: away ? 'Welcome back' : fresh ? greeting(hour) : 'The last report',
     body: `${sight(game, story, { away, chosen, projectName, hour })}
+      ${breakthroughHtml}
       <p class="newsTotal"><strong>+${story.total} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
       ${ledger(game, story, { crest, projectName, light, now })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
   }
 }
 
 // ---------------------------------------------------------------------------
-// Three slots. What was left over is already in, and the rest is only offered.
+// Three slots (or four with Printing). What was left over is already in, and the rest is only offered.
 
 // Keep each card where it was, so adding one never moves the others.
-export function arrange(shown, wanted) {
+export function arrange(shown, wanted, count = 3) {
   const slots = shown.map((id) => (wanted.includes(id) ? id : ''))
   const rest = wanted.filter((id) => !slots.includes(id))
-  while (slots.length < 3) slots.push('')
-  return slots.slice(0, 3).map((id) => id || rest.shift() || '')
+  while (slots.length < count) slots.push('')
+  return slots.slice(0, count).map((id) => id || rest.shift() || '')
 }
 
 export function why(game, t, light) {
@@ -335,7 +336,7 @@ export function why(game, t, light) {
   return G.reason(t, game)
 }
 
-export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', advisorBtn = '' }) {
+export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', advisorBtn = '', limit = 3, fourthSlotHtml = '' }) {
   const card = (id) => {
     const t = tasks.get(id)
     if (!t)
@@ -359,8 +360,8 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
   const open = slots.some((id) => id && !game.plan.includes(id))
   return {
     title: 'Plan the day',
-    body: `${said || ''}<p>Pick up to three. Each pays ${rules.planned} extra gold, and finishing all three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
-      <div class="slots">${slots.map(card).join('')}</div><div id="offer">${note}</div>`,
+    body: `${said || ''}<p>Pick up to ${limit === 4 ? 'four' : 'three'}. Each pays ${rules.planned} extra gold, and finishing three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
+      <div class="slots${limit > 3 ? ' four' : ''}">${slots.map(card).join('')}</div>${fourthSlotHtml}<div id="offer">${note}</div>`,
     foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}${advisorBtn}`,
   }
 }
