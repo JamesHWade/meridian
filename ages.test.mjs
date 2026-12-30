@@ -17,7 +17,43 @@ function realm() {
   }
   return { game, win }
 }
-const lit = (ids) => new Map(ids.map((id) => [id, { stage: 'lit' }]))
+
+test('one, two, three and ten active projects reach the same age goals on the same weekdays', () => {
+  for (const size of [1, 2, 3, 10]) {
+    const { game, win } = realm()
+    const reached = []
+    for (let d = 0; d < 100; d++) {
+      const time = at(d + 2 * Math.floor(d / 5))
+      for (let city = 0; city < size; city++) win('city' + city, time)
+      // Isolate the time requirement from building costs and the choice of deeds.
+      const road = horizon(game)
+      if (road.days.met) {
+        assert.equal(road.days.need, d + 1)
+        reached.push(d + 1)
+        G.record(game, 'age', road.next, { time, age: road.age + 1 })
+      }
+    }
+    assert.deepEqual(reached, [20, 40, 60, 80, 100], `${size} projects`)
+    assert.equal(G.days(game), size * 100, 'voyages still count each city')
+  }
+})
+
+test('only days with city work count, even when work arrives late or across dawn', () => {
+  const { game, win } = realm()
+  win('a', at(0), { origin: 'errand', errand: 'behind' })
+  win('b', at(1), { estate: true })
+  win('c', at(2), { origin: 'notes' })
+  win('athenaeum:desk', at(3))
+  G.record(game, 'repeat', 'Again', { project: 'd', time: at(4) })
+  assert.equal(horizon(game).days.count, 0)
+  win('a', at(6))
+  win('b', at(7, -481)) // 3:59 a.m. still belongs to the previous day.
+  assert.equal(horizon(game).days.count, 1)
+  win('c', at(7, -480))
+  win('d', at(5), { origin: 'errand', errand: 'loose' })
+  win('a', at(6))
+  assert.equal(horizon(game).days.count, 3)
+})
 
 test('a city counts once a day, however much is finished there', () => {
   const { game, win } = realm()
@@ -75,13 +111,15 @@ test('all nine wonders are only the first part of the way', () => {
   assert.ok(road.wonders.met)
   assert.equal(road.ready, false)
   // The work that raised them was all done in one day.
-  assert.equal(nearest(road), '1 / 40 city-days')
+  assert.equal(nearest(road), '1 / 20 active days')
   assert.equal(advance(game), false)
 
   // One burst of work is one day of attention.
-  for (let k = 0; k < 500; k++) win('a', at(0), { opened: 1, origin: k < 60 ? 'errand' : 'pr' })
+  for (let k = 0; k < 500; k++)
+    win('city' + (k % 50), at(0), { opened: 1, origin: k < 60 ? 'errand' : 'pr' })
   assert.equal(horizon(game).days.count, 1)
-  for (let d = 1; d < 40; d++) win('a', at(d))
+  assert.equal(horizon(G.migrate(structuredClone(game))).days.count, 1)
+  for (let d = 1; d < 20; d++) win('a', at(d))
   assert.equal(nearest(horizon(game)), '2 / 3 deeds')
   for (let d = 0; d < 5; d++) G.record(game, 'turn', 'Turn', { full: true, time: at(d) })
   road = horizon(game)
@@ -102,7 +140,7 @@ test('all nine wonders are only the first part of the way', () => {
   assert.equal(G.payout({ ...game, turn: 99 }, { id: 'x', project: 'z' }).at(-1)[1], 20)
 })
 
-test('each age asks for more time, and ten times the output buys little of it', () => {
+test('ten times the output buys no extra days and less than six times the gold', () => {
   // One player closes 40 tasks a day in four cities. Another closes four.
   const reach = (perCity) => {
     const { game, win } = realm()
@@ -113,17 +151,57 @@ test('each age asks for more time, and ten times the output buys little of it', 
           win(id, at(d, k))
         }
     }
-    return { gold: game.gold, days: G.days(game) }
+    return { gold: game.gold, days: G.days(game), active: G.activeDays(game) }
   }
   const slow = reach(1),
     fast = reach(10)
   assert.equal(fast.days, slow.days)
+  assert.equal(fast.active, slow.active)
+  assert.equal(fast.active, 100)
   assert.ok(fast.gold < slow.gold * 6, `${fast.gold} vs ${slow.gold}`)
-  const need = [1, 2, 3, 4].map((age) => {
-    const history = Array.from({ length: age - 1 }, () => ({ kind: 'age' }))
-    return horizon({ history, built: [] }).days.need
-  })
-  assert.deepEqual(need, [40, 120, 240, 400])
+})
+
+test('a legacy save keeps partial progress once and earns only one day at a time afterward', () => {
+  const { game, win } = realm()
+  for (let d = 0; d < 8; d++) {
+    for (let city = 0; city < 10; city++) win('city' + city, at(d))
+    if (d === 3) G.record(game, 'age', 'The Golden Age began', { age: 2, time: at(d) })
+  }
+  const { history, gold } = game
+  const restored = G.migrate({ history: structuredClone(history), gold })
+  assert.deepEqual(restored.history, history)
+  assert.equal(restored.gold, gold)
+  assert.equal(G.ageOf(restored), 2)
+  // 40 city-days to reach Golden, then 40 of the 80 more needed for Lanterns.
+  assert.deepEqual(horizon(restored).days, { count: 30, need: 40, met: false })
+  assert.match(P.buildPanel({ game: restored })[1], /Active days \(22 carried over\)/)
+  for (let city = 0; city < 50; city++)
+    G.record(restored, 'complete', 'Done', { project: 'more' + city, time: at(8) })
+  assert.equal(horizon(G.migrate(structuredClone(restored))).days.count, 31)
+})
+
+test('legacy work beyond the next goal carries through advancement without losing active days', () => {
+  const { game, win } = realm()
+  for (let d = 0; d < 12; d++)
+    for (let city = 0; city < 10; city++)
+      win('city' + city, at(d), { origin: 'errand', errand: 'quiet', opened: 1 })
+  const built = Array.from({ length: G.totalWonders }, (_, i) => i)
+  const restored = G.migrate({ history: game.history, built })
+  assert.ok(advance(restored))
+  assert.ok(horizon(restored).days.met, '120 city-days had already covered Lanterns')
+  assert.equal(advance(restored), false, 'the wonders still have to rise')
+  const single = G.migrate({ history: game.history.filter((e) => e.project === 'city0') })
+  assert.equal(horizon(single).days.count, 12, 'one project keeps all its real days')
+})
+
+test('an older save rounds partial days up and keeps the midnight boundary it used', () => {
+  const history = Array.from({ length: 9 }, (_, n) => ({
+    kind: 'complete', project: 'city' + n, time: at(0),
+  }))
+  const restored = G.migrate({ history })
+  assert.equal(horizon(restored).days.count, 5, '9 of 40 city-days rounds up to 5 of 20')
+  G.record(restored, 'complete', 'Late news', { project: 'city0', time: at(1, -660) })
+  assert.equal(horizon(restored).days.count, 6, '1 a.m. was a new day')
 })
 
 test('deeds read the chronicle, so older saves arrive with credit', () => {
@@ -150,17 +228,25 @@ test('the panels show the road ahead, the ceremony and an endless line of names'
   let [, body, , kicker] = P.buildPanel({ game })
   assert.match(kicker, /Age of Founding/)
   assert.match(body, /The road to the Golden Age/)
-  assert.match(body, /1 \/ 40/)
+  assert.match(body, /1 \/ 20/)
+  assert.match(body, /Active days/)
+  assert.doesNotMatch(body, /carried over/)
+  for (const page of [body, P.settingsPanel({ key: 'guide' })[1]])
+    assert.match(page, /Finish work in one city or ten and the day counts once toward the next age\./)
   assert.doesNotMatch(body, /data-act="advance"/)
   game.built = [0, 1, 2, 3, 4, 5, 6, 7, 8]
-  for (let d = 1; d < 40; d++) win('a', at(d), { opened: 1, origin: 'errand', errand: 'quiet' })
+  for (let d = 0; d < 20; d++) {
+    if (d) win('a', at(d))
+    win('b', at(d), { opened: 1, origin: 'errand', errand: 'quiet' })
+    if (d === 18) assert.equal(advance(game), false, '19 days cannot open the Golden Age')
+  }
   ;[, body] = P.buildPanel({ game })
   assert.match(body, /data-act="advance"/)
   assert.match(body, /Rank I</)
   assert.ok(advance(game))
   const [title, story] = P.agePanel({ game })
   assert.equal(title, 'The Golden Age begins')
-  assert.match(story, /40 completions in 1 city over 40 city-days/)
+  assert.match(story, /40 completions in 2 cities over 20 active days/)
   assert.match(P.buildPanel({ game })[1], /Raise to II/)
   assert.equal(ageName(6), 'Age of Legends')
   assert.equal(ageName(8), 'Age of Legends III')

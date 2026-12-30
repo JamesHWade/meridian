@@ -266,6 +266,7 @@ export function initial(inventory) {
     copies: {},
     plan: [],
     history: [],
+    ageDayCredit: 0,
     batches: [],
     breakthroughs: tidyBreakthroughs(null),
     built: [],
@@ -392,6 +393,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     delete game.dispatches
   }
   adoptDays(game)
+  if (!Number.isSafeInteger(game.ageDayCredit) || game.ageDayCredit < 0)
+    game.ageDayCredit = legacyAgeCredit(game)
   adoptMorning(game)
   const { day: written, text } = game.entry || {}
   if (isDay(written) && typeof text === 'string') game.entry = { day: written, text }
@@ -493,9 +496,8 @@ export function record(game, kind, title, details = {}) {
   strike(game, slot, entry)
 }
 
-// A city counts once a day, however much was finished there. Agents can close
-// forty tasks in an afternoon, but only you can come back tomorrow.
-// Knowledge study-days stay separate from coding city-days for Ages.
+// Voyages count each city once a day. Ages count the whole realm once.
+// Both leave out study work and pulling other people's commits.
 const tended = (e) =>
   e.kind === 'complete' &&
   e.project &&
@@ -505,6 +507,23 @@ const tended = (e) =>
   !String(e.project).startsWith('athenaeum:')
 export const days = (game, test = () => true) =>
   new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => e.project + ' ' + dayFor(game, e))).size
+export const activeDays = (game, test = () => true) =>
+  new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => dayFor(game, e))).size
+
+export const DAYS_PER_AGE = 20
+
+// Each old age took another 40, 80, 120, ... city-days. Convert each stretch
+// separately so even work beyond the next goal carries over. Save only the
+// difference once, so a busy day after the upgrade can never add extra credit.
+function legacyAgeCredit(game) {
+  let remaining = days(game)
+  let converted = 0
+  for (let span = 40; remaining > 0; span += 40) {
+    converted += Math.ceil((Math.min(remaining, span) * DAYS_PER_AGE) / span)
+    remaining -= span
+  }
+  return Math.max(0, converted - activeDays(game))
+}
 
 export const ageOf = (game) => 1 + game.history.filter((e) => e.kind === 'age').length
 export const rank = (game, index) => (game.built.includes(index) ? 1 + (game.raised?.[index] || 0) : 0)

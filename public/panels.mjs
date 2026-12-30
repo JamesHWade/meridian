@@ -10,7 +10,7 @@ import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
 import { count, kinds } from './errands.mjs'
 import { decree, decrees } from './decrees.mjs'
-import { ageName, horizon } from './ages.mjs'
+import { activeDayRule, ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
 import { thumbnail } from './cities.mjs'
 import { snapshot } from './visits.mjs'
@@ -239,11 +239,11 @@ export function agePanel({ game }) {
   const span = (e) => !before || e.time > before.time
   const wins = G.earned(game).filter((e) => e.time <= now.time && span(e))
   const cities = new Set(wins.map((e) => e.project)).size
-  const dawns = G.days(game, (e) => e.time <= now.time && span(e))
+  const dawns = G.activeDays(game, (e) => e.time <= now.time && span(e))
   return [
     'The ' + ageName(age) + ' begins',
     `<div class="storyBanner"><img src="art/golden-age.webp" alt="" draggable="false"></div>
-    ${aside('hartley', `The ${ageName(age - 1)} is written down: ${count(wins.length, 'completion')} in ${count(cities, 'city', 'cities')} over ${count(dawns, 'city-day')}. I’ve left room for this one.`)}
+    ${aside('hartley', `The ${ageName(age - 1)} is written down: ${count(wins.length, 'completion')} in ${count(cities, 'city', 'cities')} over ${count(dawns, 'active day')}. I’ve left room for this one.`)}
     <p>All ${G.totalWonders} wonders can now rise to rank ${G.numeral(age)}, and each will add its bonus again.</p>
     ${row(button('build', i('hammer', 16) + 'See the wonders', 'gold'), button('close', 'Back to map', 'text'))}`,
     'detail',
@@ -278,7 +278,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and up to 10 gold, plus 5 if planned. A city pays full gold for three tasks a day, half for the next three and 2 after that. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one day. Finish something and every lit city sends tribute when the day ends. If GitHub reports work late, it joins the day it happened and you get the difference. Larger cities send more, and a realm with no dark cities sends half as much again.</p>
     <h3>Build a wonder</h3><p>Choose a wonder, pick its ground on the map and break it. The next three tasks you finish, in any city, raise the walls, set the crown and unveil it. Its bonus starts then. Each region can raise one at a time (or two after Blast Furnace). Press Escape to skip a ceremony.</p>
     <h3>Learn through breakthroughs</h3><p>Open the Hall of Breakthroughs (or press K) to pick one breakthrough from the history of science. Real working days and verdicts that hold up carry it forward — about four working days each, however many projects you run — and each has a Spark that jumps it a third of the way once. Gold never buys breakthrough progress, and missed days cost nothing. Finishing one unveils its painting, one-minute story, sources and a new choice in Meridian; the next morning brings one optional question for a little extra progress. Groups can add private story packs in .private/story-packs/.</p>
-    <h3>Enter a new age</h3><p>Build all nine wonders, gather city-days and finish three deeds. A city earns one city-day whenever you finish something there, however much you finish. Then begin the Golden Age, and every wonder can rise another rank. Each age asks for more. Build wonders shows the road ahead.</p>
+    <h3>Enter a new age</h3><p>Build all nine wonders, gather ${G.DAYS_PER_AGE} active days and finish three deeds. ${activeDayRule} Then begin the Golden Age, and every wonder can rise another rank. Build wonders shows the road ahead.</p>
     <p>When a merged PR updates a matching Markdown ticket, the map carries over its checked steps. Completing that ticket through a PR gives credit once. A PR that also closes a separate GitHub issue can earn both rewards.</p>
     <h3>Send work to an agent</h3><p>Tasks marked Agent-ready can go straight to an agent. Send a scout first when the task still asks a question. It reads, reports and proposes a finish line, and Build from this turns its report into the next brief. Choose T3 Code, Claude Code, Codex or your own command in Sessions. Use Copy brief to work in another app. When you merge its PR, the task finishes here.</p>
     <p>Choose Draft for agent on a task or use ⌘/Ctrl+K to search and ⌘/Ctrl+Enter to draft the first task. Choose an existing session or start a new one. In the message box, ⌘/Ctrl+Enter sends. Choose Repo cleanup in a city or a blank session to draft a cleanup with checks for the detected languages. Use Add repo checks on other drafts to include the same guidance. Review the instructions, provider, model, effort and workspace. Start session sends the prompt to your agent. T3 can allow commands and file changes with full access. Open in T3 shows approvals, diffs and stop controls. Sending work earns no rewards.</p>
