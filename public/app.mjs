@@ -41,7 +41,7 @@ import { firstSight, homecoming, cityPortrait, replaySet, playback } from './hom
 import { offlineNotice, visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
-import { clearDesk, isKnowledgeTask, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
+import { clearDesk, isKnowledgeTask, judgingDoneDesk, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
 import {
   advisorButton,
   advisorEnabled,
@@ -64,7 +64,23 @@ import {
   tidyDailyAgent,
 } from './daily-agent.mjs'
 import { applyActivity } from './arrivals.mjs'
-import { batchDeskId, batchIdFromDesk, findBatch, judgeBatch, kindLabel, linkedTasks, openBatches, settleBatches } from './batches.mjs'
+import {
+  COURT_MIN_BATCHES,
+  batchDeskId,
+  batchIdFromDesk,
+  dailyBatches,
+  findBatch,
+  isDayJudged,
+  judgeBatch,
+  judgeTeammateBatch,
+  kindLabel,
+  linkedTasks,
+  openBatches,
+  settleBatches,
+  teammateBatches,
+  verdictPayout,
+  verdictsOnDay,
+} from './batches.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
@@ -93,7 +109,7 @@ import {
   triageBrief,
   waiveKnowledgeErrand,
 } from './athenaeum.mjs'
-import { canProclaim, counsel, decree, decrees, describeOffers, freshCounsel, proclaim, tomorrowCounsel } from './decrees.mjs'
+import { canProclaim, counsel, decree, decreeEarnedCount, decrees, describeOffers, freshCounsel, proclaim, tomorrowCounsel } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
 import { catalog as baseBreakthroughs, mergeStoryPacks } from './breakthroughs.mjs'
 import {
@@ -107,7 +123,6 @@ import {
   hasUnlock,
   markSeen,
   markUnlockUsed,
-  orderedOpenBatches,
   planLimit,
   selectBreakthrough,
   skipQuestion,
@@ -278,7 +293,7 @@ let inventory,
   saving = Promise.resolve(),
   busy = false
 // The survey is what the checkouts look like now. `light` is what it means.
-let watch = { events: [], errors: [] }
+let watch = { events: [], teammates: [], errors: [] }
 let signals = { cities: {}, outreach: {}, errors: [] }
 let correspondents = null
 let survey,
@@ -1326,39 +1341,97 @@ function openCharter(inquiry, targetId = '', extraReport = '') {
   charterDraft = { inquiry, target, draft: charterBrief(inquiry, target, extraReport) }
   go('charter', target.id)
 }
+function openTeammateBatches() {
+  return teammateBatches(watch.teammates || [], inventory, game, {
+    dayOn: (time) => G.dayOn(game, time),
+    lights: light,
+  })
+}
+function todayBatchSlate() {
+  return dailyBatches(game, openBatches(game), {
+    day: G.slotFor(game).day,
+    teammateList: openTeammateBatches(),
+  })
+}
+function findDeskBatch(batchId) {
+  return findBatch(game, batchId) || openTeammateBatches().find((b) => b.id === batchId) || null
+}
 function deskQueue() {
+  const slate = todayBatchSlate()
   return [
     ...waiting(team()).map((e) => ({ kind: 'envoy', id: e.id, envoy: e })),
-    ...orderedOpenBatches(game, openBatches(game)).map((b) => ({ kind: 'batch', id: batchDeskId(b.id), batch: b })),
+    ...slate.offered.map((item) => ({
+      kind: 'batch',
+      id: batchDeskId(item.batch.id),
+      batch: item.batch,
+      slot: item.slot,
+      reason: item.reason,
+    })),
   ]
 }
 
 function deskPage() {
+  const day = G.slotFor(game).day
+  const slate = todayBatchSlate()
   const queue = deskQueue()
-  const batchId = batchIdFromDesk(state.id)
-  const requestedBatch = batchId ? findBatch(game, batchId) : null
-  const requestedEnvoy = !batchId ? envoyOf(state.id) : null
-  const chosen = requestedBatch
-    ? { kind: 'batch', id: batchDeskId(requestedBatch.id), batch: requestedBatch }
-    : requestedEnvoy
-      ? { kind: 'envoy', id: requestedEnvoy.id, envoy: requestedEnvoy }
-      : queue[0] || null
+  const forceDone = state.id === '__done__'
+  const batchId = forceDone ? '' : batchIdFromDesk(state.id)
+  const requestedBatch = batchId ? findDeskBatch(batchId) : null
+  const requestedEnvoy = !forceDone && !batchId ? envoyOf(state.id) : null
+  const queuedMatch = requestedBatch ? queue.find((item) => item.id === batchDeskId(requestedBatch.id)) : null
+  const chosen = forceDone
+    ? null
+    : requestedBatch
+      ? queuedMatch || {
+          kind: 'batch',
+          id: batchDeskId(requestedBatch.id),
+          batch: requestedBatch,
+          reason: slate.done ? 'extra' : '',
+        }
+      : requestedEnvoy
+        ? { kind: 'envoy', id: requestedEnvoy.id, envoy: requestedEnvoy }
+        : queue[0] || null
   state.id = chosen?.id || ''
   if (!chosen) {
     const finished = G.earned(game).filter((x) => G.dayFor(game, x) === G.today()).length
     const ready = sorted.some((t) => active(t) && canDispatch(t) && !game.envoys?.[t.id] && handoff(t).lane === 'send')
-    return page('Review desk', clearDesk({ out: team().length, finished, ready }), 'desk cleared')
+    const waitingSession = waiting(team())[0]?.id || ''
+    if (slate.done) {
+      return page(
+        'Review desk',
+        judgingDoneDesk({
+          judgedCount: slate.judgedCount,
+          extraBatchId: slate.extra[0] ? batchDeskId(slate.extra[0].id) : '',
+          extraSessionId: waitingSession,
+          out: team().length,
+          finished,
+          ready,
+        }),
+        'desk cleared',
+      )
+    }
+    return page(
+      'Review desk',
+      clearDesk({ out: team().length, finished, ready, judgedToday: slate.judgedCount }),
+      'desk cleared',
+    )
   }
   if (chosen.kind === 'batch') {
     const batch = chosen.batch
     const openList = openBatches(game)
     const swapCheck =
-      batch.status === 'open' && hasUnlock(game, 'swap_batch', btCatalog) && openList.length >= 2
+      !batch.teammate &&
+      batch.status === 'open' &&
+      !slate.done &&
+      hasUnlock(game, 'swap_batch', btCatalog) &&
+      openList.length >= 2
         ? (() => {
             const check = canSwapBatch(game, batch.id, openList, { cat: btCatalog })
             return { ...check, showReason: /two days in a row/.test(check.reason || '') }
           })()
         : null
+    const payout = batch.status === 'open' ? verdictPayout(game, { day }) : null
+    const canSendFollowUp = !batch.teammate && !!projects.get(batch.project)?.path
     closeSessions = openBatchDesk({
       page,
       batch,
@@ -1366,9 +1439,10 @@ function deskPage() {
       project: projectName(batch.project),
       crest: crest(batch.project, 22),
       stacked: state.stack.length > 0,
-      advisorBtn: advisorButton(game, 'batch', 'Check against finish line', batch.id),
-      renderClassification: (disputingId) =>
-        batchClassificationView(batch, game, { disputingId }),
+      advisorBtn: batch.teammate ? '' : advisorButton(game, 'batch', 'Check against finish line', batch.id),
+      renderClassification: batch.teammate
+        ? null
+        : (disputingId) => batchClassificationView(batch, game, { disputingId }),
       onDispute: (repairBatchId, note) => {
         if (!disputeRepairLink(game, repairBatchId, { note })) return
         save()
@@ -1382,14 +1456,21 @@ function deskPage() {
         notify('Repair link dispute cleared.')
       },
       swap: swapCheck,
+      payout,
+      judgedToday: slate.judgedCount,
+      doneToday: slate.done,
+      reason: chosen.reason || '',
+      canSendFollowUp,
       onSwap: () => {
         const res = swapBatch(game, batch.id, openBatches(game), { cat: btCatalog })
         if (!res.ok) return notify(res.reason)
         sound.play('plan')
         save()
         renderWorld()
-        showDesk(batchDeskId(res.replacement.id))
-        notify('Batch swapped for ' + projectName(res.replacement.project))
+        const updated = todayBatchSlate()
+        const nextBatch = updated.offered[0]?.batch || res.replacement
+        showDesk(batchDeskId(nextBatch.id))
+        notify('Batch swapped for ' + projectName(nextBatch.project))
       },
       resolveLinked: (hostLinked) =>
         linkedTasks(batch, {
@@ -1399,17 +1480,74 @@ function deskPage() {
           tickets: watch.tickets || [],
           hostLinked,
         }),
-      judge: (verdict) => {
+      judge: (verdict, followUp = null) => {
+        const currentDay = G.slotFor(game).day
         const next = nextOnDesk(chosen.id)
-        if (!judgeBatch(game, batch.id, verdict)) return
-        recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', G.slotFor(game).day)
+        if (batch.teammate) {
+          const res = judgeTeammateBatch(game, batch, verdict, { day: currentDay })
+          if (!res) return
+          save()
+          renderWorld()
+          const after = todayBatchSlate()
+          showDesk(after.done ? '__done__' : next)
+          const payNote = res.verdictGold ? ` · +${res.verdictGold} gold` : ''
+          const milestoneNote = after.done
+            ? ' · Today’s judging is done'
+            : after.judgedCount === 1
+              ? ' · Day counts as judged'
+              : ''
+          notify(`Verdict recorded${payNote}${milestoneNote}`)
+          return
+        }
+        const res = judgeBatch(game, batch.id, verdict, { day: currentDay })
+        if (!res) return
+        recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', currentDay)
+        let followUpId = ''
+        if (verdict === 'problem' && followUp && followUp.title) {
+          followUpId = 'task:' + crypto.randomUUID()
+          game.copies[followUpId] = {
+            id: followUpId,
+            project: batch.project,
+            source: 'manual',
+            title: followUp.title,
+            status: 'todo',
+            priority: 'high',
+            due: '',
+            dependency: '',
+            blockedBy: [],
+            role: 'ready-for-agent',
+            requires: '',
+            ref: '',
+            notes: followUp.notes || '',
+            memo: '',
+            checklist: (followUp.checklist || []).map((text) => ({ text, done: false })),
+            followupOf: batch.id,
+          }
+        }
         const btRes = advanceBreakthroughs({
           sparkKinds: verdict === 'problem' ? ['find_problem'] : [],
           announce: false,
         })
         save()
         renderWorld()
-        showDesk(next)
+        const after = todayBatchSlate()
+        const payNote = res.verdictGold ? ` · +${res.verdictGold} gold` : ''
+        const milestoneNote = after.done
+          ? ' · Today’s judging is done'
+          : after.judgedCount === 1
+            ? ' · Day counts as judged'
+            : ''
+        if (followUpId && followUp?.sendNow && canDispatch(tasks.get(followUpId))) {
+          go('dispatch', followUpId, true)
+          notify(`Follow-up drafted${payNote}${milestoneNote}`)
+          return
+        }
+        showDesk(after.done ? '__done__' : next)
+        const actionBtn = followUpId && canDispatch(tasks.get(followUpId))
+          ? button('dispatch', 'Draft for agent', 'small', followUpId)
+          : followUpId
+            ? button('task', 'Open follow-up', 'small', followUpId)
+            : ''
         if (btRes.completed.length) {
           sound.play('breakthrough')
           notify(
@@ -1420,9 +1558,15 @@ function deskPage() {
           )
         } else if (btRes.sparked.length) {
           sound.play('spark')
-          notify('Verdict recorded · Spark lit for ' + btRes.sparked[0].title)
+          notify(`Verdict recorded${payNote} · Spark lit for ${btRes.sparked[0].title}`, actionBtn)
+        } else if (followUpId) {
+          notify(`Follow-up drafted${payNote}${milestoneNote}`, actionBtn)
         } else {
-          notify(verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted')
+          notify(
+            (verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted') +
+              payNote +
+              milestoneNote,
+          )
         }
       },
     })
@@ -1740,6 +1884,7 @@ async function patrol() {
 async function poll(action) {
   if (polling && !action) return
   const priorStatus = hostWatch.activityText(watch)
+  const priorTeammates = (watch.teammates || []).map((e) => `${e.host || 'github'}:${e.repo}#${e.number}`).join('|')
   const ticket = ++pollSerial
   polling = true
   clearTimeout(nextPoll)
@@ -1751,6 +1896,7 @@ async function poll(action) {
     if (action && action !== 'pause' && !watch.paused) watch.running = true
     if (watch.checked !== appliedCheck && settled()) {
       const { earned, changed, marked } = collect()
+      const nextTeammates = (watch.teammates || []).map((e) => `${e.host || 'github'}:${e.repo}#${e.number}`).join('|')
       if (changed) {
         recalculate()
         renderWorld()
@@ -1778,6 +1924,8 @@ async function poll(action) {
           )
         }
         maybeRunDailyAgent()
+      } else if (nextTeammates !== priorTeammates) {
+        renderWorld()
       }
     }
     if (action && !watch.running) notify(hostWatch.activityText(watch))
@@ -2038,13 +2186,27 @@ function sessionSlot(t, size) {
 
 // Work that came back sits above work not yet begun. Review is what's scarce.
 // Sessions still at work stay in the count, so the panel never covers a city.
+// Never display a count of unjudged batches.
 function envoyStrip(room) {
   const list = team()
-  const batches = openBatches(game)
-  if (!list.length && !batches.length) return ''
+  const slate = todayBatchSlate()
   const waitingEnvoys = list.filter((e) => phases[e.phase].yours)
-  const n = waitingEnvoys.length + batches.length
-  const headLabel = batches.length && !list.length ? 'Review desk' : 'With agents'
+  const hasBatches = slate.offeredBatches.length > 0
+  const showDoneLink = slate.done && slate.extra.length > 0
+  if (!list.length && !hasBatches && !showDoneLink) return ''
+  const readyToOpen = waitingEnvoys.length > 0 || hasBatches
+  const headLabel = (hasBatches || showDoneLink) && !list.length ? 'Review desk' : 'With agents'
+  const headSub = waitingEnvoys.length && hasBatches
+    ? 'Ready for review'
+    : waitingEnvoys.length
+      ? waitingEnvoys.length + ' waiting for you'
+      : hasBatches
+        ? slate.judgedCount === 0
+          ? 'Ready to judge'
+          : `Day judged · ${slate.judgedCount} today`
+        : list.length
+          ? count(list.length, 'session') + ' out'
+          : 'Day’s judging done'
   const shownEnvoys = waitingEnvoys.slice(0, room)
   // A group takes the row of its member that's waiting, or one line while all
   // are at work. It never makes the panel taller than one row.
@@ -2052,19 +2214,21 @@ function envoyStrip(room) {
   const groupFor = (e) => groups.find((g) => g.id === e.group)
   const standing = (g) => `${g.back} of ${g.total} back`
   const batchRoom = Math.max(0, room - shownEnvoys.length)
-  const shownBatches = batches.slice(0, batchRoom)
+  const shownBatches = slate.offeredBatches.slice(0, batchRoom)
   const batchSummary = (b) =>
     b.prs.length === 1
       ? b.prs[0].title || 'PR #' + b.prs[0].number
       : `${projectName(b.project)} · ${count(b.prs.length, 'merged PR')}`
   const batchSub = (b) => {
+    if (b.teammate) return `${projectName(b.project)} · Teammate’s change`
     const kind = kindLabel(b.kind)
     const base =
       b.prs.length === 1 ? `${projectName(b.project)} · PR #${b.prs[0].number}` : 'Merged batch'
     return kind ? `${base} · ${kind}` : base
   }
+  const firstDeskId = waitingEnvoys[0]?.id || (hasBatches ? batchDeskId(slate.offeredBatches[0].id) : '')
   return `<div data-key="envoys" class="envoys">
-    ${button(n ? 'desk' : 'away', `${i('sessions', 15)}<strong>${headLabel}</strong><small>${n ? n + ' waiting for you' : count(list.length, 'session') + ' out'}</small>`, 'envoyHead' + (n ? ' waits' : ''), n ? deskQueue()[0].id : '', n ? 'Open the review desk' : 'Tasks with an agent')}
+    ${button(readyToOpen || showDoneLink ? 'desk' : 'away', `${i('sessions', 15)}<strong>${headLabel}</strong><small>${esc(headSub)}</small>`, 'envoyHead' + (readyToOpen ? ' waits' : ''), firstDeskId, readyToOpen || showDoneLink ? 'Open the review desk' : 'Tasks with an agent')}
     ${shownEnvoys
       .map((e) =>
         button(
@@ -2086,7 +2250,7 @@ function envoyStrip(room) {
           `<span>${esc(batchSummary(b))}</span><small>${esc(batchSub(b))}</small>`,
           'envoy back yours',
           batchDeskId(b.id),
-          `${projectName(b.project)} · ${count(b.prs.length, 'merged pull request')} · Review batch`,
+          `${projectName(b.project)} · ${b.teammate ? 'Teammate’s change' : count(b.prs.length, 'merged pull request')} · Review batch`,
           `data-key="batch-${esc(b.id)}"`,
         ),
       )
@@ -2105,8 +2269,8 @@ function turnPanel(plan, next) {
   const full = plan.length > 2 || (plan.length > 1 && !next)
   // Until the day has started, the morning steps lead there instead.
   const dispatch = showSessions && M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : full ? 'small' : 'line') : ''
-  // Sessions or merged batches take the room of the other suggestions.
-  const out = team().length || openBatches(game).length ? 2 : 0
+  // Sessions or offered merged batches take the room of the other suggestions.
+  const out = team().length || todayBatchSlate().offeredBatches.length ? 2 : 0
   const spare = 3 - plan.length - (dispatch && !full ? 1 : 0)
   let ideas
   if (!showProjects) {
@@ -2280,18 +2444,28 @@ function dock() {
   if (step === 'report') return lead('report', 'Morning report')
   if (step === 'council') return lead('council', 'Choose a decree')
   if (step === 'plan') return lead('day', 'Plan the day')
-  const back = deskQueue()
+  const waitingEnvoys = waiting(team())
+  const slate = todayBatchSlate()
+  const needsVerdict = !isDayJudged(game, G.slotFor(game).day) && slate.offeredBatches.length > 0
+  const reviewTarget = waitingEnvoys[0]?.id || (needsVerdict ? batchDeskId(slate.offeredBatches[0].id) : '')
   const next = G.nextMove(game, tasks)
-  const offer = E.offer(game, { next, reviews: back.length, done: taskList().filter((t) => t.status === 'done').length })
-  if (offer === 'reviews')
-    return lead(
-      'desk',
-      'Review ' + back.length,
-      back[0].id,
-      back.every((x) => x.kind === 'envoy')
-        ? count(back.length, 'session') + ' to review'
-        : count(back.length, 'item') + ' to review',
-    )
+  const offer = E.offer(game, {
+    next,
+    reviews: reviewTarget ? 1 : 0,
+    done: taskList().filter((t) => t.status === 'done').length,
+  })
+  if (offer === 'reviews') {
+    const label =
+      waitingEnvoys.length && !needsVerdict
+        ? 'Review ' + waitingEnvoys.length
+        : waitingEnvoys.length
+          ? 'Review desk'
+          : 'Judge a batch'
+    const tip = waitingEnvoys.length
+      ? count(waitingEnvoys.length, 'session') + ' to review'
+      : 'Open the review desk'
+    return lead('desk', label, reviewTarget, tip)
+  }
   if (offer === 'next') return lead('task', esc(short(next)), next.id, 'Next · ' + projectName(next.project) + ' · ' + next.title)
   if (offer === 'pick') return lead('pick', G.earned(game).length ? 'Pick a task' : 'Pick a first task')
   if (offer === 'closed')
@@ -2327,6 +2501,12 @@ function councilSignals() {
     const t = tasks.get(id)
     return t && !t.archived && t.status !== 'done'
   }).length
+  const slate = todayBatchSlate()
+  const eligibleForCourt = slate.done
+    ? 0
+    : slate.judgedCount + slate.allOpen.length >= COURT_MIN_BATCHES
+      ? slate.allOpen.length + slate.judgedCount
+      : 0
   return {
     misted: mistErrands.length,
     mistBounties: mistErrands.map((t) => t.bounty || 0),
@@ -2348,6 +2528,7 @@ function councilSignals() {
     observatory: G.count(game, 0) * rules.observatory,
     guildhall: G.count(game, 1) * rules.guildhall,
     risingWonders: G.works(game).length,
+    batches: eligibleForCourt,
     busiest: busiest && busiest[1] * 2 > recent.length ? projectName(busiest[0]) : '',
   }
 }
@@ -6190,7 +6371,7 @@ async function handle(a, id, control) {
       return pastCouncil()
     case 'proclaim': {
       const slot = G.slotFor(game)
-      const earned = G.winsOf(game, slot).length
+      const earned = decreeEarnedCount(game, slot)
       const check = canProclaim(game, id, earned)
       if (!check.ok) return notify(check.reason || 'That decree can’t be changed right now.')
       const prev = decree(game)

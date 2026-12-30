@@ -67,6 +67,7 @@ class Watch:
                 or not isinstance(self.data.get("events"), list)
                 or not isinstance(self.data.get("paused"), bool)
                 or not isinstance(self.data.get("tickets", []), list)
+                or not isinstance(self.data.get("teammates", []), list)
                 or not isinstance(self.data.get("accounts", {}), dict)
                 or not all(map(_is_account, self.data.get("accounts", {}).values()))
             ):
@@ -98,6 +99,7 @@ class Watch:
             accounts = [(host, self._account(host)) for host in self.hosts]
             return {
                 **self.data,
+                "teammates": list(self.data.get("teammates", [])),
                 # The browser looks for new work whenever this changes.
                 "checked": max(
                     (a["checked"] for _, a in accounts if a.get("checked")),
@@ -145,12 +147,13 @@ class Watch:
             return self.data.get("accounts", {}).get(host.kind, self.fresh)
         return self.data if "viewer" in self.data else self.fresh
 
-    def _keep(self, host, events, tickets, **account):
+    def _keep(self, host, events, tickets, *, teammates=None, **account):
         """Write a host's new work and its place together, or neither."""
         if host.kind != GITHUB:
             old = self.data.get("accounts", {})
             account = {"accounts": {**old, host.kind: {**self._account(host), **account}}}
-        self._store(events=events, tickets=tickets, **account)
+        extra = {"teammates": teammates} if teammates is not None else {}
+        self._store(events=events, tickets=tickets, **extra, **account)
 
     def check(self):
         with self.lock:
@@ -158,7 +161,7 @@ class Watch:
                 return
             self.running = True
         try:
-            projects, tasks = self._realm()
+            projects, tasks, shared_ids = self._realm()
             mine = [(h, [p for p in projects if h.owns(p)]) for h in self.hosts]
             if not any(own for _, own in mine):
                 names = " or ".join(host.name for host in self.hosts)
@@ -175,7 +178,7 @@ class Watch:
                 self.errors = {k: v for k, v in self.errors.items() if k in asked}
             for host, own in mine:
                 if own:
-                    self._check_host(host, own, tasks)
+                    self._check_host(host, own, tasks, shared_ids)
         except Exception:
             with self.lock:
                 self.errors = {"": [_FAILED]}
@@ -242,7 +245,25 @@ class Watch:
                 extra["azureWatched"] = watched_nums
             if extra:
                 projects[i] = {**p, **extra}
-        return projects, tasks
+        stances = {
+            **{
+                str(k).strip().lower(): str(v).strip().lower()
+                for k, v in ((portfolio.get("portfolio") or {}).get("stances") or {}).items()
+                if isinstance(k, str) and isinstance(v, str)
+            },
+            **{
+                str(k).strip().lower(): str(v).strip().lower()
+                for k, v in (game.get("stances") or {}).items()
+                if isinstance(k, str) and isinstance(v, str)
+            },
+        }
+        shared_ids = {
+            p["id"]
+            for p in projects
+            if not p.get("watchport")
+            and _project_stance(p, stances) != "foreign"
+        }
+        return projects, tasks, shared_ids
 
     def _azure_save_state(self) -> tuple[dict[str, str], dict[str, str]]:
         try:
@@ -323,9 +344,9 @@ class Watch:
             )
             return True
 
-    def _check_host(self, host, projects, tasks):
+    def _check_host(self, host, projects, tasks, shared_ids):
         try:
-            errors = self._read(host, projects, tasks)
+            errors = self._read(host, projects, tasks, shared_ids)
         except HostError as exc:
             errors = [str(exc)]
         except Exception:
@@ -333,7 +354,7 @@ class Watch:
         with self.lock:
             self.errors[host.kind] = errors
 
-    def _read(self, host, projects, tasks):
+    def _read(self, host, projects, tasks, shared_ids):
         """Bring one host's journal up to date, and say what went wrong."""
         with self.lock:
             if self.data["paused"]:
@@ -368,8 +389,10 @@ class Watch:
         result = host.merged(ask_projects, since)
         who = result.get("viewer")
         found = result["events"]
+        found_teammates = result.get("teammates") or []
         if host.kind != GITHUB:
             found = [{**e, "host": host.kind} for e in found]
+            found_teammates = [{**e, "host": host.kind} for e in found_teammates]
         same = not viewer or bool(who) and viewer.lower() == who.lower()
         # Even if a ticket lookup fails, keep advancing search independently.
         # Retry unseen PRs from the journal even after the search window moves.
@@ -562,10 +585,27 @@ class Watch:
                 places["pending"] = sorted(
                     pending_map.values(), key=lambda x: x.get("at", ""), reverse=True
                 )
+            # Keep bounded recent teammate merged PRs from shared (non-foreign,
+            # non-watchport) projects without any author identity so the desk
+            # can offer one when none of the player's own work is waiting.
+            team_log = {
+                key(e): _compact_teammate(e)
+                for e in self.data.get("teammates", [])
+                if _is_teammate_pr(e) and key(e) not in log
+            }
+            for e in found_teammates:
+                if not _is_teammate_pr(e) or e.get("project") not in shared_ids:
+                    continue
+                k = key(e)
+                if k in log:
+                    continue
+                team_log[k] = _compact_teammate(e)
+            teammates = _bound_teammates(team_log.values())
             self._keep(
                 host,
                 sorted(log.values(), key=lambda e: e["at"]),
                 list(tickets.values()),
+                teammates=teammates if (teammates or "teammates" in self.data) else None,
                 inspected=sorted(inspected),
                 viewer=who,
                 checked=stamp(began),
@@ -668,6 +708,67 @@ def _promote_pending(
 def _host_of(event):
     # Only GitHub's events are unmarked, as they were before other hosts.
     return event.get("host") or GITHUB
+
+
+def _project_stance(project: dict, stances: dict[str, str]) -> str:
+    keys = [
+        project.get("id"),
+        project.get("repo"),
+        (project.get("host") or {}).get("key") if isinstance(project.get("host"), dict) else None,
+    ]
+    for k in keys:
+        if isinstance(k, str) and k.strip():
+            hit = stances.get(k.strip().lower())
+            if hit:
+                return hit
+    return ""
+
+
+def _is_teammate_pr(event) -> bool:
+    return (
+        isinstance(event, dict)
+        and event.get("kind") == "pr"
+        and event.get("personal") is False
+        and isinstance(event.get("project"), str)
+        and bool(event.get("project"))
+        and isinstance(event.get("repo"), str)
+        and bool(event.get("repo"))
+        and type(event.get("number")) is int
+        and event["number"] >= 1
+        and isinstance(event.get("at"), str)
+    )
+
+
+def _compact_teammate(event: dict) -> dict:
+    """Allowlist compact metadata and strip any author identity."""
+    clean = {
+        "kind": "pr",
+        "project": event["project"],
+        "repo": event["repo"],
+        "number": event["number"],
+        "title": str(event.get("title") or "")[:400],
+        "url": str(event.get("url") or ""),
+        "at": event["at"],
+        "personal": False,
+    }
+    if event.get("host") and event["host"] != GITHUB:
+        clean["host"] = str(event["host"])
+    return clean
+
+
+def _bound_teammates(events, *, per_project: int = 5, total: int = 30) -> list[dict]:
+    ordered = sorted(events, key=lambda e: e["at"], reverse=True)
+    counts: dict[str, int] = {}
+    kept: list[dict] = []
+    for e in ordered:
+        pid = e["project"]
+        if counts.get(pid, 0) >= per_project:
+            continue
+        counts[pid] = counts.get(pid, 0) + 1
+        kept.append(e)
+        if len(kept) >= total:
+            break
+    return sorted(kept, key=lambda e: e["at"])
 
 
 def key(event):

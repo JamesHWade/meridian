@@ -306,3 +306,116 @@ def test_a_journal_from_before_other_hosts_is_read_as_it_is(tmp_path):
     # With only GitHub, the file keeps the shape older versions wrote.
     assert set(w.data) == {*old, "lastSuccess"}
     assert w.data["events"][0] == event(3)
+
+
+def test_watch_keeps_bounded_teammate_prs_for_shared_projects_only(tmp_path):
+    state = MeridianState(
+        data=tmp_path,
+        scanner=lambda _: {
+            "projects": [
+                {"id": "tidepool", "repo": "team/tidepool"},
+                {"id": "foreign-lib", "repo": "upstream/foreign-lib"},
+            ],
+            "tasks": [],
+            "portfolio": {
+                "stances": {"upstream/foreign-lib": "foreign"},
+                "watchports": [{"repo": "org/lighthouse", "name": "Lighthouse"}],
+            },
+        },
+    )
+    teammates = [
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "tidepool",
+            "repo": "team/tidepool",
+            "number": n,
+            "title": f"Shared fix #{n}",
+            "url": f"https://github.com/team/tidepool/pull/{n}",
+            "at": f"2026-12-20T0{n}:00:00Z",
+            "author": "teammate-name",
+            "mergedBy": "other-name",
+        }
+        for n in range(1, 8)
+    ] + [
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "foreign-lib",
+            "repo": "upstream/foreign-lib",
+            "number": 50,
+            "title": "Foreign change",
+            "url": "https://github.com/upstream/foreign-lib/pull/50",
+            "at": "2026-12-20T09:00:00Z",
+        },
+        {
+            "kind": "pr",
+            "personal": False,
+            "project": "watchport:org/lighthouse",
+            "repo": "org/lighthouse",
+            "number": 60,
+            "title": "Watchport change",
+            "url": "https://github.com/org/lighthouse/pull/60",
+            "at": "2026-12-20T09:30:00Z",
+        },
+    ]
+    personal = {
+        "kind": "pr",
+        "personal": True,
+        "project": "tidepool",
+        "repo": "team/tidepool",
+        "number": 1,
+        "title": "My own PR",
+        "url": "https://github.com/team/tidepool/pull/1",
+        "at": "2026-12-20T01:00:00Z",
+    }
+    inspected_prs = []
+
+    def fake_tickets(_, tasks, pending):
+        inspected_prs.extend(pending)
+        return [], []
+
+    feed = {"viewer": "Me", "events": [personal], "teammates": teammates, "errors": []}
+    w = Watch(state, [github(lambda *_: feed, fake_tickets)])
+    w.check()
+
+    # Teammate PRs never trigger ticket checks and never enter personal events.
+    assert [e["number"] for e in inspected_prs] == [1]
+    assert [e["number"] for e in w.status()["events"]] == [1]
+    kept = w.status()["teammates"]
+    # Personal PR #1 is excluded; foreign and watchport projects are excluded; capped at 5 newest per project.
+    assert [e["number"] for e in kept] == [3, 4, 5, 6, 7]
+    for e in kept:
+        assert e["personal"] is False
+        assert e["project"] == "tidepool"
+        assert "author" not in e and "mergedBy" not in e
+    # Restart preserves the bounded teammates list cleanly.
+    assert Watch(state).status()["teammates"] == kept
+
+
+def test_watch_stores_second_host_teammates_at_top_level(tmp_path):
+    state, gh, azure = two_hosts(tmp_path)
+    gh.answer = lambda: {"viewer": "Me", "events": [], "teammates": [], "errors": []}
+    azure.answer = lambda: {
+        "viewer": "me@example.com",
+        "events": [],
+        "teammates": [
+            {
+                "kind": "pr",
+                "personal": False,
+                "project": "quay",
+                "repo": "a/b/c/quay",
+                "number": 14,
+                "title": "Teammate Azure PR",
+                "url": "https://dev.azure.com/a/b/_git/quay/pullrequest/14",
+                "at": "2026-12-20T04:00:00Z",
+            }
+        ],
+        "errors": [],
+    }
+    w = Watch(state, [gh, azure])
+    w.check()
+    assert "teammates" not in w.data.get("accounts", {}).get("azure", {})
+    assert [(e["project"], e["host"], e["number"]) for e in w.status()["teammates"]] == [
+        ("quay", "azure", 14)
+    ]

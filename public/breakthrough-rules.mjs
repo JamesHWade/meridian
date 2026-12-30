@@ -13,6 +13,7 @@
 //   costs nothing.
 // - Gold can never buy breakthrough progress. Missed days cost nothing.
 
+import { compareBatchRisk } from './batches.mjs'
 import { catalog, LIVE_UNLOCKS } from './breakthroughs.mjs'
 import { dayBefore, dayEnd, isDay, today } from './calendar.mjs'
 import { dayFor, slotFor } from './turns.mjs'
@@ -575,7 +576,7 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   const byDay = new Map()
   for (const e of game?.history || []) {
     if (!e || !(e.gold > 0)) continue
-    if (!['complete', 'turn', 'late', 'renown', 'dispatch'].includes(e.kind)) continue
+    if (!['complete', 'turn', 'late', 'renown', 'dispatch', 'verdict'].includes(e.kind)) continue
     const d = dayFor(game, e)
     if (!isDay(d) || (isDay(currentDay) && d >= currentDay)) continue
     byDay.set(d, (byDay.get(d) || 0) + e.gold)
@@ -706,12 +707,7 @@ export function wonderSiteLimit(game, cat = catalog) {
 
 export function riskiestBatch(openBatches) {
   if (!Array.isArray(openBatches) || !openBatches.length) return null
-  return [...openBatches].sort(
-    (a, b) =>
-      (b.prs?.length || 0) - (a.prs?.length || 0) ||
-      (b.lastAt || 0) - (a.lastAt || 0) ||
-      String(a.id).localeCompare(String(b.id)),
-  )[0]
+  return [...openBatches].sort(compareBatchRisk)[0]
 }
 
 export function canSwapBatch(game, batchId, openBatches, { day = slotFor(game).day, cat = catalog } = {}) {
@@ -733,7 +729,8 @@ export function canSwapBatch(game, batchId, openBatches, { day = slotFor(game).d
       reason: 'You swapped the riskiest batch yesterday. You can’t avoid the riskiest one two days in a row.',
     }
   }
-  const replacement = openBatches.find((b) => b.id !== batchId && !todayIds.includes(b.id))
+  const ranked = [...openBatches].sort(compareBatchRisk)
+  const replacement = ranked.find((b) => b.id !== batchId && !todayIds.includes(b.id))
   if (!replacement) return { ok: false, reason: 'No other waiting batch to swap in.' }
   return { ok: true, isRiskiest, replacement }
 }
@@ -754,11 +751,7 @@ export function swapBatch(game, batchId, openBatches, { day = slotFor(game).day,
 export function orderedOpenBatches(game, openBatches, day = slotFor(game).day) {
   const swapped = game?.breakthroughs?.swapped?.day === day ? new Set(game.breakthroughs.swapped.batchIds) : new Set()
   const ranked = [...openBatches].sort(
-    (a, b) =>
-      Number(swapped.has(a.id)) - Number(swapped.has(b.id)) ||
-      (b.prs?.length || 0) - (a.prs?.length || 0) ||
-      (b.lastAt || 0) - (a.lastAt || 0) ||
-      String(a.id).localeCompare(String(b.id)),
+    (a, b) => Number(swapped.has(a.id)) - Number(swapped.has(b.id)) || compareBatchRisk(a, b),
   )
   return ranked
 }

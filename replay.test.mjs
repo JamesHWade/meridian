@@ -25,7 +25,7 @@ test('a replay pays each day as one turn under the game’s own rules', () => {
   // Tribute is the base and a level: 2 + 2 for four finished tasks, 2 + 1 for two.
   assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0 })
   // Decree totals are net of catches (Wager 60 - 20 stake; Tour 30 - 27 repeat cut; Focus 20 - 3 other tribute).
-  assert.deepEqual(monday.decrees, { lamps: -3, harbor: -15, roads: 0, tour: 3, focus: 17, wager: 40, bulwark: 0, gates: 0 })
+  assert.deepEqual(monday.decrees, { lamps: -3, harbor: -15, roads: 0, tour: 3, focus: 17, wager: 40, bulwark: 0, gates: 0, court: 0 })
   assert.deepEqual(monday.best, ['wager'])
 
   // A siege pays two defenses, and five cities in a day cap Tour at four (+60, no repeats).
@@ -129,6 +129,7 @@ test('each decree’s rule and catch name the numbers they use', () => {
     assert.match(decrees[id].rule, new RegExp(`\\b${rules[id]}\\b`), id)
   assert.match(decrees.focus.rule, new RegExp(`up to ${rules.focusMost}\\b`))
   assert.match(decrees.tour.rule, /up to four cities/)
+  assert.match(decrees.court.rule, /third verdict pays double/i)
   for (const [id, d] of Object.entries(decrees)) assert.ok(d.catch && d.catch.length > 5, id)
   assert.match(decrees.harbor.catch, new RegExp(`\\b${rules.planned}-gold\\b`))
   assert.match(decrees.tour.catch, new RegExp(`\\b${rules.taskRest}-gold\\b`))
@@ -249,4 +250,23 @@ test('no decree pays best on more than 40% of days in the sample and diverse mul
   // And without plans, One Great Work wins deep single-city days too.
   const noPlan = replay(diverse, { planned: false })
   assert.ok(noPlan.best.focus >= 1, 'One Great Work wins deep single-city days without a full plan')
+})
+
+test('replay credits Hear the Court on days with three or more verdicts', () => {
+  const save = sample()
+  const noon = +new Date(2026, 2, 2, 13)
+  for (let n = 0; n < 3; n++) {
+    save.history.unshift({
+      kind: 'verdict',
+      title: `Verdict #${n + 1}`,
+      project: 'tidepool',
+      verdict: n === 1 ? 'problem' : 'accept',
+      gold: rules.verdict,
+      time: noon + n * 1000,
+      turn: 1,
+      day: '2026-03-02',
+    })
+  }
+  const monday = on(replay(save), '2026-03-02')
+  assert.equal(monday.decrees.court, rules.verdict)
 })

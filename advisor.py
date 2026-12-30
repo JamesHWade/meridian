@@ -536,7 +536,13 @@ def _live_batches(
 ) -> list[dict[str, Any]]:
     """Combine saved batches with any newly-polled PRs still only in activity.json."""
 
-    saved = [dict(b) for b in (game.get("batches") or []) if isinstance(b, Mapping)]
+    saved = [
+        dict(b)
+        for b in (game.get("batches") or [])
+        if isinstance(b, Mapping)
+        and not b.get("teammate")
+        and b.get("personal") is not False
+    ]
     seen = {
         (str(b.get("host") or "github"), str(b.get("project") or ""), int(p["number"]))
         for b in saved
@@ -681,11 +687,16 @@ def _build_payload(
         if not isinstance(project_id, str) or project_id not in projects:
             raise ValueError("Choose a project in your portfolio.")
         watchports = (inventory_data.get("portfolio") or {}).get("watchports") or []
+        class _PersonalOnlyWatch:
+            def status(self):
+                raw = watch.status() if watch else {}
+                return {**raw, "teammates": []}
+
         read = reviews.read_batch(
             {"kind": "batch", "project": project_id, "pulls": pulls},
             list(inventory_data.get("projects") or []),
             root,
-            watch,
+            _PersonalOnlyWatch() if watch else None,
             watchports=watchports,
         )
         # Collect finish lines from host-linked issues and matching local tickets

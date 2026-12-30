@@ -230,8 +230,24 @@ dialog.cleared .inner { height: auto; }
 .scouting .deskBody { grid-template-rows: auto 1fr; }
 .scouting .deskChange, .scouting .deskChecks { display: none; }
 
-/* Merged batches on the review desk. */
-.batchDesk .deskBody { grid-template-rows: auto 1fr; }
+/* Merged batches, pre-report tap prompt, Follow-up draft & teammate note. */
+.deskPrompt {
+  padding: 13px 15px;
+  border-radius: 8px;
+  border: 1px solid #b591544d;
+  background: linear-gradient(110deg, #5e47222b, #0c223166);
+}
+.deskPromptQ { margin: 0 0 11px; color: #f6eed7; font-size: 15.5px; font-weight: 600; }
+.deskPromptChoices { display: flex; flex-wrap: wrap; gap: 8px; }
+.deskTap { min-height: 38px; padding: 7px 13px; font-size: 14.5px; }
+.deskPromptDone { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.deskPromptDone strong { color: #e8dec5; font-weight: 600; }
+.teammateBanner { background: #2c244077; }
+.teammateBanner strong { color: #d8c7ff; }
+.deskFollowUp { display: grid; gap: 10px; }
+.deskFollowUpGrid { display: grid; gap: 9px; }
+.deskFollowUp input[type='text'] { width: 100%; margin-top: 5px; }
+.deskFollowUp textarea { height: auto; min-height: 68px; margin-top: 5px; }
 .batchTasks { display: grid; gap: 12px; margin-top: 6px; }
 .batchTask { padding: 10px 13px; border-radius: 8px; background: #07182480; border: 1px solid #95b3c324; }
 .batchTaskHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 4px; }
@@ -287,7 +303,10 @@ dialog.cleared .inner { height: auto; }
   .deskFoot > .gold:nth-child(n + 3) { flex-basis: 100%; }
   .deskFoot.composing > * { min-width: 0; padding-inline: 0; }
   .deskFoot.composing textarea { height: 36dvh; }
-  .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; }
+  .deskFollowUp textarea { height: auto; min-height: 64px; }
+  .deskPromptChoices { display: grid; grid-template-columns: 1fr; }
+  .deskTap { width: 100%; justify-content: flex-start; text-align: left; }
+  .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; flex-wrap: wrap; gap: 8px; }
   .desk #notice:has(button), .desk #notice { bottom: 148px; }
   .writing .deskBody { flex: 1 1 60px; }
 }

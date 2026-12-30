@@ -84,7 +84,7 @@ function chronicle(events) {
 }
 
 // Play one day as a turn of its own under one decree.
-function playDay(before, work, news, id, { planned, day, projects }) {
+function playDay(before, work, news, verdicts, id, { planned, day, projects }) {
   const stake = id === 'wager' ? rules.wagerStake : 0
   const game = {
     ...before,
@@ -112,6 +112,7 @@ function playDay(before, work, news, id, { planned, day, projects }) {
   })
   for (const e of news) paid.milestones += newsPay(e)
   if (id === 'gates') extra += news.length * rules.gates
+  if (id === 'court' && verdicts.length >= 3) extra += rules.verdict
   if (game.plan.length === 3) {
     paid.plan += rules.fullPlan
     paid.wonders += G.count(game, 2) * rules.treasury
@@ -134,17 +135,18 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
     for (const [day, list] of byDay) {
       const work = list.filter((e) => e.kind === 'complete')
       const news = list.filter((e) => ['renown', 'dispatch'].includes(e.kind) && e.gold > 0)
+      const verdicts = list.filter((e) => e.kind === 'verdict')
       const row = { day, done: work.length, cities: new Set(work.map((e) => e.project).filter(Boolean)).size, was: chronicle(list) }
-      if (work.length || news.length) {
+      if (work.length || news.length || verdicts.length) {
         const here = new Set([...game.history, ...work].map((e) => e.project))
         const projects = new Map([...pinned].filter((id) => here.has(id)).map((id) => [id, { id }]))
-        const plain = playDay(game, work, news, '', { planned, day, projects })
+        const plain = playDay(game, work, news, verdicts, '', { planned, day, projects })
         const plainTotal = total(plain.paid)
         row.paid = plain.paid
         row.decreeDetail = {}
         row.decrees = Object.fromEntries(
           Object.keys(decrees).map((id) => {
-            const res = playDay(game, work, news, id, { planned, day, projects })
+            const res = playDay(game, work, news, verdicts, id, { planned, day, projects })
             const net = total(res.paid) + res.extra - res.stake - plainTotal
             const cost = res.stake + Math.max(0, plainTotal - total(res.paid))
             row.decreeDetail[id] = { earned: res.extra, cost, net }
@@ -205,7 +207,7 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
   }
 }
 
-const short = { lamps: 'Lanterns', harbor: 'Harbors', roads: 'Roads', tour: 'Tour', focus: 'One Work', wager: 'Wager', bulwark: 'Walls', gates: 'Gates' }
+const short = { lamps: 'Lanterns', harbor: 'Harbors', roads: 'Roads', tour: 'Tour', focus: 'One Work', wager: 'Wager', bulwark: 'Walls', gates: 'Gates', court: 'Court' }
 const label = (day) => new Date(day + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 function table(head, rows) {
   const lines = [head, ...rows].map((row) => row.map(String))

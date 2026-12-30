@@ -3,9 +3,13 @@
 // light accepts without changing what merges pay.
 
 import { dayOf, isDay, midnightDay } from './calendar.mjs'
+import { rules } from './rules.mjs'
+import { dayOn, decreeOn, slotFor } from './turns.mjs'
 
 export const BATCH_GAP = 10 * 60 * 1000
 export const BATCH_PREFIX = 'batch:'
+export const DAILY_VERDICT_CAP = 3
+export const COURT_MIN_BATCHES = 3
 
 export const BATCH_KINDS = [
   { id: 'release', label: 'Release' },
@@ -237,14 +241,408 @@ export function settleBatches(game, currentDay = dayOf(), now = Date.now()) {
   return settled
 }
 
-export function judgeBatch(game, id, verdict, now = Date.now()) {
+const RISKY_TITLE_RE =
+  /\b(auth|login|oauth|token|perm(?:ission)?s?|rbac|secret|security|cve|migrat\w*|schema|sql|workflow|deploy|release|delete|drop|remove|breaking|hotfix|revert|payment|billing|crypto|encrypt|hook|sandbox|sudo)\b/i
+const QUIET_TITLE_RE =
+  /^\s*(docs?|readme|typo|chore|style|lint|format|comment|copy)\b/i
+
+export function batchRisk(batch) {
+  const prs = Array.isArray(batch?.prs) ? batch.prs : []
+  const countScore = Math.min(prs.length || 1, 20) * 10
+  const titles = prs.map((p) => String(p?.title || '').trim()).filter(Boolean)
+  let titleScore = 0
+  if (titles.some((t) => RISKY_TITLE_RE.test(t))) titleScore = 8
+  else if (titles.length && titles.every((t) => QUIET_TITLE_RE.test(t))) titleScore = -3
+  return countScore + titleScore
+}
+
+export function compareBatchRisk(a, b) {
+  return (
+    batchRisk(b) - batchRisk(a) ||
+    (b.prs?.length || 0) - (a.prs?.length || 0) ||
+    (b.lastAt || 0) - (a.lastAt || 0) ||
+    String(a.id || '').localeCompare(String(b.id || ''))
+  )
+}
+
+function hash32(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return h >>> 0
+}
+
+// Deterministically pick one batch from a pool for a given day using
+// rendezvous hashing so the pick stays stable as earlier slots are judged.
+export function pickRandomBatch(batches, day) {
+  if (!Array.isArray(batches) || !batches.length) return null
+  const seed = String(day || '')
+  let best = batches[0]
+  let bestScore = hash32(`${seed}\0${best.id}`)
+  for (let i = 1; i < batches.length; i++) {
+    const cand = batches[i]
+    const score = hash32(`${seed}\0${cand.id}`)
+    if (
+      score < bestScore ||
+      (score === bestScore && String(cand.id || '').localeCompare(String(best.id || '')) < 0)
+    ) {
+      best = cand
+      bestScore = score
+    }
+  }
+  return best
+}
+
+// Strictly allowlist compact daily verdict records in save.json.
+// Never store diffs, notes, titles, or teammate author identities.
+export function tidyVerdicts(raw) {
+  const days = {}
+  const rawDays = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw.days : null
+  if (rawDays && typeof rawDays === 'object' && !Array.isArray(rawDays)) {
+    for (const [day, list] of Object.entries(rawDays)) {
+      if (!isDay(day) || !Array.isArray(list)) continue
+      const seen = new Set()
+      const clean = []
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+        const id = typeof item.id === 'string' && item.id ? item.id.slice(0, 240) : ''
+        if (!id || seen.has(id)) continue
+        const verdict =
+          item.verdict === 'problem' ? 'problem' : item.verdict === 'accept' ? 'accept' : ''
+        if (!verdict) continue
+        seen.add(id)
+        clean.push({
+          id,
+          project: typeof item.project === 'string' ? item.project.slice(0, 160) : '',
+          verdict,
+          gold: Number.isFinite(item.gold) && item.gold >= 0 ? Math.round(item.gold) : 0,
+          at: Number.isFinite(item.at) && item.at > 0 ? item.at : 0,
+          teammate: !!item.teammate,
+        })
+      }
+      if (clean.length) days[day] = clean
+    }
+  }
+  return { days }
+}
+
+export function ensureVerdicts(game) {
+  if (!game.verdicts || typeof game.verdicts !== 'object' || !game.verdicts.days) {
+    game.verdicts = tidyVerdicts(game.verdicts)
+  }
+  return game.verdicts
+}
+
+// Count verdicts recorded on a day, including any legacy judged batches from
+// saves created before `game.verdicts` existed.
+export function verdictsOnDay(game, day = slotFor(game).day) {
+  if (!game || !isDay(day)) return []
+  const recorded = Array.isArray(game.verdicts?.days?.[day]) ? game.verdicts.days[day] : []
+  const seen = new Set(recorded.map((v) => v.id))
+  const legacy = []
+  for (const b of Array.isArray(game.batches) ? game.batches : []) {
+    if (b?.status !== 'judged' || !b.id || seen.has(b.id)) continue
+    const judgedDay = isDay(b.judgedDay)
+      ? b.judgedDay
+      : Number.isFinite(b.judgedAt) && b.judgedAt > 0
+        ? dayOn(game, b.judgedAt)
+        : b.day
+    if (judgedDay === day) {
+      seen.add(b.id)
+      legacy.push({
+        id: b.id,
+        project: b.project || '',
+        verdict: b.verdict === 'problem' ? 'problem' : 'accept',
+        gold: Number.isFinite(b.verdictGold) ? b.verdictGold : 0,
+        at: Number.isFinite(b.judgedAt) ? b.judgedAt : 0,
+        teammate: false,
+      })
+    }
+  }
+  return [...recorded, ...legacy]
+}
+
+export const isDayJudged = (game, day = slotFor(game).day) => verdictsOnDay(game, day).length >= 1
+export const isJudgingDone = (game, day = slotFor(game).day) =>
+  verdictsOnDay(game, day).length >= DAILY_VERDICT_CAP
+
+export function isTeammateBatchJudged(game, id) {
+  if (!id || !game?.verdicts?.days) return false
+  for (const list of Object.values(game.verdicts.days)) {
+    if (Array.isArray(list) && list.some((v) => v.id === id)) return true
+  }
+  return false
+}
+
+function resolveVerdictContext(game, optionsOrNow) {
+  const opts =
+    typeof optionsOrNow === 'number'
+      ? { now: optionsOrNow }
+      : optionsOrNow && typeof optionsOrNow === 'object'
+        ? optionsOrNow
+        : {}
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now()
+  const slot = slotFor(game, now)
+  const day = isDay(opts.day) ? opts.day : slot.day
+  let activeDecree = ''
+  if (day === slot.day) {
+    activeDecree = decreeOn(game, slot, now)
+  } else {
+    const rec = (game.history || []).find((e) => e.kind === 'turn' && e.day === day)
+    if (rec) activeDecree = rec.decree?.id || ''
+    else if (game.day === day && game.decree?.turn === game.turn) activeDecree = game.decree.id || ''
+  }
+  return { now, slot, day, activeDecree }
+}
+
+// Both Accept and Found a problem pay the same small amount right away, up to
+// three verdicts a day. Under Hear the Court, the third verdict pays double.
+export function verdictPayout(game, optionsOrNow = Date.now()) {
+  const { day, activeDecree } = resolveVerdictContext(game, optionsOrNow)
+  const prior = verdictsOnDay(game, day).length
+  if (prior >= DAILY_VERDICT_CAP) return { gold: 0, doubled: false, nth: prior + 1 }
+  const base = rules.verdict
+  const doubled = prior === DAILY_VERDICT_CAP - 1 && activeDecree === 'court'
+  return { gold: doubled ? base * 2 : base, doubled, nth: prior + 1 }
+}
+
+export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
   if (!['accept', 'problem'].includes(verdict)) return null
   const batch = findBatch(game, id)
   if (!batch || batch.status !== 'open') return null
+  const { now, slot, day } = resolveVerdictContext(game, optionsOrNow)
+  const { gold, doubled, nth } = verdictPayout(game, { now, day })
   batch.status = 'judged'
   batch.verdict = verdict
   batch.judgedAt = now
+  batch.judgedDay = day
+  batch.verdictGold = gold
+  const ledger = ensureVerdicts(game)
+  ;(ledger.days[day] ||= []).push({
+    id: batch.id,
+    project: batch.project,
+    verdict,
+    gold,
+    at: now,
+    teammate: false,
+  })
+  game.gold = (game.gold || 0) + gold
+  if (Array.isArray(game.history)) {
+    const label = verdict === 'problem' ? 'Found a problem' : 'Accepted'
+    const first = batch.prs?.[0]
+    const ref =
+      batch.prs?.length > 1
+        ? `${batch.prs.length} PRs`
+        : first
+          ? `#${first.number}`
+          : 'batch'
+    game.history.unshift({
+      kind: 'verdict',
+      title: `Verdict (${label}) · ${ref}`,
+      project: batch.project,
+      batch: batch.id,
+      verdict,
+      gold,
+      time: now,
+      turn: slot.turn,
+      day,
+      ...(doubled ? { decree: 'court', decreeGain: rules.verdict } : {}),
+    })
+  }
   return batch
+}
+
+// Record a local-only verdict on a teammate's merged change. Never adds to
+// game.batches, game.history, play reports, or any external service, and never
+// stores the teammate's identity or private note.
+export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now()) {
+  if (!['accept', 'problem'].includes(verdict)) return null
+  if (!batch || typeof batch.id !== 'string' || !batch.id || !batch.teammate) return null
+  if (isTeammateBatchJudged(game, batch.id)) return null
+  const { now, day } = resolveVerdictContext(game, optionsOrNow)
+  const { gold, doubled, nth } = verdictPayout(game, { now, day })
+  const ledger = ensureVerdicts(game)
+  ;(ledger.days[day] ||= []).push({
+    id: batch.id,
+    project: batch.project || '',
+    verdict,
+    gold,
+    at: now,
+    teammate: true,
+  })
+  game.gold = (game.gold || 0) + gold
+  return {
+    ...batch,
+    status: 'judged',
+    verdict,
+    judgedAt: now,
+    judgedDay: day,
+    verdictGold: gold,
+    doubled,
+    nth,
+  }
+}
+
+// Build ephemeral teammate batches from shared (non-foreign, non-watchport)
+// projects. Never mutates game.batches and never stores author identities.
+export function teammateBatches(
+  events,
+  inventory,
+  game,
+  { dayOn: toDayFn, stances = null, lights = null } = {},
+) {
+  if (!Array.isArray(events) || !events.length) return []
+  const toDay =
+    toDayFn || ((time) => (time < (game?.dawn || 0) ? midnightDay(time) : dayOf(time)))
+  const projects = projectIndex(inventory, game)
+  const portfolioStances = inventory?.portfolio?.stances || {}
+  const gameStances = game?.stances || {}
+
+  const isSharedProject = (project) => {
+    if (!project || project.watchport || project.estate) return false
+    if (lights?.has(project.id)) return lights.get(project.id)?.stance !== 'foreign'
+    const keys = [project.id, project.repo, project.host?.key].filter(Boolean).map(lower)
+    for (const map of [stances, gameStances, portfolioStances]) {
+      if (!map || typeof map !== 'object') continue
+      for (const k of keys) {
+        const val = lower(map[k])
+        if (val === 'foreign') return false
+        if (val === 'allied' || val === 'sovereign') return true
+      }
+    }
+    return true
+  }
+
+  const eligible = events.filter((e) => {
+    if (!validPull(e) || e.personal !== false) return false
+    const proj = projects.get(e.project)
+    if (!isSharedProject(proj)) return false
+    return matchesProject(e, proj)
+  })
+  if (!eligible.length) return []
+
+  return groupPulls(eligible, { dayOf: toDay, personalOnly: false })
+    .map((g) => {
+      const id = `teammate:${g.id}`
+      return {
+        ...g,
+        id,
+        teammate: true,
+        personal: false,
+        status: isTeammateBatchJudged(game, id) ? 'judged' : 'open',
+      }
+    })
+    .filter((b) => b.status === 'open')
+    .sort(compareBatchRisk)
+}
+
+// Choose up to three batches for today: riskiest first, then another risky
+// batch from a different city if possible, then one picked deterministically
+// at random from the rest. Falls back to teammate changes from shared projects
+// when none of the player's own batches are waiting. Preserves Distillation's
+// batch swap state cleanly.
+export function dailyBatches(
+  game,
+  openList,
+  { day = slotFor(game).day, teammateList = [] } = {},
+) {
+  const todayVerdicts = verdictsOnDay(game, day)
+  const judgedCount = todayVerdicts.length
+  const remainingSlots = Math.max(0, DAILY_VERDICT_CAP - judgedCount)
+  const done = remainingSlots === 0
+
+  const personalOpen = Array.isArray(openList)
+    ? openList.filter((b) => b && b.status === 'open' && !b.teammate)
+    : []
+  const teamOpen = Array.isArray(teammateList)
+    ? teammateList.filter(
+        (b) => b && b.status === 'open' && !isTeammateBatchJudged(game, b.id),
+      )
+    : []
+  const source = personalOpen.length ? 'personal' : teamOpen.length ? 'teammate' : 'none'
+  const pool = source === 'personal' ? personalOpen : source === 'teammate' ? teamOpen : []
+
+  const swappedIds =
+    game?.breakthroughs?.swapped?.day === day
+      ? new Set(game.breakthroughs.swapped.batchIds || [])
+      : new Set()
+
+  const unswapped = pool.filter((b) => !swappedIds.has(b.id)).sort(compareBatchRisk)
+  const swapped = pool.filter((b) => swappedIds.has(b.id)).sort(compareBatchRisk)
+  const allRanked = [...unswapped, ...swapped]
+
+  if (done || !pool.length) {
+    return {
+      offered: [],
+      offeredBatches: [],
+      extra: allRanked,
+      done,
+      judgedCount,
+      remainingSlots,
+      source,
+      allOpen: allRanked,
+    }
+  }
+
+  const primary = [...unswapped]
+  const fallback = [...swapped]
+  const takeFrom = (picker) => {
+    const hit = picker(primary)
+    if (hit) {
+      primary.splice(primary.indexOf(hit), 1)
+      return hit
+    }
+    const fb = picker(fallback)
+    if (fb) {
+      fallback.splice(fallback.indexOf(fb), 1)
+      return fb
+    }
+    return null
+  }
+
+  const offered = []
+  const usedCities = new Set(todayVerdicts.map((v) => v.project).filter(Boolean))
+
+  for (let slot = judgedCount; slot < DAILY_VERDICT_CAP; slot++) {
+    let picked = null
+    let reason = ''
+    if (slot === 0) {
+      picked = takeFrom((list) => list[0] || null)
+      reason = 'riskiest'
+    } else if (slot === 1) {
+      const diffCity = takeFrom(
+        (list) => list.find((b) => b.project && !usedCities.has(b.project)) || null,
+      )
+      if (diffCity) {
+        picked = diffCity
+        reason = 'other-city'
+      } else {
+        picked = takeFrom((list) => list[0] || null)
+        reason = 'risky'
+      }
+    } else {
+      picked = takeFrom((list) => pickRandomBatch(list, day))
+      reason = 'random'
+    }
+    if (!picked) break
+    if (picked.project) usedCities.add(picked.project)
+    offered.push({ batch: picked, slot: slot + 1, reason })
+  }
+
+  const offeredSet = new Set(offered.map((o) => o.batch.id))
+  const extra = allRanked.filter((b) => !offeredSet.has(b.id))
+  return {
+    offered,
+    offeredBatches: offered.map((o) => o.batch),
+    extra,
+    done: false,
+    judgedCount,
+    remainingSlots,
+    source,
+    allOpen: allRanked,
+  }
 }
 
 export const findBatch = (game, id) =>
@@ -300,6 +698,10 @@ export function tidyBatches(raw) {
     if (status === 'judged') {
       entry.verdict = item.verdict === 'problem' ? 'problem' : 'accept'
       if (Number.isFinite(item.judgedAt)) entry.judgedAt = item.judgedAt
+      if (isDay(item.judgedDay)) entry.judgedDay = item.judgedDay
+      if (Number.isFinite(item.verdictGold) && item.verdictGold >= 0) {
+        entry.verdictGold = Math.round(item.verdictGold)
+      }
     } else if (status === 'light_accept') {
       if (Number.isFinite(item.settledAt)) entry.settledAt = item.settledAt
     }

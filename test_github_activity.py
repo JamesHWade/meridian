@@ -106,6 +106,16 @@ class GitHubActivityTests(unittest.TestCase):
         self.assertTrue(
             all(event["repo"] == "Owner/Repo" for event in result["events"])
         )
+        self.assertEqual(
+            [
+                (event["kind"], event["number"], event["personal"])
+                for event in result["teammates"]
+            ],
+            [("pr", 2, False)],
+        )
+        for mate in result["teammates"]:
+            self.assertNotIn("author", mate)
+            self.assertNotIn("mergedBy", mate)
         self.assertEqual(result["errors"], [])
         request = run.call_args.args
         self.assertIn("Owner/Repo", request[1]["q_pr0"])

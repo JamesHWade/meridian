@@ -1,6 +1,7 @@
 import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, rememberBackend, unavailableGuide, unavailableNote } from './backends.mjs'
 // The morning dispatch. Once a day, propose what to hand out, then send it all
 // with one approval. Choosing is pure. Sending goes one session at a time.
+import { decree } from './decrees.mjs'
 import { button, esc, morphChildren } from './dom.mjs'
 import { reason, suggest, urgency } from './game.mjs'
 import { groupName, named, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
@@ -175,41 +176,50 @@ export function rank({ game, tasks, projects, supplyLines = [], now = Date.now()
   return { send: ids(pools.send), scout: ids(pools.scout), self: ids(pools.self), why }
 }
 
-// Three builds are as much as one person can review in a day (plus any extra
-// build slot unlocked by Mechanical Clock and purchased for today). Every
-// session already out comes back to the same desk, so it takes a place.
-export function room(team, extraBuilds = 0) {
+// Three builds are as much as one person can review in a day (minus one under
+// Hear the Court, plus any extra build slot unlocked by Mechanical Clock and
+// purchased for today). Every session already out comes back to the same desk,
+// so it takes a place.
+export function room(team, extraBuilds = 0, { buildReduction = 0 } = {}) {
   const back = yours(team)
   const out = team.length - back
-  const cap = BUILDS + (back >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
+  const baseBuilds = Math.max(0, BUILDS - Math.max(0, buildReduction))
+  const cap = baseBuilds + (back >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
   const free = back >= REVIEW_LIMIT ? 0 : Math.max(0, cap - team.length)
+  const courtNote =
+    buildReduction > 0 && back < REVIEW_LIMIT
+      ? 'Hear the Court is in force, so today’s dispatch suggests one fewer build.'
+      : ''
   const note =
     back >= REVIEW_LIMIT
       ? `${plural(back, 'session')} are waiting for you. Look at those before you send more.`
       : !free
-        ? `${plural(team.length, 'session')} are already out. Let some come home before you send more.`
+        ? team.length
+          ? `${plural(team.length, 'session')} are already out. Let some come home before you send more.`
+          : courtNote
         : back && out
           ? `A shorter list today, with ${back} waiting for you and ${out} still out.`
           : team.length
             ? `A shorter list today, with ${plural(team.length, 'session')} ${back ? 'waiting for you' : 'still out'}.`
-            : ''
-  return { builds: free, scouts: free >= BUILDS ? SCOUTS : free ? 1 : 0, note }
+            : courtNote
+  return { builds: free, scouts: free >= baseBuilds && baseBuilds > 0 ? SCOUTS : free ? 1 : 0, note }
 }
 
 // The player chose these together, so this warns and never leaves one out.
-export function crowding(team, rows, extraBuilds = 0) {
-  const cap = BUILDS + (yours(team) >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
+export function crowding(team, rows, extraBuilds = 0, { buildReduction = 0 } = {}) {
+  const baseBuilds = Math.max(0, BUILDS - Math.max(0, buildReduction))
+  const cap = baseBuilds + (yours(team) >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
   const total = team.length + rows.length
   if (!rows.length || total <= cap) return ''
-  if (team.length >= cap) return room(team, extraBuilds).note
-  const word = cap === BUILDS ? 'Three' : String(cap)
+  if (team.length >= cap) return room(team, extraBuilds, { buildReduction }).note
+  const word = cap === BUILDS ? 'Three' : cap === 2 ? 'Two' : String(cap)
   return team.length
     ? `${plural(team.length, 'session')} ${team.length === 1 ? 'is' : 'are'} already out, so this makes ${total}. ${word} is a day’s review.`
     : `This makes ${total} sessions to review. ${word} is a day’s worth, so you could leave some out.`
 }
 
-export function usedExtraBuildCapacity(teamBefore, sentBuilds = 0) {
-  return sentBuilds > 0 && sentBuilds > room(teamBefore, 0).builds
+export function usedExtraBuildCapacity(teamBefore, sentBuilds = 0, { buildReduction = 0 } = {}) {
+  return sentBuilds > 0 && sentBuilds > room(teamBefore, 0, { buildReduction }).builds
 }
 
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
@@ -217,7 +227,8 @@ const projectOf = (tasks) => (id) => tasks.get(id)?.project
 // What to send today. The same portfolio always gives the same list.
 export function choose({ game, tasks, projects, team, supplyLines = [], extraBuilds = 0, now }) {
   const pools = rank({ game, tasks, projects, supplyLines, now })
-  const { builds, scouts, note } = room(team, extraBuilds)
+  const buildReduction = decree(game)?.id === 'court' ? 1 : 0
+  const { builds, scouts, note } = room(team, extraBuilds, { buildReduction })
   const project = projectOf(tasks)
   const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
   const spread = (pool, size, { checkUpstream = false } = {}) => {
@@ -578,12 +589,14 @@ export function createMorning(app) {
     const world = app.world()
     // A start that may be under way counts as out, until something says it isn't.
     const held = [...pending, ...doubts, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
+    const buildReduction = decree(world.game)?.id === 'court' ? 1 : 0
     if (list?.gathered) {
       list.rows = list.rows.filter((r) => marks.has(r.id) || (ready(r.id) && !held.includes(r.id)))
       list.note = crowding(
         [...world.team.filter((e) => !marks.has(e.id)), ...held.map(() => ({ phase: 'sent' }))],
         list.rows,
         world.extraBuilds || 0,
+        { buildReduction },
       )
       return list
     }
@@ -592,9 +605,10 @@ export function createMorning(app) {
       game: { ...world.game, envoys: { ...world.game.envoys, ...Object.fromEntries(held.map((id) => [id, {}])) } },
       team: [...world.team.filter((e) => !marks.has(e.id)), ...[...new Set(held)].map(() => ({ phase: 'sent' }))],
     })
-    if (!run.under && (list?.day !== world.day || !(list.touched || marks.size))) {
+    const activeDecree = decree(world.game)?.id || ''
+    if (!run.under && (list?.day !== world.day || (!list.touched && !marks.size && list?.decree !== activeDecree) || !(list.touched || marks.size))) {
       marks.clear()
-      list = { ...next, day: world.day, passed: new Set(), touched: false, why: next.pools.why }
+      list = { ...next, day: world.day, decree: activeDecree, passed: new Set(), touched: false, why: next.pools.why }
       list.rows = list.rows.filter((r) => ready(r.id))
       return list
     }
@@ -872,7 +886,8 @@ export function createMorning(app) {
     if (group && !begun(group)) group.held = null
     if (!went) return
     const sentBuilds = app.world().team.filter((e) => e.mode === 'build' && !beforeIds.has(e.id)).length
-    if (usedExtraBuildCapacity(teamBefore, sentBuilds)) app.usedExtraBuild?.()
+    const buildReduction = decree(app.world().game)?.id === 'court' ? 1 : 0
+    if (usedExtraBuildCapacity(teamBefore, sentBuilds, { buildReduction })) app.usedExtraBuild?.()
     settle()
     draw()
     if (!root) {

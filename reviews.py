@@ -275,7 +275,10 @@ def read_batch(
     else:
         repos = {hosts.key_of(project)} - {""}
 
-    events = (watch.status() if watch else {}).get("events") or []
+    status = watch.status() if watch else {}
+    events = list(status.get("events") or [])
+    if body.get("includeTeammates", True) is not False:
+        events.extend(status.get("teammates") or [])
     matched: dict[int, Mapping[str, Any]] = {}
     for event in events:
         if (

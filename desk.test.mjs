@@ -2,8 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, reviewersView, checksView, changeView,
-  finishView, clearDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchChangeView, batchFoot,
+  finishView, clearDesk, judgingDoneDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
+  preReportPrompt, preReportView, draftFollowUp, draftPrivateNote,
 } from './public/desk.mjs'
+import { handoff } from './public/handoff.mjs'
+import { sessionBrief } from './public/sessions.mjs'
 
 const file = (path, group = 'then', extra = {}) => ({
   path, was: '', kind: 'changed', added: 1, deleted: 0, patch: '@@ -1 +1 @@\n+a', group, reasons: ['Small edit'], shown: '', anchor: 'a'.repeat(64), ...extra,
@@ -487,6 +490,7 @@ test('merged batch views render linked finish lines, host links, omissions, and 
     }
     safe(batchFinishView({ linked: [{ id: bad, ref: bad, title: bad, url: bad, notes: bad, checklist: [{ text: bad, done: false }], prs: [1] }], problems: { linked: bad } }), 'batch finish')
     safe(batchPullsView(badBatch, badFacts, new Set(['/about', '/pulls'])), 'batch pulls')
+    safe(batchReportView(badBatch, badFacts, { prompt: preReportPrompt({ facts: badFacts, batch: badBatch }), answer: bad }), 'batch report')
     safe(batchChangeView({ batch: badBatch, facts: badFacts, opened: new Set([bad]) }), 'batch change')
     safe(checksView({ facts: badFacts, error: bad }), 'batch checks')
   }
@@ -649,4 +653,145 @@ test('Azure DevOps open and completed pull requests show checks, reviewers votes
       'hostile azure checks',
     )
   }
+})
+
+test('pre-report tap prompt gates the report cleanly and unlocks on tap', () => {
+  const batch = {
+    id: 'gh:o/r#10',
+    project: 'port',
+    status: 'open',
+    prs: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10', at: '2026-03-10T10:00:00Z' }],
+  }
+  const batchFacts = {
+    source: 'batch',
+    pulls: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10', body: 'Agent summary text here.' }],
+    files: [file('src/auth/login.ts', 'first')],
+  }
+  const prompt = preReportPrompt({ facts: batchFacts, batch })
+  assert.ok(prompt.question.length > 10 && prompt.question.length < 110)
+  assert.ok(prompt.choices.length >= 3)
+
+  // Before tap: report body and advisor button are hidden behind the tap choices.
+  const gated = batchReportView(batch, batchFacts, {
+    prompt,
+    answer: '',
+    advisorBtn: '<button type="button" data-act="advisor">Check</button>',
+  })
+  safe(gated, 'gated batch report')
+  assert.match(gated, /data-desk="prompt-choice"/)
+  assert.doesNotMatch(gated, /Agent summary text here/)
+  assert.doesNotMatch(gated, /data-act="advisor"/)
+
+  // After one tap: report body and advisor button appear, alongside first-check line.
+  const revealed = batchReportView(batch, batchFacts, {
+    prompt,
+    answer: prompt.choices[0].id,
+    advisorBtn: '<button type="button" data-act="advisor">Check</button>',
+  })
+  safe(revealed, 'revealed batch report')
+  assert.match(revealed, /Agent summary text here/)
+  assert.match(revealed, /First check:/)
+  assert.match(revealed, /data-act="advisor"/)
+
+  // Scout and teammate prompts tailor their question and stay XSS-safe.
+  const scoutPrompt = preReportPrompt({ scout: true })
+  assert.match(scoutPrompt.question, /scout/i)
+  safe(preReportView(scoutPrompt, ''), 'scout pre-report prompt')
+  const teamPrompt = preReportPrompt({ batch: { ...batch, teammate: true } })
+  safe(preReportView(teamPrompt, ''), 'teammate pre-report prompt')
+})
+
+test('Found a problem drafts a Follow-up task with finish line ready to send to an agent, while teammate changes only draft a private note', () => {
+  const batch = {
+    id: 'gh:o/r#10',
+    project: 'port',
+    status: 'open',
+    prs: [{ number: 10, title: 'Harden auth\u202e', url: 'https://github.com/o/r/pull/10', at: '2026-03-10T10:00:00Z' }],
+  }
+  const linked = [
+    {
+      title: 'Auth issue',
+      checklist: [
+        { text: 'Reject expired tokens', done: false },
+        { text: 'Log sign-in', done: true },
+      ],
+    },
+  ]
+  const batchFacts = {
+    checks: { failed: [{ name: 'unit-auth' }] },
+  }
+
+  const followUp = draftFollowUp({
+    batch,
+    projectName: 'Port',
+    notes: 'src/auth.ts: refresh token still accepted after logout\n- Add regression test',
+    linked,
+    facts: batchFacts,
+  })
+  assert.match(followUp.title, /^Follow-up · Harden auth\[U\+202E\]/)
+  assert.ok(followUp.checklist.includes('src/auth.ts: refresh token still accepted after logout'))
+  assert.ok(followUp.checklist.includes('Add regression test'))
+  assert.ok(followUp.checklist.includes('Reject expired tokens'))
+  assert.ok(followUp.checklist.some((c) => /unit-auth/.test(c)))
+  assert.match(followUp.notes, /PR #10/)
+  assert.match(followUp.notes, /refresh token still accepted/)
+
+  // Resulting Follow-up task is Agent-ready and its sessionBrief carries notes + finish line.
+  const task = {
+    id: 'task:followup-1',
+    project: 'port',
+    source: 'manual',
+    title: followUp.title,
+    status: 'todo',
+    priority: 'high',
+    role: 'ready-for-agent',
+    notes: followUp.notes,
+    memo: '',
+    blockedBy: [],
+    checklist: followUp.checklist.map((text) => ({ text, done: false })),
+  }
+  assert.equal(handoff(task).lane, 'send')
+  const projects = new Map([['port', { id: 'port', name: 'Port', path: 'code/port', repo: 'o/r' }]])
+  const briefText = sessionBrief(task, projects, new Map([[task.id, task]]), null)
+  assert.match(briefText, /refresh token still accepted/)
+  assert.match(briefText, /- \[ \] Reject expired tokens/)
+
+  // Even without notes, draftFollowUp still builds a concrete finish line.
+  const blankDraft = draftFollowUp({ batch: { ...batch, prs: [{ number: 12, title: 'Fix', url: '' }] } })
+  assert.ok(blankDraft.checklist.length >= 2)
+
+  // Teammate batch only drafts a private note (never a Follow-up task).
+  const privateNote = draftPrivateNote({
+    batch: { ...batch, teammate: true },
+    projectName: 'Shared Port',
+    notes: 'Check token refresh behavior next week',
+    linked,
+    facts: batchFacts,
+  })
+  assert.match(privateNote, /^Private note · Shared Port/)
+  assert.match(privateNote, /Check token refresh behavior next week/)
+  assert.match(privateNote, /Reject expired tokens/)
+  assert.match(privateNote, /unit-auth/)
+})
+
+test('judgingDoneDesk and batchFoot never reveal unjudged batch counts and communicate daily pay clearly', () => {
+  const doneHtml = judgingDoneDesk({ judgedCount: 3, extraBatchId: 'batch:gh:o/r#99', out: 0, finished: 2, ready: false })
+  safe(doneHtml, 'judging done desk')
+  assert.match(doneHtml, /Today’s judging is done/)
+  assert.match(doneHtml, /pay nothing extra/)
+  assert.match(doneHtml, /Open another batch/)
+  assert.doesNotMatch(doneHtml, /waiting|remaining|left to judge/i)
+
+  const openBatch = { id: 'b1', status: 'open', prs: [{ number: 1 }] }
+  const normalFoot = batchFoot(openBatch, null, { payout: { gold: 5, doubled: false }, doneToday: false })
+  assert.match(normalFoot, /Both verdicts pay \+5 gold/)
+
+  const courtFoot = batchFoot(openBatch, null, { payout: { gold: 10, doubled: true }, doneToday: false })
+  assert.match(courtFoot, /Hear the Court · Your third verdict pays double \(\+10 gold\)/)
+
+  const extraFoot = batchFoot(openBatch, null, { payout: { gold: 0, doubled: false }, doneToday: true })
+  assert.match(extraFoot, /Today’s judging is done · Extra verdicts pay nothing extra/)
+
+  const teamFoot = batchFoot({ ...openBatch, teammate: true }, null, { payout: { gold: 5, doubled: false }, doneToday: false })
+  assert.match(teamFoot, /Stays on your computer/)
 })
