@@ -21,7 +21,8 @@ def _fake_commands(tmp_path: Path) -> dict[str, agent_commands.Command]:
     bin_dir.mkdir(exist_ok=True)
     claude_bin = bin_dir / "claude"
     codex_bin = bin_dir / "codex"
-    for p in (claude_bin, codex_bin):
+    copilot_bin = bin_dir / "copilot"
+    for p in (claude_bin, codex_bin, copilot_bin):
         p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         p.chmod(0o755)
     return {
@@ -34,6 +35,11 @@ def _fake_commands(tmp_path: Path) -> dict[str, agent_commands.Command]:
             name="Codex",
             executable=codex_bin,
             protocol="codex",
+        ),
+        "copilot": agent_commands.Command(
+            name="GitHub Copilot",
+            executable=copilot_bin,
+            protocol="copilot",
         ),
         "custom-missing": agent_commands.Command(
             name="Missing Helper",
@@ -433,6 +439,175 @@ def test_sixteen_pr_batch_includes_all_titles_and_budget_trim_records_only_sent_
     trimmed_prs = trimmed["classifications"][0]["prs"]
     assert 1 <= len(trimmed_prs) < 16
     assert 116 in trimmed_prs, "unsorted PR #116 must be kept ahead of already-sorted PRs"
+
+
+def test_300_pr_oversized_batch_converges_cleanly_without_oscillating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base_ms = int(dt.datetime(2026, 3, 10, 10, 0, tzinfo=dt.UTC).timestamp() * 1000)
+    long_filler = "detailed incremental refactor step across coastal sensor modules " * 3
+    prs_300 = [
+        {
+            "number": idx,
+            "title": (
+                "Fix streaming calibration reader regression from #41"
+                if idx == 300
+                else f"Part {idx}: {long_filler}"
+            ),
+            "url": f"https://github.com/harbor/tidepool/pull/{idx}",
+            "at": "2026-03-10T10:00:00Z",
+        }
+        for idx in range(1, 301)
+    ]
+    huge_batch = {
+        "id": "github:harbor/tidepool#1",
+        "project": "tidepool",
+        "host": "github",
+        "repo": "harbor/tidepool",
+        "day": "2026-03-10",
+        "firstAt": base_ms,
+        "lastAt": base_ms + 60_000,
+        "status": "open",
+        "prs": prs_300,
+    }
+    inv, save = _sample_world(backend="practice", extra_batches=[huge_batch])
+    save["game"]["batches"][0]["kind"] = "feature"
+    save["game"]["batches"][0]["sortedPrs"] = [41]
+    save["game"]["batches"][1]["kind"] = "repair"
+    save["game"]["batches"][1]["sortedPrs"] = [42]
+
+    # 1. Under default MAX_DATA_CHARS, title compaction fits all 300 PRs in one single run!
+    single = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now(),
+    )
+    assert single["classifications"][0]["prs"] == list(range(1, 301))
+    assert single["classifications"][0]["kind"] == "repair"
+    assert single["classifications"][0]["repairOf"]["batchId"] == "github:harbor/tidepool#41"
+
+    # 2. Under a tight budget that splits a 300-PR batch in half, two passes
+    # with cumulative union converge to 100% coverage and retain priorKind / priorRepairOf!
+    monkeypatch.setattr(daily_agent, "MAX_DATA_CHARS", 16_000)
+    run1 = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now(),
+    )
+    c1 = run1["classifications"][0]
+    assert len(c1["prs"]) < 300
+    assert 300 in c1["prs"]
+    assert c1["kind"] == "repair"
+    assert c1["repairOf"]["batchId"] == "github:harbor/tidepool#41"
+
+    # Apply run 1 cumulatively and run day 2 for the remaining unexamined PRs.
+    save["game"]["dailyAgent"]["lastDailyDay"] = "2026-03-10"
+    huge = save["game"]["batches"][2]
+    huge["kind"] = c1["kind"]
+    huge["repairOf"] = {**c1["repairOf"], "disputed": False}
+    huge["sortedPrs"] = list(c1["prs"])
+
+    run2 = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-11"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now() + dt.timedelta(days=1),
+    )
+    c2 = run2["classifications"][0]
+    covered = sorted(set(huge["sortedPrs"]) | set(c2["prs"]))
+    assert covered == list(range(1, 301)), "two partial passes must cover all 300 PRs"
+    assert c2["kind"] == "repair", "follow-up pass preserves priorKind across partial slices"
+    assert c2["repairOf"]["batchId"] == "github:harbor/tidepool#41"
+
+    # 3. Even under an ultra-tight budget needing 3 passes, coverage grows
+    # strictly monotonically every run and finishes cleanly with zero oscillation.
+    monkeypatch.setattr(daily_agent, "MAX_DATA_CHARS", 11_000)
+    save["game"]["dailyAgent"]["lastDailyDay"] = ""
+    huge.pop("kind", None)
+    huge.pop("repairOf", None)
+    huge.pop("sortedPrs", None)
+    seen_counts: list[int] = []
+    for offset in range(4):
+        day = (dt.date(2026, 3, 12) + dt.timedelta(days=offset)).isoformat()
+        res = daily_agent.handle(
+            {"action": "run", "trigger": "daily", "day": day},
+            inventory_data=inv,
+            save_data=save,
+            root=tmp_path,
+            commands=_fake_commands(tmp_path),
+            now=_now() + dt.timedelta(days=2 + offset),
+        )
+        c = res["classifications"][0]
+        prev = set(huge.get("sortedPrs") or [])
+        merged = sorted(prev | set(c["prs"]))
+        assert len(merged) > len(prev)
+        seen_counts.append(len(merged))
+        save["game"]["dailyAgent"]["lastDailyDay"] = day
+        huge["kind"] = c["kind"]
+        if c["repairOf"]:
+            huge["repairOf"] = {**c["repairOf"], "disputed": False}
+        huge["sortedPrs"] = merged
+        if merged == list(range(1, 301)):
+            break
+    assert huge["sortedPrs"] == list(range(1, 301))
+    assert len(seen_counts) == 3
+    assert huge["kind"] == "repair"
+    assert huge["repairOf"]["batchId"] == "github:harbor/tidepool#41"
+
+
+def test_copilot_read_only_flags_and_signed_out_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cmds = _fake_commands(tmp_path)
+    monkeypatch.setattr(agent_commands, "_copilot_signed_in", lambda: False)
+    rows = {r["id"]: r for r in daily_agent.backends(cmds)}
+    assert rows["copilot"]["state"] == "signed_out"
+    assert rows["copilot"]["supportsModel"] is True
+    assert rows["copilot"]["readOnlyEnforced"] is True
+
+    inv, save = _sample_world(backend="copilot")
+    with pytest.raises(daily_agent.DailyAgentError, match="copilot login"):
+        daily_agent.handle(
+            {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+            inventory_data=inv,
+            save_data=save,
+            root=tmp_path,
+            commands=cmds,
+            now=_now(),
+        )
+
+    recorded: list[list[str]] = []
+
+    class FakeProc:
+        def __init__(self, args: list[str], cwd: str, stdout: bytes) -> None:
+            self.returncode = 0
+            self._stdout = stdout
+            recorded.append(list(args))
+
+        def communicate(self, data: bytes, timeout: int | None = None) -> tuple[bytes, bytes]:
+            return self._stdout, b""
+
+    copilot_stream = (
+        json.dumps({"type": "assistant.message", "data": {"content": '{"batches":[]}'}}) + "\n"
+    ).encode()
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda args, cwd, **kw: FakeProc(args, cwd, copilot_stream),
+    )
+    out = daily_agent._run_command(cmds["copilot"], "PROMPT", "gpt-5")
+    assert out == '{"batches":[]}'
+    assert "--deny-tool=write" in recorded[-1]
+    assert "--deny-tool=shell" in recorded[-1]
+    assert "--model" in recorded[-1]
 
 
 def test_practice_links_by_pr_reference_and_revert(tmp_path: Path) -> None:

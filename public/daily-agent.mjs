@@ -245,9 +245,12 @@ export function applyDailyRun(game, response, now = Date.now()) {
       : livePrs
     if (!classifiedPrs.length || !classifiedPrs.every((n) => liveSet.has(n))) continue
 
-    // Never downgrade if the batch already has a classification covering a strictly larger PR set.
+    // Never downgrade if the batch already has a classification covering a strictly larger PR set
+    // that already includes every PR in this response.
     const prevSorted = Array.isArray(batch.sortedPrs)
-      ? [...new Set(batch.sortedPrs.filter((n) => Number.isSafeInteger(n) && n >= 1))].sort((a, b) => a - b)
+      ? [...new Set(batch.sortedPrs.filter((n) => Number.isSafeInteger(n) && n >= 1 && liveSet.has(n)))].sort(
+          (a, b) => a - b,
+        )
       : []
     const prevSet = new Set(prevSorted)
     if (
@@ -257,19 +260,39 @@ export function applyDailyRun(game, response, now = Date.now()) {
       continue
     }
 
+    // Union previously examined live PRs with newly examined PRs so cumulative
+    // examination coverage grows monotonically across budget-trimmed passes
+    // while still keeping unexamined PRs eligible until covered.
+    const coveredPrs = [...new Set([...prevSorted, ...classifiedPrs])].sort((a, b) => a - b)
+    const partialContinuation = prevSorted.length > 0 && classifiedPrs.length < livePrs.length
+
     // Respect a player's recorded dispute: never overwrite a disputed repair batch.
     if (batch.repairOf?.disputed === true) {
-      batch.sortedPrs = classifiedPrs
+      batch.sortedPrs = coveredPrs
       sorted++
       continue
     }
 
+    // On a partial continuation pass, never let an uncertain slice erase a
+    // specific kind or valid repair link found on earlier PRs in the same batch.
+    if (
+      partialContinuation &&
+      item.kind === 'not_sure' &&
+      VALID_BATCH_KINDS.has(batch.kind) &&
+      batch.kind !== 'not_sure'
+    ) {
+      batch.sortedAt = now
+      batch.sortedBy = backendId
+      batch.sortedPrs = coveredPrs
+      sorted++
+      continue
+    }
+
+    const priorRepair = batch.repairOf
     batch.kind = item.kind
     batch.sortedAt = now
     batch.sortedBy = backendId
-    // Record only the PRs the agent actually examined, so any PR that joined
-    // this open batch while the request was in flight keeps batchNeedsSorting() true.
-    batch.sortedPrs = classifiedPrs
+    batch.sortedPrs = coveredPrs
 
     const rawRepair = item.repairOf
     if (item.kind === 'repair' && rawRepair && typeof rawRepair === 'object') {
@@ -283,25 +306,25 @@ export function applyDailyRun(game, response, now = Date.now()) {
         reason
       ) {
         const keepDispute =
-          batch.repairOf?.batchId === target.id && batch.repairOf.disputed === true
+          priorRepair?.batchId === target.id && priorRepair.disputed === true
         batch.repairOf = {
           batchId: target.id,
           reason,
           at: now,
           by: backendId,
           disputed: keepDispute,
-          ...(keepDispute && Number.isFinite(batch.repairOf.disputedAt)
-            ? { disputedAt: batch.repairOf.disputedAt }
+          ...(keepDispute && Number.isFinite(priorRepair.disputedAt)
+            ? { disputedAt: priorRepair.disputedAt }
             : {}),
-          ...(keepDispute && batch.repairOf.disputeNote
-            ? { disputeNote: batch.repairOf.disputeNote }
+          ...(keepDispute && priorRepair.disputeNote
+            ? { disputeNote: priorRepair.disputeNote }
             : {}),
         }
         linked++
-      } else {
+      } else if (!(partialContinuation && priorRepair)) {
         delete batch.repairOf
       }
-    } else {
+    } else if (!(partialContinuation && item.kind === 'repair' && priorRepair)) {
       delete batch.repairOf
     }
     sorted++
@@ -634,7 +657,14 @@ export function dailyAgentSettingsView(
   const options = backends.length
     ? backends
         .map((b) => {
-          const suffix = b.state === 'missing' ? ' · Not installed' : b.offline ? ' · Zero tokens' : ''
+          const suffix =
+            b.state === 'missing'
+              ? ' · Not installed'
+              : b.state === 'signed_out'
+                ? ' · Sign in required'
+                : b.offline
+                  ? ' · Zero tokens'
+                  : ''
           return `<option value="${esc(b.id)}" ${b.id === selected ? 'selected' : ''}>${esc(b.name)}${suffix}</option>`
         })
         .join('')
@@ -646,13 +676,22 @@ export function dailyAgentSettingsView(
   const ranToday = day ? dailyRanToday(game, day) : false
   const unsortedCount = (game?.batches || []).filter(batchNeedsSorting).length
   const missingCli = current.state === 'missing'
+  const signedOutCli = current.state === 'signed_out'
+  const unavailableCli = missingCli || signedOutCli
+  const setupCmd = signedOutCli
+    ? current.setup?.loginCommand || ''
+    : missingCli
+      ? current.setup?.installCommand || ''
+      : ''
 
   let statusLine = ''
   if (cfg.enabled) {
     if (busy) {
       statusLine = 'Sorting merged batches in read-only mode…'
+    } else if (signedOutCli) {
+      statusLine = `${current.name} is not signed in.${setupCmd ? ` Run ${setupCmd} in a terminal, then check destinations.` : ' Sign in or pick another agent above.'}`
     } else if (missingCli) {
-      statusLine = `${current.name} is not installed. Pick another agent above.`
+      statusLine = `${current.name} is not installed.${setupCmd ? ` Run ${setupCmd} in a terminal, or pick another agent above.` : ' Pick another agent above.'}`
     } else if (manualJob?.trigger === 'daily') {
       statusLine = `Ready to sort ${count(manualJob.count, 'unsorted batch', 'unsorted batches')} today.`
     } else if (manualJob?.trigger === 'milestone') {
@@ -726,7 +765,7 @@ export function dailyAgentSettingsView(
     : ''
 
   const costLine = current.offline
-    ? 'Practice daily agent runs locally offline with zero tokens and no network calls. Switching to Claude Code, Codex, or a custom CLI may use provider tokens and cost money.'
+    ? 'Practice daily agent runs locally offline with zero tokens and no network calls. Switching to Claude Code, Codex, GitHub Copilot, or a custom CLI may use provider tokens and cost money.'
     : `${current.name} may use provider tokens and cost money. Switch to Practice daily agent (offline) for zero-cost local sorting.`
 
   return `<div class="dailySetup">
@@ -755,7 +794,7 @@ export function dailyAgentSettingsView(
       ${button('daily-agent-toggle', i('scroll', 16) + (cfg.enabled ? 'Daily agent: On' : 'Daily agent: Off'), cfg.enabled ? 'gold' : 'secondary')}
       ${
         cfg.enabled
-          ? `<button type="button" class="secondary" data-act="daily-agent-run" ${busy || missingCli || !manualJob ? 'disabled' : ''}>${i('repeat', 15)}${esc(runBtnLabel)}</button>`
+          ? `<button type="button" class="secondary" data-act="daily-agent-run" ${busy || unavailableCli || !manualJob ? 'disabled' : ''}>${i('repeat', 15)}${esc(runBtnLabel)}</button>`
           : ''
       }
     </div>

@@ -593,6 +593,98 @@ test('runDailyJob flushes newly collected batches to disk before calling /api/da
   assert.equal(game2.dailyAgent.runs.length, 0, 'save abort must not burn today’s automatic attempt')
 })
 
+test('budget-trimmed partial runs accumulate sortedPrs monotonically and converge in two runs', () => {
+  const { inv, game } = makeWorld()
+  game.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  const b41 = game.batches.find((b) => b.id === 'github:harbor/tidepool#41')
+  b41.kind = 'feature'
+  b41.sortedPrs = [41]
+
+  const hugePrs = Array.from({ length: 300 }, (_, idx) => ({
+    number: idx + 101,
+    title: idx === 299 ? 'Fix calibration reader regression from #41' : `Part ${idx + 1}`,
+    url: `https://github.com/harbor/tidepool/pull/${idx + 101}`,
+    at: '2026-03-10T10:00:00Z',
+  }))
+  const hugeId = 'github:harbor/tidepool#101'
+  game.batches = [
+    b41,
+    {
+      id: hugeId,
+      project: 'tidepool',
+      host: 'github',
+      repo: 'harbor/tidepool',
+      day: '2026-03-10',
+      firstAt: Date.parse('2026-03-10T10:00:00Z'),
+      lastAt: Date.parse('2026-03-10T10:00:00Z'),
+      status: 'open',
+      prs: hugePrs,
+    },
+  ]
+
+  // Pass 1 examines PRs 251..400 (second half) and classifies the batch as a repair of #41.
+  const slice1 = Array.from({ length: 150 }, (_, idx) => idx + 251)
+  applyDailyRun(game, {
+    trigger: 'daily',
+    day: '2026-03-10',
+    backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+    classifications: [
+      {
+        batchId: hugeId,
+        kind: 'repair',
+        repairOf: { batchId: b41.id, reason: 'Fixes calibration reader regression.' },
+        prs: slice1,
+      },
+    ],
+  })
+  const huge = game.batches.find((b) => b.id === hugeId)
+  assert.equal(huge.sortedPrs.length, 150)
+  assert.equal(batchNeedsSorting(huge), true)
+
+  // Pass 2 examines the remaining PRs 101..250 (vague titles -> not_sure on that slice alone).
+  const slice2 = Array.from({ length: 150 }, (_, idx) => idx + 101)
+  applyDailyRun(game, {
+    trigger: 'daily',
+    day: '2026-03-11',
+    backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+    classifications: [{ batchId: hugeId, kind: 'not_sure', repairOf: null, prs: slice2 }],
+  })
+  assert.equal(huge.sortedPrs.length, 300)
+  assert.deepEqual(
+    huge.sortedPrs,
+    Array.from({ length: 300 }, (_, idx) => idx + 101),
+  )
+  assert.equal(batchNeedsSorting(huge), false, 'cumulative coverage converges after pass 2')
+  assert.equal(huge.kind, 'repair', 'uncertain continuation slice must not erase earlier specific kind')
+  assert.equal(huge.repairOf.batchId, b41.id)
+  assert.equal(
+    nextDailyJob(game, { day: '2026-03-12', projects: inv.projects, deeds: () => 2 }),
+    null,
+    'converged batch is not scheduled again on subsequent days',
+  )
+})
+
+test('dailyAgentSettingsView renders signed-out Copilot state with login hint and disables Run', () => {
+  const { inv, game } = makeWorld()
+  game.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'copilot' }
+  const backends = [
+    {
+      id: 'copilot',
+      name: 'GitHub Copilot',
+      state: 'signed_out',
+      offline: false,
+      supportsModel: true,
+      custom: false,
+      setup: { loginCommand: 'copilot login' },
+    },
+    { id: 'practice', name: 'Practice daily agent (offline)', state: 'ready', offline: true, supportsModel: false, custom: false },
+  ]
+  const html = dailyAgentSettingsView(game, backends, { day: '2026-03-10', projects: inv.projects })
+  assert.match(html, /Sign in required/)
+  assert.match(html, /copilot login/)
+  assert.match(html, /data-act="daily-agent-run"[^>]*disabled/)
+})
+
 test('settings disclosures, chosenDailyBackend, and review desk classification views work cleanly', () => {
   const backends = [
     { id: 'claude', name: 'Claude Code', state: 'ready', offline: false, supportsModel: true, custom: false },
