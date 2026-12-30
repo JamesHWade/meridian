@@ -1,6 +1,7 @@
 import { errandTask } from './errands.mjs'
 import { tidyAdvisor } from './advisor.mjs'
 import { tidyBatches } from './batches.mjs'
+import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from './breakthrough-rules.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { tidyGroups } from './groups.mjs'
@@ -266,6 +267,7 @@ export function initial(inventory) {
     plan: [],
     history: [],
     batches: [],
+    breakthroughs: tidyBreakthroughs(null),
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     athenaeumPins: Array(ATHENAEUM_SLOTS).fill(null),
@@ -290,10 +292,11 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.custom = Array.isArray(game.custom) ? game.custom : []
   game.changes = game.changes && typeof game.changes === 'object' ? game.changes : {}
   game.copies = game.copies && typeof game.copies === 'object' ? game.copies : {}
-  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, 3) : []
+  game.breakthroughs = tidyBreakthroughs(game.breakthroughs)
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
+  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, Math.max(3, planLimit(game))) : []
   game.built = Array.isArray(game.built)
     ? [...new Set(game.built.filter((i) => Number.isInteger(i) && i >= 0 && i < maps.length * 3))]
     : []
@@ -452,9 +455,10 @@ export function remember(game, t) {
   }
 }
 export function plan(game, t) {
+  const limit = planLimit(game)
   if (
     game.plan.includes(t.id) ||
-    game.plan.length >= 3 ||
+    game.plan.length >= limit ||
     ['done', 'blocked'].includes(t.status) ||
     t.archived
   )
@@ -462,6 +466,7 @@ export function plan(game, t) {
   remember(game, t)
   book(game)
   game.plan.push(t.id)
+  if (game.plan.length > 3) markUnlockUsed(game, 'fourth_plan_slot')
   return true
 }
 export function change(game, t, fields) {
@@ -590,8 +595,9 @@ export function countOn(game, type, day) {
   }
   return total
 }
-export const siteIn = (game, region) =>
-  works(game).find((s) => Math.floor(s.wonder / wonders.length) === region)
+export const sitesIn = (game, region) =>
+  works(game).filter((s) => Math.floor(s.wonder / wonders.length) === region)
+export const siteIn = (game, region) => sitesIn(game, region)[0]
 
 // Finished sites join the realm here and nowhere else.
 export function settle(game) {
@@ -617,10 +623,10 @@ export function standing(game, region) {
     const id = game.history.find((e) => siteRecord(e) && e.wonder === index)?.ground
     return maps[region].grounds.find((g) => g.id === id)
   }
-  const site = siteIn(game, region)?.wonder
+  const activeSites = new Set(sitesIn(game, region).map((s) => s.wonder))
   const here = wonders
     .map((_, n) => region * wonders.length + n)
-    .filter((index) => game.built.includes(index) || index === site)
+    .filter((index) => game.built.includes(index) || activeSites.has(index))
     .sort((a, b) => Number(!!chosen(b)) - Number(!!chosen(a)))
   for (const index of here) {
     const wish = chosen(index)
@@ -659,11 +665,14 @@ export function price(game, index) {
 }
 // Each age lets every wonder rise by one rank.
 export const raisable = (game, index) => rank(game, index) < ageOf(game)
-// Break ground. Each region keeps one site going, and the price is paid here.
+// Break ground. Each region keeps one site going (or two after Blast Furnace),
+// and the price is paid here.
 export function build(game, index, ground = '') {
   if (!Number.isInteger(index) || index < 0 || index >= totalWonders || !raisable(game, index))
     return false
-  if (siteIn(game, Math.floor(index / wonders.length))) return false
+  const active = sitesIn(game, Math.floor(index / wonders.length))
+  if (active.some((s) => s.wonder === index)) return false
+  if (active.length >= wonderSiteLimit(game)) return false
   const cost = price(game, index)
   if (game.gold < cost) return false
   const grounds = openGrounds(game, index)

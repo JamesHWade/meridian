@@ -1,4 +1,5 @@
 import { record, earned, days, dayFor, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+import { breakthroughSetProgress, DEED_SET_NEED } from './breakthrough-rules.mjs'
 
 // An age asks for attention over time, which no burst of agent work can buy.
 // Everything here is read from the chronicle, so older saves start with credit.
@@ -75,6 +76,20 @@ export const deeds = [
         (e) => e.diplomacy || e.kind === 'renown' || e.kind === 'dispatch',
       ).length,
   },
+  {
+    id: 'breakthroughs',
+    icon: 'flask',
+    step: DEED_SET_NEED,
+    fixed: true,
+    rule: (n) =>
+      n <= DEED_SET_NEED
+        ? `Finish ${DEED_SET_NEED} breakthroughs in one set`
+        : `Finish ${DEED_SET_NEED} breakthroughs in ${Math.round(n / DEED_SET_NEED)} sets`,
+    count: (game) => {
+      const { setsMet, bestCount } = breakthroughSetProgress(game)
+      return setsMet > 0 ? setsMet * DEED_SET_NEED : bestCount
+    },
+  },
 ]
 export const DEEDS_NEEDED = 3
 
@@ -90,7 +105,7 @@ export function horizon(game) {
     wonders: goal(raised, total),
     days: goal(days(game), 20 * age * (age + 1)),
     deeds: deeds.map((d) => {
-      const need = (d.step * age * (age + 1)) / 2
+      const need = d.fixed ? d.step * age : (d.step * age * (age + 1)) / 2
       return { ...d, text: d.rule(need), ...goal(d.count(game), need) }
     }),
   }

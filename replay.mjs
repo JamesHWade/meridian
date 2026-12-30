@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
+import { starterBreakthroughs } from './public/breakthroughs.mjs'
+import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, unlockPrice } from './public/breakthrough-rules.mjs'
 import { dayEnd } from './public/calendar.mjs'
 import { decrees } from './public/decrees.mjs'
 import { kinds } from './public/errands.mjs'
@@ -149,7 +151,34 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
       if (work.length || list.some((e) => e.gold)) days.push(row)
     }
     const best = Object.fromEntries(Object.keys(decrees).map((id) => [id, days.filter((d) => d.best.includes(id)).length]))
-    return { days, best, paid: days.reduce((sum, d) => add(sum, d.paid), none()) }
+    const workingDays = days.filter((d) => d.done > 0).length
+    const btCompleted = Math.floor((workingDays * DAY_STEP) / GOAL)
+    const btPerMonth = workingDays ? +((20 * DAY_STEP) / GOAL).toFixed(1) : 0
+    // Estimate sensible unlock spend (~1–2 income-scaled purchases on working days).
+    const spendDays = []
+    let synthHistory = []
+    for (const d of days) {
+      const income = total(d.paid)
+      const simGame = { history: synthHistory, breakthroughs: { purchases: { day: d.day, items: [] } } }
+      const p1 = unlockPrice(simGame, 'fresh_decrees', d.day)
+      simGame.breakthroughs.purchases.items.push({ kind: 'fresh_decrees', gold: p1 })
+      const p2 = unlockPrice(simGame, 'fourth_plan_slot', d.day)
+      const spend = d.done >= 3 ? p1 + p2 : d.done > 0 ? p1 : 0
+      spendDays.push({ day: d.day, income, spend, p1, p2 })
+      if (income > 0) synthHistory = [{ kind: 'complete', day: d.day, gold: income }, ...synthHistory]
+    }
+    const totalIncome = spendDays.reduce((n, r) => n + r.income, 0)
+    const totalSpend = spendDays.reduce((n, r) => n + r.spend, 0)
+    const breakthroughs = {
+      workingDays,
+      completed: btCompleted,
+      perMonthSteady: btPerMonth,
+      starterCount: starterBreakthroughs.length,
+      unlockSpend: totalSpend,
+      unlockShare: totalIncome ? +(totalSpend / totalIncome).toFixed(2) : 0,
+      spendDays,
+    }
+    return { days, best, paid: days.reduce((sum, d) => add(sum, d.paid), none()), breakthroughs }
   } finally {
     Object.assign(rules, usual)
   }
@@ -210,6 +239,9 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
     earnings(now),
     '# What each decree would have added',
     rivals(now),
+    '# Breakthroughs and unlock spending',
+    `${now.breakthroughs.workingDays} working days finish ${now.breakthroughs.completed} breakthroughs without Sparks or verdicts (${now.breakthroughs.perMonthSteady} per 20-day month, independent of project count). ` +
+      `Income-scaled unlock purchases spend ${now.breakthroughs.unlockSpend} gold (${Math.round(now.breakthroughs.unlockShare * 100)}% of ${total(now.paid)} gold earned).`,
   ]
   const changed = Object.entries(proposal(proposed)).filter(([key, value]) => rules[key] !== value)
   if (changed.length) {
