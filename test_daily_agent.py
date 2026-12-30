@@ -362,6 +362,79 @@ def test_response_includes_examined_pr_snapshot_and_resorts_when_extended(tmp_pa
     assert res2["classifications"][0]["prs"] == [42, 43]
 
 
+def test_sixteen_pr_batch_includes_all_titles_and_budget_trim_records_only_sent_prs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base_ms = int(dt.datetime(2026, 3, 10, 10, 0, tzinfo=dt.UTC).timestamp() * 1000)
+    # 16-PR batch where only PR #116 reveals this is a repair of earlier PR #41.
+    prs_16 = [
+        {
+            "number": 100 + idx,
+            "title": f"Part {idx}",
+            "url": f"https://github.com/harbor/tidepool/pull/{100 + idx}",
+            "at": f"2026-03-10T10:{idx:02d}:00Z",
+        }
+        for idx in range(1, 16)
+    ] + [
+        {
+            "number": 116,
+            "title": "Fix streaming calibration reader regression from #41",
+            "url": "https://github.com/harbor/tidepool/pull/116",
+            "at": "2026-03-10T10:16:00Z",
+        }
+    ]
+    large_batch = {
+        "id": "github:harbor/tidepool#101",
+        "project": "tidepool",
+        "host": "github",
+        "repo": "harbor/tidepool",
+        "day": "2026-03-10",
+        "firstAt": base_ms,
+        "lastAt": base_ms + 960_000,
+        "status": "open",
+        "prs": prs_16,
+    }
+    inv, save = _sample_world(backend="practice", extra_batches=[large_batch])
+    # Mark #41 and #42 already sorted so only the 16-PR batch is targeted.
+    save["game"]["batches"][0]["kind"] = "feature"
+    save["game"]["batches"][0]["sortedPrs"] = [41]
+    save["game"]["batches"][1]["kind"] = "repair"
+    save["game"]["batches"][1]["sortedPrs"] = [42]
+
+    res = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now(),
+    )
+    assert len(res["classifications"]) == 1
+    entry = res["classifications"][0]
+    assert entry["batchId"] == "github:harbor/tidepool#101"
+    # PR #116 was included in the classification input, so Practice spots the repair + link.
+    assert entry["kind"] == "repair"
+    assert entry["repairOf"] is not None
+    assert entry["repairOf"]["batchId"] == "github:harbor/tidepool#41"
+    assert entry["prs"] == list(range(101, 117))
+
+    # If a tight payload budget trims PRs from an oversized batch, handle() records
+    # ONLY the PR numbers that actually remained in the payload (keeping unsorted PR #116).
+    save["game"]["batches"][2]["sortedPrs"] = list(range(101, 116))
+    monkeypatch.setattr(daily_agent, "MAX_DATA_CHARS", 420)
+    trimmed = daily_agent.handle(
+        {"action": "run", "trigger": "daily", "day": "2026-03-10"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        commands=_fake_commands(tmp_path),
+        now=_now(),
+    )
+    trimmed_prs = trimmed["classifications"][0]["prs"]
+    assert 1 <= len(trimmed_prs) < 16
+    assert 116 in trimmed_prs, "unsorted PR #116 must be kept ahead of already-sorted PRs"
+
+
 def test_practice_links_by_pr_reference_and_revert(tmp_path: Path) -> None:
     base_ms = int(dt.datetime(2026, 3, 9, 8, 0, tzinfo=dt.UTC).timestamp() * 1000)
     extra = [

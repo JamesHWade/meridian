@@ -432,6 +432,68 @@ export async function dailyAgentRequest(body, signal) {
   return result
 }
 
+// Flush current in-memory batches/settings to save.json before asking the server
+// to run /api/daily-agent (which reads batches from disk), then apply or record error.
+export async function runDailyJob({
+  game,
+  job,
+  backendId = 'practice',
+  backendName = '',
+  model = '',
+  automatic = false,
+  persist,
+  request = dailyAgentRequest,
+  now = () => Date.now(),
+}) {
+  if (!job || !dailyAgentEnabled(game)) return { ok: false, skipped: true }
+  const cfg = tidyDailyAgent(game.dailyAgent)
+  const chosenId = cfg.backend || backendId || 'practice'
+  if (cfg.backend !== chosenId) {
+    game.dailyAgent = { ...cfg, backend: chosenId }
+  }
+  const flushed = await persist(automatic)
+  if (!flushed) {
+    return {
+      ok: false,
+      saveFailed: true,
+      error: 'Save changes before running the daily agent.',
+    }
+  }
+  try {
+    const res = await request({
+      action: 'run',
+      trigger: job.trigger,
+      day: job.day,
+      automatic,
+      ...(job.trigger === 'milestone' ? { project: job.project, milestone: job.milestone } : {}),
+    })
+    const applied = applyDailyRun(game, res, now())
+    if (!applied) throw new Error('The daily agent reply could not be applied.')
+    await persist(automatic)
+    return { ok: true, applied }
+  } catch (err) {
+    const message = err?.message || 'Could not run the daily agent.'
+    recordDailyRunError(
+      game,
+      {
+        trigger: job.trigger,
+        day: job.day,
+        agent: chosenId,
+        agentName:
+          backendName ||
+          (chosenId === 'practice' ? 'Practice daily agent (offline)' : chosenId),
+        model: model || cfg.model,
+        project: job.project || '',
+        milestone: job.milestone || 0,
+        error: message,
+      },
+      now(),
+    )
+    await persist(automatic)
+    return { ok: false, error: message }
+  }
+}
+
 // ------------------------------------------------------------------- views
 
 function shortBatchLabel(batch) {

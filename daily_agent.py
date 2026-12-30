@@ -492,9 +492,18 @@ def _compact_batch_record(
     all_tasks: Mapping[str, Mapping[str, Any]],
     watch_tickets: list[Mapping[str, Any]],
     include_kind: bool = False,
+    pr_limit: int | None = None,
 ) -> dict[str, Any]:
     pid = str(batch.get("project") or "")
     proj_name = _clean_text((projects.get(pid) or {}).get("name") or pid, 80)
+    raw_prs = [
+        p
+        for p in (batch.get("prs") or [])
+        if isinstance(p, Mapping) and type(p.get("number")) is int and p["number"] >= 1
+    ]
+    if pr_limit is not None:
+        raw_prs = raw_prs[:pr_limit]
+    title_limit = 120 if len(raw_prs) > 15 else 200
     record: dict[str, Any] = {
         "id": str(batch.get("id") or ""),
         "project": pid,
@@ -503,10 +512,9 @@ def _compact_batch_record(
         "prs": [
             {
                 "number": int(p["number"]),
-                "title": _clean_text(p.get("title"), 200),
+                "title": _clean_text(p.get("title"), title_limit),
             }
-            for p in (batch.get("prs") or [])[:15]
-            if isinstance(p, Mapping) and type(p.get("number")) is int
+            for p in raw_prs
         ],
     }
     linked = _linked_tasks_for_batch(batch, all_tasks, watch_tickets)
@@ -573,14 +581,21 @@ def _build_payload(
 
     target_records: list[dict[str, Any]] = []
     target_lookup: dict[str, dict[str, Any]] = {}
-    target_prs_by_id: dict[str, list[int]] = {}
+    sorted_prs_by_target: dict[str, set[int]] = {}
     earlier_ids_by_target: dict[str, set[str]] = {}
     earlier_pool: dict[str, Mapping[str, Any]] = {}
 
     diff_remaining = MAX_TOTAL_DIFF_BUDGET
     for b in targets:
         nums = _pr_numbers(b)
-        target_prs_by_id[b["id"]] = nums
+        raw_sorted = b.get("sortedPrs")
+        sorted_prs_by_target[b["id"]] = (
+            {n for n in raw_sorted if type(n) is int and n >= 1}
+            if isinstance(raw_sorted, list)
+            else set()
+        )
+        # Include every PR in a target batch so large batches (>15 PRs) never
+        # silently omit titles while marking those PRs classified.
         rec = _compact_batch_record(
             b, projects=projects, all_tasks=all_tasks, watch_tickets=watch_tickets
         )
@@ -665,6 +680,7 @@ def _build_payload(
             all_tasks=all_tasks,
             watch_tickets=watch_tickets,
             include_kind=True,
+            pr_limit=15,
         )
         for cand in sorted(
             (c for cid, c in earlier_pool.items() if cid not in target_id_set),
@@ -680,37 +696,69 @@ def _build_payload(
         "targetBatches": target_records,
         "earlierBatches": earlier_records,
     }
-    _fit_daily_payload(payload, earlier_ids_by_target)
+    _fit_daily_payload(payload, earlier_ids_by_target, sorted_prs_by_target=sorted_prs_by_target)
     target_ids = [rec["id"] for rec in payload["targetBatches"]]
-    kept_prs = {bid: target_prs_by_id[bid] for bid in target_ids if bid in target_prs_by_id}
+    # Record strictly the PR numbers that actually remained in the classification payload.
+    kept_prs = {
+        rec["id"]: sorted(
+            {
+                int(p["number"])
+                for p in (rec.get("prs") or [])
+                if isinstance(p, Mapping) and type(p.get("number")) is int and p["number"] >= 1
+            }
+        )
+        for rec in payload["targetBatches"]
+    }
     return payload, target_ids, earlier_ids_by_target, target_lookup, kept_prs
 
 
 def _fit_daily_payload(
-    payload: dict[str, Any], earlier_ids_by_target: dict[str, set[str]]
+    payload: dict[str, Any],
+    earlier_ids_by_target: dict[str, set[str]],
+    *,
+    sorted_prs_by_target: Mapping[str, set[int]] | None = None,
+    budget: int | None = None,
 ) -> None:
-    """Keep DATA_JSON valid and within MAX_DATA_CHARS without corrupting targets."""
+    """Keep DATA_JSON valid and within budget without misreporting omitted PRs."""
 
-    if advisor._json_len(payload) <= MAX_DATA_CHARS:
+    limit = MAX_DATA_CHARS if budget is None else budget
+    if advisor._json_len(payload) <= limit:
         return
     # First trim diff patches from targets (keep file paths & titles intact).
     for rec in reversed(payload.get("targetBatches") or []):
         for f in rec.get("files") or []:
             if "patch" in f:
                 f.pop("patch", None)
-        if advisor._json_len(payload) <= MAX_DATA_CHARS:
+        if advisor._json_len(payload) <= limit:
             return
     # Next trim earlier context from the oldest tail if still over budget.
     earlier = payload.get("earlierBatches") or []
-    while earlier and advisor._json_len(payload) > MAX_DATA_CHARS:
+    while earlier and advisor._json_len(payload) > limit:
         dropped = earlier.pop()
         dropped_id = dropped.get("id")
         if dropped_id:
             for allowed in earlier_ids_by_target.values():
                 allowed.discard(dropped_id)
+    # Next trim excess PR entries from oversized target batches, keeping
+    # unexamined PRs first so omitted PRs stay eligible on future runs.
+    if advisor._json_len(payload) > limit:
+        for rec in reversed(payload.get("targetBatches") or []):
+            prs = rec.get("prs")
+            if not isinstance(prs, list) or len(prs) <= 1:
+                continue
+            already = (sorted_prs_by_target or {}).get(rec.get("id", ""), set())
+            # Drop already-sorted PRs first, then oldest PRs, while keeping >= 1.
+            while len(prs) > 1 and advisor._json_len(payload) > limit:
+                drop_idx = next(
+                    (idx for idx, p in enumerate(prs) if p.get("number") in already),
+                    0,
+                )
+                prs.pop(drop_idx)
+            if advisor._json_len(payload) <= limit:
+                return
     # Finally trim target list from tail only if still over budget.
     targets = payload.get("targetBatches") or []
-    while len(targets) > 1 and advisor._json_len(payload) > MAX_DATA_CHARS:
+    while len(targets) > 1 and advisor._json_len(payload) > limit:
         dropped = targets.pop()
         dropped_id = dropped.get("id")
         if dropped_id:

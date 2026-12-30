@@ -40,7 +40,6 @@ import {
   tidyAdvisor,
 } from './advisor.mjs'
 import {
-  applyDailyRun,
   batchClassificationView,
   chosenDailyBackend,
   dailyAgentEnabled,
@@ -48,8 +47,8 @@ import {
   dailyAgentSettingsView,
   disputeRepairLink,
   nextDailyJob,
-  recordDailyRunError,
   restoreRepairLink,
+  runDailyJob,
   tidyDailyAgent,
 } from './daily-agent.mjs'
 import { applyActivity } from './arrivals.mjs'
@@ -5046,55 +5045,42 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
   const cfg = tidyDailyAgent(game.dailyAgent)
   const chosenId = cfg.backend || chosenDailyBackend(game, dailyAgentBackends)
   const chosenInfo = dailyAgentBackends.find((b) => b.id === chosenId)
-  try {
-    if (cfg.backend !== chosenId) {
-      game.dailyAgent = { ...cfg, backend: chosenId }
-      save(automatic)
-    }
+  const persist = async (yields) => {
+    const before = game
+    store(yields)
     const ok = await saved()
-    if (!ok) throw new Error('Save changes before running the daily agent.')
-    const res = await dailyAgentRequest({
-      action: 'run',
-      trigger: job.trigger,
-      day: job.day,
-      automatic,
-      ...(job.trigger === 'milestone' ? { project: job.project, milestone: job.milestone } : {}),
-    })
-    const applied = applyDailyRun(game, res)
-    if (!applied) throw new Error('The daily agent reply could not be applied.')
-    dailyAgentError = ''
-    save(automatic)
-    renderWorld()
-    renderDailyAgentSettings()
-    if (dialog.open && state.page === 'chronicle') show()
-    if (!automatic) {
-      const label =
-        job.trigger === 'milestone'
-          ? `${projectName(job.project)} (${job.milestone} completions)`
-          : 'Daily sort'
-      notify(
-        `${label} complete · sorted ${count(applied.sorted, 'batch', 'batches')}${applied.linked ? ` · ${count(applied.linked, 'repair link')}` : ''}`,
-      )
-    }
-    return true
-  } catch (err) {
-    const message = err?.message || 'Could not run the daily agent.'
-    recordDailyRunError(game, {
-      trigger: job.trigger,
-      day: job.day,
-      agent: chosenId,
-      agentName:
-        chosenInfo?.name ||
-        (chosenId === 'practice' ? 'Practice daily agent (offline)' : chosenId),
+    return ok && game === before
+  }
+  try {
+    const outcome = await runDailyJob({
+      game,
+      job,
+      backendId: chosenId,
+      backendName: chosenInfo?.name || '',
       model: cfg.model,
-      project: job.project || '',
-      milestone: job.milestone || 0,
-      error: message,
+      automatic,
+      persist,
+      request: dailyAgentRequest,
     })
-    save(automatic)
-    if (!automatic) {
-      dailyAgentError = message
-      notify(message)
+    if (outcome.ok) {
+      dailyAgentError = ''
+      renderWorld()
+      renderDailyAgentSettings()
+      if (dialog.open && state.page === 'chronicle') show()
+      if (!automatic) {
+        const label =
+          job.trigger === 'milestone'
+            ? `${projectName(job.project)} (${job.milestone} completions)`
+            : 'Daily sort'
+        notify(
+          `${label} complete · sorted ${count(outcome.applied.sorted, 'batch', 'batches')}${outcome.applied.linked ? ` · ${count(outcome.applied.linked, 'repair link')}` : ''}`,
+        )
+      }
+      return true
+    }
+    if (!automatic && outcome.error) {
+      dailyAgentError = outcome.error
+      notify(outcome.error)
     }
     renderDailyAgentSettings()
     return false

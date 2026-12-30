@@ -20,6 +20,7 @@ import {
   recordDailyRunError,
   repairsOfBatch,
   restoreRepairLink,
+  runDailyJob,
   tidyDailyAgent,
 } from './public/daily-agent.mjs'
 
@@ -493,6 +494,103 @@ test('PR joining an open batch while daily agent request is in flight stays unso
   })
   assert.equal(liveBatch.kind, 'repair')
   assert.deepEqual(liveBatch.sortedPrs, [42, 43])
+})
+
+test('runDailyJob flushes newly collected batches to disk before calling /api/daily-agent', async () => {
+  const { inv, game } = makeWorld()
+  // Mark existing batches already sorted and backend already configured ('practice').
+  game.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  for (const b of game.batches) {
+    b.kind = 'feature'
+    b.sortedAt = 1000
+    b.sortedBy = 'practice'
+    b.sortedPrs = b.prs.map((p) => p.number)
+  }
+  let persistedBatches = structuredClone(game.batches)
+
+  // Activity poll discovers a new batch in memory without having saved yet.
+  syncBatches(game, inv, [
+    {
+      kind: 'pr',
+      personal: true,
+      project: 'tidepool',
+      repo: 'harbor/tidepool',
+      number: 44,
+      title: 'Fix calibration crash',
+      url: 'https://github.com/harbor/tidepool/pull/44',
+      at: '2026-03-10T14:00:00Z',
+    },
+  ])
+  const newId = 'github:harbor/tidepool#44'
+  assert.ok(game.batches.some((b) => b.id === newId))
+  assert.ok(!persistedBatches.some((b) => b.id === newId), 'disk save does not have batch #44 yet')
+
+  const job = nextDailyJob(game, { day: '2026-03-10', projects: inv.projects, deeds: () => 2, automatic: true })
+  assert.deepEqual(job, { trigger: 'daily', day: '2026-03-10', count: 1 })
+
+  const events = []
+  const outcome = await runDailyJob({
+    game,
+    job,
+    backendId: 'practice',
+    automatic: true,
+    persist: async (yields) => {
+      events.push(['persist', yields, game.batches.some((b) => b.id === newId)])
+      persistedBatches = structuredClone(game.batches)
+      return true
+    },
+    request: async (body) => {
+      events.push(['request', body.trigger, persistedBatches.some((b) => b.id === newId)])
+      // Server reads from persistedBatches (simulating load_save()).
+      const target = persistedBatches.find((b) => b.id === newId)
+      assert.ok(target, 'server must see the newly collected batch on disk before running')
+      return {
+        trigger: 'daily',
+        day: '2026-03-10',
+        backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+        classifications: [
+          {
+            batchId: newId,
+            kind: 'repair',
+            repairOf: { batchId: 'github:harbor/tidepool#41', reason: 'Fixes calibration.' },
+            prs: [44],
+          },
+        ],
+      }
+    },
+    now: () => 1741600000000,
+  })
+
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(events, [
+    ['persist', true, true],
+    ['request', 'daily', true],
+    ['persist', true, true],
+  ])
+  assert.equal(game.batches.find((b) => b.id === newId).kind, 'repair')
+  assert.equal(game.dailyAgent.runs[0].status, 'ok')
+
+  // If the pre-run save fails (e.g. another tab saved concurrently), bail out
+  // without calling the endpoint or recording a failed daily attempt.
+  const { inv: inv2, game: game2 } = makeWorld()
+  game2.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  const job2 = nextDailyJob(game2, { day: '2026-03-10', projects: inv2.projects, deeds: () => 2, automatic: true })
+  let called = false
+  const aborted = await runDailyJob({
+    game: game2,
+    job: job2,
+    backendId: 'practice',
+    automatic: true,
+    persist: async () => false,
+    request: async () => {
+      called = true
+      throw new Error('must not be called')
+    },
+  })
+  assert.equal(aborted.ok, false)
+  assert.equal(aborted.saveFailed, true)
+  assert.equal(called, false)
+  assert.equal(game2.dailyAgent.runs.length, 0, 'save abort must not burn today’s automatic attempt')
 })
 
 test('settings disclosures, chosenDailyBackend, and review desk classification views work cleanly', () => {
