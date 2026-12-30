@@ -320,11 +320,12 @@ function ensureWeek(game, day) {
   if (!game.playReport.weeks || typeof game.playReport.weeks !== 'object' || Array.isArray(game.playReport.weeks)) {
     game.playReport.weeks = {}
   }
-  if (!game.playReport.weeks[info.week]) {
+  if (!Object.hasOwn(game.playReport.weeks, info.week)) {
     game.playReport.weeks[info.week] = emptyWeek()
     game.playReport.weeks = pruneWeeks(game.playReport.weeks)
   }
-  return { bucket: game.playReport.weeks[info.week], ...info }
+  const bucket = Object.hasOwn(game.playReport.weeks, info.week) ? game.playReport.weeks[info.week] : null
+  return bucket ? { bucket, ...info } : null
 }
 
 export function recordWorkDay(game, day = dayOf()) {

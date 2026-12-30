@@ -626,3 +626,40 @@ test('week boundaries normalize to Monday-Sunday, separate weeks, and prune beyo
   assert.equal(Object.keys(VERDICT_TYPES).length, 4)
   assert.ok(Object.keys(GAME_PARTS).length >= 20)
 })
+
+test('backdated events older than all MAX_WEEKS retained buckets do not throw and leave retained weeks intact', () => {
+  const inv = { projects: [{ id: 'harbor', name: 'Harbor' }], tasks: [] }
+  const game = G.initial(inv)
+  enablePlayReport(game)
+
+  // Fill MAX_WEEKS (52) consecutive weekly buckets starting Monday 2026-01-05 through 2026-12-28.
+  const firstRetained = Date.UTC(2026, 0, 5)
+  const expectedWeeks = []
+  for (let i = 0; i < MAX_WEEKS; i++) {
+    const monday = new Date(firstRetained + i * 7 * 86400000).toISOString().slice(0, 10)
+    expectedWeeks.push(monday)
+    assert.equal(recordWorkDay(game, monday), true)
+  }
+  assert.equal(Object.keys(game.playReport.weeks).length, MAX_WEEKS)
+
+  // A backdated event before all retained weeks must safely return false without throwing.
+  const backdatedDay = '2025-12-17' // week 2025-12-15, older than 2026-01-05
+  assert.equal(recordWorkDay(game, backdatedDay), false)
+  assert.equal(recordMorningFinished(game, 45_000, backdatedDay), false)
+  assert.equal(recordDecree(game, 'lamps', backdatedDay), false)
+  assert.equal(recordVerdict(game, 'batch_accept', backdatedDay), false)
+  assert.equal(recordPartOpened(game, 'desk', backdatedDay), false)
+
+  // Completing work dated before all retained weeks must still record in history without throwing.
+  const backdatedTime = +new Date(2025, 11, 17, 12, 0, 0)
+  assert.doesNotThrow(() => {
+    G.record(game, 'complete', 'Backdated completion', {
+      project: 'harbor',
+      task: 'manual:old-work',
+      gold: 10,
+      time: backdatedTime,
+    })
+  })
+  assert.equal(game.history.some((e) => e.kind === 'complete' && e.task === 'manual:old-work'), true)
+  assert.deepEqual(Object.keys(game.playReport.weeks).sort(), expectedWeeks)
+})
