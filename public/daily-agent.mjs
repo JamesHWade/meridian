@@ -6,6 +6,7 @@
 // 24 or 36 completions. Never stores diffs, raw prompts or transcripts in
 // save.json or activity.json, and never awards gold.
 
+import { callHost } from './host.mjs'
 import {
   BATCH_KINDS,
   VALID_BATCH_KINDS,
@@ -443,7 +444,7 @@ export function cityKindCounts(game, projectId) {
 }
 
 export async function dailyAgentRequest(body, signal) {
-  const response = await fetch('/api/daily-agent', {
+  const response = await callHost('/api/daily-agent', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify(body),

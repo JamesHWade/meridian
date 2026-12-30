@@ -1,6 +1,7 @@
 import { COURT_MIN_BATCHES, teammateCourtBonus, verdictsOnDay } from './batches.mjs'
 import { counsels } from './dialogue.mjs'
 import { rules } from './rules.mjs'
+import { num, signed } from './say.mjs'
 import { book, slotFor, winsOf } from './turns.mjs'
 
 // One decree per turn. Each rewards a different way of spending your attention,
@@ -40,7 +41,7 @@ export const decrees = {
     rule: 'Your first completion in each new city earns 15 extra gold, up to four cities.',
     catch: 'Later tasks in the same city pay the 2-gold minimum.',
     short: 'new city +15 (max 4)',
-    catchShort: 'repeats pay 2g',
+    catchShort: 'repeats pay 2 gold',
   },
   focus: {
     name: 'One Great Work',
@@ -58,7 +59,7 @@ export const decrees = {
     rule: 'Finish all three planned orders for 60 extra gold.',
     catch: 'Costs 20 gold upfront to enter.',
     short: 'full plan +60',
-    catchShort: 'costs 20g upfront',
+    catchShort: 'costs 20 gold upfront',
   },
   bulwark: {
     name: 'Hold the Walls',
@@ -524,7 +525,7 @@ const catchReason = {
 // morning report and the close-the-day screen.
 export function describeDecreeSummary(summary, { open = false } = {}) {
   if (!summary || !decrees[summary.id]) return null
-  const earnedText = `Earned +${summary.earned} gold${open && !summary.earned ? ' so far' : ''}`
+  const earnedText = `Earned +${num(summary.earned)} gold${open && !summary.earned ? ' so far' : ''}`
   let gaveUpText
   if (summary.id === 'bulwark') {
     if (summary.pausedTasks > 0 && summary.risingWonders > 0) {
@@ -547,11 +548,11 @@ export function describeDecreeSummary(summary, { open = false } = {}) {
     gaveUpText = 'Catch not recorded on this older turn'
   } else {
     const why = catchReason[summary.id] || ''
-    gaveUpText = `Gave up ${summary.gaveUp} gold${why ? ' ' + why : ''}`
+    gaveUpText = `Gave up ${num(summary.gaveUp)} gold${why ? ' ' + why : ''}`
   }
   const showNet = summary.id !== 'bulwark' && summary.id !== 'court' && !summary.tributePending && summary.tracked
   const netText = showNet
-    ? `Net ${summary.net > 0 ? '+' + summary.net : summary.net < 0 ? '−' + Math.abs(summary.net) : '0'} gold`
+    ? `Net ${signed(summary.net)} gold`
     : ''
   return { earnedText, gaveUpText, netText, line: `${earnedText} · ${gaveUpText}` }
 }

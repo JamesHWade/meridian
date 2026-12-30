@@ -1,6 +1,7 @@
 import { icon as i, coin } from './icons.mjs'
 import { site } from './cities.mjs'
-import { count, kinds } from './errands.mjs'
+import { kinds } from './errands.mjs'
+import { count, num, purse, timeOf } from './say.mjs'
 import { decree } from './decrees.mjs'
 import { rules } from './rules.mjs'
 import { rhythms, stanceLabels } from './upkeep.mjs'
@@ -122,7 +123,7 @@ export function errandCard(t, planned, gold, button, esc) {
     ${
       t.status === 'done'
         ? ''
-        : `<span class="bounty">${gold}${coin}</span>
+        : `<span class="bounty">${purse(gold)}</span>
     ${button('copy', i('copy', 16), 'bare', t.id, 'Copy brief')}
     ${button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}`
     }
@@ -157,7 +158,7 @@ export function decreeCards(offers, current, button, esc, { gold = Infinity, cur
         : stake && !afford
           ? `Need ${stake} gold`
           : stake
-            ? `Stake ${stake} ${coin}`
+            ? `<span>Stake ${purse(stake)}</span>`
             : 'Proclaim'
       const title = isCurrent
         ? `Keep ${d.name}`
@@ -233,13 +234,13 @@ export function caravans({ cities, radiant, gold }, crest, projectName, esc) {
     .map((c, n) => {
       const held = c.posture === 'besieged' || c.posture === 'raided'
       const heldDecree = c.heldByDecree === 'focus'
-      const badge = c.gold ? '+' + c.gold : heldDecree ? '0' : i(held ? 'flame' : 'mist', 15)
+      const badge = c.gold ? '+' + num(c.gold) : heldDecree ? '0' : i(held ? 'flame' : 'mist', 15)
       const note = heldDecree ? ' title="Held back by One Great Work"' : ''
       return `<span class="caravan ${c.stage} ${c.posture || ''}${heldDecree ? ' heldDecree' : ''}" style="--n:${n}"${note}>${crest(c.id, 13)}<span>${esc(projectName(c.id))}</span>
       <b>${badge}</b></span>`
     })
     .join('')}</div>
-    <p class="purse"><strong>+${gold}</strong> ${coin} tribute${radiant ? ' · Every city is lit and secure, so the realm sends half as much again' : ''}</p>`
+    <p class="purse"><strong>+${num(gold)}</strong> ${coin} tribute${radiant ? ' · Every city is lit and secure, so the realm sends half as much again' : ''}</p>`
 }
 
 const fmtNum = (n) =>
@@ -258,11 +259,11 @@ export function harborStanding(standing, project, button, esc) {
     chips.push(`<span>${i('heart', 14)} ${count(standing.contributors, 'contributor')}</span>`)
   if (standing.releases?.count)
     chips.push(
-      `<span>${i('flag', 14)} ${esc(standing.releases.latest?.tag || count(standing.releases.count, 'release'))}${standing.releases.downloads ? ' · ' + fmtNum(standing.releases.downloads) + ' dl' : ''}</span>`,
+      `<span>${i('flag', 14)} ${esc(standing.releases.latest?.tag || count(standing.releases.count, 'release'))}${standing.releases.downloads ? ' · ' + fmtNum(standing.releases.downloads) + ' downloads' : ''}</span>`,
     )
   for (const pkg of standing.packages || []) {
-    const dl = pkg.downloadsMonth ? ` · ${fmtNum(pkg.downloadsMonth)}/mo` : ''
-    const rd = pkg.revdeps ? ` · ${pkg.revdeps} revdeps` : ''
+    const dl = pkg.downloadsMonth ? ` · ${fmtNum(pkg.downloadsMonth)} downloads a month` : ''
+    const rd = pkg.revdeps ? ` · ${count(pkg.revdeps, 'dependent package')}` : ''
     const chk = pkg.checkStatus && pkg.checkStatus !== 'OK' ? ` · ${pkg.checkStatus}` : ''
     const text = `${pkg.ecosystem} ${pkg.name}${dl}${rd}${chk}`
     chips.push(
@@ -303,11 +304,11 @@ export function harborStanding(standing, project, button, esc) {
   </section>`
 }
 
-export function worldStageBox(realm, signals, button, esc) {
+export function worldStageBox(realm, signals, button, esc, note = '') {
   const status = signals?.running
     ? 'Checking security, packages & outreach…'
     : signals?.checked
-      ? 'Checked ' + new Date(signals.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      ? 'Checked ' + timeOf(signals.checked)
       : 'Not checked yet'
   const pills = [
     realm.stars && `${fmtNum(realm.stars)} stars`,
@@ -319,6 +320,7 @@ export function worldStageBox(realm, signals, button, esc) {
   ].filter(Boolean)
   return `<div class="watchBox worldStage"><h3>${i('globe', 17)} World stage &amp; defenses</h3>
     <div class="subtle">${esc(status)}${pills.length ? ' · ' + esc(pills.join(' · ')) : ''}</div>
+    ${note ? `<div class="subtle">${note}</div>` : ''}
     ${signals?.errors?.length ? `<p class="due">Some signals are unavailable. Check the host connection and retry.</p>` : ''}
     <div class="row">
       ${button('signals', i('repeat', 15) + (signals?.running ? 'Checking…' : 'Check signals'), 'small', '', '', signals?.running ? 'disabled' : '')}

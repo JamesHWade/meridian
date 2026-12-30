@@ -1,4 +1,6 @@
+import { callHost } from './host.mjs'
 import { esc, button, ib, morphChildren } from './dom.mjs'
+import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
@@ -69,7 +71,7 @@ function hostNameOf(facts, fallbackUrl = '') {
 const link = (url, label, cls = 'link') => {
   const href = hostLink(url)
   return href
-    ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label} ${i('out', 14)}</a>`
+    ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label}${leaves(14)}</a>`
     : `<span>${label}</span>`
 }
 
@@ -251,7 +253,7 @@ export function choices(e, facts, check = null, { canCharter = true, canReviewed
 }
 
 async function read(e, signal) {
-  const response = await fetch('/api/review', {
+  const response = await callHost('/api/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify({ project: e.project, thread: e.thread }),
@@ -264,7 +266,7 @@ async function read(e, signal) {
 }
 
 async function readBatch(batch, signal) {
-  const response = await fetch('/api/review', {
+  const response = await callHost('/api/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify({
@@ -433,7 +435,7 @@ export function checksView({ facts, error, busy, errand = false, check = null, h
         : 'Nothing has changed on disk yet. Leave it be if no change is needed.'
     return card('none', 'minus', vaultCheck ? 'Still open in vault' : 'Still open in Git', note)
   }
-  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', `Asking ${host || hostNameOf(facts)}…`)
+  if (!facts) return error ? card('unknown', 'help', 'Not read yet') : card('wait', 'clock', `Asking ${host || hostNameOf(facts)}…`)
   if (facts.source === 'batch') {
     const hostName = hostNameOf(facts)
     if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
@@ -599,10 +601,10 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
   return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
 }
 
-export function clearDesk({ out, finished, ready, judgedToday = 0 }) {
+export function clearDesk({ out, finished, ready, judgedToday = 0, judged = true }) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
-    ${aside('wren', pages.desk())}
+    ${aside('wren', pages.desk(judged))}
     ${judgedToday >= 1 ? '<p>The day counts as judged.</p>' : ''}
     ${finished ? `<p>${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
@@ -820,10 +822,9 @@ export function openDesk({
   const next = queue[(place + 1) % queue.length]
   const pager =
     next && next.id !== e.id
-      ? hasBatchesInQueue
-        ? `<div class="deskPager">${ib('desk', 'right', 'Next on desk', next.id)}</div>`
-        : `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
+      ? ib('desk', 'right', hasBatchesInQueue ? 'Next on desk' : `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)
       : ''
+  const where = pager && !hasBatchesInQueue ? `<p class="deskPlace">${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</p>` : ''
   const status = e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
   const canSendBack = choices(e, kept.facts?.value, check()).includes('back')
   page(
@@ -837,7 +838,7 @@ export function openDesk({
     </div><div class="deskFoot"></div>`,
     'desk' + (scout ? ' scouting' : ''),
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1>${where}</div>${pager}${ib('close', 'cross', 'Close')}`,
   )
   const root = document.querySelector('.deskBody').parentElement
   const $ = (selector) => root.querySelector(selector)
@@ -1185,6 +1186,7 @@ export function batchTitle(batch) {
 export function batchFinishView({
   linked = [],
   loading = false,
+  unread = false,
   problems = {},
   checked = new Set(),
 } = {}) {
@@ -1217,6 +1219,8 @@ export function batchFinishView({
     return `${head}${problems?.linked ? `<p class="caution">${esc(problems.linked)}</p>` : ''}<div class="batchTasks">${cards}</div>`
   }
   if (loading) return `${head}<p class="hush">Checking linked tasks…</p>`
+  // The change below says what went wrong and offers another try.
+  if (unread) return `${head}<p class="hush">Not read yet.</p>`
   if (problems?.linked || problems?.checks) {
     return `${head}<p class="caution">${esc(problems.linked || problems.checks)}</p>`
   }
@@ -1272,7 +1276,7 @@ export function batchReportView(
     return (
       head +
       doneLine +
-      (error ? `<p class="hush">${esc(error)}</p>` : '<p class="hush deskWait">Reading the pull request report…</p>')
+      (error ? '<p class="hush">Not read yet.</p>' : '<p class="hush deskWait">Reading the pull request report…</p>')
     )
   }
   const bodies = (facts.pulls || []).filter((p) => p.body && p.body.trim())
@@ -1401,9 +1405,7 @@ export function openBatchDesk({
     : judgedToday >= 1
       ? `Day judged · ${judgedToday} today`
       : 'First verdict today'
-  const pager = `<div class="deskPager"><span>${esc(progressText)}</span>${
-    next && next.id !== deskId ? ib('desk', 'right', 'Next on desk', next.id) : ''
-  }</div>`
+  const pager = next && next.id !== deskId ? ib('desk', 'right', 'Next on desk', next.id) : ''
   const status =
     batch.status === 'light_accept'
       ? 'Light accept'
@@ -1442,7 +1444,7 @@ export function openBatchDesk({
     </div><div class="deskFoot"></div>`,
     'desk batchDesk',
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}${esc(roleTag)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}${esc(roleTag)}</div><h1 id="heading">${name(title).replace(' · ', '&nbsp;· ')}</h1><p class="deskPlace">${esc(progressText)}</p></div>${pager}${ib('close', 'cross', 'Close')}`,
   )
 
   const root = document.querySelector('.deskBody').parentElement
@@ -1541,7 +1543,8 @@ export function openBatchDesk({
           batch,
           linked,
           loading: busy && !live,
-          problems: live?.problems || (error ? { checks: error } : {}),
+          unread: !live && !!error,
+          problems: live?.problems,
           checked: kept.checked,
         }),
     )

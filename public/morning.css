@@ -296,8 +296,8 @@ dialog .foot {
   dialog .foot {
     flex-wrap: wrap;
     justify-content: center;
-    gap: 6px 18px;
-    padding: 11px 14px 13px;
+    gap: 10px 22px;
+    padding: 12px 14px;
   }
   dialog .foot .gold {
     justify-content: center;
@@ -327,6 +327,16 @@ dialog .foot {
   }
   .endturn .next {
     max-width: none;
+  }
+}
+/* Too short for one above the other, so the turn and the next step share a row. */
+@media (max-width: 680px) and (max-height: 500px) {
+  .plan.folded {
+    bottom: 13px;
+    width: calc(50vw - 60px);
+  }
+  .turnDock {
+    left: calc(50vw + 12px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

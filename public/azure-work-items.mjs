@@ -1,7 +1,8 @@
 // Azure DevOps work item UI helpers: URL validation, ask-once city picker,
 // and the separate unassigned team work items view.
 
-import { button, esc, option } from './dom.mjs'
+import { button, empty, esc, option } from './dom.mjs'
+import { leaves, shortDate } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { today } from './calendar.mjs'
 
@@ -123,7 +124,7 @@ const metaChips = (item) => {
   if (item.sourcePriority) parts.push('P' + esc(item.sourcePriority))
   if (item.due) {
     const cls = item.due <= today() ? ' class="due"' : ''
-    parts.push(`<span${cls}>Due ${esc(item.due)}</span>`)
+    parts.push(`<span${cls}>Due ${esc(shortDate(item.due))}</span>`)
   }
   if (item.checklist?.length) {
     const n = item.checklist.length
@@ -139,7 +140,7 @@ export function ambiguousBanner(items, projects, projectLabel) {
       const cands = (item.candidates || []).filter((pid) => projects.has(pid))
       const href = azureUrl(item.url)
       const link = href
-        ? `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">Work item ${esc(item.ref || '')} ${i('out', 13)}</a>`
+        ? `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">Work item ${esc(item.ref || '')}${leaves(13)}</a>`
         : esc(item.ref || '')
       const options = cands.map((pid) => option(pid, projectLabel(pid))).join('')
       return `<div class="azureCityRow">
@@ -226,7 +227,7 @@ export function teamWorkPanel({ inventory, game, projects, projectLabel, busy = 
         (item.project && projects.has(item.project) ? item.project : '')
       const cands = (item.candidates || []).filter((pid) => projects.has(pid))
       const openLink = href
-        ? `<a class="btn text" href="${esc(href)}" target="_blank" rel="noreferrer">Open in Azure DevOps ${i('out', 14)}</a>`
+        ? `<a class="btn text" href="${esc(href)}" target="_blank" rel="noreferrer">Open in Azure DevOps${leaves(14)}</a>`
         : ''
 
       let actionHtml = ''
@@ -269,8 +270,8 @@ export function teamWorkPanel({ inventory, game, projects, projectLabel, busy = 
     .join('')
 
   const listBody = !chosenCount
-    ? '<p class="blank">Choose one or more teams above to view their unassigned work items.</p>'
-    : rows || '<p class="blank">No open unassigned work items found in your chosen teams.</p>'
+    ? empty('Choose one or more teams above to view their unassigned work items.')
+    : rows || empty('No open unassigned work items found in your chosen teams.')
 
   return [
     'Team work items',

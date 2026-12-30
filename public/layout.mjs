@@ -26,7 +26,7 @@ function connections({ game, inventory, tasks }, eligible) {
   }
   for (const league of allLeagues(game, inventory.portfolio)) {
     league.members.forEach((a, i) => {
-      for (const b of league.members.slice(i + 1)) add(a, b, league.name + ' league')
+      for (const b of league.members.slice(i + 1)) add(a, b, /league$/i.test(league.name) ? league.name : league.name + ' league')
     })
   }
   const degree = new Map()

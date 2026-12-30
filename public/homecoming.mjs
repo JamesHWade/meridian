@@ -15,6 +15,7 @@ import {
   vista,
 } from './cities.mjs'
 import { icon } from './icons.mjs'
+import { leaves, shortDate } from './say.mjs'
 import { isFestivalActive } from './delight.mjs'
 
 const level = (n) => 1 + Math.floor(n / 3)
@@ -280,12 +281,12 @@ export function playback({
     const evidence = event ? esc(event.title) : ''
     const linked = event?.origin && /^https:\/\/github\.com\//i.test(event.url)
     const source = linked
-      ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${evidence} ${icon('out', 14)}</a>`
+      ? `<a href="${esc(event.url)}" target="_blank" rel="noreferrer">${evidence}${leaves(14)}</a>`
       : tasks.has(event?.task)
         ? button('task', evidence, 'text', event.task)
         : evidence
     const date = event
-      ? new Date(event.time).toLocaleDateString([], { month: 'short', day: 'numeric' })
+      ? shortDate(event.time)
       : ''
     $('.citation').innerHTML =
       `<small>${event ? date + ' · ' : ''}${nextName} in ${numberOf(at - n, 'completion')}</small><div>${event ? source : label + ' · ' + numberOf(before, 'completion')}</div>`

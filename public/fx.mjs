@@ -77,6 +77,7 @@ export function createFx() {
     )
   }
 
+  const spoken = (n) => n.toLocaleString('en')
   function syncCounters(root = globalThis.document) {
     if (!root?.querySelectorAll) return
     for (const el of root.querySelectorAll('[data-counter]')) {
@@ -86,11 +87,11 @@ export function createFx() {
       const prev = shown.get(key)
       if (prev === undefined || prev === target || reducedMotion()) {
         shown.set(key, target)
-        el.textContent = String(target)
+        el.textContent = spoken(target)
         continue
       }
       if (timers.has(key)) cancelAnimationFrame(timers.get(key))
-      const from = Number(el.textContent)
+      const from = Number(el.textContent.replaceAll(',', ''))
       const startVal = Number.isFinite(from) && from !== target ? from : prev
       const delta = target - startVal
       const duration = Math.min(680, 260 + Math.abs(delta) * 12)
@@ -114,13 +115,13 @@ export function createFx() {
         const p = Math.min(1, (now - t0) / duration)
         const eased = 1 - (1 - p) ** 3
         const val = Math.round(startVal + delta * eased)
-        el.textContent = String(val)
+        el.textContent = spoken(val)
         if (p < 1) {
           timers.set(key, requestAnimationFrame(step))
         } else {
           timers.delete(key)
           shown.set(key, target)
-          el.textContent = String(target)
+          el.textContent = spoken(target)
         }
       }
       shown.set(key, target)

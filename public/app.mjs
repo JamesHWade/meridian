@@ -5,7 +5,9 @@ import { portfolio, portfolioPanel, matchesWork, filters as workFilters, project
 import { dayEnd } from './calendar.mjs'
 import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, meridianIcon, sun } from './icons.mjs'
-import { esc, button, ib, option, morphChildren } from './dom.mjs'
+import { callHost, troubleSaving } from './host.mjs'
+import { esc, button, empty, ib, linkButton, option, morphChildren, toolbar } from './dom.mjs'
+import { count, facts, num, purse, shortDate, leaves } from './say.mjs'
 import { createAudio } from './audio.mjs'
 import { createMoments, milestones } from './moments.mjs'
 import { createFx, reducedMotion } from './fx.mjs'
@@ -32,7 +34,7 @@ import { groupName, groupOf, groupWaiting, join, mates, outings, sharedNote, str
 import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { navigation, knowledgeMatch, studyAction, studyDesk, linkedCity, unavailableCity, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
-import { agentOptions, lastRefresh } from './setup.mjs'
+import { agentOptions, staleRefresh } from './setup.mjs'
 import { connectionPanel, connectionRequest } from './connections.mjs'
 import { destination, statusReady, preferredBackend, rememberBackend } from './backends.mjs'
 import { cleanupBrief, cleanupSteps } from './cleanup.mjs'
@@ -90,7 +92,7 @@ import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
-import { KNOWLEDGE_ERRAND_KINDS, count, evidenceItems, itemName, kinds } from './errands.mjs'
+import { KNOWLEDGE_ERRAND_KINDS, evidenceItems, itemName, kinds } from './errands.mjs'
 import { applyRenown, channels, cityStanding, logDispatch, realmStanding } from './renown.mjs'
 import { applyTreaties, foreignPorts } from './foreign.mjs'
 import {
@@ -342,17 +344,20 @@ function visitLabel(n) {
 // Errand titles repeat from city to city.
 const short = (t) => (t.source === 'errand' ? projectName(t.project) + ' · ' : '') + t.title
 async function api(path, body) {
-  const response = await fetch(
+  const response = await callHost(
     '/api/' + path,
     body
       ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }
       : {},
   )
   if (!response.ok)
-    throw new Error(
-      response.status === 409
-        ? 'Another window saved a newer game. Reload to use it.'
-        : 'Local server returned ' + response.status,
+    throw Object.assign(
+      new Error(
+        response.status === 409
+          ? 'Another window saved a newer game. Reload to use it.'
+          : `Meridian ran into a problem (error ${response.status}). Try again, or restart it on your computer.`,
+      ),
+      { status: response.status },
     )
   return response.json()
 }
@@ -512,7 +517,7 @@ function store(yields = false) {
       $('#save-error').replaceChildren()
     })
     .catch(async (err) => {
-      const stale = err.message.includes('Another window')
+      const stale = err.status === 409
       if (stale && yields) {
         const latest = await api('save').catch(() => null)
         if (latest?.game && turn === stores && !undoGame) {
@@ -521,8 +526,9 @@ function store(yields = false) {
         }
       }
       saveBlock = stale
+      const trouble = troubleSaving(err, stale)
       $('#save-error').innerHTML =
-        `Unsaved changes. ${esc(err.message)} ${button('export', 'Download copy', 'small')} ${button(saveBlock ? 'reload' : 'retry', saveBlock ? 'Reload' : 'Retry', 'small')}`
+        `<p><strong>${trouble.title}</strong> ${esc(trouble.text)}</p>${button(stale ? 'reload' : 'retry', stale ? 'Reload' : 'Try again', 'small')}${button('export', 'Download a copy', 'small')}`
     })
 }
 // Wonders keep their own staging. The map asks it to catch up when it shows.
@@ -574,12 +580,15 @@ function notify(text, actions = '', prior = null, said = null) {
   hush()
   undoGame = prior
   const target = $('#notice')
-  ;(dialog.open ? dialog : document.body).append(target)
+  ;(dialog.open ? dialog : $('#news')).append(target)
   const line = said ? `<small><b>${cast[said.who].name}</b> ${esc(said.line)}</small>` : ''
   target.innerHTML = (said ? face(said.who) : '') + '<span>' + esc(text) + line + '</span>' + actions
-  target.classList.toggle('voiced', !!said)
   target.classList.add('visible')
-  noticeTimer = setTimeout(dismissNotice, actions ? 9500 : said ? 6500 : 3400)
+  noticeTimer = setTimeout(function rest() {
+    // It waits for anyone still reading it or reaching for its button.
+    if ($('#notice:is(:hover, :focus-within)')) noticeTimer = setTimeout(rest, 2500)
+    else dismissNotice()
+  }, actions ? 9500 : said ? 6500 : 3400)
 }
 
 // The council's voices. Nobody speaks up unasked with chatter off.
@@ -728,9 +737,10 @@ function watchControls() {
   const automatic = G.earned(game).filter((e) => ['pr', 'issue', 'workitem'].includes(e.origin))
   const merges = automatic.filter((e) => e.origin === 'pr').length
   const cleared = new Set(automatic.flatMap((e) => e.links || [])).size
+  const older = staleRefresh(hostWatch.lastHeard(watch) || (!watch.errors.length && watch.checked), 600000, watch.errors.length > 0)
   return `<div class="watchBox"><h3>${i('branch', 17)} ${esc(hostWatch.accounts(watch))}</h3>
- <div class="subtle">${esc(hostWatch.activityText(watch))} · ${merges} merged · ${automatic.length - merges} closed${cleared ? ' · ' + cleared + ' tickets cleared' : ''}</div>
- <div class="subtle">${lastRefresh(hostWatch.lastHeard(watch) || (!watch.errors.length && watch.checked), 600000)}</div>
+ <div class="subtle">${esc(hostWatch.activityText(watch))} · ${merges} merged · ${automatic.length - merges} closed${cleared ? ' · ' + count(cleared, 'ticket') + ' cleared' : ''}</div>
+ ${older ? `<div class="subtle">${older}</div>` : ''}
  ${watch.errors.length ? `<p class="due">${esc(hostWatch.unavailable(watch))}</p>` : ''}
  ${watch.enabled ? row(watch.paused ? '' : button('watch', 'Check now', 'small', 'check', '', watch.running ? 'disabled' : ''), button('watch', watch.paused ? 'Resume' : 'Pause', 'small', watch.paused ? 'resume' : 'pause')) : ''}</div>`
 }
@@ -901,7 +911,7 @@ async function scout(ids) {
       if (wanted.length) survey = await api('survey', { ids: wanted })
       surveyNote = ''
     } catch (err) {
-      surveyNote = err.message.endsWith('404')
+      surveyNote = err.status === 404
         ? 'Restart Meridian to start surveying your repositories.'
         : 'Could not read your repositories. Retrying automatically.'
     }
@@ -1562,7 +1572,7 @@ function deskPage() {
     }
     return page(
       'Review desk',
-      clearDesk({ out: team().length, finished, ready, judgedToday: slate.judgedCount }),
+      clearDesk({ out: team().length, finished, ready, judgedToday: slate.judgedCount, judged: !!finished || game.history.some((e) => e.kind === 'verdict') }),
       'desk cleared',
     )
   }
@@ -1830,7 +1840,7 @@ function showDesk(id) {
   state.id = id
   show()
   if (!deskQueue().length) sound.play('focusDone')
-  $('.deskPager button, .deskClear .gold')?.focus()
+  $('.heading [data-act="desk"], .deskClear .gold')?.focus()
 }
 
 // Where a task went can change under any open screen. Leave a list alone while
@@ -2126,7 +2136,7 @@ function watchLink() {
           : hostWatch.followed(watch)
   return button(
     'chronicle',
-    `<b class="lamp ${paused ? 'off' : warn ? 'warn' : ''}"></b><span>${name}</span>`,
+    `<b class="lamp ${paused ? 'off' : warn ? 'warn' : ''}"></b>${i('repeat', 17)}<span>${name}</span>`,
     'watchLink frame',
     '',
     hostWatch.activityText(watch) + ' · View Chronicle',
@@ -2568,6 +2578,47 @@ function defensesPill() {
   )
 }
 
+// The map and The Athenaeum share one bar. It says everything there is to say,
+// and the stylesheet decides what gives way as the window narrows: labels
+// first, then names. The numbers always stay.
+function mapBar({ place, sign = 'map', browse = true, wonder = '', routes = false, guide = true }) {
+  const seen = (part) => isRevealed(game, part)
+  const renown = G.earned(game).length
+  const purse = seen('wonders') || seen('chronicle') || renown > 0 || game.gold !== 25
+  const counter = (key, mark, value, page, title) =>
+    button(
+      page,
+      `${mark}<b data-counter="${key}" data-value="${value}">${value.toLocaleString('en')}</b>`,
+      'resource',
+      '',
+      title,
+      `data-key="res-${key}"`,
+    )
+  const bits = [
+    purse ? counter('gold', coin, game.gold, 'build', `${count(game.gold, 'gold', 'gold')} · Build wonders`) : '',
+    seen('chronicle')
+      ? counter('renown', gem, renown, 'chronicle', `${count(renown, 'renown', 'renown')} · Unique tasks completed`)
+      : '',
+    seen('projects') ? lanterns() : '',
+    defensesPill(),
+    seen('breakthroughs') ? breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day }) : '',
+    wonder,
+  ].filter(Boolean)
+  return `<div data-key="hud-bar" class="mapBar">
+    ${
+      browse
+        ? `<div data-key="hud-region" class="region frame">${ib('prev', 'left', 'Previous region')}${button('regions', i(sign, 18) + `<span>${esc(place)}</span>`, 'mapTitle', '', 'Choose region · ' + place)}${ib('next', 'right', 'Next region')}</div>`
+        : ''
+    }
+    ${bits.length ? `<div data-key="hud-economy" class="economy frame">${bits.join('')}</div>` : ''}
+    <div data-key="hud-links" class="barLinks">
+      ${seen('chronicle') ? watchLink() : ''}
+      ${routes ? button('routes', i('branch', 17) + '<span>Routes</span>', 'routes frame', '', 'Toggle project routes', `data-key="hud-routes" aria-pressed="${!!state.routes}"`) : ''}
+      ${guide ? button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"') : ''}
+    </div>
+  </div>`
+}
+
 function lanterns() {
   if (!survey && !correspondents) return ''
   const { lit, awake } = realmLight(game, light)
@@ -2948,7 +2999,7 @@ function athenaeumWorld() {
           <img class="estateBuilding" src="art/realms/${stageArt}.webp" alt="" draggable="false">
           ${button(
             'estate',
-            `${peek}<span class="plate">${crest(est.id, 20)}<strong>${esc(est.name)}</strong><span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
+            `${peek}<span class="plate">${crest(est.id, 20)}<strong title="${esc(est.name)}">${esc(est.name)}</strong><span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
             'city',
             est.id,
             '',
@@ -2963,56 +3014,33 @@ function athenaeumWorld() {
   const { lap, target, miles, missing, log } = voyage(game)
   const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'
   const voyagePct = target ? Math.min(100, (miles / islands[target].miles) * 100) : 100
-  const renown = G.earned(game).length
   const hasVault = !!correspondents?.providers?.includes('obsidian')
   const scanWarn = correspondents?.errors?.length
     ? `<div data-key="ath-banner" class="athenaeumBanner frame" role="status"><p>Vault unavailable — showing last scan${correspondents.lastSuccess ? ' from ' + new Date(correspondents.lastSuccess * 1000).toLocaleDateString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' }) : ''}. Personal studies still work offline.</p><div class="row">${button('rescan-notes', i('repeat', 15) + 'Rescan notes', 'secondary')}${button('connections', 'Manage vaults', 'text', 'vault')}</div></div>`
     : !estates.length
       ? `<div data-key="ath-banner" class="athenaeumBanner frame">${advisorBar('hartley', D.pages.athenaeum(0))}<div class="row">${button('connections', i('book', 15) + 'Connect a vault', 'gold', 'vault')}${button('new-project', i('plus', 15) + 'Start a personal study', 'secondary', 'study:0')}</div></div>`
       : ''
-  const showWonders = isRevealed(game, 'wonders')
-  const showChronicle = isRevealed(game, 'chronicle')
-  const showProjects = isRevealed(game, 'projects')
-  const showBreakthroughs = isRevealed(game, 'breakthroughs')
   const showExplore = isRevealed(game, 'explore')
-  const showGold = showWonders || showChronicle || renown > 0 || game.gold !== 25
-  const economyBits = [
-    showGold
-      ? button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')
-      : '',
-    showChronicle
-      ? button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')
-      : '',
-    showProjects ? lanterns() : '',
-    defensesPill(),
-    showBreakthroughs ? breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day }) : '',
-  ].filter(Boolean)
   morphChildren(
     $('#hud'),
     `
-    <div data-key="hud-region" class="region frame">
-      ${ib('prev', 'left', 'Previous region')}${button('regions', i('book', 18) + 'The Athenaeum', 'mapTitle', '', 'Choose region · The Athenaeum')}${ib('next', 'right', 'Next region')}
-    </div>
-    <div data-key="hud-athenaeum" class="athenaeumBar frame">
-      ${button('rescan-notes', i('repeat', 15) + '<span>Rescan notes</span>', '', '', 'Rescan connected vaults')}
+    ${mapBar({ place: 'The Athenaeum', sign: 'book' })}
+    <div data-key="hud-athenaeum" class="athenaeumHead"><div class="athenaeumBar frame">
       ${button('new-project', i('plus', 15) + '<span>New study</span>', 'gold', 'study', 'Start a personal study')}
+      ${button('rescan-notes', i('repeat', 15) + '<span>Rescan notes</span>', '', '', 'Rescan connected vaults')}
       ${button('connections', i('book', 15) + '<span>' + (hasVault ? 'Vaults' : 'Connect vault') + '</span>', '', 'vault')}
       ${estates.length ? button('estates', i('tasks', 15) + '<span>Estates (' + estates.length + ')</span>', '', '', 'View and pin all Estates') : ''}
-    </div>
-    ${scanWarn}
-    ${economyBits.length ? `<div data-key="hud-economy" class="economy frame">${economyBits.join('')}</div>` : ''}
+    </div>${scanWarn}</div>
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${showChronicle ? watchLink() : ''}
     ${showExplore ? button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"') : ''}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
       ${dock()}
     </div>
-    ${button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"')}
   `,
   )
   fx.syncCounters($('#hud'))
@@ -3054,7 +3082,6 @@ function renderWorld(remember = true) {
   const showProjects = isRevealed(game, 'projects')
   const showWonders = isRevealed(game, 'wonders')
   const showChronicle = isRevealed(game, 'chronicle')
-  const showBreakthroughs = isRevealed(game, 'breakthroughs')
   const showExplore = isRevealed(game, 'explore')
   const showRoutes = isRevealed(game, 'routes')
   const starter = showProjects ? '' : currentStarter()
@@ -3112,7 +3139,7 @@ function renderWorld(remember = true) {
       ${button(
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
-      <strong>${p ? esc(p.name) : 'Settle'}</strong>${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
+      <strong${p ? ` title="${esc(p.name)}"` : ''}>${p ? esc(p.name) : 'Settle'}</strong>${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
       ${lvl > 1 || added || known ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${known ? `<span class="callingMark ${known.id}" title="${known.name}">${i(known.icon, 14)}</span>` : ''}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
         'city',
         p ? id : s,
@@ -3127,47 +3154,28 @@ function renderWorld(remember = true) {
   const { lap, target, miles, missing, log } = voyage(game)
   const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'
   const voyagePct = target ? Math.min(100, (miles / islands[target].miles) * 100) : 100
-  const renown = G.earned(game).length
-  const showGold = showWonders || showChronicle || renown > 0 || game.gold !== 25
-  const economyBits = [
-    showGold
-      ? button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')
-      : '',
-    showChronicle
-      ? button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')
-      : '',
-    showProjects ? lanterns() : '',
-    defensesPill(),
-    showBreakthroughs ? breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day }) : '',
-    showWonders ? W.craft(game, region) : '',
-  ].filter(Boolean)
-  const showGuide = anyRevealed(game)
   morphChildren(
     $('#hud'),
     `
-    ${
-      showProjects
-        ? `<div data-key="hud-region" class="region frame">
-      ${ib('prev', 'left', 'Previous region')}${button('regions', i('map', 18) + esc(map.name), 'mapTitle', '', 'Choose region · ' + map.name)}${ib('next', 'right', 'Next region')}
-    </div>`
-        : ''
-    }
+    ${mapBar({
+      place: map.name,
+      browse: showProjects,
+      wonder: showWonders ? W.craft(game, region) : '',
+      routes: showRoutes,
+      guide: anyRevealed(game),
+    })}
     ${J.ribbon(campaign, charts())}
-    ${economyBits.length ? `<div data-key="hud-economy" class="economy frame">${economyBits.join('')}</div>` : ''}
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${showChronicle ? watchLink() : ''}
     ${showExplore ? button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"') : ''}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
       ${dock()}
     </div>
-    ${showRoutes ? button('routes', i('branch', 17) + '<span>Routes</span>', 'routes frame', '', 'Toggle project routes', 'data-key="hud-routes" aria-pressed="' + !!state.routes + '"') : ''}
-    ${showRoutes && state.routes ? button('route-list', i('branch', 17) + 'Inspect project links · ' + routes().length + i('right', 16), 'routeList frame', '', '', 'data-key="hud-route-list"') : ''}
-    ${showGuide ? button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"') : ''}
+    ${showRoutes && state.routes ? button('route-list', i('branch', 17) + 'Inspect project links' + (routes().length ? ' · ' + routes().length : '') + i('right', 16), 'routeList frame', '', '', 'data-key="hud-route-list"') : ''}
   `,
   )
   fx.syncCounters($('#hud'))
@@ -3215,7 +3223,7 @@ function renderTimer() {
         .join('')}</div>`
     : ''
   $('#focusbar').innerHTML = t
-    ? `<div class="frame">${button('task', focusRingSvg(1) + `<b id="time"></b><span>${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${presets}${sanctuaryBtn}${mixBtn}${ib('stop', 'cross', 'Stop focus session')}</div>${mixBar}`
+    ? `<div class="frame">${button('task', focusRingSvg(1) + `<b id="time"></b><span title="${esc(task?.title || '')}">${esc(task?.title || 'Focus')}</span>`, 'timer', t.id)}${presets}${sanctuaryBtn}${mixBtn}${ib('stop', 'cross', 'Stop focus session')}</div>${mixBar}`
     : ''
   showTime()
 }
@@ -3313,12 +3321,11 @@ function options(current, all = false) {
 const field = (label, input) => `<label>${label}${input}</label>`
 const entry = (label, name, value = '', other = '') =>
   field(label, `<input name="${name}" value="${esc(value)}" ${other}>`)
-const pick = (name, list, current) =>
-  `<select name="${name}">${Object.entries(list)
+const pick = (name, list, current, label = '') =>
+  `<select name="${name}"${label ? ` aria-label="${label}"` : ''}>${Object.entries(list)
     .map(([k, v]) => option(k, v, current))
     .join('')}</select>`
 const chip = (text) => `<span class="chip">${esc(text)}</span>`
-const empty = (text) => `<p class="blank">${esc(text)}</p>`
 const row = (...cells) => `<div class="row">${cells.join('')}</div>`
 const submit = (text) => `<button class="gold" type="submit">${text}</button>`
 const form = (type, content, id = '') =>
@@ -3335,34 +3342,34 @@ const found = (values) => {
 }
 const sourceLink = (t) => {
   if (t.source === 'github' && /^https:\/\/github\.com\//.test(t.url))
-    return `<a class="link" href="${esc(t.url)}" target="_blank" rel="noreferrer">GitHub ${esc(t.ref)} ${i('out', 14)}</a>`
+    return `<a class="link" href="${esc(t.url)}" target="_blank" rel="noreferrer">GitHub ${esc(t.ref)}${leaves(14)}</a>`
   if (t.source === 'azure') {
     const href = azureUrl(t.url)
     const label = `Work item ${esc(t.ref || '')}`
     return href
-      ? `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">${label} ${i('out', 14)}</a>`
+      ? `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">${label}${leaves(14)}</a>`
       : label
   }
   if (t.source === 'notes') {
     const href = obsidianLink(t.uri)
     const label = t.noteTitle || t.ref || 'Obsidian vault'
     return href
-      ? `<a class="link" href="${esc(href)}">${esc(label)} ${i('out', 14)}</a>`
+      ? `<a class="link" href="${esc(href)}">${esc(label)}${leaves(14)}</a>`
       : esc(label)
   }
   return esc(t.ref || 'Meridian')
 }
 const projectLink = (p) =>
   p.repo
-    ? `<a href="https://github.com/${esc(p.repo)}" rel="noreferrer" target="_blank">${esc(p.repo)} ${i('out', 14)}</a>`
+    ? `<a href="https://github.com/${esc(p.repo)}" rel="noreferrer" target="_blank">${esc(p.repo)}${leaves(14)}</a>`
     : ''
 function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
-  document.body.append($('#notice'), $('#save-error'))
+  $('#news').append($('#save-error'), $('#notice'))
   dialog.className = cls
   const banner =
     heading ||
     `${state.stack.length ? ib('back', 'left', 'Back') : ''}
-    <div><div class="kicker">${esc(eyebrow)}</div><h1 id="heading">${esc(title)}</h1></div>
+    <div><div class="kicker">${esc(eyebrow)}</div><h1 id="heading">${esc(title).replaceAll(' · ', '&nbsp;· ')}</h1></div>
     ${ib('close', 'cross', 'Close')}`
   dialog.innerHTML = `<div class="inner"><div class="heading">${banner}</div><section class="content">${body}</section></div>`
   dialog.querySelector('.inner').prepend($('#save-error'))
@@ -3663,7 +3670,7 @@ function show() {
     state.btQuizAnswer = null
     if (MODAL_HASHES.has(location.hash))
       history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
-    document.body.append($('#notice'), $('#save-error'))
+    $('#news').append($('#save-error'), $('#notice'))
     dialog.close()
     sundown()
     moments.restore()
@@ -3739,10 +3746,10 @@ function show() {
         <p>${esc(mem.note)}</p>
       </div>
       ${row(
-        button('bottle', i('repeat', 16) + 'Find another bottle', 'secondary'),
         mem.project && projects.has(mem.project)
           ? button('town', i('search', 16) + 'Visit ' + esc(projectName(mem.project)), 'gold', mem.project)
           : button('close', 'Back to sea', 'gold'),
+        button('bottle', i('repeat', 16) + 'Find another bottle', 'secondary'),
       )}`,
       'detail',
       'A memory from your Chronicle',
@@ -3915,18 +3922,19 @@ function projectPage(key) {
   const codingCount = [...projects.values()].filter((p) => !p.estate).length
   page(
     key === 'choose' ? 'Settle a project' : 'Projects',
-    row(
-      queryBox('Search projects'),
-      pick('scope', scopes, state.scope),
-      key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
-      key === 'projects' ? button('foreign', i('anchor', 16) + 'Foreign shores', 'secondary') : '',
-      key === 'projects' ? button('athenaeum', i('book', 16) + 'The Athenaeum', 'secondary') : '',
-      button('new-project', i('plus', 16) + 'New project', 'gold'),
+    toolbar(
+      [queryBox('Search projects'), pick('scope', scopes, state.scope, 'Which projects')],
+      [
+        button('new-project', i('plus', 16) + 'New project', 'gold'),
+        key === 'projects' ? button('leagues', i('branch', 16) + 'Leagues', 'secondary') : '',
+        key === 'projects' ? button('foreign', i('anchor', 16) + 'Foreign Shores', 'secondary') : '',
+        key === 'projects' ? button('athenaeum', i('book', 16) + 'The Athenaeum', 'secondary') : '',
+      ],
     ) +
       (key === 'projects' ? frontierNote() : '') +
       '<div id="result"></div>',
     'wide',
-    codingCount + ' projects · ' + slots().filter(Boolean).length + ' mapped',
+    count(codingCount, 'project') + ' · ' + slots().filter(Boolean).length + ' mapped',
   )
   results()
 }
@@ -3994,9 +4002,7 @@ function leaguePage(key, id) {
     if (!league) return go('leagues')
     const harmony = leagueHarmony(league, light)
     const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
-    const header = `<div class="standing ${harmony.harmonious ? 'lit' : ''}"><div><strong>${esc(league.name)}${
-      harmony.harmonious ? ' · League Harmony' : ''
-    }</strong><span class="subtle">${league.members.map((m) => esc(projectName(m))).join(' · ')}</span></div>${
+    const header = `<div class="standing ${harmony.harmonious ? 'lit' : ''}"><div><strong>${harmony.harmonious ? 'In harmony' : `${harmony.lit} of ${harmony.awake} cities lit`}</strong><span class="subtle">${facts(league.members.map((m) => esc(projectName(m))))}</span></div>${
       league.source === 'save' ? button('delete-league', 'Dissolve', 'secondary', league.id) : ''
     }</div>`
     const items = rows.length
@@ -4022,7 +4028,7 @@ function leaguePage(key, id) {
         (lastLeagues.length > 1 && lastLeagues.some((l) => l.id === id)
           ? row(...lastLeagues.filter((l) => l.id !== id).map((l) => button('league', esc(l.name), 'secondary', l.id)))
           : '') +
-        '<h2>Joint Backlog</h2>' + items,
+        '<h2>Joint backlog</h2>' + items,
       'wide',
       `${count(rows.length, 'open task')} · ${count(league.members.length, 'member')}`,
     )
@@ -4033,9 +4039,7 @@ function leaguePage(key, id) {
       const rows = jointBacklog(league, tasks, projects, inventory?.supplyLines || [])
       return button(
         'league',
-        `<div><h3>${esc(league.name)}${harmony.harmonious ? ' <span class="tag">Harmony</span>' : ''}</h3><span>${league.members
-          .map((m) => esc(projectName(m)))
-          .join(' · ')}</span><small>${count(rows.length, 'open task')} · ${harmony.lit}/${harmony.awake} awake lit</small></div>`,
+        `<div><h3>${esc(league.name)}${harmony.harmonious ? ' <span class="tag">Harmony</span>' : ''}</h3><span>${facts(league.members.map((m) => esc(projectName(m))))}</span><small>${facts(count(rows.length, 'open task'), `${harmony.lit} of ${harmony.awake} cities lit`)}</small></div>`,
         'card' + (harmony.harmonious ? ' lit' : ''),
         league.id,
       )
@@ -4068,21 +4072,21 @@ function foreignPage() {
         ? `<div class="courtList">${port.waitingAtCourt
             .map(
               (pr) =>
-                `<a class="courtItem${pr.needsReply ? ' needsReply' : ''}" href="${esc(pr.url)}" target="_blank" rel="noopener">PR #${pr.number} · ${esc(pr.title)} <em>${pr.needsReply ? 'Needs your reply' : 'Awaiting maintainer'}</em></a>`,
+                `<a class="courtItem${pr.needsReply ? ' needsReply' : ''}" href="${esc(pr.url)}" target="_blank" rel="noopener"><span>PR #${pr.number} · ${esc(pr.title)}</span> <em class="tag">${pr.needsReply ? 'Needs your reply' : 'Waiting on a maintainer'}</em></a>`,
             )
             .join('')}</div>`
         : ''
       const actions = row(
         port.path ? button('city', 'Open port', 'secondary', port.id) : '',
         port.repo
-          ? `<a class="btn secondary" href="https://github.com/${esc(port.repo)}" target="_blank" rel="noopener">${i('external', 14)} GitHub</a>`
+          ? linkButton('https://github.com/' + port.repo, 'GitHub', 'secondary', { title: 'Open ' + port.repo + ' on GitHub' })
           : '',
       )
       return `<article class="card realmSite foreignPort${port.needsReply.length ? ' strained' : ''}" tabindex="-1">
         ${siteBadge('foreign', sites[index], index)}
         <div>
-          <h3>${esc(port.name)} <span class="tag">${esc(port.watchport ? 'Watchport · ' + port.embassy.name : port.embassy.name)}</span></h3>
-          <span>${esc(port.repo || 'External repository')} · ${count(port.embassy.count, 'contribution')}</span>
+          <h3>${esc(port.name)} <span class="tag">${esc(port.watchport ? 'Watchport' : port.embassy.name)}</span></h3>
+          <span>${facts(esc(port.repo || 'External repository'), port.watchport && esc(port.embassy.name), count(port.embassy.count, 'contribution'))}</span>
           ${forkNote}${releaseNote}${courtHtml}${actions}
         </div>
       </article>`
@@ -4115,7 +4119,7 @@ function renderEstateItem(t) {
     .map(esc)
     .join(' · ')
   const dueHtml = t.due
-    ? `<span class="${t.due <= G.today() ? 'due' : ''}"> · due ${esc(t.due)}</span>`
+    ? ` · <span class="${t.due <= G.today() ? 'due' : ''}">Due ${esc(shortDate(t.due))}</span>`
     : ''
   const left = vaultItem
     ? button('task', i('book', 14), 'box', t.id, 'Open item details · ' + t.title)
@@ -4129,7 +4133,7 @@ function renderEstateItem(t) {
       t.id,
     )}</div>
     <div class="itemActions">
-      ${noteHref ? `<a class="btn text" href="${esc(noteHref)}">${i('out', 13)} Open note</a>` : ''}
+      ${noteHref ? linkButton(noteHref, 'Open note', 'secondary small', { away: false }) : ''}
       ${ib(
         focusing ? 'stop' : 'focus',
         'clock',
@@ -4203,7 +4207,7 @@ function estatePage(id) {
           const href = obsidianLink(inq.uri)
           return `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${
             inq.project ? ' → ' + esc(projectName(inq.project)) : ''
-          }</span>${href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''}${
+          }</span>${href ? linkButton(href, 'Open note', 'secondary small', { away: false }) : ''}${
             est.source === 'obsidian' && est.vault
               ? button('critique-inquiry', 'Critique', 'small', inq.id)
               : ''
@@ -4268,8 +4272,7 @@ function estatesPage() {
         ${siteBadge('athenaeum', sites[index], index)}
         <div>
           <h3>${esc(est.name)} <span class="tag">${esc(s.stage.name)}</span></h3>
-          <span>${esc(padText)} · ${est.source === 'obsidian' ? `${count(est.noteCount, 'note')} · ` : ''}${count(s.openTasks.length, 'open item')} · ${count(s.studyDays, 'study-day')}${el ? ' · ' + esc(R.mood(el)) : ''}</span>
-          ${estErrands.length ? `<small>${count(estErrands.length, 'active errand')}</small>` : ''}
+          <span>${facts(esc(padText), est.source === 'obsidian' && count(est.noteCount, 'note'), count(s.openTasks.length, 'open item'), count(s.studyDays, 'study-day'), el && esc(R.mood(el)), estErrands.length && count(estErrands.length, 'errand'))}</span>
           ${row(
             button('estate', 'Open desk', 'secondary', est.id),
             button('pin-estate', padIdx >= 0 ? 'Move pad' : 'Place on grounds', 'text', est.id),
@@ -4288,7 +4291,7 @@ function estatesPage() {
           const est = estates.find((e) => e.id === inq.estate)
           return `<li><span><strong>${esc(inq.title)}</strong> · ${esc(inq.kind)}${
             inq.project ? ' → ' + esc(projectName(inq.project)) : ''
-          }</span>${href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''}${
+          }</span>${href ? linkButton(href, 'Open note', 'secondary small', { away: false }) : ''}${
             est?.source === 'obsidian' && est.vault ? button('critique-inquiry', 'Critique', 'small', inq.id) : ''
           }${button('charter-note', 'Charter', 'small', `${inq.id}|${inq.project || ''}`)}</li>`
         })
@@ -4299,13 +4302,13 @@ function estatesPage() {
     'Athenaeum Estates',
     studyDesk(standings, correspondents) +
       row(
-        button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
         button(
           'new-project',
           i('plus', 16) + (estates.length ? 'New personal study' : 'Start a personal study'),
           'gold',
           'study',
         ),
+        button('rescan-notes', i('repeat', 16) + 'Rescan notes', 'secondary'),
         button(
           'connections',
           correspondents?.providers?.includes('obsidian') ? 'Manage vaults' : 'Connect a vault',
@@ -4471,13 +4474,13 @@ function projectCards() {
         return button(
           state.page === 'choose' ? 'settle' : 'city',
           crest(p.id, 19) +
-            `<div><h3>${esc(projectLabel(p.id))}${pos?.tier >= 2 ? ` <span class="postureTag ${pos.state}">${esc(pos.label)}</span>` : ''}</h3><span>${esc(place || p.group)} · ${stat?.open || 0} open${stat?.blocked ? ' · ' + stat.blocked + ' blocked' : ''}</span>
-            ${survey ? `<div class="vital"><span class="state">${R.mood(light.get(p.id))}</span>${R.spark(survey.cities[p.id]?.weeks)}</div>` : ''}${place || roads.get(p.id)?.road ? roadTag(roads.get(p.id)) : ''}</div>${worth.has(p.id) ? `<span class="worth" title="Bounties waiting">${worth.get(p.id)}${coin}</span>` : ''}`,
+            `<div><div class="cardHead"><h3>${esc(projectLabel(p.id))}${pos?.tier >= 2 ? ` <span class="postureTag ${pos.state}">${esc(pos.label)}</span>` : ''}</h3>${worth.has(p.id) ? `<span class="worth" title="Bounties waiting">${purse(worth.get(p.id))}</span>` : ''}</div><span>${facts(esc(place || p.group), (stat?.open || 0) + ' open', stat?.blocked && stat.blocked + ' blocked')}</span>
+            ${survey ? `<div class="vital"><span class="state">${R.mood(light.get(p.id))}</span>${R.spark(survey.cities[p.id]?.weeks)}</div>` : ''}${place || roads.get(p.id)?.road ? roadTag(roads.get(p.id)) : ''}</div>`,
           'card ' + ((survey && light.get(p.id)?.stage) || '') + (pos?.tier >= 2 ? ' ' + pos.state : ''),
           p.id,
         )
       })
-      .join('')}</div>` + (list.length ? '' : empty({ needs: 'Every city is content. Nothing needs you today.', roadmap: 'No mapped project needs a roadmap.' }[state.scope] || 'No matching projects.'))
+      .join('')}</div>` + (list.length ? '' : empty({ needs: 'Every city is content. Nothing needs you today.', roadmap: 'No mapped project needs a roadmap.' }[state.scope] || 'No projects match.', state.query || state.scope !== 'all' ? button('clear-work', 'Show all projects', 'secondary') : ''))
   )
 }
 let work, curator
@@ -4584,16 +4587,19 @@ function listPage(key, id) {
     done: 'Completed',
     archive: 'Archived',
   }
-  const toolbar = row(
+  const filterBar = toolbar([
     queryBox(key === 'tasks' ? 'Find a task or project' : 'Search tasks'),
     work
       ? `<select name="filter" aria-label="Task filter">${Object.entries({ 'All tasks': filters, 'Across projects': workFilters })
           .map(([group, choices]) => `<optgroup label="${group}">${Object.entries(choices)
             .map(([key, label]) => option(key, label, state.filter)).join('')}</optgroup>`).join('')}</select>`
-      : pick('filter', filters, state.filter),
+      : pick('filter', filters, state.filter, 'Task filter'),
     isCity
       ? ''
       : `<select name="project" aria-label="Project filter">${options(state.project, true)}</select>`,
+  ], [
+    isCity ? '' : button('new', i('plus', 16) + 'New task', 'gold', state.project),
+    isCity ? '' : advisorButton(game, 'next', 'What next?'),
     work ? button('themes', 'Suggest themes', 'secondary') : '',
     work && hasAzureWork(inventory)
       ? button(
@@ -4603,9 +4609,7 @@ function listPage(key, id) {
           'secondary',
         )
       : '',
-    isCity ? '' : button('new', i('plus', 16) + 'New task', 'gold', state.project),
-    isCity ? '' : advisorButton(game, 'next', 'What next?'),
-  )
+  ])
   const azurePending = hasAzureWork(inventory)
     ? unresolvedAmbiguous(inventory, game, projects, isCity ? id : '')
     : []
@@ -4630,11 +4634,11 @@ function listPage(key, id) {
     : (work ? portfolioPanel(work) : '') + ambiguousBanner(azurePending, projects, projectLabel)
   page(
     isCity ? projectLabel(id) : key === 'pick' ? 'Choose a task' : 'Tasks',
-    synopsis + toolbar + (work ? '<div id="themes"></div>' : '') + '<div id="result"></div>',
+    synopsis + filterBar + (work ? '<div id="themes"></div>' : '') + '<div id="result"></div>',
     isCity ? 'side' : work ? 'wide tasks' : 'wide',
     isCity
       ? locationOf(id) || p.group
-      : work ? work.rows.length + ' projects · ' + game.plan.length + '/' + planLimit(game) + ' planned'
+      : work ? count(work.rows.length, 'project') + ' · ' + game.plan.length + '/' + planLimit(game) + ' planned'
       : queued.length + ' open · ' + queued.filter((t) => t.status === 'blocked').length + ' blocked',
   )
   if (work && curator) drawThemes()
@@ -4666,7 +4670,7 @@ function notesDrawer(id) {
     .map((inq) => {
       const href = obsidianLink(inq.uri)
       return `<li><span>${esc(inq.title)} · ${esc(inq.kind)}</span>${
-        href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''
+        href ? linkButton(href, 'Open note', 'secondary small', { away: false }) : ''
       }${button('charter-note', 'Charter', 'small', `${inq.id}|${id}`)}</li>`
     })
     .join('')}</ul></details>`
@@ -4777,16 +4781,16 @@ function results() {
           .map((p) => button(p.estate ? 'estate' : 'city', crest(p.id, 14) + esc(projectLabel(p.id)), 'small', p.id))
           .join('')
       : ''
+  const filtered = !!(term || state.project || state.filter !== 'open')
   result.innerHTML =
-    (state.page === 'tasks' && (term || state.project || state.filter !== 'open')
-      ? button('clear-work', 'Clear filters', 'text clearWork') : '') +
     (cities ? '<div class="matches">' + cities + '</div>' : '') +
-    `<div class="listhead">${list.length} ${list.length === 1 ? 'task' : 'tasks'}
+    `<div class="listhead"><span>${count(list.length, 'task')}</span>
     ${term && canDispatch(list[0]) && !game.envoys?.[list[0].id] && !morning.sending(list[0].id) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
+    ${filtered && list.length ? button('clear-work', 'Clear filters', 'text') : ''}
     ${state.page === 'pick' ? '' : button('campaigns', i('map', 14) + ' Campaigns', 'text', state.page === 'city' ? state.id : state.project)}
     ${button('edit-plan', i('flag', 14) + ' Turn plan · ' + game.plan.length + '/' + planLimit(game), 'text')}</div>` +
     (list.map((t) => taskRow(t, state.page === 'pick')).join('') ||
-      empty('No tasks here. Change the filters or add a task.'))
+      empty(filtered ? 'No tasks match these filters.' : 'No tasks here yet.', filtered ? button('clear-work', 'Clear filters', 'secondary') : button('new', i('plus', 16) + 'New task', 'secondary', state.page === 'city' ? state.id : state.project)))
 }
 function laneTag(t) {
   const envoy = envoyOf(t.id)
@@ -4801,7 +4805,7 @@ function handoffNote(t) {
   const envoy = envoyOf(t.id)
   if (envoy)
     return `<div class="handoffNote away"><div><strong>With an agent · ${phases[envoy.phase].name}</strong><span>${envoy.mode === 'scout' ? 'Scouting' : 'Building'} since ${new Date(envoy.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${groupOf(game, t.id) ? ' · with ' + esc(groupOf(game, t.id).name) : ''}${strayed(envoy) ? ' · Not grouped in T3' : ''}</span></div>
-      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${i('out', 14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
+      ${envoy.pull ? `<a class="link" href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number}${leaves(14)}</a>` : ''}${phases[envoy.phase].yours ? button('desk', 'Review', 'gold', t.id) + button('envoy', 'Open session', 'secondary', t.id) : button('envoy', 'Open session', 'gold', t.id)}${button('aside', 'Detach session', 'text', t.id, 'Stop watching this session. The task stays open.')}</div>`
   const flight = morning.sending(t.id)
   if (flight)
     return `<div class="handoffNote away"><div><strong>${flights[flight]}</strong><span>${flight === 'unsure'
@@ -4852,21 +4856,25 @@ function taskRow(t, picking = false, note = '') {
     }
     ${button(
       'task',
-      `<strong>${esc(t.title)}</strong><small>
-      ${state.page === 'city' ? '' : esc(item?.name || projectName(t.project)) + ' · '}
-      ${item ? item.source + ' · ' : ''}
-      ${esc(t.source === 'azure' && t.sourceState ? t.sourceState : statuses[t.status])}${t.source === 'azure' && t.sourcePriority ? ' · P' + esc(t.sourcePriority) : t.priority === 'high' ? ' · High priority' : ''}
-      ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
-      ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' || t.source === 'azure' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
-      ${t.unassigned ? ' · Unassigned' : ''}
-      ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${note ? ' · ' + esc(note) : ''}${t.missing ? ' · Saved copy' : ''}
-    </small>`,
+      `<strong>${esc(t.title)}</strong><small>${facts(
+        state.page === 'city' ? '' : esc(item?.name || projectName(t.project)),
+        item?.source,
+        esc(t.source === 'azure' && t.sourceState ? t.sourceState : statuses[t.status]),
+        t.source === 'azure' && t.sourcePriority ? 'P' + esc(t.sourcePriority) : t.priority === 'high' ? 'High priority' : '',
+        t.due && `<span class="${t.due <= G.today() && !done ? 'due' : ''}">Due ${esc(shortDate(t.due))}</span>`,
+        isErrand(t) ? [esc(t.hint), num(G.reward(game, t)) + ' gold'] : t.source === 'github' || t.source === 'azure' ? esc(t.ref) : t.source === 'local' ? esc(t.ref.split('/')[1]) : '',
+        t.unassigned && 'Unassigned',
+        done || t.archived ? '' : buildHold(t) || (locked ? '' : laneTag(t)),
+        t.unlocks.length && 'Unlocks ' + t.unlocks.length,
+        note && esc(note),
+        t.missing && 'Saved copy',
+      )}</small>`,
       'tasktitle',
       t.id,
     )}
     ${pullLinks(t, true)}
     ${sessionSlot(t, 17)}
-    ${done || locked || t.archived ? '' : button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16) + (picking && !planned ? ' Pick' : ''), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}
+    ${done || locked || t.archived ? '' : button(planned ? 'unplan' : 'plan', i(planned ? 'flag' : 'plus', 16) + (picking && !planned ? '<span>Pick</span>' : ''), 'slotbutton ' + (planned ? 'chosen' : ''), t.id, planned ? 'Remove from turn' : 'Add to turn')}
   </div>`
 }
 function planPage(key, id) {
@@ -4964,7 +4972,7 @@ function errandPage(t) {
               .map((item) => {
                 const href = kErrand ? obsidianLink(item.uri) : ''
                 return `<li><span>${esc(item.text)}</span>${
-                  href ? `<a class="btn text" href="${esc(href)}">Open note</a>` : ''
+                  href ? linkButton(href, 'Open note', 'secondary small', { away: false }) : ''
                 }${
                   item.key && check?.canKeep
                     ? button('keep', 'Keep', 'text', t.id + '|' + item.key, 'Leave this item alone in future surveys')
@@ -5008,7 +5016,7 @@ function taskPage(t) {
   const reason = gate && gate !== t.clearance ? gate : links.length ? '' : 'Manual review'
   const primaryActions = vaultNote
     ? row(
-        noteHref ? `<a class="btn gold" href="${esc(noteHref)}">${i('book', 16)} Open note</a>` : '',
+        noteHref ? linkButton(noteHref, 'Open note', 'gold', { icon: 'book', away: false }) : '',
         done ? '' : button('rescan-notes', i('repeat', 15) + 'Rescan notes', noteHref ? 'secondary' : 'gold'),
         done
           ? ''
@@ -5054,9 +5062,9 @@ function taskPage(t) {
     : ''
   const azureHref = t.source === 'azure' ? azureUrl(t.url) : ''
   const siblings = azureSiblingCities(t, projects)
-  const details = `<div class="meta">${chip(statuses[t.status])}${t.source === 'azure' && t.workItemType ? chip(t.workItemType) : ''}${t.source === 'azure' && t.sourceState ? chip(t.sourceState) : ''}${chip(t.source === 'azure' && t.sourcePriority ? 'P' + t.sourcePriority : t.priority || 'Normal priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + t.due) : ''}${planned ? chip('This turn') : ''}</div>
-    <div class="subtle path">${sourceLink(t)}${mergedHref ? ` · <a href="${esc(mergedHref)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)} ${i('out', 14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
-    ${t.source === 'azure' && t.unassigned ? `<div class="azureReadOnlyNote"><span>Unassigned in Azure DevOps. Adding it to your day never changes it there.</span>${azureHref ? `<a class="link" href="${esc(azureHref)}" target="_blank" rel="noreferrer">Open in Azure DevOps ${i('out', 13)}</a>` : ''}</div>` : ''}
+  const details = `<div class="meta">${chip(statuses[t.status])}${t.source === 'azure' && t.workItemType ? chip(t.workItemType) : ''}${t.source === 'azure' && t.sourceState ? chip(t.sourceState) : ''}${chip(t.source === 'azure' && t.sourcePriority ? 'P' + t.sourcePriority : ({ high: 'High', low: 'Low' }[t.priority] || t.priority || 'Normal') + ' priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + shortDate(t.due)) : ''}${planned ? chip('This turn') : ''}</div>
+    <div class="subtle path">${sourceLink(t)}${mergedHref ? ` · <a href="${esc(mergedHref)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)}${leaves(14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
+    ${t.source === 'azure' && t.unassigned ? `<div class="azureReadOnlyNote"><span>Unassigned in Azure DevOps. Adding it to your day never changes it there.</span>${azureHref ? `<a class="link" href="${esc(azureHref)}" target="_blank" rel="noreferrer">Open in Azure DevOps${leaves(13)}</a>` : ''}</div>` : ''}
     ${pullLinks(t)}
     ${t.hasOpenChildren && !done ? `<p class="subtle">Finish the open ${t.source === 'azure' ? 'child work items' : 'sub-issues'} first. This parent stays out of dispatch.</p>` : ''}
     ${locked ? `<div class="warning">${i('lock', 15)} Waiting for<br>${esc(reason)}${links.map((x) => button('task', esc(projectName(x.project) + ' · ' + x.title), 'text dependency', x.id)).join('')}</div>` : ''}
@@ -5180,8 +5188,8 @@ function regionPage(key, id) {
   page(...P.regionPanel({ key, id, game, projectName: projectLabel, previews }))
 }
 function stageControls() {
-  return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc) +
-    `<div class="subtle">${lastRefresh(signals.lastSuccess, 3600000)}</div>`
+  const older = staleRefresh(signals.lastSuccess, 3600000, signals.errors?.length > 0)
+  return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc, older)
 }
 function dispatchFormPage(projectId = '') {
   page(
@@ -5560,7 +5568,7 @@ async function connectionsPage(source) {
     if (matchMedia('(pointer: fine)').matches)
       box.querySelector('form input:not([type=hidden]), form select')?.focus()
   } catch (err) {
-    box.innerHTML = `<p role="alert">${esc(err.message)}</p>${button('connections', 'Retry', 'secondary', source)}`
+    box.innerHTML = `<p role="alert">${esc(err.message)}</p>${button('connections', 'Try again', 'secondary', source)}`
   }
 }
 
@@ -6208,8 +6216,9 @@ async function handle(a, id, control) {
       state.query = ''
       state.project = id
       state.filter = control.dataset.filter || 'open'
+      state.scope = 'all'
       show()
-      $('.tasks select[name="filter"]').focus({ preventScroll: true })
+      $('#overlay .find select')?.focus({ preventScroll: true })
       return
     case 'dismiss-moments':
       moments.clear()
@@ -7812,7 +7821,7 @@ async function start() {
   } catch (err) {
     console.error(err)
     $('#hud').innerHTML =
-      `<div class="loading frame">Could not load Meridian. ${esc(err.message)} ${button('reload', 'Retry', 'small')}</div>`
+      `<div class="loading frame" role="alert"><h1>Meridian couldn’t open your realm</h1><p>${esc(err.message)}</p>${button('reload', i('repeat', 16) + 'Try again', 'gold')}</div>`
   }
 }
 start()

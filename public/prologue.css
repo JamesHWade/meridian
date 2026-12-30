@@ -95,8 +95,9 @@
   margin: 10px 0 0;
   overflow: visible; /* The page's headings scroll, and a scrollable one takes the focus. */
   padding-left: 0.2em;
-  font: 700 clamp(44px, 9.4vmin, 104px) / 1 var(--serif);
+  font: 700 min(clamp(44px, 9.4vmin, 104px), 11.4vw) / 1 var(--serif);
   letter-spacing: 0.2em;
+  white-space: nowrap;
   text-transform: uppercase;
   color: transparent;
   background: linear-gradient(180deg, #fffbd9 12%, #ffe39c 48%, #d3933c 86%);

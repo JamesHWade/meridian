@@ -1,9 +1,106 @@
-// The made-up saves used to look at every screen. `screens/look.py` opens the game
-// itself. This needs no browser.
+// What keeps the screens alike, and the made-up saves used to look at them.
+// `screens/look.py` opens the game itself. These need no browser.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { nudge } from './public/camera.mjs'
+import { batchFinishView, clearDesk } from './public/desk.mjs'
+import { empty, linkButton, toolbar } from './public/dom.mjs'
 import * as G from './public/game.mjs'
+import { STOPPED, callHost, troubleSaving } from './public/host.mjs'
+import { icon } from './public/icons.mjs'
+import { count, dateOf, facts, leaves, num, purse, shortDate, signed, stat } from './public/say.mjs'
+import { staleRefresh } from './public/setup.mjs'
 import { NOW, saves } from './screens/saves.mjs'
+
+const from = (kind) =>
+  readdirSync('public').filter((f) => f.endsWith(kind)).map((f) => [f, readFileSync('public/' + f, 'utf8')])
+
+test('amounts, counts and dates read alike everywhere', () => {
+  assert.equal(num(14895), '14,895')
+  assert.equal(num(-1200), '−1,200')
+  assert.deepEqual([signed(40), signed(0), signed(-5)], ['+40', '0', '−5'])
+  assert.deepEqual([count(1, 'city', 'cities'), count(2400, 'task')], ['1 city', '2,400 tasks'])
+  assert.match(purse(4820), /^<span class="amount">4,820<span class="coin" role="img" aria-label="gold">/)
+  assert.match(purse(60, { sign: true }), />\+60</)
+  // A day is the player's own day, whatever the time in Greenwich.
+  assert.equal(dateOf('2026-03-18'), 'Mar 18, 2026')
+  const now = new Date(2026, 2, 18).getTime()
+  assert.equal(shortDate('2026-03-01', now), 'Mar 1')
+  assert.equal(shortDate('2025-12-30', now), 'Dec 30, 2025')
+})
+
+test('an icon stays with its words and no line starts with a dot', () => {
+  assert.equal(stat('<svg/>', '6 wonders'), '<span class="stat"><svg/><span>6 wonders</span></span>')
+  assert.equal(facts('To do', '', ['Due Mar 20', null]), '<span class="fact">To do&nbsp;·</span> <span class="fact">Due Mar 20</span>')
+  assert.equal(facts('Alone'), '<span class="fact">Alone</span>')
+  assert.ok(leaves().startsWith('&nbsp;&#8288;<svg'))
+})
+
+test('toolbars, links and empty places are built one way', () => {
+  assert.equal(toolbar(['<input>', ''], ['<button>']), '<div class="toolbar"><div class="find"><input></div><div class="acts"><button></div></div>')
+  assert.ok(!toolbar(['<input>'], ['', false]).includes('acts'))
+  assert.equal(empty('No <tasks> yet.'), '<div class="blank"><p>No &lt;tasks&gt; yet.</p></div>')
+  assert.ok(empty('Nothing here.', '', '<button>').endsWith('<div class="row"><button></div></div>'))
+  assert.match(linkButton('https://example.com/?a="b"', 'Open'), /^<a class="btn secondary" href="[^"]*&quot;b&quot;" target="_blank" rel="noreferrer">/)
+  assert.ok(!linkButton('#tasks', 'Tasks', 'gold', { away: false, icon: '' }).includes('target'))
+})
+
+test('a server that has stopped is named, with what to do next', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch')
+  })
+  await assert.rejects(callHost('/api/save'), { message: STOPPED })
+  // Leaving a page isn't trouble, so the caller still hears it as it was.
+  globalThis.fetch = async () => {
+    throw Object.assign(new Error('gone'), { name: 'AbortError' })
+  }
+  await assert.rejects(callHost('/api/save'), { name: 'AbortError', message: 'gone' })
+  globalThis.fetch = async () => 'answer'
+  assert.equal(await callHost('/api/save'), 'answer')
+
+  assert.match(troubleSaving(new Error('x'), true).text, /Reload/)
+  assert.deepEqual(troubleSaving(new Error(STOPPED), false), { title: 'Your last change isn’t saved yet', text: STOPPED })
+})
+
+test('trouble reading a change is said once, and a new game has not judged anything', () => {
+  const trouble = { linked: 'GitHub did not answer.', checks: 'GitHub did not answer.' }
+  assert.ok(!batchFinishView({ unread: true, problems: trouble }).includes('did not answer'))
+  assert.ok(batchFinishView({ problems: trouble }).includes('did not answer'))
+  assert.notEqual(clearDesk({ judged: false }), clearDesk({ judged: true }))
+})
+
+test('the last refresh is only mentioned when it is late or failing', () => {
+  const hour = 60 * 60 * 1000
+  const soon = new Date(Date.now() - 60 * 1000).toISOString()
+  assert.equal(staleRefresh(soon, hour), '')
+  assert.match(staleRefresh(soon, hour, true), /^Last successful refresh/)
+  assert.match(staleRefresh(new Date(Date.now() - 2 * hour).toISOString(), hour), /^Stale/)
+})
+
+test('the map moves only as far as it must to show what has the focus', () => {
+  assert.equal(nudge(30, 40, 20, 100), 0)
+  assert.equal(nudge(0, 10, 20, 100), 20)
+  assert.equal(nudge(90, 120, 20, 100), -20)
+  // Too wide to fit, so its middle goes in the middle.
+  assert.equal(nudge(0, 200, 20, 100), -40)
+})
+
+test('every icon a screen asks for has been drawn', () => {
+  for (const [file, text] of from('.mjs'))
+    for (const [, name] of text.matchAll(/(?<![\w.$])(?:i|icon)\('([A-Za-z]+)'/g))
+      assert.ok(!icon(name).includes('undefined'), `${file} asks for ${name}`)
+})
+
+test('the stylesheets share one short list of window sizes', () => {
+  const widths = [360, 560, 680, 681, 800, 940, 1150, 1200, 1700]
+  const heights = [500, 590, 740, 815]
+  for (const [file, text] of from('.css'))
+    for (const [rule] of text.matchAll(/@media[^{]*/g)) {
+      for (const [, side, size] of rule.matchAll(/(width|height): (\d+)px/g))
+        assert.ok((side === 'width' ? widths : heights).includes(+size), `${file}: ${rule.trim()}`)
+    }
+})
 
 test('the made-up saves hold what the screens are checked with', () => {
   const made = saves()

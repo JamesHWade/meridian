@@ -68,6 +68,27 @@ export function center([percent]) {
   x = (0.5 - percent / 100) * stage.offsetWidth
   paint()
 }
+// How far to slide so that a span from `from` to `to` lies inside `low` to
+// `high`. A span that is already inside stays put, and one that can't fit is
+// centered.
+export function nudge(from, to, low, high) {
+  if (to - from > high - low) return (low + high - from - to) / 2
+  return from < low ? low - from : to > high ? high - to : 0
+}
+// Slide just far enough to bring something on the map out from the edges, where
+// the bar and the controls lie over it.
+export function reveal(node) {
+  const at = node.getBoundingClientRect()
+  const box = viewport.getBoundingClientRect()
+  const side = Math.min(70, box.width / 6)
+  const dx = nudge(at.left, at.right, box.left + side, box.right - side)
+  const dy = nudge(at.top, at.bottom, box.top + box.height * 0.16, box.bottom - box.height * 0.2)
+  if (!dx && !dy) return
+  land()
+  x += dx
+  y += dy
+  paint()
+}
 export function zoom(factor, px = 0, py = 0) {
   land()
   const before = scale
@@ -105,6 +126,10 @@ export function camera(node) {
     }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (touches.size === 2) dist = distance()
+  })
+  // Someone moving by keyboard can't drag, so the map follows the focus.
+  stage.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) reveal(e.target)
   })
   window.addEventListener('pointermove', (e) => {
     const p = touches.get(e.pointerId)

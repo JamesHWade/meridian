@@ -53,6 +53,9 @@ test('one common supplier cannot break apart two established neighborhoods', () 
   assert.notEqual(region(draft, 0), region(draft, 6))
   for (const why of ['Ink league', 'Portfolio link', 'Prerequisite'])
     assert.ok(draft.reasons.some((edge) => edge.why === why))
+  // A name that already says so isn't given the word again.
+  world.game.leagues[0].name = 'The Ink League'
+  assert.ok(suggestLayout(world).reasons.some((edge) => edge.why === 'The Ink League'))
 })
 
 test('no churn without evidence, vacant plots accept eligible arrivals only', () => {

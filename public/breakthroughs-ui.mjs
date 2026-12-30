@@ -1,8 +1,9 @@
 // Pure HTML views for Meridian's Hall of Breakthroughs, unveiling story folio,
 // map HUD ribbon, and next-morning check card (#76, #96, #97, #98, #99).
 
-import { button, esc } from './dom.mjs'
-import { coin, icon as i } from './icons.mjs'
+import { button, empty, esc } from './dom.mjs'
+import { icon as i } from './icons.mjs'
+import { num, purse, stat, stats, leaves } from './say.mjs'
 import { advisorBar, aside } from './cast.mjs'
 import * as D from './dialogue.mjs'
 import { catalog, LIVE_UNLOCKS, shuffledChoices } from './breakthroughs.mjs'
@@ -353,7 +354,7 @@ export function hallPanel({
   return [
     'Hall of Breakthroughs',
     `<div class="storyBanner btHallBanner"><img src="art/breakthroughs-hall.webp" alt="Sunlit Hall of Breakthroughs study table" draggable="false"></div>
-    ${advisorBar('hartley', D.pages.breakthroughs(totalCompleted, active?.title), `<div class="stats">${i('flask', 17)} ${totalCompleted} finished · ${Math.min(bestCount, DEED_SET_NEED)}/${DEED_SET_NEED} for age deed · Age ${playerAge}</div>`)}
+    ${advisorBar('hartley', D.pages.breakthroughs(totalCompleted, active?.title), stats(stat(i('flask', 19), totalCompleted + ' finished'), stat(i('flag', 19), Math.min(bestCount, DEED_SET_NEED) + '/' + DEED_SET_NEED + ' for this age’s deed'), stat(i('crown', 19), 'Age ' + playerAge)))}
     ${unseenBanner}
     ${quizHtml}
     ${active ? activeSpotlight(active, game, { eraPlaying }) : ''}
@@ -374,7 +375,7 @@ export function storyPanel({
   eraPlaying = '',
   answeredQuiz = null,
 } = {}) {
-  if (!entry) return ['Breakthrough', '<p class="blank">That story is no longer in your local catalog.</p>', 'detail']
+  if (!entry) return ['Breakthrough', empty('That story is no longer in your local catalog.', button('breakthroughs', 'Open the hall', 'secondary')), 'detail']
   const completedRec = game?.breakthroughs?.completed?.[entry.id]
   const done = !!completedRec
   const themeKey = eraThemeKey(entry)
@@ -393,7 +394,7 @@ export function storyPanel({
     .map((s) => {
       const href = safeHttps(s.url)
       const label = href
-        ? `<a href="${esc(href)}" target="_blank" rel="noreferrer">${esc(s.title)} ${i('out', 14)}</a>`
+        ? `<a href="${esc(href)}" target="_blank" rel="noreferrer">${esc(s.title)}${leaves(14)}</a>`
         : `<strong>${esc(s.title)}</strong>`
       return `<li>
         <div>${label} <span class="btPub">· ${esc(s.publisher)}</span> ${s.free ? '<span class="btFree">Free to read</span>' : '<span class="btPay">Book / abstract</span>'}</div>
@@ -504,14 +505,14 @@ export function storyPacksSettingsBox({ packs = [], problems = [], folder = '.pr
 export function unlockPurchaseBar({ label, price, canAfford, disabledReason = '', buyAct, buyId = '', undoPrice = 0, undoAct = '' }) {
   const buyBtn = button(
     buyAct,
-    `${esc(label)} · ${price} ${coin}`,
+    `<span>${esc(label)} · ${purse(price)}</span>`,
     'secondary btBuyBtn',
     buyId,
-    disabledReason || `${label} for ${price} gold`,
+    disabledReason || `${label} for ${num(price)} gold`,
     canAfford ? '' : 'disabled',
   )
   const undoBtn = undoPrice > 0 && undoAct
-    ? button(undoAct, `Undo · +${undoPrice} ${coin}`, 'text btUndoBtn')
+    ? button(undoAct, `<span>Undo · ${purse(undoPrice, { sign: true })}</span>`, 'text btUndoBtn')
     : ''
   return `<div class="btUnlockBar">${buyBtn}${undoBtn}${!canAfford && disabledReason ? `<small class="subtle">${esc(disabledReason)}</small>` : ''}</div>`
 }

@@ -1,7 +1,7 @@
 // Only summaries and dates belong in Settings. Provider diagnostics can include
 // local paths, note titles or command output, so never render raw errors here.
 import { button, esc } from './dom.mjs'
-import { count } from './errands.mjs'
+import { count, momentOf } from './say.mjs'
 import { allLeagues } from './leagues.mjs'
 import { estatesOf } from './athenaeum.mjs'
 import { backendPicker, chooseBackend, unavailableGuide } from './backends.mjs'
@@ -11,7 +11,14 @@ export function lastRefresh(value, interval = Infinity) {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return ''
   const stale = Date.now() - date.getTime() > interval ? 'Stale · ' : ''
-  return stale + 'Last successful refresh ' + date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  return stale + 'Last successful refresh ' + momentOf(date)
+}
+
+// The Chronicle says when it last checked, so it only repeats an older answer
+// when that check is late or came back empty.
+export function staleRefresh(value, interval, failing = false) {
+  const note = lastRefresh(value, interval)
+  return failing || note.startsWith('Stale') ? note : ''
 }
 
 export function agentOptions(backends, preference) {

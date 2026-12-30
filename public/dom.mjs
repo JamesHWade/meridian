@@ -17,6 +17,19 @@ export const button = (action, label, cls = '', id = '', title = '', other = '')
 
 export const ib = (a, ic, title, id = '', cls = 'bare', sz = 19) => button(a, i(ic, sz), cls, id, title)
 
+// A link that looks and lines up like the buttons beside it.
+export const linkButton = (href, label, cls = 'secondary', { icon = 'out', away = true, title = '' } = {}) =>
+  `<a class="btn ${cls}" href="${esc(href)}"${away ? ' target="_blank" rel="noreferrer"' : ''}${title ? ` title="${esc(title)}" aria-label="${esc(title)}"` : ''}>${icon ? i(icon, 15) : ''}${label}</a>`
+
+// An empty place says why it is empty, and what to do about it if anything.
+export const empty = (text, ...actions) =>
+  `<div class="blank"><p>${esc(text)}</p>${actions.filter(Boolean).length ? `<div class="row">${actions.filter(Boolean).join('')}</div>` : ''}</div>`
+
+// Search and filters come first, then the page's own actions. Each group stays
+// together when it wraps, and the main action always leads.
+export const toolbar = (find, acts = []) =>
+  `<div class="toolbar"><div class="find">${find.filter(Boolean).join('')}</div>${acts.filter(Boolean).length ? `<div class="acts">${acts.filter(Boolean).join('')}</div>` : ''}</div>`
+
 export const option = (v, label, current) =>
   `<option value="${esc(v)}" ${current === v ? 'selected' : ''}>${esc(label)}</option>`
 

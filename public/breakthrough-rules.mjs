@@ -17,6 +17,7 @@ import { compareBatchRisk, heldVerdicts, tidyVerdicts } from './batches.mjs'
 import { catalog, LIVE_UNLOCKS } from './breakthroughs.mjs'
 import { dayBefore, isDay, today } from './calendar.mjs'
 import { rules } from './rules.mjs'
+import { num } from './say.mjs'
 import { dayFor, slotFor } from './turns.mjs'
 
 export const GOAL = 12
@@ -647,7 +648,7 @@ export function canBuyUnlock(game, kind, { day = slotFor(game).day, cat = catalo
   const count = purchasesToday(game, kind, day).length
   if (count >= spec.maxPerDay) return { ok: false, price: 0, reason: 'Already bought today' }
   const price = unlockPrice(game, kind, day)
-  if ((game.gold || 0) < price) return { ok: false, price, reason: `Need ${price - (game.gold || 0)} more gold` }
+  if ((game.gold || 0) < price) return { ok: false, price, reason: `Need ${num(price - (game.gold || 0))} more gold` }
   return { ok: true, price, count }
 }
 

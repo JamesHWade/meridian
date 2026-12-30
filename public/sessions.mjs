@@ -1,5 +1,7 @@
+import { callHost } from './host.mjs'
 import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend, unavailableGuide } from './backends.mjs'
 import { icon, meridianIcon } from './icons.mjs'
+import { leaves, shortDate } from './say.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
 import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
@@ -157,7 +159,7 @@ export async function fingerprint(message) {
 }
 
 export async function request(action, fields = {}) {
-  const response = await fetch('/api/sessions', {
+  const response = await callHost('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
     body: JSON.stringify({ action, ...fields }),
@@ -272,7 +274,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
   const button = (name, label, cls = 'secondary') =>
     `<button type="button" class="${cls}" data-session="${name}">${label}</button>`
   const link = (id) => direct() || (id && destination(id) !== backend) ? '' :
-    `<a href="${esc(threadUrl(host, id))}" target="_blank" rel="noreferrer">Open in T3 ${icon('out', 15)}</a>`
+    `<a href="${esc(threadUrl(host, id))}" target="_blank" rel="noreferrer">Open in T3${leaves(15)}</a>`
   const report = (message, error = false) => {
     const note = $('.sessionNote')
     note.textContent = message
@@ -336,7 +338,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         .map((t) => {
           const when = new Date(t.updatedAt)
           const date = Number.isFinite(+when)
-            ? when.toLocaleDateString([], { month: 'short', day: 'numeric' })
+            ? shortDate(when)
             : ''
           return `<button type="button" data-session="view" data-thread="${esc(t.id)}" aria-pressed="${selected === t.id}">
         <strong>${esc(t.title)}</strong><small>${stateOf(t)}<time>${esc(date)}</time></small></button>`
@@ -379,7 +381,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       $('.threadHead').insertAdjacentHTML(
         'beforeend',
         `<div class="envoyBar ${phases[envoy.phase].yours ? 'yours' : ''}"><span><strong>${phases[envoy.phase].name}</strong> · ${esc(modes[envoy.mode] || modes.build)} · ${esc(envoy.title)}</span>
-        ${envoy.pull ? `<a href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number} ${icon('out', 14)}</a>` : ''}
+        ${envoy.pull ? `<a href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number}${leaves(14)}</a>` : ''}
         ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
         ${back && envoy.mode === 'scout' && !isVault() ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
         ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
@@ -933,7 +935,11 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       if (!host && catalog.length) {
         host = { state: 'unavailable' }
         render()
-      } else if (!host) $('.conversation').textContent = 'Use Refresh sessions to try again.'
+      } else if (!host) {
+        $('.conversation').innerHTML =
+          `<div class="sessionIntro">${meridianIcon}<h2>Can’t reach your sessions</h2><p>${esc(err.message)}</p>${button('refresh', icon('repeat', 16) + 'Try again', 'gold')}</div>`
+        return report('')
+      }
       report(
         err.unsure
           ? err.message + ' Look in T3 first. If you start it again, Meridian searches for this session before it sends.'

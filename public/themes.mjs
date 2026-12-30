@@ -1,3 +1,4 @@
+import { callHost } from './host.mjs'
 import { button, esc, option } from './dom.mjs'
 import { plan } from './game.mjs'
 
@@ -93,7 +94,7 @@ export async function askOnce(c, work) {
   }
   c.pending = true
   try {
-    const response = await fetch('/api/themes', {
+    const response = await callHost('/api/themes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Meridian-Sessions': '1' },
       body: JSON.stringify({ agent: c.agent, tasks: sent.tasks }),

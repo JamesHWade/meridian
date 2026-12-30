@@ -13,6 +13,7 @@ import { milestone, planned, site, stageName, vista } from './cities.mjs'
 import { decree, decrees, describeDecreeSummary } from './decrees.mjs'
 import { dawn, few } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
+import { count as plural, leaves, num, signed } from './say.mjs'
 import * as G from './game.mjs'
 import { icon as i } from './icons.mjs'
 import { activeRepairsOfBatch } from './daily-agent.mjs'
@@ -23,7 +24,6 @@ import { hostNames } from './watch.mjs'
 import { face } from './cast.mjs'
 import { realms } from './world.mjs'
 
-const plural = (n, word, many = word + 's') => n + ' ' + (n === 1 ? word : many)
 const Few = (n) => few(n).charAt(0).toUpperCase() + few(n).slice(1)
 const list = (names) => (names.length < 2 ? names[0] || '' : names.slice(0, -1).join(', ') + ' and ' + names.at(-1))
 // The day in play. It can be ahead of the clock after a flight west.
@@ -250,11 +250,11 @@ function sight(game, story, { away, chosen, projectName, hour }) {
 
 const link = (e) =>
   /^https:\/\//i.test(e.url || '')
-    ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>`
+    ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)}${leaves(14)}</a>`
     : esc(e.title)
-const item = (text, gold) => `<li><span>${text}</span>${gold ? `<b>+${gold}</b>` : ''}</li>`
+const item = (text, gold) => `<li><span>${text}</span>${gold ? `<b>${signed(gold)}</b>` : ''}</li>`
 const line = (mark, title, text, gold, items) => {
-  const row = `${mark}<span class="what"><strong>${title}</strong>${text ? `<small>${text}</small>` : ''}</span><b>${gold ? '+' + gold : ''}</b>`
+  const row = `${mark}<span class="what"><strong>${title}</strong>${text ? `<small>${text}</small>` : ''}</span><b>${gold ? signed(gold) : ''}</b>`
   return items?.length
     ? `<details class="newsline"><summary>${row}${i('down', 16)}</summary><ul>${items.join('')}</ul></details>`
     : `<div class="newsline"><div class="still">${row}</div></div>`
@@ -297,7 +297,7 @@ function aboutVerdict(game, v, { projectName, now }) {
 }
 function verdictRows(game, { settled, asks }, view) {
   const row = (icon, title, text, gold, actions = '') =>
-    `<div class="newsline outcomeLine"><div class="still">${seal(icon)}<span class="what"><strong>${title}</strong><small>${text}</small></span><b>${gold ? '+' + gold : ''}</b></div>${actions ? `<div class="row">${actions}</div>` : ''}</div>`
+    `<div class="newsline outcomeLine"><div class="still">${seal(icon)}<span class="what"><strong>${title}</strong><small>${text}</small></span><b>${gold ? signed(gold) : ''}</b></div>${actions ? `<div class="row">${actions}</div>` : ''}</div>`
   const opens = (batch, which) => (batch ? button('desk', 'Open batch', 'text', batchDeskId(batch.id), 'Open batch: ' + which) : '')
   const questions = asks.map((v) => {
     const { batch, city, which, did } = aboutVerdict(game, v, view)
@@ -312,7 +312,7 @@ function verdictRows(game, { settled, asks }, view) {
     const { result, gold, by, why } = v.outcome
     const problem = v.verdict === 'problem'
     const open = opens(batch, which)
-    const kept = v.gold ? ` You keep the ${v.gold} gold it paid.` : ''
+    const kept = v.gold ? ` You keep the ${num(v.gold)} gold it paid.` : ''
     if (result === 'held') {
       const proof = by
         ? `you say it ${problem ? 'was real' : 'held up'}`
@@ -388,7 +388,7 @@ function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
         ? (() => {
             const totalEarned = decreeRows.reduce((n, { d }) => n + d.earned, 0)
             const totalGave = decreeRows.reduce((n, { d }) => n + d.gaveUp, 0)
-            const sub = `Earned +${totalEarned} gold · Gave up ${totalGave} gold across ${few(decreeRows.length)} days`
+            const sub = `Earned ${signed(totalEarned)} gold · Gave up ${num(totalGave)} gold across ${few(decreeRows.length)} days`
             const items = decreeRows.map(({ d, copy }) =>
               `<li><span>${esc(dayName(d.day, now).replace(/^y/, 'Y'))} · ${esc(d.name)} — ${esc(copy.line)}</span>${copy.netText ? `<span class="decreeNet">${esc(copy.netText)}</span>` : ''}</li>`,
             )
@@ -435,7 +435,7 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
     title: away ? 'Welcome back' : fresh ? greeting(hour) : 'The last report',
     body: `${sight(game, story, { away, chosen, projectName, hour })}
       ${breakthroughHtml}
-      <p class="newsTotal"><strong>+${story.total} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
+      <p class="newsTotal"><strong>${signed(story.total)} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
       ${ledger(game, story, { crest, projectName, light, now, waiting })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
   }
 }

@@ -2,7 +2,7 @@ import { icon as i, coin } from './icons.mjs'
 import { portSeal } from './realm-map.mjs'
 import { destinations } from './destinations.mjs'
 import { esc } from './dom.mjs'
-import { count } from './errands.mjs'
+import { count, num, purse, stat } from './say.mjs'
 import { voyage, islands } from './voyage.mjs'
 import { aside } from './cast.mjs'
 import { shores } from './dialogue.mjs'
@@ -112,7 +112,7 @@ export function seaControls(game, button, ib, says = '') {
   return `<div data-key="sea-head" class="seaHeader">
   ${button('world', i('left', 17) + 'Cities', 'frame return')}
   ${button('chart', i('compass', 19) + '<strong>The Veiled Sea</strong> <small>' + log.length + ' / ' + total + '</small>', 'frame chartTitle')}
-  ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
+  ${button('chronicle', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + num(game.gold) + '</b>' + i('book', 17), 'frame bookGold', '', 'Open Chronicle')}
  </div>
  ${destinations({}, true)}
  <div data-key="sea-journey" class="frame journey">
@@ -179,8 +179,8 @@ export function chartPanel(game, button) {
      const hint = known
        ? 'Discovered'
        : reach
-         ? `${n === target ? 'On course · ' : ''}${leagues(left)} left · ${loot(n)} gold`
-         : `${loot(n)} gold · Explore the nearer island first`
+         ? `${n === target ? 'On course · ' : ''}${leagues(left)} left · ${num(loot(n))} gold`
+         : `${num(loot(n))} gold · Explore the nearer island first`
      return button(
        'island',
        i(known ? 'flag' : reach ? 'compass' : 'lock') +
@@ -206,7 +206,7 @@ export function islandPanel(game, n, button) {
     return [
       p.name,
       `<div class="postcard"><img src="art/isle-${n}.webp" alt="${p.name}" draggable="false"></div>
-  <p>${p.text}</p>${keepsakeBox}${game.chatter === false ? '' : aside('tolliver', shores[n])}${entry ? `<p class="stats">${i('flag', 16)} Turn ${entry.turn} · ${leagues(entry.sailed)} sailed · ${coin} ${loot(n)} found</p>` : ''}
+  <p>${p.text}</p>${keepsakeBox}${game.chatter === false ? '' : aside('tolliver', shores[n])}${entry ? `<div class="stats">${stat(i('flag', 17), 'Turn ' + entry.turn)}${stat(i('anchor', 17), leagues(entry.sailed) + ' sailed')}${stat(coin, num(loot(n)) + ' gold found')}</div>` : ''}
   <div class="row">${button('close', 'Back to sea', 'gold')}${button('chart', 'View atlas', 'text')}</div>`,
       'Port of call',
     ]
@@ -220,11 +220,11 @@ export function islandPanel(game, n, button) {
   const active = n === target
   return [
     p.hint,
-    `<div class="sailView"><img alt="" src="art/caravel.webp"><div><h3>${miles} / ${p.miles} leagues</h3><p>${coin} ${loot(n)} gold at landfall</p></div></div>
+    `<div class="sailView"><img alt="" src="art/caravel.webp"><div><h3>${miles} / ${p.miles} leagues</h3><p>${stat(coin, num(loot(n)) + ' gold at landfall')}</p></div></div>
  <p>${!left ? 'The winds are with you. This island is within reach.' : `${active ? 'Your crew is already on course.' : 'Changing course keeps the distance you’ve sailed.'} ${pace(lap)}`}</p>
  ${keepsakeBox}
- ${active ? `<p>You have ${game.gold} gold. Charter a faster ship for ${price} gold to land now.</p>` : ''}
- <div class="row">${active ? button('charter', 'Charter · ' + price + ' ' + coin, 'gold', n, '', game.gold < price ? 'disabled' : '') : button('steer', i('compass', 18) + (left ? 'Set course' : 'Make landfall'), 'gold', n)}
+ ${active ? `<p>You have ${num(game.gold)} gold. Charter a faster ship for ${num(price)} gold to land now.</p>` : ''}
+ <div class="row">${active ? button('charter', '<span>Charter · ' + purse(price) + '</span>', 'gold', n, '', game.gold < price ? 'disabled' : '') : button('steer', i('compass', 18) + (left ? 'Set course' : 'Make landfall'), 'gold', n)}
  ${button('close', active ? 'Keep sailing' : 'Cancel', 'text')}</div>`,
     active ? 'Current voyage' : 'Open route',
   ]

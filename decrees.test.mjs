@@ -296,7 +296,7 @@ test('decree cards show pay, catch, explicit estimate forecast, and clear Wager 
   // Wager card explicitly shows the stake on its button, and disables cleanly when short on gold.
   const wagerOffer = describeOffers(['wager', 'tour', 'focus'], game, { readyTasks: 4, openCities: 2 })
   const cardsRich = R.decreeCards(wagerOffer, '', button, esc, { gold: 50 })
-  assert.match(cardsRich, /Stake 20/)
+  assert.match(cardsRich, /Stake <span class="amount">20</)
   assert.doesNotMatch(cardsRich, /disabled/)
   const cardsPoor = R.decreeCards(wagerOffer, '', button, esc, { gold: 10 })
   assert.match(cardsPoor, /Need 20 gold/)

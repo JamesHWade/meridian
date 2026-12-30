@@ -1,15 +1,16 @@
 import { esc, option } from './dom.mjs'
+import { callHost } from './host.mjs'
 
 // Never pass a folder in a URL, browser storage or a game save.
 export async function connectionRequest(source, action, fields = {}) {
-  const response = await fetch('/api/connections', {
+  const response = await callHost('/api/connections', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Meridian-Connections': '1' },
     body: JSON.stringify({ ...fields, source, action }),
-  }).catch(() => null)
-  if (response?.status === 400) throw new Error((await response.json()).error)
-  if (response?.status === 500) throw new Error('Could not update the portfolio. Check the save folder on the host.')
-  if (!response?.ok) throw new Error('Could not reach connection settings. Check the host and try again.')
+  })
+  if (response.status === 400) throw new Error((await response.json()).error)
+  if (response.status === 500) throw new Error('Could not update the portfolio. Check the save folder on the host.')
+  if (!response.ok) throw new Error('Could not read your connections. Restart Meridian and try again.')
   return response.json()
 }
 

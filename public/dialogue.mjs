@@ -5,6 +5,8 @@
 // number. Nobody scolds. Ordinary completions pass without comment, so that a
 // remark still means something happened.
 
+import { num } from './say.mjs'
+
 const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
 export const few = (n) => words[n] ?? String(n)
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -578,7 +580,7 @@ export function askAtSea(n, { target, missing, price, gold, lap }) {
           text: `${Few(missing)} ${plural(missing, 'league')} to go. ${lap > 1 ? 'Finish something in a city you haven’t touched today, and I’ll call it wind.' : 'Finish something, and I’ll call it wind.'}`,
         },
         gold >= price
-          ? { text: `Or charter the rest for ${price} gold. I know a captain. It’s Dabney.`, act: 'island', label: 'Charter', id }
+          ? { text: `Or charter the rest for ${num(price)} gold. I know a captain. It’s Dabney.`, act: 'island', label: 'Charter', id }
           : { text: `That’s ${hint.toLowerCase()} ahead. I’ve drawn a question mark, but a confident one.` },
         { text: 'I know a lovely little beach.' },
         { text: 'If I’m quiet, I’m navigating. Or asleep.' },
@@ -650,7 +652,7 @@ export const pages = {
     n
       ? `${Few(n)} finished ${plural(n, 'task')}, all written down. I’ve only embellished the weather.`
       : 'A blank page! Finish something. Anything. The quill is wet.',
-  desk: () => 'That’s everything I carried in, and you’ve judged all of it.',
+  desk: (judged) => (judged ? 'That’s everything I carried in, and you’ve judged all of it.' : 'Nothing to judge yet. When work comes back, I’ll set it down right here.'),
   deskDone: () => 'Three verdicts is a full day at the desk. Everything else settles overnight.',
   dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
   frontier: 'I’ve already sharpened the pencil.',

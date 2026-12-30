@@ -369,15 +369,6 @@
   color: #a9e8dd;
   font-size: 14px;
 }
-.watchLink {
-  position: absolute;
-  top: 22px;
-  right: calc(var(--pad) + 170px);
-  min-height: 42px;
-  padding: 8px 15px;
-  font-size: 15px;
-  font-weight: 600;
-}
 .lamp {
   width: 8px;
   height: 8px;
@@ -477,13 +468,6 @@
   top: calc(var(--top) + 82px);
 }
 @media (max-width: 1200px) {
-  .watchLink {
-    right: calc(var(--pad) + 170px);
-    padding: 8px 12px;
-  }
-  .watchLink span {
-    display: none;
-  }
   .voyageLink {
     right: calc(var(--pad) + 49px);
     bottom: calc(var(--pad) + 101px);
@@ -493,9 +477,6 @@
   }
 }
 @media (max-height: 740px) {
-  .watchLink {
-    top: 14px;
-  }
   .journey {
     bottom: 12px;
     padding-top: 9px;
@@ -509,9 +490,6 @@
   }
 }
 @media (max-width: 940px) {
-  .watchLink {
-    right: calc(var(--pad) + 104px);
-  }
   .voyageLink {
     display: none;
   }
@@ -533,9 +511,6 @@
   }
 }
 @media (max-width: 680px) {
-  .watchLink {
-    display: none;
-  }
   .chartTitle strong {
     font-size: 13px;
   }
@@ -596,6 +571,11 @@
   }
   .voyageLink {
     display: none;
+  }
+}
+@media (max-width: 680px) and (max-height: 500px) {
+  .seaZoom {
+    top: 58px;
   }
 }
 
@@ -718,9 +698,8 @@
   min-width: 0;
 }
 .keepsakeChip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 1.2;
 }
 .keepsakeChip.earned {
   color: #fff2ce;
@@ -745,7 +724,7 @@
     animation: none;
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 360px) {
   .seaHeader {
     inset: 9px 6px auto;
   }

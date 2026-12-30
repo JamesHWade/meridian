@@ -1,5 +1,6 @@
 // Say where each project's open work was read from, and what was left out.
 import { esc } from './dom.mjs'
+import { leaves, momentOf } from './say.mjs'
 import { face } from './cast.mjs'
 import { icon } from './icons.mjs'
 import { buildHold } from './handoff.mjs'
@@ -40,7 +41,7 @@ export function pullLinks(t, compact = false) {
         : esc(pr.repo) + '#' + esc(pr.number)
       if (!href) return `<span>${label}</span>`
       return `<a href="${esc(href)}" target="_blank" rel="noreferrer"
-      aria-label="Open ${aria}${t.pullsStale ? ' · stale' : ''}" class="link">${label} ${icon('out', 13)}</a>`
+      aria-label="Open ${aria}${t.pullsStale ? ' · stale' : ''}" class="link">${label}${leaves(13)}</a>`
     })
     .join(' · ')
   if (compact) return `<span class="pullShortcut">${links}</span>`
@@ -153,7 +154,7 @@ export const notesView = ({ notes, read, error, hostName = 'GitHub' }) =>
     read &&
       esc(hostName) +
         ' read ' +
-        esc(new Date(read).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) +
+        esc(momentOf(read)) +
         '.',
     error && `<span class="due">${esc(error)}</span>`,
   ]

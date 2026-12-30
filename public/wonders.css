@@ -69,6 +69,7 @@
 
 /* The top bar shows the site as it stands. */
 .craft .face {
+  flex: none;
   position: relative;
   width: 44px;
   height: 44px;
@@ -78,16 +79,15 @@
 .craft.underway small {
   color: #ffdf9a;
 }
-@media (max-width: 1000px) {
+@container mapbar (max-width: 660px) {
   .craft .face {
     display: none;
   }
-  .craft.underway .courses {
-    display: inline-flex;
+  .craft .courses {
     flex-direction: column-reverse;
     gap: 2px;
   }
-  .craft.underway .courses b {
+  .craft .courses b {
     width: 17px;
     height: 6px;
   }
@@ -261,7 +261,7 @@
   }
   .sheet {
     display: grid;
-    grid-template-columns: 112px 1fr;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     column-gap: 13px;
     justify-items: start;
     align-content: center;
@@ -269,21 +269,45 @@
     text-align: left;
   }
   .drawing {
-    grid-row: span 4;
+    grid-row: 1 / span 3;
     align-self: center;
-    width: 112px;
+    width: 100%;
   }
+  /* The price stays with its button, so the two take the whole width. */
   .deed {
-    justify-items: start;
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+  .deed button {
+    width: auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .ledger {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .ledger button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
   }
 }
 
 /* Choosing ground. The rest of the screen steps back and the map stays. */
 #hud > *,
+.mapBar > *,
 #towns {
   transition: opacity 0.3s;
 }
-.siting #hud > :not(.economy) {
+.siting #hud > :not(.mapBar),
+.siting .mapBar > :not(.economy) {
   opacity: 0;
   visibility: hidden;
 }
@@ -399,6 +423,7 @@
     flex-wrap: wrap;
     justify-content: center;
     width: calc(100% - 24px);
+    padding: 12px;
     bottom: 18px;
   }
   .plaque .spot {
@@ -412,19 +437,15 @@
 }
 
 /* Word of what just happened stays, but off the ground it happened on. */
-.siting ~ #notice.visible {
-  top: calc(var(--top) + 74px);
-  bottom: auto;
-  height: max-content;
-}
-.ceremony > #notice.visible {
+.ceremony > #news {
   top: auto;
   bottom: 96px;
 }
-.unveiling > #notice.visible {
+.unveiling > #news {
   bottom: 20px;
 }
-.breaking #hud > :not(.economy),
+.breaking #hud > :not(.mapBar),
+.breaking .mapBar > :not(.economy),
 .unveiling #hud > * {
   opacity: 0.2;
 }

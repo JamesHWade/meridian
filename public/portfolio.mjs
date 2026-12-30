@@ -2,6 +2,7 @@ import { backlog, failedRead, notesView, openTask, overdue, summary } from './ba
 import { button, esc } from './dom.mjs'
 import { candidate, isEstate } from './game.mjs'
 import { buildHold } from './handoff.mjs'
+import { momentOf } from './say.mjs'
 
 // Keep the id for filtering. Mark saved copies and disambiguate matching names.
 export function projectLabels(projects) {
@@ -102,7 +103,7 @@ export function portfolioPanel({ rows, items, available, unread, scannedAt, unav
   return `<details class="portfolio">
     <summary>Across projects <span>${items.size} open · ${available} ready to add${unread ? ' · ' + unread + ' source' + (unread === 1 ? '' : 's') + ' unread' : ''}</span></summary>
     <div class="workTotals">${link('portfolio', items.size + ' open')}${link('available', available + ' ready to add')}</div>
-    ${unavailable ? '<p class="due">Project scan unavailable</p>' : scannedAt ? '<small>Local scan · ' + esc(new Date(scannedAt).toLocaleString()) + '</small>' : ''}
+    ${unavailable ? '<p class="due">Project scan unavailable</p>' : scannedAt ? '<small>Local scan · ' + esc(momentOf(scannedAt)) + '</small>' : ''}
     ${rows.map(line).join('')}
   </details>`
 }
