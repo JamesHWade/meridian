@@ -82,7 +82,7 @@ export const decrees = {
     name: 'Hear the Court',
     icon: 'scroll',
     advisor: 'courier',
-    rule: 'Your third verdict pays double.',
+    rule: 'Your third verdict pays double today.',
     catch: 'Morning dispatch suggests one fewer build.',
     short: '3rd verdict ×2',
     catchShort: '1 fewer build',

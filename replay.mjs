@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
 import { DAILY_VERDICT_CAP, tidyVerdicts } from './public/batches.mjs'
 import { starterBreakthroughs } from './public/breakthroughs.mjs'
-import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, unlockPrice } from './public/breakthrough-rules.mjs'
+import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, shareOf, unlockPrice } from './public/breakthrough-rules.mjs'
 import { dayEnd } from './public/calendar.mjs'
 import { decrees } from './public/decrees.mjs'
 import { kinds } from './public/errands.mjs'
@@ -23,7 +23,7 @@ import { sample } from './replay-sample.mjs'
 
 const CAVEAT =
   'A replay keeps the play exactly as it was. New rules would change what a player does, and this can’t predict that.'
-const none = () => ({ tasks: 0, errands: 0, wonders: 0, plan: 0, tribute: 0, milestones: 0, verdicts: 0 })
+const none = () => ({ tasks: 0, errands: 0, wonders: 0, plan: 0, tribute: 0, milestones: 0, verdicts: 0, held: 0 })
 const add = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + b[k]]))
 const total = (parts) => Object.values(parts).reduce((sum, n) => sum + n, 0)
 
@@ -85,7 +85,7 @@ function chronicle(events) {
 }
 
 // Play one day as a turn of its own under one decree.
-function playDay(before, work, news, verdictCount, id, { planned, day, projects }) {
+function playDay(before, work, news, { count: verdictCount, held, onWord = 0 }, id, { planned, day, projects, share }) {
   const stake = id === 'wager' ? rules.wagerStake : 0
   const game = {
     ...before,
@@ -115,6 +115,7 @@ function playDay(before, work, news, verdictCount, id, { planned, day, projects 
   if (id === 'gates') extra += news.length * rules.gates
   const paidVerdicts = Math.min(verdictCount, DAILY_VERDICT_CAP)
   paid.verdicts += paidVerdicts * rules.verdict
+  paid.held += (held - onWord) * share + onWord * rules.verdictHeld
   if (id === 'court' && verdictCount >= DAILY_VERDICT_CAP) extra += rules.verdict
   if (game.plan.length === 3) {
     paid.plan += rules.fullPlan
@@ -139,10 +140,25 @@ function dayVerdicts(historyVerdicts, ledgerVerdicts) {
   const extraGold = ledgerVerdicts
     .filter((v) => v.teammate || (!historyIds.has(v.id) && historyUnnamed === 0))
     .reduce((sum, v) => sum + (v.gold || 0), 0)
-  return { count, extraGold }
+  // The share for holding up is only ever in the ledger. It counts on the day
+  // the verdict was given, so a day shows everything its judging earned.
+  const proven = ledgerVerdicts.filter((v) => v.outcome?.result === 'held')
+  const onWord = proven.filter((v) => v.outcome.by === 'player').length
+  return { count, held: proven.length, onWord, extraGold: extraGold + proven.reduce((sum, v) => sum + v.outcome.gold, 0) }
 }
 
-export function replay(save, { proposed = {}, planned = true } = {}) {
+// What each source paid on the middle day. An average would let one long day
+// speak for the rest.
+const median = (list) => {
+  const sorted = [...list].sort((a, b) => a - b), mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
+}
+export const typicalDay = ({ days }) =>
+  Object.fromEntries(Object.keys(none()).map((source) => [source, median(days.map((d) => d.paid[source]))]))
+
+// `held` supposes that many verdicts held up on every day with work, for a save
+// that has none yet. Otherwise the replay uses the ones the save recorded.
+export function replay(save, { proposed = {}, planned = true, held = null } = {}) {
   const usual = { ...rules }
   Object.assign(rules, proposal(proposed))
   try {
@@ -154,27 +170,32 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
     const pinned = new Set((save.pins || []).flat().filter(Boolean))
     let game = { ...save, turn: 1, history: [], built: [], raised: {}, plan: [], decree: null }
     const days = []
+    const earned = []
     for (const day of allDays) {
       const list = byDay.get(day) || []
       const work = list.filter((e) => e.kind === 'complete')
       const news = list.filter((e) => ['renown', 'dispatch'].includes(e.kind) && e.gold > 0)
-      const { count: verdictCount, extraGold } = dayVerdicts(
+      const { extraGold, ...judged } = dayVerdicts(
         list.filter((e) => e.kind === 'verdict'),
         ledgerDays[day] || [],
       )
+      if (held !== null) Object.assign(judged, { onWord: 0 }, work.length ? { count: Math.max(held, judged.count), held } : { held: 0 })
+      const verdictCount = judged.count
       const was = chronicle(list)
       if (extraGold) was.other += extraGold
-      const row = { day, done: work.length, cities: new Set(work.map((e) => e.project).filter(Boolean)).size, was }
+      const row = { day, judged, done: work.length, cities: new Set(work.map((e) => e.project).filter(Boolean)).size, was }
       if (work.length || news.length || verdictCount) {
         const here = new Set([...game.history, ...work].map((e) => e.project))
         const projects = new Map([...pinned].filter((id) => here.has(id)).map((id) => [id, { id }]))
-        const plain = playDay(game, work, news, verdictCount, '', { planned, day, projects })
+        const share = shareOf(earned)
+        const plain = playDay(game, work, news, judged, '', { planned, day, projects, share })
         const plainTotal = total(plain.paid)
+        if (plainTotal > plain.paid.held) earned.push(plainTotal - plain.paid.held)
         row.paid = plain.paid
         row.decreeDetail = {}
         row.decrees = Object.fromEntries(
           Object.keys(decrees).map((id) => {
-            const res = playDay(game, work, news, verdictCount, id, { planned, day, projects })
+            const res = playDay(game, work, news, judged, id, { planned, day, projects, share })
             const net = total(res.paid) + res.extra - res.stake - plainTotal
             const cost = res.stake + Math.max(0, plainTotal - total(res.paid))
             row.decreeDetail[id] = { earned: res.extra, cost, net }
@@ -249,9 +270,19 @@ const sum = (rows, of) => rows.reduce((n, row) => n + of(row), 0)
 function earnings({ days, paid }) {
   const cells = (p) => [...Object.values(p), total(p)]
   return table(
-    ['Day', 'Tasks', 'Errands', 'Wonders', 'Plan', 'Tribute', 'Milestones', 'Verdicts', 'Total'],
+    ['Day', 'Tasks', 'Errands', 'Wonders', 'Plan', 'Tribute', 'Milestones', 'Verdicts', 'Held up', 'Total'],
     [...days.map((d) => [label(d.day), ...cells(d.paid)]), ['All days', ...cells(paid)]],
   )
+}
+const sourceNames = { tasks: 'Tasks', errands: 'Errands', wonders: 'Wonders', plan: 'Plan', tribute: 'Tribute', milestones: 'Milestones', verdicts: 'Verdicts', held: 'Held up' }
+function typical(result, { held = null } = {}) {
+  const day = typicalDay(result)
+  const order = Object.keys(day).filter((source) => day[source]).sort((a, b) => day[b] - day[a])
+  const each = (of) => median(result.days.map(of))
+  const verdicts = held === null
+    ? `This play had ${each((d) => d.judged.count)} verdicts on a typical day, and ${each((d) => d.judged.held)} of them held up.`
+    : `This supposes that ${held} ${held === 1 ? 'verdict' : 'verdicts'} held up on every day with work.`
+  return `${order.map((source) => `${sourceNames[source]} ${day[source]}`).join(', ') || 'Nothing'}.\n${verdicts}`
 }
 const winner = (d) => (d.best.length ? d.best.map((id) => short[id]).join(' = ') + ' +' + d.decrees[d.best[0]] : '–')
 function rivals({ days, best }) {
@@ -271,8 +302,8 @@ function rivals({ days, best }) {
   )
 }
 
-export function describe(save, { proposed = {}, planned = true } = {}) {
-  const now = replay(save, { planned })
+export function describe(save, { proposed = {}, planned = true, held = null } = {}) {
+  const now = replay(save, { planned, held })
   if (!now.days.length) return 'This save has nothing to replay yet.'
   const was = now.days.map((d) => d.was)
   const out = [
@@ -288,6 +319,8 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
     ),
     '# If each day had been one turn, before any decree',
     earnings(now),
+    '# What each source pays on a typical day, largest first',
+    typical(now, { held }),
     '# What each decree would have added (net of catch)',
     rivals(now),
     '# Breakthroughs and unlock spending',
@@ -296,7 +329,7 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
   ]
   const changed = Object.entries(proposal(proposed)).filter(([key, value]) => rules[key] !== value)
   if (changed.length) {
-    const then = replay(save, { proposed, planned })
+    const then = replay(save, { proposed, planned, held })
     const today = now.days.map((d) => total(d.paid)), next = then.days.map((d) => total(d.paid))
     const signed = (n) => (n > 0 ? '+' : '') + n
     out.push(
@@ -309,6 +342,7 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
           ['All days', total(now.paid), total(then.paid), signed(total(then.paid) - total(now.paid)), '', ''],
         ],
       ),
+      'On a typical day: ' + typical(then, { held }),
       rivals(then),
     )
   }
@@ -321,14 +355,16 @@ export function describe(save, { proposed = {}, planned = true } = {}) {
       '- Errand bounties are estimated from what each errand paid.',
       '- A city sends tribute once it has finished something. The save doesn’t record commits or sieges, so real tribute will differ.',
       '- Decree totals are net of each decree’s catch (and entry stake for The Fox’s Wager). Hold the Walls pauses wonder building instead of reducing gold that day.',
-    '- Voyage treasure and spending stay as they were.',
+      '- A verdict that held up pays on the third morning, but counts here on the day it was given. Older saves don’t say which did. Use --held 2 to suppose that two were proven right every day.',
+      '- A typical day is the middle one for each source, so one long day can’t speak for the rest.',
+      '- Voyage treasure and spending stay as they were.',
     ].join('\n'),
   )
   return out.join('\n\n')
 }
 
 function main() {
-  const usage = 'Usage: node replay.mjs <save.json> [--set rule=number]… [--rules file.json] [--plan none]\n       node replay.mjs --sample'
+  const usage = 'Usage: node replay.mjs <save.json> [--set rule=number]… [--rules file.json] [--plan none] [--held number]\n       node replay.mjs --sample'
   try {
     const { values, positionals } = parseArgs({
       allowPositionals: true,
@@ -336,6 +372,7 @@ function main() {
         set: { type: 'string', multiple: true, default: [] },
         rules: { type: 'string' },
         plan: { type: 'string', default: 'full' },
+        held: { type: 'string' },
         sample: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
@@ -346,6 +383,9 @@ function main() {
       return
     }
     if (!['full', 'none'].includes(values.plan)) throw new Error('--plan takes “full” or “none”.')
+    const held = values.held === undefined ? null : Number(values.held)
+    if (held !== null && !(Number.isInteger(held) && held >= 0 && held <= DAILY_VERDICT_CAP))
+      throw new Error(`--held takes a whole number from 0 to ${DAILY_VERDICT_CAP}.`)
     const read = (path) => {
       let text
       try {
@@ -370,7 +410,7 @@ function main() {
       if (at < 1) throw new Error(`“${pair}” should look like tour=10.`)
       return [pair.slice(0, at), pair.slice(at + 1)]
     })
-    console.log(describe(save, { proposed: proposal({ ...fromFile, ...Object.fromEntries(set) }), planned: values.plan === 'full' }))
+    console.log(describe(save, { proposed: proposal({ ...fromFile, ...Object.fromEntries(set) }), planned: values.plan === 'full', held }))
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1

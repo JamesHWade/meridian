@@ -24,6 +24,9 @@ export function dayEnd(day) {
 const beside = (day, by) => name(...day.split('-').map((part, n) => part - (n === 1) + (n === 2 && by)))
 export const dayBefore = (day) => beside(day, -1)
 export const dayAfter = (day) => beside(day, 1)
+export const daysAfter = (day, n) => beside(day, n)
+// The first moment of a day.
+export const dayStart = (day) => dayEnd(dayBefore(day)) + 1
 export const isDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
 export const weekday = (day) =>
   new Date(day + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' })

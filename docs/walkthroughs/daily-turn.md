@@ -29,6 +29,8 @@ The city that changed most gets the picture. Tolliver says one line about it. Pr
 
 Below it is one list that adds up to the total: finished work by city, then tribute, then late news. Work pays as it lands, as it does now, so the report repeats that gold and doesn’t pay it again. Press a row to see the tasks and their links. After five cities, the rest fold into one row.
 
+Three mornings after a verdict, its row joins the top of the list. It says **Held up** or **The problem was real** beside the larger share, or **Needed a repair** with the repair’s reason and a button that disputes it. If the daily agent is off, the row asks **Did it hold up?** and you answer there. If Meridian can’t tell, a row says what it’s waiting for. After a week it says **Can’t tell**, and why. Answering is optional, and the gold button still moves on.
+
 **Choose a decree** stays in view however long the list is. **Skip to the map** leaves the morning for later.
 
 ## 3. Choose a decree
@@ -65,9 +67,9 @@ Closing is optional and pays the same gold as leaving the day open. Work that la
 
 **Your first day.** After the opening, the button says **Pick a first task**. Finish it and the first camp goes up. There’s no report and no decree yet. The council introduces itself the next morning.
 
-**A quiet morning.** If nothing happened, there’s no report. The button starts at **Choose a decree**, and Tolliver says hello on the map.
+**A quiet morning.** If nothing happened, there’s no report. A verdict that settled, or a question only you can answer, is enough for one. The button starts at **Choose a decree**, and Tolliver says hello on the map.
 
-**Several days away.** You get one report, titled **Welcome back**, with one row for each city. **Day by day** unfolds the rest. It never counts the days you missed. Each day with work settles on its own and sends its own tribute. Days without work cost nothing, and your plan is where you left it.
+**Several days away.** You get one report, titled **Welcome back**, with one row for each city. **Day by day** unfolds the rest. It never counts the days you missed. Each day with work settles on its own and sends its own tribute. So does each verdict, and after five of those the rest fold into one row too. Days without work cost nothing, and your plan is where you left it.
 
 **Late news.** If GitHub or Azure DevOps reports work from a day that has settled, it joins that day. The difference appears as its own row, as it does for Sunday in the picture above.
 

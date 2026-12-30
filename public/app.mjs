@@ -82,6 +82,7 @@ import {
   verdictPayout,
   verdictsOnDay,
 } from './batches.mjs'
+import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
@@ -742,6 +743,7 @@ function collect(initial = false) {
   const newTickets = watch.tickets?.some((t) => game.changes[t.id]?.mergedPR !== t.pr)
   const earned = applyActivity(game, inventory, watch.events, watch.tickets)
   settleBatches(game, G.slotFor(game).day)
+  const followed = followVerdicts()
   const afterBatches = (game.batches || []).map((b) => `${b.id}:${b.prs.length}:${b.status}`).join('|')
   const found = sail(game)
   if (G.settle(game).length) marvels.herald()
@@ -760,10 +762,14 @@ function collect(initial = false) {
       pendingTreaties.add(e.project)
   }
   const revealed = tasks && projects ? syncReveals() : []
+  // The journal brings arrivals back on the next load, but not an outcome, whose
+  // week may have run out by then.
+  if (followed) store(true)
   return {
     marked: marked || live.some((e) => pendingTreaties.has(e.project)),
     earned,
     changed:
+      followed ||
       newTickets ||
       found.length ||
       earned.length ||
@@ -772,6 +778,38 @@ function collect(initial = false) {
       before !== Object.keys(game.arrivals || {}).length ||
       beforeBatches !== afterBatches,
   }
+}
+
+// A host's answer proves nothing until the work it brought is in the save.
+const heard = (host) => (watch.checked === appliedCheck ? hostWatch.heardFrom(watch, host) : 0)
+// Settle verdicts that have had three mornings. A report on screen tells the
+// outcome itself. Otherwise the next one will.
+function followVerdicts() {
+  const { settled, changed } = settleVerdicts(game, { heard })
+  if (settled.some((v) => v.outcome.gold)) advanceBreakthroughs({ announce: false })
+  if (changed && onReport() && game.rise.on === G.slotFor(game).day) {
+    tellVerdicts(game, game.rise.on)
+    redrawReport()
+  }
+  return changed
+}
+const onReport = () => dialog.open && state.page === 'report'
+function redrawReport() {
+  const pos = $('.content').scrollTop
+  show()
+  $('.content').scrollTop = pos
+}
+// The player's word outranks a repair link, and can turn a verdict around.
+function disputeRepair(id, note = '') {
+  if (!disputeRepairLink(game, id, { note })) return false
+  const before = game.gold
+  followVerdicts()
+  const paid = game.gold - before
+  save()
+  renderWorld()
+  if (onReport()) redrawReport()
+  notify('Repair link disputed. ' + (paid ? `Your verdict held up · +${paid} gold` : 'Your judgment overrides the daily agent.'))
+  return true
 }
 
 function advanceBreakthroughs({ sparkKinds = [], announce = true, autoOpen = false } = {}) {
@@ -955,6 +993,7 @@ function reckon(force = false, { announce = true } = {}) {
   if ((!survey && !signals?.checked) || !(force || settled()))
     return announce ? [] : { cleared: [], landed: [] }
   const turned = G.roll(game)
+  const followed = followVerdicts()
   const { posted, cleared, changed } = applySurvey(
     game,
     survey,
@@ -990,15 +1029,11 @@ function reckon(force = false, { announce = true } = {}) {
   const nights = settleNights()
   const seen = !!survey && noteStanding(game, light, posture)
   const revealed = syncReveals()
-  if (turned || nights.length || seen || changed || renownEarned.length || btCleared.changed || revealed.length) save(!force)
+  if (turned || followed || nights.length || seen || changed || renownEarned.length || btCleared.changed || revealed.length) save(!force)
   renderWorld()
   town?.refresh(tasks, projects)
   // The report can open before the first survey has counted the tribute.
-  if (nights.length && state.page === 'report') {
-    const pos = $('.content').scrollTop
-    show()
-    $('.content').scrollTop = pos
-  }
+  if (nights.length && onReport()) redrawReport()
   if (announce) {
     if (cleared.length) announceCleared(cleared, landed)
     else if (renownEarned.length) {
@@ -1088,6 +1123,7 @@ async function catchUp() {
 function adopt(latest) {
   version = latest.version
   game = G.migrate(latest.game, inventory)
+  appliedCheck = null // That window may not have collected what this one had.
   syncAudio()
   recalculate()
 }
@@ -1432,7 +1468,7 @@ function deskPage() {
             return { ...check, showReason: /two days in a row/.test(check.reason || '') }
           })()
         : null
-    const payout = batch.status === 'open' ? verdictPayout(game, { day }) : null
+    const payout = batch.status === 'open' ? { ...verdictPayout(game, { day }), ...promised(game, batch, day) } : null
     const canSendFollowUp = !batch.teammate && !!projects.get(batch.project)?.path
     closeSessions = openBatchDesk({
       page,
@@ -1445,12 +1481,7 @@ function deskPage() {
       renderClassification: batch.teammate
         ? null
         : (disputingId) => batchClassificationView(batch, game, { disputingId }),
-      onDispute: (repairBatchId, note) => {
-        if (!disputeRepairLink(game, repairBatchId, { note })) return
-        save()
-        renderWorld()
-        notify('Repair link disputed. Your judgment overrides the daily agent.')
-      },
+      onDispute: disputeRepair,
       onRestoreDispute: (repairBatchId) => {
         if (!restoreRepairLink(game, repairBatchId)) return
         save()
@@ -1501,12 +1532,11 @@ function deskPage() {
           notify(`Verdict recorded${payNote}${milestoneNote}`)
           return
         }
-        const res = judgeBatch(game, batch.id, verdict, { day: currentDay })
+        const followUpId = verdict === 'problem' && followUp?.title ? 'task:' + crypto.randomUUID() : ''
+        const res = judgeBatch(game, batch.id, verdict, { day: currentDay, followUp: followUpId, pick: chosen.reason, share: payout?.share })
         if (!res) return
         recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', currentDay)
-        let followUpId = ''
-        if (verdict === 'problem' && followUp && followUp.title) {
-          followUpId = 'task:' + crypto.randomUUID()
+        if (followUpId) {
           game.copies[followUpId] = {
             id: followUpId,
             project: batch.project,
@@ -2597,6 +2627,7 @@ function openReport() {
     if (playReportEnabled(game)) morningClock.enter(G.slotFor(game).day)
     G.roll(game)
     settleNights()
+    followVerdicts()
     M.read(game)
     save()
     renderWorld()
@@ -2604,6 +2635,9 @@ function openReport() {
   }
   go('report')
 }
+// Answering a question takes its buttons away, so move on to the next one.
+const nextQuestion = () =>
+  (dialog.querySelector('[data-act="held-up"]') || dialog.querySelector('.foot button'))?.focus()
 const reported = () => M.lastReport(game)?.grown || []
 function reportPage() {
   if (M.catchUp(game)) save(true)
@@ -2621,6 +2655,7 @@ function reportPage() {
       game, story, chosen: state.id, crest, projectName, light,
       quiet: hostWatch.silence(watch),
       breakthroughHtml: btHtml,
+      waiting: waitingVerdicts(game, { heard }),
     }),
     foot: leads
       ? M.nextButton(next, 'autofocus') + button('close', 'Skip to the map', 'text')
@@ -5061,6 +5096,7 @@ function chronicle() {
       watchHtml: watchControls(),
       stageHtml: stageControls(),
       advisorBtn: advisorButton(game, 'reflect', 'Reflect on the week'),
+      rates: repairRates(game, { heard }),
     }),
   )
 }
@@ -5331,6 +5367,7 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
     })
     if (outcome.ok) {
       dailyAgentError = ''
+      if (followVerdicts()) store(automatic)
       renderWorld()
       renderDailyAgentSettings()
       if (dialog.open && state.page === 'chronicle') show()
@@ -6608,6 +6645,22 @@ async function handle(a, id, control) {
     }
     case 'report':
       return openReport()
+    case 'held-up': {
+      const cut = id.indexOf('|')
+      const yes = id.slice(0, cut) === 'yes'
+      const prior = structuredClone(game)
+      const answered = answerVerdict(game, id.slice(cut + 1), yes)
+      if (!answered) return
+      tellVerdicts(game, game.rise.on)
+      advanceBreakthroughs({ announce: false })
+      sound.play(yes ? 'complete' : 'plan', { gold: answered.outcome.gold })
+      update()
+      nextQuestion()
+      return notify(yes ? `You were right · +${answered.outcome.gold} gold` : 'Noted. A wrong verdict takes nothing back.', button('undo', 'Undo', 'text'), prior)
+    }
+    case 'dispute-repair':
+      if (!disputeRepair(id)) return
+      return nextQuestion()
     case 'sight': {
       const way = [...dialog.querySelectorAll('.cityArrow')].findIndex((x) => x === document.activeElement)
       state.id = id
@@ -6845,6 +6898,7 @@ async function handle(a, id, control) {
       syncAudio()
       sound.play('undo')
       update('remount')
+      if (onReport()) nextQuestion()
       return notify('Last change undone')
     case 'toggle':
       return toggle(t)
@@ -7158,12 +7212,9 @@ dialog.addEventListener('submit', (e) => {
     const targetId = el.dataset.dailyDisputeForm
     const note = new FormData(el).get('note') || ''
     dailyAgentDisputing = ''
-    if (disputeRepairLink(game, targetId, { note: String(note) })) {
-      save()
-      renderWorld()
+    if (disputeRepair(targetId, String(note))) {
       renderDailyAgentSettings()
       $(`#dailyAgentOptions [data-daily-restore="${CSS.escape(targetId)}"]`)?.focus()
-      notify('Repair link disputed. Your judgment overrides the daily agent.')
     }
     return
   }

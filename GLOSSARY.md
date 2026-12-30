@@ -37,7 +37,7 @@ What a **Batch** receives when its day settles without a **Verdict**. A merge al
 _Avoid_: Auto-approve, skipped
 
 **Held up**:
-Said of a judged **Batch** that no later work had to repair by the third morning.
+Said of a **Verdict** that proved right. An accept held up if no later work had to repair the **Batch** by the third morning. A problem was real if its **Follow-up** was finished.
 _Avoid_: Passed, verified
 
 **Daily agent**:

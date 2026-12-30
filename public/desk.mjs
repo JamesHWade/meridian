@@ -6,6 +6,7 @@ import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
+import { rules } from './rules.mjs'
 
 export const isKnowledgeTask = (t) =>
   !!(t && (t.source === 'notes' || t.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)))
@@ -1322,19 +1323,25 @@ export function batchFoot(batch, swap = null, { payout = null, doneToday = false
           ? `<button type="button" class="text" disabled title="${esc(swap.reason)}">${i('repeat', 15)}Swap unavailable</button>`
           : ''
       : ''
+    const least = rules.verdictHeld
+    const { share = least, provable = true } = payout || {}
+    const later =
+      provable || share === least
+        ? ` now and +${share} if you’re right`
+        : ` now, then +${share} if proven or +${least} on your word`
     const hint =
       swap && !swap.ok && swap.showReason
         ? swap.reason
         : batch.teammate
           ? payout?.gold
-            ? `Stays on your computer · Both verdicts pay +${payout.gold} gold`
+            ? `Stays on your computer · Both verdicts pay +${payout.gold} gold${later}`
             : 'Stays on your computer · Extra verdicts today pay nothing extra'
           : doneToday
             ? 'Today’s judging is done · Extra verdicts pay nothing extra'
             : payout?.doubled
-              ? `Hear the Court · Your third verdict pays double (+${payout.gold} gold)`
+              ? `Hear the Court · Your third verdict pays double (+${payout.gold} gold)${later}`
               : payout?.gold
-                ? `Both verdicts pay +${payout.gold} gold · Unjudged batches settle overnight`
+                ? `Both verdicts pay +${payout.gold} gold${later} · Unjudged batches settle overnight`
                 : 'Unjudged batches settle overnight as light accepts.'
     return `<span class="batchHint">${esc(hint)}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
   }

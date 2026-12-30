@@ -86,3 +86,27 @@ test('extracted modal panels render expected content, escaping, and audio contro
   assert.equal(chronTitle, 'Chronicle')
   assert.ok(chronBody.includes('25 gold'))
 })
+
+test('the Chronicle says how verdicts turned out and how safe unjudged work was', () => {
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  const prs = (number) => [{ number, title: 'Work', url: `https://github.com/player/tidepool/pull/${number}`, at: '2026-10-05T12:00:00Z' }]
+  game.batches = [{ id: 'github:player/tidepool#1', project: 'tidepool', host: 'github', repo: 'player/tidepool', day: '2026-10-05', prs: prs(1), status: 'judged', verdict: 'accept' }]
+  const outcome = { result: 'wrong', day: '2026-10-08', gold: 0 }
+  game.verdicts = { days: { '2026-10-05': [
+    { id: 'github:player/tidepool#1', project: 'tidepool', verdict: 'accept', gold: 5, at: 1, teammate: false, outcome },
+    { id: 'teammate:github:player/quay#4', project: 'quay', verdict: 'accept', gold: 5, at: 2, teammate: true, outcome: { result: 'held', day: '2026-10-08', gold: 30 } },
+  ] } }
+  game.history.unshift({ kind: 'verdict', title: 'Verdict (Accepted) · #1', batch: 'github:player/tidepool#1', project: 'tidepool', gold: 5, time: 1, day: '2026-10-05', turn: 1 })
+  const page = (rates) => P.chroniclePanel({ game, tasks: new Map(), projectName: (id) => id, watchHtml: '', rates })[1]
+  const words = (html) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ')
+  const few = page({ light: { total: 40, repaired: 3 }, random: { total: 6, repaired: 1 } })
+  assert.match(few, /tidepool · Needed a repair<\/small>/)
+  assert.doesNotMatch(few, /quay|teammate/i, 'a teammate’s change never enters the Chronicle')
+  assert.match(words(few), /Light accepts: 3 of 40 needed a repair, or 8%\./)
+  assert.match(words(few), /Random picks: 1 of 6 needed a repair\. Too few for a rate yet\./)
+  assert.doesNotMatch(words(few), /17%/)
+  Object.assign(outcome, { result: 'held', gold: 30 })
+  assert.match(page({ light: { total: 0, repaired: 0 }, random: { total: 0, repaired: 0 } }), /tidepool · Held up · \+30 gold<\/small>/)
+  const none = { total: 0, repaired: 0 }
+  assert.match(words(page({ light: none, random: none })), /Light accepts: none checked yet\. Random picks: none settled yet\./)
+})

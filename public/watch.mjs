@@ -38,6 +38,14 @@ export function lastHeard(watch, hosts = watch.hosts || []) {
   return times.every(Boolean) ? times.sort()[0] : null
 }
 
+// The same for the one host a batch came from, as a time. Zero if it never has.
+export const hostNames = { github: 'GitHub', azure: 'Azure DevOps' }
+export function heardFrom(watch, kind) {
+  const host = (watch.hosts || []).find((h) => h.name === hostNames[kind])
+  // GitHub answers for the whole watch until its account is known.
+  return Date.parse((host || (kind === 'github' ? watch : {})).lastSuccess || '') || 0
+}
+
 export function silence(watch) {
   if (!watch.enabled || !watch.errors.length) return ''
   const quiet = failing(watch)

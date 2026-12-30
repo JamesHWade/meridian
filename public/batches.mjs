@@ -295,6 +295,25 @@ export function pickRandomBatch(batches, day) {
   return best
 }
 
+// What became of a verdict. `held` paid the larger share, `wrong` paid nothing
+// more, and `unproven` ran out of time with `why` naming what was missing. An
+// entry without an outcome is still unknown.
+export const UNPROVEN = ['unsorted', 'unheard', 'unanswered', 'unfinished', 'no-followup']
+function tidyOutcome(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  // An outcome this version can't read was still settled, so it never pays again.
+  const result = ['held', 'wrong'].includes(raw.result) ? raw.result : 'unproven'
+  return {
+    result,
+    day: isDay(raw.day) ? raw.day : '',
+    gold: result === 'held' && Number.isFinite(raw.gold) && raw.gold > 0 ? Math.round(raw.gold) : 0,
+    ...(raw.by === 'player' ? { by: 'player' } : {}),
+    ...(result === 'unproven' && UNPROVEN.includes(raw.why) ? { why: raw.why } : {}),
+    ...(isDay(raw.told) ? { told: raw.told } : {}),
+    ...(raw.credited === true ? { credited: true } : {}),
+  }
+}
+
 // Strictly allowlist compact daily verdict records in save.json.
 // Never store diffs, notes, titles, or teammate author identities.
 export function tidyVerdicts(raw) {
@@ -336,12 +355,20 @@ export function tidyVerdicts(raw) {
         if (Number.isFinite(item.decreeGain) && item.decreeGain > 0) {
           entry.decreeGain = Math.round(item.decreeGain)
         }
+        if (!entry.teammate) {
+          if (typeof item.followUp === 'string' && item.followUp) entry.followUp = item.followUp.slice(0, 240)
+          if (item.pick === 'random') entry.pick = 'random'
+          if (Number.isFinite(item.share) && item.share > 0) entry.share = Math.round(item.share)
+        }
+        const outcome = tidyOutcome(item.outcome)
+        if (outcome) entry.outcome = outcome
         clean.push(entry)
       }
       if (clean.length) days[day] = clean
     }
   }
-  return { days }
+  // `since` is the day this save began to follow what became of its verdicts.
+  return { days, ...(isDay(raw?.since) ? { since: raw.since } : {}) }
 }
 
 export function ensureVerdicts(game) {
@@ -350,6 +377,21 @@ export function ensureVerdicts(game) {
   }
   return game.verdicts
 }
+
+// Older saves kept the time of a verdict on its batch, but not its day.
+export const judgedDayOf = (game, batch) =>
+  isDay(batch.judgedDay)
+    ? batch.judgedDay
+    : Number.isFinite(batch.judgedAt) && batch.judgedAt > 0
+      ? dayOn(game, batch.judgedAt)
+      : batch.day
+
+// Every verdict that held up, a teammate's change included. Breakthroughs,
+// Sparks and the ages all count these.
+export const heldVerdicts = (game) =>
+  Object.values(game?.verdicts?.days || {})
+    .flat()
+    .filter((v) => v?.outcome?.result === 'held')
 
 // Count verdicts recorded on a day, including any legacy judged batches from
 // saves created before `game.verdicts` existed.
@@ -360,12 +402,7 @@ export function verdictsOnDay(game, day = slotFor(game).day) {
   const legacy = []
   for (const b of Array.isArray(game.batches) ? game.batches : []) {
     if (b?.status !== 'judged' || !b.id || seen.has(b.id)) continue
-    const judgedDay = isDay(b.judgedDay)
-      ? b.judgedDay
-      : Number.isFinite(b.judgedAt) && b.judgedAt > 0
-        ? dayOn(game, b.judgedAt)
-        : b.day
-    if (judgedDay === day) {
+    if (judgedDayOf(game, b) === day) {
       seen.add(b.id)
       legacy.push({
         id: b.id,
@@ -499,6 +536,8 @@ export function verdictPayout(game, optionsOrNow = Date.now()) {
   return { gold: doubled ? base * 2 : base, doubled, nth: prior + 1 }
 }
 
+// `followUp` names the task drafted from a problem, and `pick` says how the
+// batch was offered. Both are needed later to tell whether the verdict held up.
 export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
   if (!['accept', 'problem'].includes(verdict)) return null
   const batch = findBatch(game, id)
@@ -518,6 +557,10 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
     gold,
     at: now,
     teammate: false,
+    ...(verdict === 'problem' && optionsOrNow?.followUp ? { followUp: optionsOrNow.followUp } : {}),
+    ...(optionsOrNow?.pick === 'random' ? { pick: 'random' } : {}),
+    // What the desk promised if this proves right.
+    ...(optionsOrNow?.share > 0 ? { share: optionsOrNow.share } : {}),
   })
   game.gold = (game.gold || 0) + gold
   if (Array.isArray(game.history)) {

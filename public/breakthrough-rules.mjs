@@ -13,9 +13,10 @@
 //   costs nothing.
 // - Gold can never buy breakthrough progress. Missed days cost nothing.
 
-import { compareBatchRisk, tidyVerdicts } from './batches.mjs'
+import { compareBatchRisk, heldVerdicts, tidyVerdicts } from './batches.mjs'
 import { catalog, LIVE_UNLOCKS } from './breakthroughs.mjs'
-import { dayBefore, dayEnd, isDay, today } from './calendar.mjs'
+import { dayBefore, isDay, today } from './calendar.mjs'
+import { rules } from './rules.mjs'
 import { dayFor, slotFor } from './turns.mjs'
 
 export const GOAL = 12
@@ -62,6 +63,7 @@ function defaultState() {
     completed: {},
     quizzes: {},
     creditedDays: [],
+    // Only read now. Verdicts credited since keep the mark on their outcome.
     creditedVerdicts: [],
     purchases: { day: '', items: [] },
     swapped: { day: '', batchIds: [], lastRiskiestDay: '' },
@@ -316,24 +318,10 @@ export function selectBreakthrough(game, id, { cat = catalog, day = slotFor(game
 const realWork = (e) =>
   e?.kind === 'complete' && e.errand !== 'behind' && !e.repeated
 
-// Number of days between two YYYY-MM-DD calendar strings.
-function dayDiff(fromDay, toDay) {
-  if (!isDay(fromDay) || !isDay(toDay)) return 0
-  return Math.round((dayEnd(toDay) - dayEnd(fromDay)) / (24 * 60 * 60 * 1000))
-}
-
-// A judged batch has held up if explicitly confirmed (future #94) OR once it
-// reaches the third morning without being flagged as overturned.
-export function batchHeldUp(batch, currentDay) {
-  if (!batch || batch.status !== 'judged') return false
-  if (batch.heldUp === false) return false
-  if (batch.heldUp === true) return true
-  return isDay(batch.day) && isDay(currentDay) && dayDiff(batch.day, currentDay) >= 2
-}
-
 // Advance the active breakthrough from working days and held-up verdicts.
-// Idempotent by day and by batch ID so progress is never doubled or reordered,
-// and project count never speeds it up.
+// Idempotent by day and by verdict so progress is never doubled or reordered,
+// and project count never speeds it up. A verdict credited before outcomes were
+// saved keeps its credit, whatever its outcome turned out to be.
 export function syncBreakthroughs(game, { cat = catalog, day = slotFor(game).day, time = Date.now() } = {}) {
   const bt = ensureBreakthroughs(game)
   const completed = []
@@ -361,21 +349,15 @@ export function syncBreakthroughs(game, { cat = catalog, day = slotFor(game).day
   }
 
   const creditedVerdicts = new Set(bt.creditedVerdicts)
-  const heldBatches = (game.batches || [])
-    .filter(
-      (b) =>
-        b?.id &&
-        !creditedVerdicts.has(b.id) &&
-        isDay(b.day) &&
-        b.day >= bt.startedDay &&
-        batchHeldUp(b, day),
-    )
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.id.localeCompare(b.id)))
+  const held = Object.entries(game.verdicts?.days || {})
+    .filter(([given]) => given >= bt.startedDay)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([, list]) => list.filter((v) => v.outcome?.result === 'held' && !v.outcome.credited && !creditedVerdicts.has(v.id)))
 
-  for (const batch of heldBatches) {
+  for (const verdict of held) {
     if (!bt.active || bt.completed[bt.active] || !activeEntry(game, cat)) break
-    creditedVerdicts.add(batch.id)
-    bt.creditedVerdicts.push(batch.id)
+    // Marked on the verdict, so a teammate's change stays in the ledger.
+    verdict.outcome.credited = true
     advanced += VERDICT_STEP
     const finished = addProgress(game, bt.active, VERDICT_STEP, { cat, day, time })
     if (finished) completed.push(finished)
@@ -501,8 +483,7 @@ export function checkCountSparks(game, { cat = catalog, day = slotFor(game).day,
   const radiantDays = (game.history || []).filter((e) => e.kind === 'turn' && e.radiant).length
   if (radiantDays >= 1) triggers.push('radiant_day')
 
-  const heldVerdicts = (game.batches || []).filter((b) => batchHeldUp(b, day)).length
-  if (heldVerdicts >= 3) triggers.push('verdicts_held')
+  if (heldVerdicts(game).length >= 3) triggers.push('verdicts_held')
 
   if (!triggers.length) return { sparked: [], completed: [] }
   return triggerSparks(game, triggers, { cat, day, time })
@@ -572,7 +553,8 @@ export function skipQuestion(game, id, day = slotFor(game).day) {
 // ---------------------------------------------------------------------------
 // Income-scaled rising daily purchases with undo-until-used (#97).
 
-export function recentDailyIncome(game, currentDay = slotFor(game).day) {
+// What each day before `currentDay` earned, oldest first.
+function goldByDay(game, currentDay, { shares = true } = {}) {
   const byDay = new Map()
   const historyVerdictIdsByDay = new Map()
   const historyUnnamedVerdictsByDay = new Map()
@@ -595,6 +577,11 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   // Include local verdict ledger payments (such as teammate verdicts kept out
   // of history/Chronicle), deduplicating personal verdicts already in history.
   const ledgerDays = tidyVerdicts(game?.verdicts).days
+  // The share for holding up belongs to the day that paid it.
+  for (const { outcome } of heldVerdicts({ verdicts: { days: ledgerDays } })) {
+    if (shares && outcome.gold && isDay(outcome.day) && !(isDay(currentDay) && outcome.day >= currentDay))
+      byDay.set(outcome.day, (byDay.get(outcome.day) || 0) + outcome.gold)
+  }
   for (const [d, list] of Object.entries(ledgerDays)) {
     if (isDay(currentDay) && d >= currentDay) continue
     const histIds = historyVerdictIdsByDay.get(d)
@@ -611,16 +598,26 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
       byDay.set(d, (byDay.get(d) || 0) + v.gold)
     }
   }
-  const days = [...byDay.entries()]
-    .sort(([a], [b]) => (a < b ? 1 : -1))
-    .slice(0, 7)
-    .map(([, gold]) => gold)
-    .sort((a, b) => a - b)
-  if (days.length < 2) return days.length === 1 ? Math.max(25, Math.min(240, days[0])) : 45
-  const mid = Math.floor(days.length / 2)
-  const median = days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2
-  return Math.max(25, Math.min(240, median))
+  return [...byDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, gold]) => gold)
 }
+
+// The middle of the last seven days that earned anything.
+export function usualDay(earned) {
+  const days = earned.slice(-7).sort((a, b) => a - b)
+  const mid = days.length >> 1
+  return days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2 || 0
+}
+
+export function recentDailyIncome(game, currentDay = slotFor(game).day) {
+  const earned = goldByDay(game, currentDay)
+  return earned.length ? Math.max(25, Math.min(240, usualDay(earned))) : 45
+}
+
+// The larger share for a verdict given on `day` and proven right. It leaves out
+// earlier shares, or each one would raise the next.
+export const heldShare = (game, day) => shareOf(goldByDay(game, day, { shares: false }))
+export const shareOf = (earned) =>
+  Math.max(rules.verdictHeld, earned.length < 2 ? 0 : Math.round((usualDay(earned) * rules.verdictShare) / 5) * 5)
 
 function dayPurchases(game, day) {
   const bt = ensureBreakthroughs(game)

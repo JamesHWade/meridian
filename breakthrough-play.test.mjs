@@ -176,16 +176,18 @@ test('sparks jump a breakthrough a third of the way once without a daily agent',
 test('held-up verdicts and next-morning questions advance progress, and wrong answers cost nothing', () => {
   const game = G.migrate(G.initial(inv()), inv())
   selectBreakthrough(game, 'paper', { day: '2026-03-10' })
-  game.batches = [
-    { id: 'gh:o/r#1', project: 'alpha', host: 'github', repo: 'o/r', day: '2026-03-10', status: 'judged', verdict: 'accept', prs: [{ number: 1, at: '2026-03-10T10:00:00Z' }] },
-  ]
-  // Day 1 & Day 2: not yet third morning.
-  assert.equal(syncBreakthroughs(game, { day: '2026-03-11' }).advanced, 0)
-  // Third morning (Mar 12): verdict held up!
-  assert.equal(syncBreakthroughs(game, { day: '2026-03-12' }).advanced, VERDICT_STEP)
+  const verdict = { id: 'gh:o/r#1', project: 'alpha', verdict: 'accept', gold: 5, at: 1, teammate: false }
+  game.verdicts = { days: { '2026-03-10': [verdict] } }
+  // Time alone proves nothing. A verdict counts once its outcome is saved.
+  assert.equal(syncBreakthroughs(game, { day: '2026-03-20' }).advanced, 0)
+  verdict.outcome = { result: 'wrong', day: '2026-03-13', gold: 0 }
+  assert.equal(syncBreakthroughs(game, { day: '2026-03-20' }).advanced, 0)
+  verdict.outcome = { result: 'held', day: '2026-03-13', gold: 30 }
+  assert.equal(syncBreakthroughs(game, { day: '2026-03-13' }).advanced, VERDICT_STEP)
   assert.equal(progressOf(game, 'paper'), VERDICT_STEP)
-  // Idempotent on repeat check.
+  // Idempotent on repeat check, and after a reload.
   assert.equal(syncBreakthroughs(game, { day: '2026-03-13' }).advanced, 0)
+  assert.equal(syncBreakthroughs(G.migrate(structuredClone(game), inv()), { day: '2026-03-14' }).advanced, 0)
 
   // Complete Paper on Mar 12.
   game.breakthroughs.progress.paper = GOAL - 1
@@ -583,14 +585,15 @@ test('removing an unfinished private pack never consumes working-day or verdict 
       lastAt: 2,
       status: 'judged',
       verdict: 'accept',
-      heldUp: true,
       prs: [{ number: 1, title: 'Fix', url: 'https://github.com/org/alpha/pull/1', at: '2026-03-10T10:00:00Z' }],
     },
   ]
+  const outcome = { result: 'held', day: '2026-03-12', gold: 30 }
+  game.verdicts = { days: { '2026-03-10': [{ id: 'b-held', project: 'alpha', verdict: 'accept', gold: 5, at: 1, teammate: false, outcome }] } }
   const resMissing = syncBreakthroughs(game, { cat: catalog, day: '2026-03-12' })
   assert.equal(resMissing.advanced, 0)
   assert.deepEqual(game.breakthroughs.creditedDays, [])
-  assert.deepEqual(game.breakthroughs.creditedVerdicts, [])
+  assert.equal(outcome.credited, undefined)
 
   // Answering a built-in quiz while the active private pack is missing banks the bonus instead of losing it.
   game.breakthroughs.completed.paper = { day: '2026-03-09', turn: 1, time: 1, seen: true, unlock: 'fresh_decrees', set: 'golden' }
@@ -607,4 +610,37 @@ test('removing an unfinished private pack never consumes working-day or verdict 
   selectBreakthrough(game, 'printing', { cat: catalog, day: '2026-03-12' })
   assert.equal(progressOf(game, 'printing'), 1)
   assert.equal(game.breakthroughs.banked, 0)
+})
+
+test('verdicts credited before outcomes were saved keep their credit and never count twice', () => {
+  const game = G.migrate(G.initial(inv()), inv())
+  selectBreakthrough(game, 'paper', { day: '2026-03-10' })
+  game.breakthroughs.creditedVerdicts = ['a', 'b']
+  game.breakthroughs.progress.paper = 2 * VERDICT_STEP
+  const verdict = (id, result, more = {}) => ({ id, project: 'alpha', verdict: 'accept', gold: 5, at: 1, teammate: false, outcome: { result, day: '2026-03-13', gold: 0 }, ...more })
+  // One of the two held up and the other didn't. A teammate's change is new.
+  game.verdicts = { days: { '2026-03-10': [verdict('a', 'held'), verdict('b', 'wrong'), verdict('teammate:c', 'held', { teammate: true })] } }
+  assert.equal(syncBreakthroughs(game, { day: '2026-03-13' }).advanced, VERDICT_STEP)
+  assert.equal(progressOf(game, 'paper'), 3 * VERDICT_STEP)
+  assert.deepEqual(game.breakthroughs.creditedVerdicts, ['a', 'b'], 'a teammate’s change stays in the ledger')
+})
+
+test('three verdicts that held up light a Spark, whoever wrote the change', () => {
+  const game = G.migrate(G.initial(inv()), inv())
+  const verdict = (id, result, teammate = false) => ({ id, project: 'alpha', verdict: 'accept', gold: 5, at: 1, teammate, outcome: { result, day: '2026-03-13', gold: 0 } })
+  const list = [verdict('a', 'held'), verdict('b', 'held', true), verdict('c', 'unproven')]
+  game.verdicts = { days: { '2026-03-10': list } }
+  // No starter asks for this Spark yet, so lend it to one.
+  const breakthroughs = catalog.breakthroughs.map((b) => (b.id === 'paper' ? { ...b, spark: { kind: 'verdicts_held', text: 'Have three verdicts hold up' } } : b))
+  const cat = { ...catalog, breakthroughs, byId: (id) => breakthroughs.find((b) => b.id === id) }
+  assert.ok(!checkCountSparks(game, { cat, day: '2026-03-13' }).sparked.length)
+  list[2].outcome.result = 'held'
+  assert.deepEqual(checkCountSparks(game, { cat, day: '2026-03-13' }).sparked.map((b) => b.id), ['paper'])
+})
+
+test('a held-up share counts as income on the day that paid it', () => {
+  const verdict = { id: 'a', project: 'alpha', verdict: 'accept', gold: 0, at: 1, teammate: false, outcome: { result: 'held', day: '2026-03-13', gold: 100 } }
+  const game = { history: [{ kind: 'complete', day: '2026-03-12', gold: 40 }], verdicts: { days: { '2026-03-10': [verdict] } } }
+  assert.equal(recentDailyIncome(game, '2026-03-14'), 70, 'the middle of 40 and 100')
+  assert.equal(recentDailyIncome(game, '2026-03-13'), 40, 'today isn’t over yet')
 })

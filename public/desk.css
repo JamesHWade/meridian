@@ -299,7 +299,7 @@ dialog.cleared .inner { height: auto; }
   .desk .deskFoot { flex-wrap: wrap; gap: 9px; padding: 10px 14px 12px; }
   .deskFoot > * { flex: 1 1 0; min-width: max-content; padding-inline: 8px; }
   .deskFoot > [data-act='aside'] { margin: 0; justify-content: center; }
-  .deskFoot > .batchHint { flex-basis: 100%; margin: 0; text-align: center; }
+  .deskFoot > .batchHint { flex-basis: 100%; min-width: 0; margin: 0; text-align: center; }
   .deskFoot > .gold:nth-child(n + 3) { flex-basis: 100%; }
   .deskFoot.composing > * { min-width: 0; padding-inline: 0; }
   .deskFoot.composing textarea { height: 36dvh; }
@@ -307,7 +307,7 @@ dialog.cleared .inner { height: auto; }
   .deskPromptChoices { display: grid; grid-template-columns: 1fr; }
   .deskTap { width: 100%; justify-content: flex-start; text-align: left; }
   .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; flex-wrap: wrap; gap: 8px; }
-  .desk #notice:has(button), .desk #notice { bottom: 148px; }
+  .desk #notice:has(button), .desk #notice { bottom: 186px; }
   .writing .deskBody { flex: 1 1 60px; }
 }
 dialog.cleared #notice, dialog.cleared #notice:has(button) { bottom: 34px; }

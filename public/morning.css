@@ -209,6 +209,19 @@ dialog .foot {
 .newsfold > .newsline {
   padding-left: 16px;
 }
+/* A verdict can ask something, so its answers sit under the words. */
+.newsline.outcomeLine {
+  padding-bottom: 3px;
+  border-bottom: 1px solid #d6ae6830;
+}
+.newsline.outcomeLine > .still {
+  border-bottom: 0;
+}
+.newsline.outcomeLine > .row {
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding-left: 56px;
+}
 .byDay .newsline > .still {
   grid-template-columns: 1fr auto;
 }
