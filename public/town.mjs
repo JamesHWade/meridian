@@ -232,6 +232,8 @@ function exportPostcard(canvas, { city, motto, stage, level, date }) {
   a.click()
 }
 
+export const offlineNotice = 'This checkout is unavailable. Restore it and choose Rescan local in Settings.'
+
 export function visitTown({
   game,
   tasks,
@@ -242,6 +244,7 @@ export function visitTown({
   esc,
   button,
   projectName,
+  projectLabel = projectName,
   crest,
   chime,
   sound,
@@ -275,7 +278,7 @@ export function visitTown({
       ${back || atSea ? button(back ? 'back' : 'close', icon('left', 19), 'townBack', '', back ? 'Back' : 'Back to Sea chart') : ''}
       ${button('world', icon('map', 18) + '<span>World map</span>', 'townMap', '', 'Return to World map')}
     </div>
-    <div class="townName">${crest(id, 25)}<div><h1 id="heading" tabindex="-1" autofocus>${name}</h1><small></small></div></div>
+    <div class="townName">${crest(id, 25)}<div><h1 id="heading" tabindex="-1" autofocus>${esc(projectLabel(id))}</h1><small></small></div></div>
     <div class="townNav townNavRight">
       ${local('board', icon('board', 18) + '<span>Board</span>', 'Town notice board (tasks & errands)', 'townAction')}
       ${local('craft', icon('palette', 18) + '<span>Craft</span>', 'Civic commissions & city identity', 'townAction')}
@@ -283,7 +286,7 @@ export function visitTown({
       ${local('mood', icon('sparkle', 18), 'Atmosphere, time in town & soundscape', 'townIcon')}
       ${local('postcard', icon('camera', 18), 'Save city postcard PNG', 'townIcon')}
       ${button('growth', icon('repeat', 18) + '<span>History</span>', 'townHistory', id, 'Replay city history')}
-      ${button('city', icon('tasks', 18) + '<span>Tasks</span>', 'townTasks', id, 'View tasks for ' + projectName(id))}
+      ${button('city', icon('tasks', 18) + '<span>Tasks</span>', 'townTasks', id)}
     </div>`
   page(
     projectName(id),
@@ -496,7 +499,11 @@ export function visitTown({
     const rank = standing()?.rank
     const statusTag = pos?.label ? ` · ${pos.label}` : rank ? ` · ${rank}` : ''
     const mottoText = profile.motto ? ` · “${profile.motto}”` : ''
+    const title = projectLabel(id)
+    $('.townName h1').textContent = title
+    $('.townName').classList.toggle('qualified', title !== projectName(id))
     $('.townName small').textContent =
+      (projects.get(id)?.offline ? 'Saved copy · ' : '') +
       currentStage +
       ' · Level ' +
       (1 + Math.floor(model.n / 3)) +
@@ -507,14 +514,17 @@ export function visitTown({
       statusTag +
       mottoText
     $('.townName .crest').outerHTML = crest(id, 25)
-    $('.townTasks span').textContent = 'Tasks · ' + model.open
+    const tasksButton = $('.townTasks')
+    tasksButton.title = 'View tasks for ' + title
+    tasksButton.setAttribute('aria-label', tasksButton.title)
+    tasksButton.querySelector('span').textContent = 'Tasks · ' + model.open
     $('.townHistory').hidden = !model.n
     control('build').disabled = !model.land.length
     renderStageBar()
     renderSanctuaryBar()
     canvas.setAttribute(
       'aria-label',
-      projectName(id) +
+      title +
         ' · ' +
         currentStage +
         '. Interactive city view with townsfolk, landmarks, and harbor.',
@@ -575,11 +585,12 @@ export function visitTown({
     const profile = cityProfile(game, id)
     if (openDrawer === 'board') {
       const list = openTasks().slice(0, 6)
+      const offline = projects.get(id)?.offline
       drawer.innerHTML = `
         <div class="drawerHead">${icon('board', 18)}<strong>Town notice board</strong>${local('closeDrawer', icon('cross', 18), 'Close board')}</div>
-        <p class="drawerSub">Work directly from ${name}. Finishing a task here raises the city live.</p>
+        <p class="drawerSub">${offline ? offlineNotice : `Work directly from ${name}. Finishing a task here raises the city live.`}</p>
         <div class="liveWork">${workRows()}</div>
-        <h4>Ready work</h4>
+        <h4>${offline ? 'Saved tasks' : 'Ready work'}</h4>
         <div class="drawerList">${
           list.length
             ? list
@@ -588,7 +599,7 @@ export function visitTown({
                   const locked = t.status === 'blocked'
                   return `<div class="boardRow ${locked ? 'locked' : ''}">
                     <button type="button" class="box" data-board-complete="${esc(t.id)}" ${locked ? 'disabled' : ''} title="${locked ? 'Blocked' : 'Mark complete'}">${locked ? icon('lock', 13) : ''}</button>
-                    <button type="button" class="boardTitle" data-nav="task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${planned ? 'On this turn · ' : ''}${locked ? 'Blocked' : 'Ready'}</small></button>
+                    <button type="button" class="boardTitle" data-nav="task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${planned ? 'On this turn · ' : ''}${locked ? 'Blocked' : t.missing ? 'Saved copy' : 'Ready'}</small></button>
                     ${locked ? '' : `<button type="button" class="bare" data-board-focus="${esc(t.id)}" title="Focus ${focusMinutes(game)} min in sanctuary">${icon('clock', 15)}</button>`}
                     ${locked || planned ? '' : `<button type="button" class="bare" data-board-plan="${esc(t.id)}" title="Add to turn">${icon('plus', 15)}</button>`}
                   </div>`
@@ -802,7 +813,7 @@ export function visitTown({
         <span class="wareBadge" aria-hidden="true" style="background-position:${pos}"></span>
       </div>
       ${work}
-      ${button('town', 'Visit ' + esc(projectName(partner)) + icon('right', 16), 'gold', partner)}`
+      ${button('town', 'Visit ' + esc(projectLabel(partner)) + icon('right', 16), 'gold', partner)}`
     manifest.hidden = false
     control('cargo')?.setAttribute('aria-expanded', 'true')
     control('dismiss').focus({ preventScroll: true })

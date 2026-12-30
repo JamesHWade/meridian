@@ -29,6 +29,27 @@ export function navigation(current) {
 
 export const realmTitles = { foreign: 'Foreign Shores', athenaeum: 'The Athenaeum' }
 
+// null belongs to another destination. An empty id opens the city's
+// recovery message, without treating text from a broken link as a project.
+export function linkedCity(hash, projects) {
+  if (!hash.startsWith('#city/')) return null
+  return [...projects.keys()].find((key) => hash === '#city/' + encodeURIComponent(key)) ?? ''
+}
+
+export function unavailableCity(scanUnavailable) {
+  const reason = scanUnavailable
+    ? 'Meridian couldn’t read the projects folder. Check the folder and try the link again.'
+    : 'Meridian couldn’t find this city. The project may have moved or the link may belong to another realm.'
+  return [
+    'City unavailable',
+    `<p id="cityProblem" role="status">${reason}</p>
+    <div class="row">${button('browse-projects', icon('cities', 18) + 'Browse projects', 'gold', '', '', 'autofocus aria-describedby="cityProblem"')}
+    ${button('world', 'World map', 'secondary')}</div>`,
+    'cityRecovery',
+    'City link',
+  ]
+}
+
 export function linkedRealm(hash) {
   const key = hash.slice(1)
   return hash.startsWith('#') && Object.hasOwn(realmTitles, key) ? key : null

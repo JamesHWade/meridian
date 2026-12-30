@@ -1,11 +1,77 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initial } from './public/game.mjs'
-import { navigation, knowledgeMatch, studyAction, studyDesk, linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
+import { catalog, initial, remember } from './public/game.mjs'
+import { navigation, knowledgeMatch, studyAction, studyDesk, linkedCity, unavailableCity, linkedRealm, realmPreviews, returningFromRealm } from './public/destinations.mjs'
+import { projectLabels } from './public/portfolio.mjs'
+import { townModel } from './public/town.mjs'
 import { regionPanel } from './public/panels.mjs'
 import { seaControls } from './public/sea.mjs'
 import { button, ib } from './public/dom.mjs'
+
+const ports = [
+  { id: 'port', name: 'Port', path: 'lab/port', repo: 'lab/port', host: { name: 'GitHub' } },
+  { id: 'port-2', name: 'Port', path: 'azure/port', host: { name: 'Azure DevOps', reads: false } },
+]
+
+test('an unknown or malformed city link needs recovery, while other destinations stay alone', () => {
+  const projects = new Map(ports.map((p) => [p.id, p]))
+  for (const hash of ['#city/', '#city/Port', '#city/port-9', '#city/%ZZ', '#city/port/extra', '#city/port?focus=yes'])
+    assert.equal(linkedCity(hash, projects), '', hash)
+  for (const hash of ['', '#explore', '#sessions', '#brief/port/task', '#athenaeum'])
+    assert.equal(linkedCity(hash, projects), null, hash)
+  projects.set('a/b c', { id: 'a/b c' })
+  assert.equal(linkedCity('#city/a%2Fb%20c', projects), 'a/b c')
+})
+
+test('city recovery describes the failure and offers a focused way back to projects', () => {
+  for (const scanUnavailable of [false, true]) {
+    const [title, html] = unavailableCity(scanUnavailable)
+    assert.equal(title, 'City unavailable')
+    assert.match(html, scanUnavailable ? /read the projects folder/ : /find this city/)
+    assert.match(html, /id="cityProblem" role="status"/)
+    assert.match(html, /data-act="browse-projects"[^>]*autofocus aria-describedby="cityProblem"/)
+    assert.match(html, /Browse projects/)
+    assert.match(html, /data-act="world"[^>]*>World map/)
+  }
+})
+
+test('visits to the two Ports resolve by saved id and leave work and rewards alone', () => {
+  const inventory = { projects: ports, tasks: ports.map(({ id }) => ({
+    project: id, id: 'local:' + id + '/one', source: 'local', title: 'Chart the channel', status: 'todo',
+  })) }
+  const game = initial(inventory)
+  const { projects, tasks } = catalog(inventory, game)
+  const before = structuredClone({ game, projects, tasks })
+  const names = projectLabels(projects)
+  for (const [id, host] of [['port-2', 'Azure DevOps'], ['port', 'GitHub'], ['port-2', 'Azure DevOps']]) {
+    const selected = linkedCity('#city/' + id, projects)
+    assert.equal(selected, id)
+    assert.equal(names.get(selected), 'Port · ' + host + ' · ' + id)
+    const town = townModel(game, tasks, projects, selected)
+    assert.equal(town.id, id)
+    assert.equal(town.open, 1)
+    assert.equal(town.n, 0)
+  }
+  assert.deepEqual({ game, projects, tasks }, before)
+})
+
+test('a saved task keeps its own offline city until its checkout returns', () => {
+  const ticket = { id: 'local:port-2/one', project: 'port-2', source: 'local', title: 'Chart the shoal', status: 'todo' }
+  const game = initial({ projects: ports, tasks: [ticket] })
+  remember(game, ticket)
+  const before = structuredClone(game)
+  const { projects, tasks } = catalog({ projects: [{ ...ports[0], group: 'Offline' }], tasks: [] }, game)
+  const id = linkedCity('#city/port-2', projects)
+  assert.equal(id, 'port-2')
+  assert.equal(tasks.get(ticket.id).missing, true)
+  assert.equal(townModel(game, tasks, projects, id).open, 1)
+  assert.equal(projectLabels(projects).get(id), 'port-2 · Offline')
+  assert.equal(projectLabels(projects).get('port'), 'Port')
+  const back = catalog({ projects: ports, tasks: [ticket] }, game)
+  assert.equal(projectLabels(back.projects).get(id), 'Port · Azure DevOps · port-2')
+  assert.deepEqual(game, before)
+})
 
 test('realms have exact links and stay outside city selection and voyage progress', () => {
   const game = initial({ projects: [], tasks: [] })

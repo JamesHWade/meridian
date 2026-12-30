@@ -158,7 +158,7 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
     // A saved copy closes with its ticket, unless you reopened it here.
     if (task.missing && closed.has(id) && game.changes[id]?.status !== 'todo') task.status = 'done'
     if (!projects.has(t.project))
-      projects.set(t.project, { id: t.project, name: t.project, group: 'Offline' })
+      projects.set(t.project, { id: t.project, name: t.project, group: 'Offline', offline: true })
     if (task.openPulls?.length && inventory.errors?.[t.project]) task.pullsStale = true
     tasks.set(id, task)
   }

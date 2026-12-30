@@ -61,6 +61,10 @@ dialog.town {
 .town #heading {
   outline: none;
 }
+.townName > div:has(h1:focus-visible) {
+  outline: 2px solid var(--bright);
+  outline-offset: 2px;
+}
 .town .heading {
   flex: none;
   padding: 0 clamp(12px, 2vw, 32px);
@@ -136,6 +140,11 @@ dialog.town {
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
+}
+.townName.qualified h1 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .townName small {
   display: block;
@@ -1137,6 +1146,20 @@ dialog.town.inSanctuary .heading {
   }
   .eraGroup button {
     padding-inline: 7px;
+  }
+}
+@media (max-width: 680px) {
+  .town .heading:has(.townName.qualified) {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 8px;
+    padding-block: 4px;
+  }
+  .townName.qualified {
+    justify-content: flex-start;
+  }
+  .townName.qualified + .townNavRight:last-child {
+    grid-column: 1 / -1;
+    justify-content: space-between;
   }
 }
 @media (max-width: 379px) {
