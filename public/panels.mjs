@@ -135,6 +135,8 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
     for (const pr of b.prs || []) {
       if (pr.url) batchByPr.set(pr.url, b)
       if (b.host === 'github' && b.repo) batchByPr.set(`gh:${b.repo.toLowerCase()}#${pr.number}`, b)
+      if (b.host === 'azure' && b.repo)
+        batchByPr.set(`azure:${b.repo.toLowerCase().split('/').slice(0, 2).join('/')}#${pr.number}`, b)
     }
   }
   const batchStatus = (b) =>
@@ -284,8 +286,8 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Watch a city grow</h3><p>Every city starts as open land. Finish one task to pitch a camp. Three make a village with a square to visit, twelve a town, and twenty-four complete the landmark. Select a city’s picture to replay its history or use Chronicle to review the last 24 hours. Drag the timeline to see the work behind each change.</p>
     <h3>Knowledge</h3><p>Open Knowledge on the map to visit The Athenaeum. Start a personal study for writing or research, or connect a vault. Finish personal tasks here. Check off note tasks in their source and rescan to grow your estate.</p>
     <h3>Beyond the mist</h3><p>Open Explore to sail the Veiled Sea. Each first completion moves your ship one league. Pick a course, let your crew choose, or charter a ship with gold. Landfalls bring treasure and open new routes. When every shore is charted, sail again for richer treasure. Later voyages follow city-days.</p>
-    <h3>Work where your code is hosted</h3><p>Every five minutes Meridian checks GitHub for PRs you authored or merged and issues you closed, and Azure DevOps for pull requests you wrote or completed. Your activity grows cities and sails the ship even if the work was never on your turn plan. Chronicle links back to the evidence.</p>
-    <h3>Know your backlog</h3><p>Open work comes from two places: the ticket files in each project’s .scratch folder and its open GitHub issues. A city’s panel says how many it has of each and where they were read. A ticket that is closed on a branch waits there until you merge it, and Meridian won’t suggest it again.</p>
+    <h3>Work where your code is hosted</h3><p>Every five minutes Meridian checks GitHub for PRs you authored or merged and issues you closed, and Azure DevOps for pull requests you wrote or completed and completed work items. If a merged pull request already paid for a linked work item, it will not pay a second time. Your activity grows cities and sails the ship even if the work was never on your turn plan. Chronicle links back to the evidence.</p>
+    <h3>Know your backlog</h3><p>Open work comes from each project’s .scratch folder, its open GitHub issues, and its assigned Azure DevOps work items. For Azure DevOps projects, Team work items also offers unassigned work items from teams you choose without changing anything in Azure DevOps. A city’s panel says how many it has of each and where they were read. A ticket that is closed on a branch waits there until you merge it, and Meridian won’t suggest it again.</p>
     <h3>Visit your cities</h3><p>Select the land or skyline above any city name to step inside—from an open clearing and frontier campfire to a timber village, royal market square, grand capital, and twilight festival city. Use the Era lens to revisit past stages, switch viewpoints, or enter Focus Sanctuary with an ambient soundscape mixer. Tap residents, visiting advisors, the plaza notice board, errands on the quay, the harbor bell, the fountain, the bay water, or the harbor cat. Commission benches, lamps, swans, a lute player, or a lantern night in Craft, and save a framed PNG postcard at any time. Discovering islands in the Veiled Sea unlocks new lighting moods, weather, and harbor keepsakes.</p>
     <h3>Choose your cities</h3><p>Each city is a project. The number on its nameplate counts open tasks. Select the region name to travel or replace a city with another project. Drag to explore and scroll to zoom. Routes shows work waiting on another project. Use the Unlocks work filter in Tasks to find your next move.</p>
     <h3>Start the day</h3><p>The gold button always names the next step. On a new day it opens the morning report, then the council, then your plan. Skip any of them. A turn is one real day, from 4 a.m. to 4 a.m., and it settles itself. Whatever you don’t finish carries over. Days without work cost nothing.</p>
@@ -309,6 +311,8 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     ]
   }
   const imported = inventory.tasks.filter((t) => t.source === 'github').length
+  const azureImported = inventory.tasks.filter((t) => t.source === 'azure').length
+  const hasAzure = inventory.projects.some((p) => p.host?.kind === 'azure' && p.host?.work)
   const sections = {
     play: 'Gameplay and sound', projects: 'Projects and realms', agents: 'Agents',
     refresh: 'GitHub and refresh', saves: 'Saves and exports',
@@ -380,14 +384,14 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     ${watchHtml}
     ${stageHtml}
     <details class="extras"><summary>What gets checked?</summary>
-    <p>Meridian checks GitHub every five minutes while the launcher runs. A merged PR you authored or merged and each issue you close earn one reward apiece. The first check covers 24 hours. Projects on Azure DevOps are checked at the same time through the Azure command-line tool, and each completed pull request you wrote or completed earns the same reward. The watch only reads.</p>
+    <p>Meridian checks GitHub every five minutes while the launcher runs. A merged PR you authored or merged and each issue you close earn one reward apiece. The first check covers 24 hours. Projects on Azure DevOps are checked at the same time through the Azure command-line tool: completed pull requests you wrote or completed and completed work items earn rewards, without paying twice when a merged pull request already paid for a linked work item. The watch only reads.</p>
     <p>Signals check Dependabot alerts, CI status, stale PRs and issues, local lockfiles via OSV.dev, and (for public repositories only) CRAN/PyPI/npm/crates.io stats. Private repository names are never sent to public registries. Configure optional blog RSS feeds, Bluesky, Mastodon or ORCID/DOIs under <code>"outreach"</code> in <code>.private/portfolio.json</code>.</p>
     </details>
     <h3>Project sources</h3>
-    ${issueStatus(inventory, imported)}
-    ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + 'Refresh mapped issues', 'secondary'))}
-    <p>${inventory.tasks.length - imported} open tickets in .scratch folders and ${imported} open GitHub issues, from ${inventory.projects.length} local projects.</p>
-    <p>Meridian reads .scratch every two minutes while it is in view. It uses the newest copy it finds in your folder or on the shared branch from your last fetch. Open GitHub issues for mapped projects you own refresh about once an hour, up to the newest 100 for each.</p>
+    ${issueStatus(inventory, imported, azureImported)}
+    ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + (hasAzure ? 'Refresh mapped work' : 'Refresh mapped issues'), 'secondary'), hasAzure ? button('azure-teams', 'Team work items', 'secondary') : '')}
+    <p>${inventory.tasks.length - imported - azureImported} open tickets in .scratch folders${hasAzure ? `, ${imported} open GitHub issues and ${azureImported} open Azure DevOps work items` : ` and ${imported} open GitHub issues`}, from ${inventory.projects.length} local projects.</p>
+    <p>Meridian reads .scratch every two minutes while it is in view. It uses the newest copy it finds in your folder or on the shared branch from your last fetch. Open GitHub issues for mapped projects you own${hasAzure ? ' and Azure DevOps work items' : ''} refresh about once an hour, up to the first 100 for each.</p>
     ${sources ? `<details class="extras"><summary>Open work by project</summary>${sources}</details>` : ''}
     <p>To find errands, Meridian runs read-only Git commands in your checkouts when you open the game, return to its window and every two minutes while it is in view. It never fetches, so it only knows what your last fetch or pull saw. It also reads each project’s roadmap. Copied briefs can include file names, branch names and lines from the roadmap.</p>
     ${inventory.truncated.length ? `<p>Latest 100 only · ${esc(inventory.truncated.map(projectName).join(', '))}</p>` : ''}

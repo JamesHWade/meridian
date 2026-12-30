@@ -26,7 +26,10 @@ def _blocked(row, source, sources, inventory, game):
         dep = sources.get(key) or game.get("errands", {}).get(key)
         copy = game.get("copies", {}).get(key)
         if not dep and not copy:
-            gates.append(key.removeprefix("gh:"))
+            if key.startswith("ado:") and "#" in key:
+                gates.append("Work item #" + key.rsplit("#", 1)[1])
+            else:
+                gates.append(key.removeprefix("gh:"))
             continue
         status = game.get("changes", {}).get(key, {}).get("status")
         if (

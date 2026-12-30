@@ -15,6 +15,18 @@ import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
+import {
+  ambiguousBanner,
+  azurePrUrl,
+  azureProjectIds,
+  azureSiblingCities,
+  azureUrl,
+  chooseCity,
+  hasAzureWork,
+  setTeamChoices,
+  teamWorkPanel,
+  unresolvedAmbiguous,
+} from './azure-work-items.mjs'
 import { groupName, groupOf, groupWaiting, join, mates, outings, sharedNote, strayed } from './groups.mjs'
 import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
@@ -682,7 +694,7 @@ let nextPoll, appliedCheck
 
 function watchControls() {
   lastCount = game.history.length
-  const automatic = G.earned(game).filter((e) => ['pr', 'issue'].includes(e.origin))
+  const automatic = G.earned(game).filter((e) => ['pr', 'issue', 'workitem'].includes(e.origin))
   const merges = automatic.filter((e) => e.origin === 'pr').length
   const cleared = new Set(automatic.flatMap((e) => e.links || [])).size
   return `<div class="watchBox"><h3>${i('branch', 17)} ${esc(hostWatch.accounts(watch))}</h3>
@@ -1655,7 +1667,14 @@ async function freshen() {
   if (!busy) {
     const now = Date.now()
     const ask = watch.enabled && !watch.paused && now - asked > 30 * 60000
-    const ids = ask ? slots().filter((id) => overdue(projects.get(id), inventory, watch.viewer, now)) : []
+    const azureViewer = watch.hosts?.find((h) => h.name === 'Azure DevOps')?.viewer || ''
+    const hostViewer = (p) => (p?.host?.kind === 'azure' ? azureViewer : watch.viewer)
+    const ids = ask
+      ? slots().filter((id) => {
+          const p = projects.get(id)
+          return overdue(p, inventory, hostViewer(p), now)
+        })
+      : []
     if (ids.length) asked = now
     const before = inventory
     const latest = await api('refresh', { ids }).catch(() => null)
@@ -1771,7 +1790,7 @@ let pollSerial = 0,
   lastCount = 0
 
 function watchLink() {
-  const total = G.earned(game).filter((e) => ['pr', 'issue'].includes(e.origin)).length
+  const total = G.earned(game).filter((e) => ['pr', 'issue', 'workitem'].includes(e.origin)).length
   const paused = watch.paused || !watch.enabled,
     warn = watch.errors.length > 0
   const name = warn
@@ -2952,6 +2971,13 @@ const found = (values) => {
 const sourceLink = (t) => {
   if (t.source === 'github' && /^https:\/\/github\.com\//.test(t.url))
     return `<a class="link" href="${esc(t.url)}" target="_blank" rel="noreferrer">GitHub ${esc(t.ref)} ${i('out', 14)}</a>`
+  if (t.source === 'azure') {
+    const href = azureUrl(t.url)
+    const label = `Work item ${esc(t.ref || '')}`
+    return href
+      ? `<a class="link" href="${esc(href)}" target="_blank" rel="noreferrer">${label} ${i('out', 14)}</a>`
+      : label
+  }
   if (t.source === 'notes') {
     const href = obsidianLink(t.uri)
     const label = t.noteTitle || t.ref || 'Obsidian vault'
@@ -3089,6 +3115,7 @@ const POPUP_PAGES = new Set([
   'pin-estate',
   'charter-pick',
   'advisor',
+  'azure-teams',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
@@ -3436,6 +3463,8 @@ function show() {
     return
   }
   if (key === 'tasks' || key === 'pick' || key === 'city') return listPage(key, id)
+  if (key === 'azure-teams')
+    return page(...teamWorkPanel({ inventory, game, projects, projectLabel, busy }))
   if (key === 'task') return taskPage(tasks.get(id))
   if (['campaigns', 'campaign', 'triumph'].includes(key)) return campaignPages(key, id)
   if (key === 'edit' || key === 'new') return taskForm(key === 'edit' ? tasks.get(id) : null, id)
@@ -4200,9 +4229,20 @@ function listPage(key, id) {
       ? ''
       : `<select name="project" aria-label="Project filter">${options(state.project, true)}</select>`,
     work ? button('themes', 'Suggest themes', 'secondary') : '',
+    work && hasAzureWork(inventory)
+      ? button(
+          'azure-teams',
+          'Team work items' +
+            (inventory.azure?.unassigned?.length ? ' · ' + inventory.azure.unassigned.length : ''),
+          'secondary',
+        )
+      : '',
     isCity ? '' : button('new', i('plus', 16) + 'New task', 'gold', state.project),
     isCity ? '' : advisorButton(game, 'next', 'What next?'),
   )
+  const azurePending = hasAzureWork(inventory)
+    ? unresolvedAmbiguous(inventory, game, projects, isCity ? id : '')
+    : []
   const synopsis = isCity
     ? `${cityPortrait(game, id, button)}
     ${button('town', i('search', 17) + ' ' + visitLabel(deeds(id)) + ' ' + i('right', 15), 'visitCity', id, visitLabel(deeds(id)) + ' · ' + projectLabel(id))}
@@ -4216,10 +4256,11 @@ function listPage(key, id) {
     ${R.harborStanding(cityStanding(id, survey, signals, game), p, button, esc)}
     ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc, advisorButton(game, 'roadmap', 'Check drift & gaps', id))}
-    ${p.path || p.repo ? sourcesView(p) : ''}
-    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), isRevealed(game, 'sessions') && p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', isRevealed(game, 'sessions') && p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${p.path || p.repo || p.host?.work ? sourcesView(p) : ''}
+    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), isRevealed(game, 'sessions') && p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', isRevealed(game, 'sessions') && p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo || p.host?.work ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : p.host?.kind === 'azure' ? 'Refresh work items' : 'Refresh issues'), 'secondary', id) : '', p.host?.kind === 'azure' && p.host?.work ? button('azure-teams', 'Team work items', 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${ambiguousBanner(azurePending, projects, projectLabel)}
     `
-    : work ? portfolioPanel(work) : ''
+    : (work ? portfolioPanel(work) : '') + ambiguousBanner(azurePending, projects, projectLabel)
   page(
     isCity ? projectLabel(id) : key === 'pick' ? 'Choose a task' : 'Tasks',
     synopsis + toolbar + (work ? '<div id="themes"></div>' : '') + '<div id="result"></div>',
@@ -4431,9 +4472,10 @@ function taskRow(t, picking = false, note = '') {
       `<strong>${esc(t.title)}</strong><small>
       ${state.page === 'city' ? '' : esc(item?.name || projectName(t.project)) + ' · '}
       ${item ? item.source + ' · ' : ''}
-      ${esc(statuses[t.status])}${t.priority === 'high' ? ' · High priority' : ''}
+      ${esc(t.source === 'azure' && t.sourceState ? t.sourceState : statuses[t.status])}${t.source === 'azure' && t.sourcePriority ? ' · P' + esc(t.sourcePriority) : t.priority === 'high' ? ' · High priority' : ''}
       ${t.due ? `<span class="${t.due <= G.today() && !done ? 'due' : ''}"> · ${esc(t.due)}</span>` : ''}
-      ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
+      ${isErrand(t) ? ' · ' + esc(t.hint) + ' · ' + G.reward(game, t) + ' gold' : t.source === 'github' || t.source === 'azure' ? ' · ' + esc(t.ref) : t.source === 'local' ? ' · ' + esc(t.ref.split('/')[1]) : ''}
+      ${t.unassigned ? ' · Unassigned' : ''}
       ${done || t.archived ? '' : buildHold(t) ? ' · ' + buildHold(t) : locked ? '' : ' · ' + laneTag(t)}${t.unlocks.length ? ' · Unlocks ' + t.unlocks.length : ''}${note ? ' · ' + esc(note) : ''}${t.missing ? ' · Saved copy' : ''}
     </small>`,
       'tasktitle',
@@ -4621,10 +4663,19 @@ function taskPage(t) {
               ),
           button('edit', i('edit', 15) + 'Edit', 'secondary', t.id),
         )
-  const details = `<div class="meta">${chip(statuses[t.status])}${chip(t.priority || 'Normal priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + t.due) : ''}${planned ? chip('This turn') : ''}</div>
-    <div class="subtle path">${sourceLink(t)}${t.mergedPR && projects.get(t.project)?.repo ? ` · <a href="https://github.com/${esc(projects.get(t.project).repo)}/pull/${esc(t.mergedPR)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)} ${i('out', 14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
+  const taskProject = projects.get(t.project)
+  const mergedHref = t.mergedPR
+    ? taskProject?.repo
+      ? `https://github.com/${taskProject.repo}/pull/${t.mergedPR}`
+      : azurePrUrl(taskProject, t.mergedPR)
+    : ''
+  const azureHref = t.source === 'azure' ? azureUrl(t.url) : ''
+  const siblings = azureSiblingCities(t, projects)
+  const details = `<div class="meta">${chip(statuses[t.status])}${t.source === 'azure' && t.workItemType ? chip(t.workItemType) : ''}${t.source === 'azure' && t.sourceState ? chip(t.sourceState) : ''}${chip(t.source === 'azure' && t.sourcePriority ? 'P' + t.sourcePriority : t.priority || 'Normal priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + t.due) : ''}${planned ? chip('This turn') : ''}</div>
+    <div class="subtle path">${sourceLink(t)}${mergedHref ? ` · <a href="${esc(mergedHref)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)} ${i('out', 14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
+    ${t.source === 'azure' && t.unassigned ? `<div class="azureReadOnlyNote"><span>Unassigned in Azure DevOps. Adding it to your day never changes it there.</span>${azureHref ? `<a class="link" href="${esc(azureHref)}" target="_blank" rel="noreferrer">Open in Azure DevOps ${i('out', 13)}</a>` : ''}</div>` : ''}
     ${pullLinks(t)}
-    ${t.hasOpenChildren && !done ? '<p class="subtle">Finish the open sub-issues first. This parent stays out of dispatch.</p>' : ''}
+    ${t.hasOpenChildren && !done ? `<p class="subtle">Finish the open ${t.source === 'azure' ? 'child work items' : 'sub-issues'} first. This parent stays out of dispatch.</p>` : ''}
     ${locked ? `<div class="warning">${i('lock', 15)} Waiting for<br>${esc(reason)}${links.map((x) => button('task', esc(projectName(x.project) + ' · ' + x.title), 'text dependency', x.id)).join('')}</div>` : ''}
     ${primaryActions}
     ${done || locked || t.archived ? '' : handoffNote(t)}
@@ -4642,6 +4693,16 @@ function taskPage(t) {
     ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
     ${t.memo ? `<h3>My notes</h3><p class="notes">${esc(t.memo)}</p>` : ''}
     ${t.checklist?.length ? `<h3>Checklist</h3><div class="checks">${t.checklist.map((c, n) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-n="${n}" ${c.done ? 'checked' : ''}> <span>${esc(c.text)}</span></label>`).join('')}</div>` : ''}
+    ${
+      siblings.length > 1
+        ? `<details class="extras"><summary>Change city (${esc(projectLabel(t.project))})</summary>
+            <form class="azureCityForm" data-form="azure-city" data-id="${esc(t.id)}">
+              <label class="azureSelectWrap"><span>City</span><select name="city" required>${siblings.map((pid) => option(pid, projectLabel(pid), t.project)).join('')}</select></label>
+              <button class="secondary small" type="submit">Move to city</button>
+            </form>
+          </details>`
+        : ''
+    }
     ${
       vaultNote
         ? '<div class="subtle">Read from your Obsidian vault. Check this item off in Obsidian, then press Rescan notes to earn gold and grow the Estate.</div>'
@@ -5509,19 +5570,19 @@ async function sync(ids) {
     renderWorld()
     const errors = ids.filter((id) => inventory.errors[id])
     busy = false
-    if (['city', 'settings'].includes(state.page)) show()
+    if (['city', 'settings', 'tasks', 'azure-teams'].includes(state.page)) show()
     if (inventory.scanUnavailable) return notify('Could not read the projects folder on the host.')
     notify(
       errors.length
-        ? errors.length + ' refreshes failed. Saved issues retained.'
+        ? errors.length + ' refreshes failed. Saved work retained.'
         : ids.length
-          ? 'Refreshed ' + ids.length + ' repositories'
+          ? 'Refreshed ' + ids.length + (ids.length === 1 ? ' repository' : ' repositories')
           : 'Local projects rescanned',
     )
   } catch {
     busy = false
     scanFailed = true
-    if (['city', 'settings'].includes(state.page)) show()
+    if (['city', 'settings', 'tasks', 'azure-teams'].includes(state.page)) show()
     notify('Refresh failed. Check the host and try again.')
   }
 }
@@ -6490,10 +6551,12 @@ async function handle(a, id, control) {
       return notify(lapName(voyage(game).lap) + ' begins. The mist closes behind you.')
     case 'sync':
       return sync([id])
+    case 'sync-azure':
+      return sync(azureProjectIds(inventory))
     case 'rescan':
       return sync([])
     case 'sync-all':
-      return sync(slots().filter((x) => projects.get(x)?.repo))
+      return sync(slots().filter((x) => projects.get(x)?.repo || projects.get(x)?.host?.work))
     case 'export':
       return download(false)
     case 'csv':
@@ -6634,6 +6697,51 @@ dialog.addEventListener('submit', (e) => {
     id = el.dataset.id
   const data = Object.fromEntries(new FormData(el))
   if (el.dataset.form === 'connection') return editConnection(el, data)
+  if (el.dataset.form === 'azure-city') {
+    const city = String(data.city || '').trim()
+    if (!city || !projects.has(city) || !chooseCity(game, id, city))
+      return notify('Choose a valid city for this work item.')
+    sound.play('plan')
+    update()
+    return notify('Assigned to ' + projectLabel(city) + '.')
+  }
+  if (el.dataset.form === 'azure-teams') {
+    const fd = new FormData(el)
+    const scopes = [...new Set((inventory.azure?.teams || []).map((t) => t.scope).filter(Boolean))]
+    setTeamChoices(game, scopes, fd.getAll('team').map(String))
+    save()
+    saved().then(() => sync(azureProjectIds(inventory)))
+    return
+  }
+  if (el.dataset.form === 'azure-add-unassigned') {
+    const item = (inventory.azure?.unassigned || []).find((u) => u.id === id)
+    const city = String(data.city || item?.project || '').trim()
+    if (!item || !city || !projects.has(city)) return notify('Choose a city first.')
+    if (!item.project || item.project !== city) chooseCity(game, item.id, city)
+    const localCopy = { ...item, project: city, unassigned: true }
+    delete localCopy.candidates
+    G.remember(game, localCopy)
+    recalculate()
+    const fresh = tasks.get(item.id)
+    if (!fresh) return
+    if (fresh.status === 'blocked') {
+      save()
+      renderWorld()
+      show()
+      return notify('Saved in Meridian (currently blocked). Open in Azure DevOps to assign.')
+    }
+    if (game.plan.length >= planLimit(game)) {
+      save()
+      return go('swap', fresh.id)
+    }
+    if (G.plan(game, fresh)) {
+      sound.play('plan')
+      update()
+      return notify('Added to turn ' + game.turn + ' (local only — open in Azure DevOps to assign).')
+    }
+    update()
+    return
+  }
   if (el.dataset.form === 'dispatch') {
     const logged = logDispatch(game, data)
     if (!logged) return notify('Please enter a title or summary.')

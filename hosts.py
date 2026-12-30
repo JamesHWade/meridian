@@ -17,6 +17,7 @@ if __package__:
     from . import (
         azure_activity,
         azure_pulls,
+        azure_work_items,
         github_activity,
         github_issues,
         github_pulls,
@@ -27,6 +28,7 @@ if __package__:
 else:
     import azure_activity
     import azure_pulls
+    import azure_work_items
     import github_activity
     import github_issues
     import github_pulls
@@ -174,6 +176,9 @@ class AzureDevOps:
     ) -> tuple[list[dict], list[str]]:
         return azure_activity.tickets(projects, tasks, merges)
 
+    def open_work(self, projects: list[dict]) -> dict[str, Any]:
+        return azure_work_items.fetch(projects)
+
     def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
         return azure_pulls.facts(pull.key, pull.number)
 
@@ -195,6 +200,18 @@ def _review_hosts() -> tuple[ReviewHost, ...]:
     return (*HOSTS, *(host for host in REVIEWED if host.kind not in kinds))
 
 
+def _work_hosts() -> list[Any]:
+    seen: set[str] = set()
+    found: list[Any] = []
+    for host in (*HOSTS, *FOLLOWED):
+        if host.kind in seen:
+            continue
+        if callable(getattr(host, "open_work", None)):
+            seen.add(host.kind)
+            found.append(host)
+    return found
+
+
 def reader(project: Mapping[str, Any]) -> CodeHost | None:
     """The host that can be read for this project, if Meridian supports it."""
     return next((host for host in HOSTS if host.owns(project)), None)
@@ -203,6 +220,11 @@ def reader(project: Mapping[str, Any]) -> CodeHost | None:
 def reviewer(project: Mapping[str, Any]) -> ReviewHost | None:
     """The host that can read pull requests for this project on the review desk."""
     return next((host for host in _review_hosts() if host.owns(project)), None)
+
+
+def reads_work(project: Mapping[str, Any]) -> bool:
+    """Whether open issues or work items can be read for this project."""
+    return any(host.owns(project) for host in _work_hosts())
 
 
 def follows(project: Mapping[str, Any]) -> bool:
@@ -235,14 +257,20 @@ def open_work(projects: list[dict]) -> dict[str, Any]:
         "fetched": [],
         "truncated": [],
     }
-    for host in HOSTS:
+    for host in _work_hosts():
         if mine := [p for p in projects if host.owns(p)]:
             answer = host.open_work(mine)
-            for name, value in result.items():
+            for name in ("tasks", "efforts", "errors", "fetched", "truncated"):
                 if name == "errors":
-                    value.update(answer[name])
+                    result[name].update(answer.get(name, {}))
                 else:
-                    value.extend(answer[name])
+                    result[name].extend(answer.get(name, []))
+            if isinstance(answer.get("azure"), Mapping):
+                azure = result.setdefault(
+                    "azure", {"scopes": [], "teams": [], "unassigned": [], "ambiguous": []}
+                )
+                for field in ("scopes", "teams", "unassigned", "ambiguous"):
+                    azure[field].extend(answer["azure"].get(field, []))
     return result
 
 

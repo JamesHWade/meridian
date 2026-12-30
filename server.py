@@ -71,6 +71,7 @@ MAX_JSON_BYTES = 4 * 1024 * 1024
 SAVE_NAME = "save.json"
 SAVE_BACKUP_NAME = "save.json.bak"
 GITHUB_CACHE_NAME = "github.json"
+AZURE_CACHE_NAME = "azure.json"
 PROJECTS_NAME = "projects.json"
 
 # Browsers enforce the MIME type of modules and stylesheets. Local file
@@ -124,6 +125,7 @@ class MeridianState:
         self._inventory: dict[str, Any] | None = None
         self._scanned_at: str | None = None
         self._github: dict[str, dict[str, Any]] = {}
+        self._azure: dict[str, dict[str, Any]] = {}
         self._errors: dict[str, str] = {}
         # Which project each id belongs to, so its progress stays its own.
         self._known: dict[str, dict[str, str]] = {}
@@ -142,6 +144,14 @@ class MeridianState:
             )
             if isinstance(stored.get("projects"), dict):
                 self._github = stored["projects"]
+        except (OSError, ValueError, AttributeError):
+            pass
+        try:
+            stored_azure = json.loads(
+                (self.data / AZURE_CACHE_NAME).read_text(encoding="utf-8")
+            )
+            if isinstance(stored_azure.get("scopes"), dict):
+                self._azure = stored_azure["scopes"]
         except (OSError, ValueError, AttributeError):
             pass
 
@@ -186,6 +196,37 @@ class MeridianState:
             except OSError:
                 pass  # The game still opens. The next change tries again.
 
+    def _azure_prefs(self) -> tuple[dict[str, str], dict[str, list[str]]]:
+        try:
+            saved = self.load_save()
+        except RuntimeError:
+            return {}, {}
+        game = saved.get("game") if isinstance(saved, Mapping) else None
+        azure = game.get("azure") if isinstance(game, Mapping) else None
+        if not isinstance(azure, Mapping):
+            return {}, {}
+        raw_cities = azure.get("cities")
+        cities = (
+            {
+                k: v
+                for k, v in raw_cities.items()
+                if isinstance(k, str) and isinstance(v, str) and k and v
+            }
+            if isinstance(raw_cities, Mapping)
+            else {}
+        )
+        raw_teams = azure.get("teams")
+        teams = (
+            {
+                k: [t for t in v if isinstance(t, str) and t]
+                for k, v in raw_teams.items()
+                if isinstance(k, str) and isinstance(v, list)
+            }
+            if isinstance(raw_teams, Mapping)
+            else {}
+        )
+        return cities, teams
+
     def _merged(self) -> dict[str, Any]:
         if self._inventory is None:
             self._scan()
@@ -193,11 +234,15 @@ class MeridianState:
         tasks = list(self._inventory["tasks"])
         efforts = list(self._inventory.get("efforts", []))
         synced, truncated = {}, []
+        project_ids = {p["id"] for p in projects}
+        has_azure = False
         for project in projects:
             key, repo = project["id"], project["repo"]
             identity = hosts.key_of(project)
+            if isinstance(project.get("host"), Mapping) and project["host"].get("kind") == "azure":
+                has_azure = True
             cached = self._github.get(key)
-            if not hosts.reader(project) or not isinstance(cached, dict):
+            if not hosts.reads_work(project) or not isinstance(cached, dict):
                 continue
             # Older caches name only the GitHub repository.
             if cached.get("repo", repo) != repo:
@@ -209,7 +254,7 @@ class MeridianState:
             synced[key] = cached["synced"]
             if cached.get("truncated"):
                 truncated.append(key)
-        return {
+        payload: dict[str, Any] = {
             "projects": [
                 {
                     **p,
@@ -217,6 +262,7 @@ class MeridianState:
                         **p["host"],
                         "reads": hosts.reader(p) is not None,
                         "merges": hosts.follows(p),
+                        "work": hosts.reads_work(p),
                     },
                 }
                 if p.get("host")
@@ -237,6 +283,67 @@ class MeridianState:
             "errors": dict(self._errors),
             "truncated": truncated,
         }
+        if has_azure:
+            teams_out: list[dict[str, Any]] = []
+            unassigned_out: list[dict[str, Any]] = []
+            ambiguous_out: list[dict[str, Any]] = []
+            for scope_data in self._azure.values():
+                if not isinstance(scope_data, Mapping):
+                    continue
+                for team in scope_data.get("teams", []):
+                    if not isinstance(team, Mapping):
+                        continue
+                    active = [pid for pid in team.get("projects", []) if pid in project_ids]
+                    if active:
+                        teams_out.append({**team, "projects": active})
+                for item in scope_data.get("unassigned", []):
+                    if not isinstance(item, Mapping):
+                        continue
+                    proj = item.get("project") or ""
+                    cands = [pid for pid in item.get("candidates", []) if pid in project_ids]
+                    if proj and proj in project_ids:
+                        unassigned_out.append(dict(item))
+                    elif cands:
+                        unassigned_out.append({**item, "project": "", "candidates": cands})
+                for item in scope_data.get("ambiguous", []):
+                    if not isinstance(item, Mapping):
+                        continue
+                    cands = [pid for pid in item.get("candidates", []) if pid in project_ids]
+                    if cands:
+                        ambiguous_out.append({**item, "candidates": cands})
+            seen_ambiguous = {
+                str(item.get("id") or "").lower()
+                for item in ambiguous_out
+                if isinstance(item, Mapping)
+            }
+            for item in self._pending_azure_completions():
+                if item.get("linkOnly"):
+                    continue
+                uid = str(item.get("id") or "").lower()
+                if not uid or uid in seen_ambiguous:
+                    continue
+                cands = [pid for pid in item.get("candidates", []) if pid in project_ids]
+                if cands:
+                    seen_ambiguous.add(uid)
+                    ambiguous_out.append({**item, "candidates": cands})
+            payload["azure"] = {
+                "teams": teams_out,
+                "unassigned": unassigned_out,
+                "ambiguous": ambiguous_out,
+            }
+        return payload
+
+    def _pending_azure_completions(self) -> list[dict[str, Any]]:
+        try:
+            raw = json.loads((self.data / "activity.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(raw, Mapping):
+            return []
+        accounts = raw.get("accounts")
+        azure = accounts.get("azure") if isinstance(accounts, Mapping) else None
+        pending = azure.get("pending") if isinstance(azure, Mapping) else None
+        return [dict(item) for item in pending if isinstance(item, Mapping)] if isinstance(pending, list) else []
 
     def inventory_response(self) -> dict[str, Any]:
         with self._lock:
@@ -257,14 +364,44 @@ class MeridianState:
         # Serialize imports separately from saves so GitHub can't delay a save.
         with self._lock:
             self._scan()
+            requested = set(ids)
+            # Expand Azure DevOps selections to sibling repos in the same Azure
+            # project so multi-repo ambiguity resolution always sees every city.
+            azure_areas = {
+                "/".join(hosts.key_of(p).split("/")[:3])
+                for p in self._inventory["projects"]
+                if p["id"] in requested
+                and isinstance(p.get("host"), Mapping)
+                and p["host"].get("kind") == "azure"
+                and hosts.reads_work(p)
+            }
             selected = [
                 p
                 for p in self._inventory["projects"]
-                if p["id"] in ids and hosts.reader(p)
+                if hosts.reads_work(p)
+                and (
+                    p["id"] in requested
+                    or (
+                        isinstance(p.get("host"), Mapping)
+                        and p["host"].get("kind") == "azure"
+                        and "/".join(hosts.key_of(p).split("/")[:3]) in azure_areas
+                    )
+                )
             ]
             if not selected:
                 return self._merged()
-            result = self._fetcher(selected)
+            azure_cities, azure_teams = self._azure_prefs()
+            fetch_targets = [
+                {
+                    **p,
+                    **({"azureCities": azure_cities} if azure_cities else {}),
+                    **({"azureTeams": azure_teams} if azure_teams else {}),
+                }
+                if isinstance(p.get("host"), Mapping) and p["host"].get("kind") == "azure"
+                else p
+                for p in selected
+            ]
+            result = self._fetcher(fetch_targets)
             self._errors.update(result["errors"])
             for project in selected:
                 key = project["id"]
@@ -285,6 +422,28 @@ class MeridianState:
                 self._write_json_atomic(
                     self.data / GITHUB_CACHE_NAME,
                     {"version": 1, "projects": self._github},
+                )
+            azure_data = result.get("azure")
+            if isinstance(azure_data, Mapping) and azure_data.get("scopes"):
+                for scope in azure_data["scopes"]:
+                    self._azure[scope] = {
+                        "teams": [
+                            t for t in azure_data.get("teams", []) if t.get("scope") == scope
+                        ],
+                        "unassigned": [
+                            u
+                            for u in azure_data.get("unassigned", [])
+                            if f"{u.get('org')}/{u.get('areaId')}" == scope
+                        ],
+                        "ambiguous": [
+                            a
+                            for a in azure_data.get("ambiguous", [])
+                            if f"{a.get('org')}/{a.get('areaId')}" == scope
+                        ],
+                    }
+                self._write_json_atomic(
+                    self.data / AZURE_CACHE_NAME,
+                    {"version": 1, "scopes": self._azure},
                 )
             return self._merged()
 
@@ -865,6 +1024,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.BAD_REQUEST, "version and game are required")
                     return
                 success, result = self.app.state.save(body["version"], body["game"])
+                if success and getattr(self.app, "watch", None):
+                    self.app.watch.resolve_pending()
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")

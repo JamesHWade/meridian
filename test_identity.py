@@ -148,6 +148,7 @@ def test_a_damaged_record_is_left_alone(tmp_path: Path) -> None:
 def test_an_unread_host_is_a_local_project_that_says_so(tmp_path: Path) -> None:
     root, data = realm(tmp_path)
     _git_project(root, "quay", remote=QUAY)
+    _git_project(root, "reef", remote="https://gitlab.com/team/reef.git")
     _git_project(root, "port", remote="https://github.com/me/port.git")
     _git_project(root, "cove")
     state = MeridianState(root=root, data=data, fetcher=pytest.fail)
@@ -158,11 +159,20 @@ def test_an_unread_host_is_a_local_project_that_says_so(tmp_path: Path) -> None:
         "name": "Azure DevOps",
         "key": QUAY_KEY,
         "reads": False,
-        # Its completed pull requests are followed all the same.
+        # Its completed pull requests and work items are read all the same.
         "merges": True,
+        "work": True,
+    }
+    assert projects["reef"]["host"] == {
+        "kind": "other",
+        "name": "gitlab.com",
+        "key": "gitlab.com/team/reef",
+        "reads": False,
+        "merges": False,
+        "work": False,
     }
     assert projects["port"]["host"]["reads"] is True
-    assert state.refresh(["quay", "cove"])["errors"] == {}
+    assert state.refresh(["reef", "cove"])["errors"] == {}
 
 
 def test_cached_issues_stay_with_the_project_they_came_from(tmp_path: Path) -> None:
