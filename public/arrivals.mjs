@@ -61,6 +61,10 @@ function orderEvents(events) {
   )
 }
 
+const cleanPrNumbers = (list) => [
+  ...new Set((Array.isArray(list) ? list : []).filter((n) => Number.isSafeInteger(n) && n > 0)),
+]
+
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
 export function applyActivity(game, inventory, events, tickets = []) {
@@ -71,35 +75,77 @@ export function applyActivity(game, inventory, events, tickets = []) {
       .map((t) => [lower(t.id), t]),
   )
   const receipts = new Map()
+  // Track Azure PRs already covered by a paid receipt across polls:
+  // `paidForPr` covers both PR receipts and paid work-item receipts that linked
+  // the PR; `mergedPr` covers only PRs proven merged so an unmerged PR never
+  // suppresses payment for a separate closed work item.
+  const paidForPr = new Map()
+  const mergedPr = new Map()
+  const noteLinkedPr = (entry, repo, prNum, merged = false) => {
+    if (!repo || !Number.isSafeInteger(prNum) || prNum < 1) return
+    const prId = receiptOf('azure', repo, prNum, 'pr')
+    if (!paidForPr.has(prId)) paidForPr.set(prId, entry)
+    if (merged && !mergedPr.has(prId)) mergedPr.set(prId, entry)
+  }
   for (const entry of G.earned(game)) {
-    if (entry.task) receipts.set(lower(entry.task), entry)
+    const taskKey = lower(entry.task)
+    if (taskKey) receipts.set(taskKey, entry)
+    if (entry.origin === 'pr' && taskKey.startsWith('azure:')) {
+      paidForPr.set(taskKey, entry)
+      mergedPr.set(taskKey, entry)
+    }
     for (const linkId of entry.links || []) {
       const k = lower(linkId)
       if (k && !receipts.has(k)) receipts.set(k, entry)
     }
+    if (entry.repo && Array.isArray(entry.linkedPrs)) {
+      for (const n of cleanPrNumbers(entry.linkedPrs)) noteLinkedPr(entry, entry.repo, n, false)
+    }
+    if (entry.repo && Array.isArray(entry.mergedPrs)) {
+      for (const n of cleanPrNumbers(entry.mergedPrs)) noteLinkedPr(entry, entry.repo, n, true)
+    }
   }
-  const awarded = []
-  for (const e of orderEvents(events.filter(valid))) {
+  const incoming = orderEvents(events.filter(valid)).filter((e) => {
     const host = eventHost(e)
     const home = projects.get(e.project)
-    if (projectHost(home) !== host || homeOf(home) !== lower(e.repo)) continue
+    return projectHost(home) === host && homeOf(home) === lower(e.repo)
+  })
+  // Reconcile links on already-paid work items before processing PRs in this
+  // batch so a PR arriving in a later poll never pays a second time.
+  for (const e of incoming) {
+    if (eventHost(e) !== 'azure' || e.kind !== 'workitem') continue
+    const wiId = receiptOf('azure', e.repo, e.number, 'workitem')
+    const prior = receipts.get(wiId)
+    const prs = cleanPrNumbers(e.linkedPrs)
+    if (!prior || !prs.length) continue
+    prior.repo ||= e.repo
+    prior.linkedPrs = [...new Set([...cleanPrNumbers(prior.linkedPrs), ...prs])].sort((a, b) => a - b)
+    for (const n of prs) noteLinkedPr(prior, prior.repo, n, false)
+  }
+  const awarded = []
+  for (const e of incoming) {
+    const host = eventHost(e)
     const id = receiptOf(host, e.repo, e.number, e.kind),
       key = e.kind + ':' + refOf(host, e.repo, e.number)
     const t = e.kind === 'issue' || e.kind === 'workitem' ? tracked.get(id) : null
-    if ((t && t.project !== e.project) || (!e.personal && !t)) continue
+    const campaignStop =
+      host === 'azure' && e.kind === 'workitem' && !t
+        ? (game.campaign?.stops || []).find((s) => lower(s.id) === id && s.project === e.project)
+        : null
+    if ((t && t.project !== e.project) || (!e.personal && !t && !campaignStop)) continue
     const seen = game.arrivals?.[key]
     const time = Date.parse(e.at)
     const wasDone = t ? game.changes[t.id]?.status === 'done' : false
+    const linkedPrs = host === 'azure' && e.kind === 'workitem' ? cleanPrNumbers(e.linkedPrs) : []
 
     // If a merged Azure DevOps PR already paid for this work item, finish the
     // task and attach it to that PR's receipt without paying a second time.
     let linkedPr = 0
     let linkedReceipt = null
-    if (host === 'azure' && e.kind === 'workitem' && Array.isArray(e.linkedPrs)) {
-      for (const n of e.linkedPrs) {
-        if (!Number.isSafeInteger(n) || n < 1) continue
-        const hit = receipts.get(receiptOf('azure', e.repo, n, 'pr'))
-        if (hit?.origin === 'pr') {
+    if (linkedPrs.length) {
+      for (const n of linkedPrs) {
+        const hit = mergedPr.get(receiptOf('azure', e.repo, n, 'pr'))
+        if (hit) {
           linkedPr = n
           linkedReceipt = hit
           break
@@ -121,11 +167,43 @@ export function applyActivity(game, inventory, events, tickets = []) {
             },
       )
       if (game.timer?.id === t.id) game.timer = null
+    } else if (t && linkedPr && !t.mergedPR) {
+      G.change(game, t, { mergedPR: linkedPr })
+    } else if (campaignStop && seen !== campaignStop.id) {
+      G.change(
+        game,
+        {
+          id: campaignStop.id,
+          project: campaignStop.project,
+          title: campaignStop.title,
+          source: 'azure',
+          ref: '#' + e.number,
+          url: e.url,
+        },
+        {
+          activityEventKey: key,
+          status: 'done',
+          finished: time,
+          ...(linkedPr ? { mergedPR: linkedPr } : {}),
+        },
+      )
     }
-    if (linkedReceipt) {
-      const linkTarget = t?.id || id
-      linkedReceipt.links ||= []
-      if (!linkedReceipt.links.includes(linkTarget)) linkedReceipt.links.push(linkTarget)
+    // A later PR whose linked Azure work item already paid attaches to that
+    // receipt instead of paying a second time.
+    const priorWork = host === 'azure' && e.kind === 'pr' && !receipts.has(id) ? paidForPr.get(id) : null
+    if (priorWork) {
+      priorWork.repo ||= e.repo
+      priorWork.mergedPrs = [...new Set([...cleanPrNumbers(priorWork.mergedPrs), e.number])].sort((a, b) => a - b)
+      noteLinkedPr(priorWork, priorWork.repo, e.number, true)
+      receipts.set(id, priorWork)
+      const workTask = tracked.get(lower(priorWork.task))
+      if (workTask && !workTask.mergedPR) G.change(game, workTask, { mergedPR: e.number })
+    } else if (linkedReceipt) {
+      const linkTarget = t?.id || campaignStop?.id || id
+      if (lower(linkedReceipt.task) !== id) {
+        linkedReceipt.links ||= []
+        if (!linkedReceipt.links.includes(linkTarget)) linkedReceipt.links.push(linkTarget)
+      }
       if (t) {
         const slot = G.slotFor(game, linkedReceipt.time)
         if (
@@ -153,11 +231,12 @@ export function applyActivity(game, inventory, events, tickets = []) {
       game.gold += gold
       const done = host === 'azure' ? 'Completed' : e.kind === 'pr' ? 'Merged' : 'Closed'
       const title = `${done} #${e.number} · ${e.title}`
+      const planned = !!(t && G.planOf(game, G.slotFor(game, time)).includes(t.id))
       G.record(game, 'complete', title, {
         time,
         project: e.project,
         repo: e.repo,
-        task: t?.id || id,
+        task: t?.id || campaignStop?.id || id,
         gold,
         ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
         ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
@@ -165,20 +244,30 @@ export function applyActivity(game, inventory, events, tickets = []) {
         url: e.url,
         origin: e.kind,
         eventKey: key,
+        ...(planned ? { planned: true } : {}),
+        ...(linkedPrs.length ? { linkedPrs } : {}),
         ...(t?.unlocks.length ? { opened: t.unlocks.length } : {}),
       })
-      receipts.set(id, game.history[0])
-      awarded.push(game.history[0])
+      const created = game.history[0]
+      receipts.set(id, created)
+      if (host === 'azure' && e.kind === 'pr') {
+        paidForPr.set(id, created)
+        mergedPr.set(id, created)
+      } else if (linkedPrs.length) {
+        for (const n of linkedPrs) noteLinkedPr(created, e.repo, n, false)
+      }
+      awarded.push(created)
     }
     game.arrivals ||= {}
-    game.arrivals[key] = t?.id || seen || true
+    game.arrivals[key] = t?.id || campaignStop?.id || seen || true
   }
   // A ticket can leave the open list before its merge is noticed.
   const closed = new Map(inventory.closed?.map((t) => [t.id, t]))
   for (const s of tickets) {
     const host = eventHost(s)
     const t = tasks.get(s.id) || closed.get(s.id)
-    const receipt = receipts.get(receiptOf(host, s.repo, s.pr))
+    const prKey = receiptOf(host, s.repo, s.pr)
+    const receipt = (host === 'azure' ? mergedPr.get(prKey) : null) || receipts.get(prKey)
     if (
       !t ||
       t.source !== 'local' ||
@@ -186,7 +275,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
       t.project !== s.project ||
       projectHost(projects.get(t.project)) !== host ||
       homeOf(projects.get(t.project)) !== lower(s.repo) ||
-      receipt?.origin !== 'pr' ||
+      !(receipt?.origin === 'pr' || receipt?.mergedPrs?.includes(s.pr)) ||
       receipt.project !== t.project ||
       t.mergedPR === s.pr
     )

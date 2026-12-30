@@ -271,6 +271,233 @@ test('work item #7 and PR #7 in the same Azure DevOps org never collide', () => 
   )
 })
 
+test('deduplicates linked work item and personal PR across separate watch polls', () => {
+  const t42 = wiTask(42, { status: 'todo' })
+  const t45 = wiTask(45, { status: 'todo' })
+  const t46 = wiTask(46, { status: 'todo' })
+  const t47 = wiTask(47, { status: 'todo' })
+  const inventory = { projects: [quay], tasks: [t42, t45, t46, t47] }
+  const game = G.initial(inventory)
+  G.plan(game, t47)
+  const startGold = game.gold
+
+  const wi42 = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 42,
+    title: 'Work item 42',
+    url: t42.url,
+    at: '2026-03-09T10:00:00Z',
+    personal: true,
+    linkedPrs: [7],
+  }
+  const pr7 = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 7,
+    title: 'Fix cleat',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7',
+    at: '2026-03-09T10:05:00Z',
+    personal: true,
+  }
+
+  // Poll 1: completed work item arrives before its linked PR.
+  const poll1 = applyActivity(game, inventory, [wi42])
+  assert.equal(poll1.length, 1)
+  assert.equal(poll1[0].task, 'ado:fjord#42')
+  assert.deepEqual(poll1[0].linkedPrs, [7])
+  assert.equal(game.gold, startGold + 10)
+
+  // Poll 2: linked personal PR arrives in a separate poll -> must NOT pay again.
+  const poll2 = applyActivity(game, inventory, [pr7])
+  assert.deepEqual(poll2, [])
+  assert.equal(game.gold, startGold + 10)
+  assert.equal(G.earned(game).length, 1)
+  assert.deepEqual(G.earned(game)[0].mergedPrs, [7])
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#42').mergedPR, 7)
+
+  // Poll 3: replaying both events stays idempotent and never self-links.
+  assert.deepEqual(applyActivity(game, inventory, [wi42, pr7]), [])
+  assert.equal(game.gold, startGold + 10)
+  assert.equal(G.earned(game)[0].links, undefined)
+
+  // Poll 4: a second work item linked to the same already-merged PR #7 finishes with no duplicate reward.
+  const wi45 = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 45,
+    title: 'Second work item on PR 7',
+    url: t45.url,
+    at: '2026-03-09T10:10:00Z',
+    personal: true,
+    linkedPrs: [7],
+  }
+  assert.deepEqual(applyActivity(game, inventory, [wi45]), [])
+  assert.equal(game.gold, startGold + 10)
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#45').status, 'done')
+  assert.deepEqual(G.earned(game)[0].links, ['ado:fjord#45'])
+
+  // Late PR link: Poll A pays WI #46 before PR #9 was linked; Poll B brings updated WI #46 + PR #9.
+  const wi46First = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 46,
+    title: 'Linked later',
+    url: t46.url,
+    at: '2026-03-09T11:00:00Z',
+    personal: true,
+  }
+  assert.equal(applyActivity(game, inventory, [wi46First]).length, 1)
+  assert.equal(game.gold, startGold + 20)
+  const wi46Linked = { ...wi46First, linkedPrs: [9] }
+  const pr9 = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 9,
+    title: 'Late linked PR',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/9',
+    at: '2026-03-09T11:05:00Z',
+    personal: true,
+  }
+  assert.deepEqual(applyActivity(game, inventory, [wi46Linked, pr9]), [])
+  assert.equal(game.gold, startGold + 20)
+
+  // Reverse cross-poll order: PR #11 arrives in Poll 1, planned WI #47 arrives in Poll 2.
+  const pr11 = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 11,
+    title: 'PR before work item',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/11',
+    at: '2026-03-09T12:00:00Z',
+    personal: true,
+  }
+  const wi47 = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 47,
+    title: 'Planned work item',
+    url: t47.url,
+    at: '2026-03-09T12:05:00Z',
+    personal: true,
+    linkedPrs: [11],
+  }
+  assert.equal(applyActivity(game, inventory, [pr11]).length, 1)
+  const goldAfterPr11 = game.gold
+  assert.deepEqual(applyActivity(game, inventory, [wi47]), [])
+  // Receives only the +5 planned bonus once, never a second task base reward.
+  assert.equal(game.gold, goldAfterPr11 + 5)
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#47').status, 'done')
+})
+
+test('reassigned Azure campaign stop does not complete on disappearance, requires completion evidence', () => {
+  const initialTasks = [
+    wiTask(301, { title: 'Step one', parent: 'ado:fjord#300', status: 'todo' }),
+    wiTask(302, { title: 'Step two', parent: 'ado:fjord#300', status: 'todo' }),
+    wiTask(303, { title: 'Step three', parent: 'ado:fjord#300', status: 'todo' }),
+  ]
+  const inventory = {
+    projects: [quay],
+    tasks: [...initialTasks],
+    efforts: [
+      {
+        id: 'ado:fjord#300',
+        project: 'quay',
+        title: 'Epic: North seawall',
+        began: '2026-03-01T09:00:00Z',
+        finished: [],
+      },
+    ],
+    synced: { quay: '2026-03-09T10:00:00Z' },
+    errors: {},
+    truncated: [],
+  }
+  const game = G.initial(inventory)
+  const [effort] = C.campaigns(game, G.catalog(inventory, game).tasks, inventory)
+  C.follow(game, effort, Date.parse('2026-03-09T10:00:00Z'))
+
+  // Player finishes #301 and #302.
+  G.complete(game, G.catalog(inventory, game).tasks.get('ado:fjord#301'))
+  G.complete(game, G.catalog(inventory, game).tasks.get('ado:fjord#302'))
+
+  // #303 is reassigned away to a teammate while still open: it disappears from
+  // the assigned refresh and inventory.synced advances cleanly.
+  inventory.tasks = initialTasks.slice(0, 2)
+  inventory.synced = { quay: '2026-03-09T12:00:00Z' }
+  const afterReassign = C.march(game, G.catalog(inventory, game).tasks, inventory)
+  const stop303 = afterReassign.stops.find((s) => s.id === 'ado:fjord#303')
+  assert.equal(stop303.done, undefined)
+  assert.equal(stop303.state, 'lost')
+  assert.equal(afterReassign.open, 1)
+  assert.equal(afterReassign.over, false)
+  assert.equal(C.conclude(game, G.catalog(inventory, game).tasks, inventory), null)
+  assert.ok(game.campaign)
+  assert.equal(game.pennants, undefined)
+
+  // Explicit completion evidence (teammate completes #303 in Azure DevOps)
+  // finishes the stop without awarding gold and allows conclude() to end the campaign.
+  const goldBefore = game.gold
+  const wi303Done = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 303,
+    title: 'Step three',
+    url: initialTasks[2].url,
+    at: '2026-03-09T14:00:00Z',
+    personal: false,
+  }
+  assert.deepEqual(applyActivity(game, inventory, [wi303Done]), [])
+  assert.equal(game.gold, goldBefore)
+  const afterEvidence = C.march(game, G.catalog(inventory, game).tasks, inventory)
+  assert.equal(afterEvidence.over, true)
+  const story = C.conclude(game, G.catalog(inventory, game).tasks, inventory)
+  assert.ok(story)
+  assert.equal(story.id, 'ado:fjord#300')
+  assert.equal(game.campaign, undefined)
+  assert.equal(game.pennants.length, 1)
+
+  // Likewise, a parent-owned Azure campaign whose parent vanishes when reassigned
+  // stays open until explicit completion evidence arrives (e.g. effort.finished or receipt).
+  const parentTasks = [
+    wiTask(400, { title: 'Parent work item', status: 'todo' }),
+    wiTask(401, { title: 'Child one', parent: 'ado:fjord#400', status: 'todo' }),
+    wiTask(402, { title: 'Child two', parent: 'ado:fjord#400', status: 'todo' }),
+    wiTask(403, { title: 'Child three', parent: 'ado:fjord#400', status: 'todo' }),
+  ]
+  const parentInv = {
+    projects: [quay],
+    tasks: [...parentTasks],
+    efforts: [{ id: 'ado:fjord#400', project: 'quay', title: 'Parent work item', began: '2026-03-01T00:00:00Z', finished: [] }],
+    synced: { quay: '2026-03-09T10:00:00Z' },
+    errors: {},
+    truncated: [],
+  }
+  const parentGame = G.initial(parentInv)
+  const [parentEffort] = C.campaigns(parentGame, G.catalog(parentInv, parentGame).tasks, parentInv)
+  C.follow(parentGame, parentEffort, Date.parse('2026-03-09T10:00:00Z'))
+  // Parent #400 is reassigned away while children are still open.
+  parentInv.tasks = parentTasks.slice(1)
+  parentInv.synced = { quay: '2026-03-09T15:00:00Z' }
+  assert.equal(C.march(parentGame, G.catalog(parentInv, parentGame).tasks, parentInv).over, false)
+  assert.equal(C.conclude(parentGame, G.catalog(parentInv, parentGame).tasks, parentInv), null)
+})
+
 test('Azure parent/child and predecessor work items drive campaigns and blockers', () => {
   const tasks = [
     wiTask(101, { title: 'Pour foundation', parent: 'ado:fjord#100', status: 'todo' }),

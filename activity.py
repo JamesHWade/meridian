@@ -202,23 +202,47 @@ class Watch:
                 }
             )
         game = self.state.load_save()["game"] or {}
-        azure_cfg = game.get("azure") if isinstance(game.get("azure"), dict) else {}
-        azure_cities = (
-            azure_cfg.get("cities") if isinstance(azure_cfg.get("cities"), dict) else {}
-        )
-        if azure_cities:
-            projects = [
-                {**p, "azureCities": azure_cities}
-                if isinstance(p.get("host"), dict) and p["host"].get("kind") == AZURE
-                else p
-                for p in projects
-            ]
-        return projects, {
+        tasks = {
             # A fetch can close a ticket here before its merge is noticed.
             **{t["id"]: t for t in portfolio.get("closed", [])},
             **game.get("copies", {}),
             **{t["id"]: t for t in portfolio["tasks"]},
         }
+        azure_cfg = game.get("azure") if isinstance(game.get("azure"), dict) else {}
+        azure_cities = (
+            azure_cfg.get("cities") if isinstance(azure_cfg.get("cities"), dict) else {}
+        )
+        azure_watched: dict[str, set[int]] = {}
+        campaign = game.get("campaign") if isinstance(game.get("campaign"), dict) else {}
+        campaign_stops = (
+            campaign.get("stops") if isinstance(campaign.get("stops"), list) else []
+        )
+        stop_ids = [
+            s["id"]
+            for s in campaign_stops
+            if isinstance(s, dict) and isinstance(s.get("id"), str) and s["id"]
+        ]
+        for tid in [*tasks, *stop_ids]:
+            low = tid.lower()
+            if low.startswith("ado:") and "#" in low:
+                org_part, num_part = low[4:].split("#", 1)
+                if org_part and num_part.isdigit() and int(num_part) > 0:
+                    azure_watched.setdefault(org_part, set()).add(int(num_part))
+        for i, p in enumerate(projects):
+            host_info = p.get("host")
+            if not (isinstance(host_info, dict) and host_info.get("kind") == AZURE):
+                continue
+            parts = str(host_info.get("key") or "").lower().split("/")
+            org_part = parts[1] if len(parts) >= 2 else ""
+            watched_nums = sorted(azure_watched.get(org_part, ()))
+            extra = {}
+            if azure_cities:
+                extra["azureCities"] = azure_cities
+            if watched_nums:
+                extra["azureWatched"] = watched_nums
+            if extra:
+                projects[i] = {**p, **extra}
+        return projects, tasks
 
     def _check_host(self, host, projects, tasks):
         try:
@@ -274,6 +298,14 @@ class Watch:
             # Do not keep strangers' activity from upstream checkouts. We only
             # need their issue closures for tasks already in this portfolio.
             watched = {task_id.lower() for task_id in tasks}
+            for p in projects:
+                host_info = p.get("host")
+                if isinstance(host_info, dict) and host_info.get("kind") == AZURE:
+                    parts = str(host_info.get("key") or "").lower().split("/")
+                    org_part = parts[1] if len(parts) >= 2 else ""
+                    for num in p.get("azureWatched") or []:
+                        if type(num) is int and num > 0 and org_part:
+                            watched.add(f"ado:{org_part}#{num}")
             log = {key(e): e for e in self.data["events"]}
             for e in found:
                 k = key(e)
@@ -281,7 +313,18 @@ class Watch:
                     continue
                 # A later re-closure may confirm credit, never erase it.
                 if k not in log or (e["personal"] and not log[k]["personal"]):
+                    if k in log and log[k].get("linkedPrs"):
+                        merged_prs = sorted(
+                            {*(log[k].get("linkedPrs") or []), *(e.get("linkedPrs") or [])}
+                        )
+                        e = {**e, "linkedPrs": merged_prs}
                     log[k] = e
+                elif e.get("linkedPrs"):
+                    merged_prs = sorted(
+                        {*(log[k].get("linkedPrs") or []), *e["linkedPrs"]}
+                    )
+                    if merged_prs != log[k].get("linkedPrs"):
+                        log[k] = {**log[k], "linkedPrs": merged_prs}
             tickets = {t["id"]: t for t in self.data.get("tickets", [])}
             for t in snapshots:
                 if host.kind != GITHUB:

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import quote, unquote
@@ -35,6 +35,8 @@ else:
 
 LIMIT = 100
 BATCH = 100
+COMPLETED_PAGE = 100
+COMPLETED_MAX_PAGES = 10
 MAX_RELATED = 200
 _MAX_NOTES = 280
 _MAX_CHECKS = 20
@@ -510,18 +512,36 @@ def _wiql_ids(org: str, path: str, query_text: str, limit: int = LIMIT) -> tuple
     return ids, len(items) >= limit
 
 
-def _fetch_work_items(org: str, area_id: str, ids: list[int]) -> dict[int, Mapping[str, Any]]:
+def _fetch_work_items(
+    org: str,
+    area_id: str,
+    ids: list[int],
+    *,
+    omit_missing: bool = False,
+) -> dict[int, Mapping[str, Any]]:
     found: dict[int, Mapping[str, Any]] = {}
     unique = list(dict.fromkeys(num for num in ids if type(num) is int and num > 0))
     for offset in range(0, len(unique), BATCH):
         chunk = unique[offset : offset + BATCH]
+        params: dict[str, str] = {
+            "ids": ",".join(str(num) for num in chunk),
+            "$expand": "relations",
+        }
+        if omit_missing:
+            params["errorPolicy"] = "Omit"
         answer = azure_cli.get(
             org,
             f"{area_id}/_apis/wit/workitems",
-            ids=",".join(str(num) for num in chunk),
-            **{"$expand": "relations"},
+            **params,
         )
-        for row in azure_cli.rows(answer):
+        raw_rows = answer.get("value")
+        if not isinstance(raw_rows, list) or not all(
+            isinstance(r, Mapping) or (omit_missing and r is None) for r in raw_rows
+        ):
+            raise HostError("Azure DevOps sent an incomplete answer.")
+        for row in raw_rows:
+            if not isinstance(row, Mapping):
+                continue
             num = row.get("id")
             if type(num) is int and num > 0:
                 found[num] = row
@@ -1135,8 +1155,16 @@ def completed_events(
     me: str,
     viewer: str,
     saved_cities: Mapping[str, str],
+    watched_ids: Iterable[int] = (),
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Completed work items in one Azure DevOps project since the earliest window."""
+    """Completed work items in one Azure DevOps project since the earliest window.
+
+    Queries the player's own completions with keyset pagination by work item ID
+    so teammates' updates cannot crowd them out, and checks tracked/watched work
+    items directly for teammate completions. If the completion window exceeds
+    the page cap, returns an error so the watch holds the cursor instead of
+    advancing past unobserved work.
+    """
     try:
         categories, _, completed_states = state_categories(org, area_id)
     except Missing:
@@ -1152,16 +1180,60 @@ def completed_events(
 
     min_start = min(starts.values())
     since_day = (min_start - dt.timedelta(days=1)).date().isoformat()
-    wiql = (
-        "SELECT [System.Id] FROM WorkItems "
-        "WHERE [System.TeamProject] = @project "
-        f"AND [System.ChangedDate] >= '{since_day}'"
-        + _in_clause(completed_states)
-        + " ORDER BY [System.ChangedDate] DESC"
-    )
+    state_clause = _in_clause(completed_states)
+    ids: list[int] = []
+    seen_ids: set[int] = set()
+    last_id = 0
+    errors: list[str] = []
     try:
-        ids, _ = _wiql_ids(org, f"{area_id}/_apis/wit/wiql", wiql)
+        for page in range(COMPLETED_MAX_PAGES + 1):
+            cursor_clause = f" AND [System.Id] > {last_id}" if last_id else ""
+            wiql = (
+                "SELECT [System.Id] FROM WorkItems "
+                "WHERE [System.TeamProject] = @project "
+                f"AND [System.ChangedDate] >= '{since_day}'"
+                " AND ([System.AssignedTo] = @Me OR [Microsoft.VSTS.Common.ClosedBy] = @Me)"
+                + state_clause
+                + cursor_clause
+                + " ORDER BY [System.Id] ASC"
+            )
+            page_ids, page_truncated = _wiql_ids(
+                org, f"{area_id}/_apis/wit/wiql", wiql, limit=COMPLETED_PAGE
+            )
+            if not page_ids:
+                break
+            if page == COMPLETED_MAX_PAGES:
+                errors.append(
+                    "too many completed work items to read at once. Some may be missing."
+                )
+                break
+            max_id = max(page_ids)
+            if max_id <= last_id:
+                errors.append(
+                    "too many completed work items to read at once. Some may be missing."
+                )
+                break
+            for num in page_ids:
+                if num not in seen_ids:
+                    seen_ids.add(num)
+                    ids.append(num)
+            last_id = max_id
+            if not page_truncated:
+                break
         items = _fetch_work_items(org, area_id, ids) if ids else {}
+        extra_watched = [
+            num
+            for num in dict.fromkeys(watched_ids)
+            if type(num) is int and num > 0 and num not in seen_ids
+        ]
+        if extra_watched:
+            watched_items = _fetch_work_items(
+                org, area_id, extra_watched, omit_missing=True
+            )
+            for num in extra_watched:
+                if num in watched_items:
+                    items[num] = watched_items[num]
+                    ids.append(num)
     except Unavailable:
         raise
     except HostError as exc:
@@ -1174,6 +1246,14 @@ def completed_events(
         if not row or not isinstance(row.get("fields"), Mapping):
             continue
         fields = row["fields"]
+        team_project = fields.get("System.TeamProject")
+        if (
+            isinstance(team_project, str)
+            and team_project.strip()
+            and area_name
+            and team_project.strip().casefold() != area_name.strip().casefold()
+        ):
+            continue
         wi_type = clean_inline(fields.get("System.WorkItemType"), 80)
         state = clean_inline(fields.get("System.State"), 80)
         if classify_state(categories, wi_type, state) != "Completed":
@@ -1209,7 +1289,7 @@ def completed_events(
                 **({"linkedPrs": linked_prs} if linked_prs else {}),
             }
         )
-    return events, []
+    return events, errors
 
 
 __all__ = [

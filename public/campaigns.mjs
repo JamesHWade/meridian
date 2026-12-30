@@ -315,9 +315,20 @@ export function follow(game, c, now = Date.now()) {
   }
 }
 
+function completedByHistory(game, id) {
+  const key = id.toLowerCase()
+  const hit = (game?.history || []).find(
+    (e) =>
+      e.kind === 'complete' &&
+      (e.task?.toLowerCase() === key ||
+        e.links?.some((x) => typeof x === 'string' && x.toLowerCase() === key)),
+  )
+  return hit ? hit.time || 1 : 0
+}
+
 // What became of a stop. A finished issue leaves the list of open ones, and a
 // ticket can leave the checkout with its branch, so look for evidence.
-function fate(s, since, closed, tasks, inventory) {
+function fate(s, since, closed, tasks, inventory, game) {
   if (s.left) return { left: true }
   const t = tasks.get(s.id)
   if (t?.status === 'done') return { done: t.finished || s.done || 1 }
@@ -326,7 +337,14 @@ function fate(s, since, closed, tasks, inventory) {
   if (t?.archived) return { left: true }
   if (t && !t.missing) return {}
   if (s.done) return { done: s.done }
-  if (s.id.startsWith('gh:') || s.id.startsWith('ado:')) {
+  if (s.id.startsWith('ado:')) {
+    // Assigned-only Azure DevOps refreshes drop reassigned open work items, so
+    // disappearance alone cannot prove closure. Require an explicit completed
+    // event/receipt or finished-item record.
+    const at = game?.changes?.[s.id]?.status === 'todo' ? 0 : completedByHistory(game, s.id)
+    return at ? { done: at } : {}
+  }
+  if (s.id.startsWith('gh:')) {
     const read = Date.parse(inventory.synced?.[s.project])
     const whole = !inventory.errors?.[s.project] && !inventory.truncated?.includes(s.project)
     return read > since && whole ? { done: read } : {}
@@ -345,7 +363,7 @@ export function march(game, tasks, inventory = {}) {
   const now = stops.map(({ done, ...s }) => {
     const t = tasks.get(s.id)
     const after = [...new Set([...(s.after || []), ...(t ? needed(t) : [])])].filter((id) => ids.has(id))
-    const result = fate({ ...s, done }, since, closed, tasks, inventory)
+    const result = fate({ ...s, done }, since, closed, tasks, inventory, game)
     if (!result.done) delete s.before
     return { ...s, after, ...result }
   })

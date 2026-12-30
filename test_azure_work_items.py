@@ -32,7 +32,7 @@ COVE_KEY = f"{ORG}/tide%20pool/cove"
 QUAY = {"id": "quay", "name": "Quay", "repo": "", "host": {"kind": "azure", "key": QUAY_KEY}}
 COVE = {"id": "cove", "name": "Cove", "repo": "", "host": {"kind": "azure", "key": COVE_KEY}}
 
-FAKE_WIT = """
+FAKE_WIT = r"""
 import json, sys, uuid
 from pathlib import Path
 
@@ -61,12 +61,25 @@ if args[0] == "rest":
             idx += 1
     if method == "post" and body and "query" in body:
         q = body["query"]
-        if "[System.AssignedTo] = @Me" in q:
+        if "[System.State] IN" in q:
+            reply = replies.get(where + "::completed", replies.get(where))
+            if isinstance(reply, dict) and isinstance(reply.get("workItems"), list):
+                import re as _re
+                items = list(reply["workItems"])
+                m = _re.search(r"\[System\.Id\]\s*>\s*(\d+)", q)
+                if m:
+                    after = int(m.group(1))
+                    items = [r for r in items if isinstance(r, dict) and r.get("id", 0) > after]
+                if "ORDER BY [System.Id] ASC" in q:
+                    items.sort(key=lambda r: r.get("id", 0) if isinstance(r, dict) else 0)
+                top = int(params["$top"]) if params.get("$top", "").isdigit() else None
+                if top is not None:
+                    items = items[:top]
+                reply = {"workItems": items}
+        elif "[System.AssignedTo] = @Me" in q:
             reply = replies.get(where + "::assigned", replies.get(where))
         elif "[System.AssignedTo] = ''" in q:
             reply = replies.get(where + "::unassigned", replies.get(where))
-        elif "[System.State] IN" in q:
-            reply = replies.get(where + "::completed", replies.get(where))
         else:
             reply = replies.get(where)
     elif where.endswith("/_apis/wit/workitems") and "ids" in params:
@@ -74,10 +87,17 @@ if args[0] == "rest":
         wanted = [int(x) for x in params["ids"].split(",") if x.isdigit()]
         if isinstance(catalog, dict) and "fail" in catalog:
             reply = catalog
+        elif params.get("errorPolicy") == "Omit":
+            reply = {"value": [catalog.get(str(n)) for n in wanted]}
         else:
             reply = {"value": [catalog[str(n)] for n in wanted if str(n) in catalog]}
     else:
-        reply = replies.get(where)
+        skip = params.get("$skip", "0")
+        reply = replies.get(where + "+" + skip)
+        if reply is None:
+            reply = replies.get(where)
+            if skip != "0" and isinstance(reply, dict) and "value" in reply:
+                reply = {"value": []}
 else:
     reply = replies.get(" ".join(args[:2]))
 
@@ -708,7 +728,7 @@ def test_completed_work_items_emit_activity_events_with_pr_links_and_respect_cit
         ]
     }
     az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
-        "workItems": [{"id": 7}, {"id": 8}, {"id": 9}, {"id": 10}]
+        "workItems": [{"id": 7}, {"id": 8}, {"id": 10}]
     }
     az.replies[f"fjord/{AREA}/_apis/git/repositories/{REPO_QUAY}/pullRequests/7/iterations"] = {
         "value": [{"id": 1}]
@@ -740,6 +760,154 @@ def test_completed_work_items_emit_activity_events_with_pr_links_and_respect_cit
     assert by_kind_num[("workitem", 8)]["project"] == "cove"
     assert by_kind_num[("workitem", 8)]["personal"] is True
     assert by_kind_num[("workitem", 9)]["personal"] is False
+
+    # A later poll that discovers a linked PR on an already-recorded work item
+    # merges linkedPrs into the journal so PR deduplication works across polls.
+    az.add_items(
+        wi(
+            8,
+            "Write harbor charter",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=recent,
+            relations=[pr_rel(REPO_COVE, 18)],
+        )
+    )
+    az.write()
+    watch.check()
+    updated = {(e["kind"], e["number"]): e for e in watch.status()["events"]}
+    assert updated[("workitem", 8)]["linkedPrs"] == [18]
+    assert updated[("workitem", 8)]["personal"] is True
+
+
+def test_completed_work_items_exhaust_more_than_100_items_and_watch_campaign_stops(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    recent = "2999-01-01T10:00:00Z"
+    # 150 personal completions (> 100 single-page limit) plus a reassigned campaign
+    # stop #500 closed by a teammate and a missing watched ID #999 (omitted cleanly).
+    personal_items = [
+        wi(
+            n,
+            f"Completed work item {n}",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=recent,
+            relations=[pr_rel(REPO_QUAY, 1000 + n)],
+        )
+        for n in range(1, 151)
+    ]
+    teammate_stop = wi(
+        500,
+        "Reassigned campaign stop",
+        state="Shipped",
+        assigned={"id": MATE},
+        closed_by={"id": MATE},
+        closed_date=recent,
+        relations=[pr_rel(REPO_QUAY, 1500)],
+        extra_fields={"System.TeamProject": "Tide Pool"},
+    )
+    other_project_item = wi(
+        501,
+        "Different Azure project",
+        state="Shipped",
+        assigned={"id": MATE},
+        closed_by={"id": MATE},
+        closed_date=recent,
+        relations=[pr_rel(REPO_QUAY, 1501)],
+        extra_fields={"System.TeamProject": "Other Harbor"},
+    )
+    az.add_items(*personal_items, teammate_stop, other_project_item)
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": n} for n in range(1, 151)]
+    }
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {
+            "projects": [QUAY, COVE],
+            "tasks": [
+                {"id": "ado:fjord#501", "project": "quay", "source": "azure"},
+                {"id": "ado:fjord#999", "project": "quay", "source": "azure"},
+            ],
+        },
+    )
+    # #500 disappeared from assigned tasks after reassignment, remaining only on
+    # the followed campaign's stops.
+    state.save(
+        0,
+        {
+            "campaign": {
+                "id": "ado:fjord#400",
+                "title": "North seawall",
+                "project": "quay",
+                "since": 1,
+                "stops": [{"id": "ado:fjord#500", "title": "Reassigned campaign stop", "project": "quay"}],
+            }
+        },
+    )
+    watch = Watch(state)
+    watch.check()
+    status = watch.status()
+    assert not status["errors"]
+
+    wi_events = {e["number"]: e for e in status["events"] if e["kind"] == "workitem"}
+    assert set(wi_events) == {*range(1, 151), 500}
+    assert wi_events[150]["personal"] is True
+    assert wi_events[500]["personal"] is False
+    # Verify the WIQL query scoped to @Me and paginated with [System.Id] > 100.
+    wiql_queries = [c["body"]["query"] for c in az.asked() if c["body"]]
+    assert any(
+        "([System.AssignedTo] = @Me OR [Microsoft.VSTS.Common.ClosedBy] = @Me)" in q
+        for q in wiql_queries
+    )
+    assert any("[System.Id] > 100" in q for q in wiql_queries)
+
+
+def test_completed_work_items_hold_watch_cursor_when_window_exceeds_page_cap(
+    az: FakeAz, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(azure_work_items, "COMPLETED_PAGE", 5)
+    monkeypatch.setattr(azure_work_items, "COMPLETED_MAX_PAGES", 2)
+    recent = "2999-01-01T10:00:00Z"
+    az.add_items(
+        *[
+            wi(
+                n,
+                f"Bulk completed {n}",
+                state="Shipped",
+                assigned={"id": ME},
+                closed_by={"id": ME},
+                closed_date=recent,
+                relations=[pr_rel(REPO_QUAY, 2000 + n)],
+            )
+            for n in range(1, 13)
+        ]
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": n} for n in range(1, 13)]
+    }
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    watch = Watch(state)
+    initial_since = watch.fresh["since"]
+    watch.check()
+    status = watch.status()
+    assert any("too many completed work items" in err for err in status["errors"])
+    # The first 10 read items are still kept, and the cursor is held so items
+    # 11 and 12 are not skipped permanently.
+    nums = {e["number"] for e in status["events"] if e["kind"] == "workitem"}
+    assert nums == set(range(1, 11))
+    held = watch.data["accounts"]["azure"].get("held", {})
+    assert held.get(QUAY_KEY) == initial_since
+    assert held.get(COVE_KEY) == initial_since
 
 
 def test_github_only_inventory_has_no_azure_section(tmp_path: Path) -> None:

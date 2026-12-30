@@ -106,6 +106,18 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
     outages: dict[str, str] = {}  # What stopped each organization's reads.
     answered = False
     saved_cities, _ = azure_work_items._extract_config(projects, None, None)
+    watched_by_org: dict[str, set[int]] = {}
+    for project in projects:
+        host_info = project.get("host")
+        if not isinstance(host_info, Mapping):
+            continue
+        parts = str(host_info.get("key") or "").lower().split("/")
+        org_part = parts[1] if len(parts) >= 2 else ""
+        if not org_part:
+            continue
+        for num in project.get("azureWatched") or []:
+            if type(num) is int and num > 0:
+                watched_by_org.setdefault(org_part, set()).add(num)
     wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
         this = _Round(pool)
@@ -137,6 +149,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                 else:
                     this.unread.add(key)
                     missing.append(_name(key))
+            org_watched = sorted(watched_by_org.get(org.lower(), ()))
             wi_jobs = [
                 (
                     [r.key for r, _ in area_projects],
@@ -151,6 +164,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                         me,
                         viewer,
                         saved_cities,
+                        org_watched,
                     ),
                 )
                 for area_id, area_projects in by_area.items()
