@@ -485,11 +485,7 @@ Inside a sunlit, warm modern electrochemistry and materials workshop with tall m
 
 A radiant golden-hour solar engineering terrace overlooking rolling emerald hills, turquoise coastal water, and neat shimmering arrays of deep cobalt-blue silicon photovoltaic panels catching brilliant afternoon sunbeams. On a sunlit limestone drafting table on the terrace sit an iridescent sapphire-blue crystalline silicon wafer crisscrossed with delicate fine silver collector gridlines, a cutaway layered PERC solar cell resting on a warm copper heat-sink plate showing its gleaming reflective rear mirror coating, a tiny vintage brass-and-glass experimental miniature Ferris wheel powered by thin copper wires from a small solar cell, and a golden-lit glass prism splitting sunlight across the stone.
 
-### Hall of Breakthroughs & sample story pack
-
-#### `public/art/breakthroughs-hall.webp` — Hall of Breakthroughs
-
-A luminous royal Hall of Breakthroughs and natural-philosophy gallery inside a sunlit sandstone-and-timber academy overlooking emerald hills and a sparkling turquoise bay. Through tall arched stone colonnade windows, golden morning shafts pour across a broad carved oak study table arranged with scientific instruments from across the ages: a blown-glass alembic, ground crystal lenses and a prism casting a subtle rainbow, a gleaming brass armillary sphere, folded handmade ivory paper sheets, brass clockwork gears, and a dark iron casting model. Along the arched limestone walls stand tall walnut display cabinets filled with mineral specimens, coiled glass vessels, and rolled charts, with terracotta roofs and olive trees visible beyond the loggia. Tools, apparatus, and architecture only; no people, portraits, text, borders, or UI.
+### Sample story pack artwork
 
 #### `docs/story-packs/sample-pack/art/indigo-vats.webp` — Natural Indigo Vats (sample story pack)
 

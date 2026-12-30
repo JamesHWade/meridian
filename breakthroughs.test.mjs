@@ -169,8 +169,6 @@ test('breakthrough prompts and curatorial docs stay in sync and contain no local
     assert.ok(artMd.includes(`public/${b.art}`), `ART.md should document public/${b.art}`)
     assert.ok(curatorialMd.includes(`id="${b.id}"`), `docs/history-of-science.md should document ${b.id}`)
   }
-  assert.deepEqual(readWebpDimensions(path.resolve('public/art/breakthroughs-hall.webp')), [1024, 576])
-  assert.ok(artMd.includes('public/art/breakthroughs-hall.webp'), 'ART.md should document breakthroughs-hall.webp')
   for (const rel of ['docs/story-packs/sample-pack/art/indigo-vats.webp', 'docs/story-packs/sample-pack/art/tidal-mills.webp']) {
     assert.deepEqual(readWebpDimensions(path.resolve(rel)), [1024, 576])
     assert.ok(artMd.includes(rel), `ART.md should document ${rel}`)

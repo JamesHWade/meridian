@@ -1006,12 +1006,13 @@ export function createAudio({
 
   // A recording played to picture. The scene reads its clock, so what is seen
   // stays with what is heard. It answers to the sound switch and nothing else.
-  function reel(url, { gain: loud = 0.66 } = {}) {
+  function reel(url, { gain: loud = 0.66, duck = false } = {}) {
     if (!url || !enabled || !ensureContext() || typeof ctx.decodeAudioData !== 'function' || !fetcher) return null
     let buffer = null
     let live = null
     let held = null
     let level = 1
+    let ducked = false
     const filter = ctx.createBiquadFilter()
     const out = ctx.createGain()
     filter.type = 'lowpass'
@@ -1027,12 +1028,26 @@ export function createAudio({
       return !!buffer
     })()
     const time = () => (live ? live.at + (ctx.currentTime - live.began) : null)
+    const holdDuck = (seconds) => {
+      if (!duck) return
+      ducked = true
+      music.duck(seconds, 0.22)
+    }
+    const releaseDuck = () => {
+      if (!ducked) return
+      ducked = false
+      music.duck(0.45, 1)
+    }
     function stop(fade = 0.5) {
       held = null
-      if (!live) return
+      if (!live) {
+        releaseDuck()
+        return
+      }
       const { source, gain } = live
       const now = ctx.currentTime
       live = null
+      releaseDuck()
       gain.gain.cancelScheduledValues(now)
       gain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, fade / 4))
       source.stop(now + fade + 0.05)
@@ -1053,6 +1068,7 @@ export function createAudio({
       gain.connect(filter)
       source.start(now, at)
       live = { source, gain, began: now, at, loop }
+      if (duck && level > 0) holdDuck(loop ? 3600 : Math.max(0.6, buffer.duration - at + 0.4))
       return true
     }
     return {
@@ -1068,6 +1084,13 @@ export function createAudio({
         if (to === level) return
         level = to
         out.gain.setTargetAtTime(loud * to, ctx.currentTime, seconds / 3)
+        if (duck && live) {
+          if (to <= 0) releaseDuck()
+          else {
+            const left = live.loop ? 3600 : Math.max(0.6, (buffer?.duration || 30) - (time() || 0) + 0.4)
+            holdDuck(left)
+          }
+        }
       },
       pause() {
         if (!live) return
