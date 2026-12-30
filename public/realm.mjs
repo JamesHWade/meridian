@@ -3,7 +3,7 @@ import { site } from './cities.mjs'
 import { count, kinds } from './errands.mjs'
 import { decree } from './decrees.mjs'
 import { rhythms, stanceLabels } from './upkeep.mjs'
-import { DEEDS_NEEDED } from './ages.mjs'
+import { activeDayRule, DEEDS_NEEDED } from './ages.mjs'
 import { byline, whoIs } from './cast.mjs'
 
 const thick = { misted: 1, fading: 0.5 }
@@ -182,13 +182,14 @@ const goal = (label, { count, need, met }, note = '') => `<div class="goal ${met
     <div class="gauge" aria-hidden="true"><b style="width:${(count / need) * 100}%"></b></div>${note ? `<small>${note}</small>` : ''}</div>`
 
 // What the next age asks for. Deeds leave a choice of how to get there.
-export function ageRoad({ age, next, wonders, days, deeds, ready }, button) {
+export function ageRoad({ age, next, wonders, days, carriedDays, deeds, ready }, button) {
   const done = deeds.filter((d) => d.met).length
+  const label = carriedDays ? `Active days (${carriedDays} carried over)` : 'Active days'
   return `<section class="ageRoad"><h2>The road to the ${next}</h2>
     ${ready ? `<p>The realm is ready.</p>${button('advance', i('crown', 17) + 'Begin the ' + next, 'gold')}` : ''}
     <div class="goals">
       ${goal(age > 1 ? 'Raise every wonder to the present age' : 'Build every wonder', wonders)}
-      ${goal('City-days', days, 'A city counts once a day when you finish something there. One task counts as much as twenty.')}
+      ${goal(label, days, activeDayRule)}
     </div>
     <h3>Any ${DEEDS_NEEDED} of these deeds · ${Math.min(done, DEEDS_NEEDED)} / ${DEEDS_NEEDED}</h3>
     <div class="goals deeds">${deeds.map((d) => goal(i(d.icon, 15) + d.text, d)).join('')}</div>
