@@ -1761,6 +1761,7 @@ a.btn.gold {
   display: flex;
   align-items: center;
   gap: 12px;
+  white-space: nowrap;
 }
 .mapNameField input:not([type='checkbox']) {
   flex: 0 1 180px;
