@@ -1,0 +1,362 @@
+// Three made-up saves, and what the server would say about each, for looking at
+// every screen. The game's own rules play them, so they hold what a real save
+// holds. Every project, person and number here is invented.
+//
+// `node screens/saves.mjs` prints them all as JSON for look.py.
+import { pathToFileURL } from 'node:url'
+import { advance } from '../public/ages.mjs'
+import { BATCH_KINDS, judgeBatch, settleBatches, syncBatches } from '../public/batches.mjs'
+import { markSeen, selectBreakthrough, syncBreakthroughs } from '../public/breakthrough-rules.mjs'
+import { breakthroughs } from '../public/breakthroughs.mjs'
+import { dayOf } from '../public/calendar.mjs'
+import { campaigns, conclude, follow } from '../public/campaigns.mjs'
+import * as G from '../public/game.mjs'
+import { applyActivity } from '../public/arrivals.mjs'
+import { read as readReport } from '../public/morning.mjs'
+import { settleVerdicts } from '../public/outcomes.mjs'
+import { revealAll } from '../public/reveal.mjs'
+import { embark, sail } from '../public/voyage.mjs'
+
+// A Wednesday morning. look.py sets the browser to the same moment, in UTC.
+export const NOW = Date.UTC(2026, 2, 18, 10, 30)
+const DAY = 24 * 60 * 60 * 1000
+const HOUR = DAY / 24
+const iso = (time) => new Date(time).toISOString().replace('.000', '')
+const seconds = (time) => Math.round(time / 1000)
+
+// The rules read the clock, so lend them another one while a save is played.
+function clock(start) {
+  const Real = Date
+  let now = start
+  globalThis.Date = class extends Real {
+    constructor(...args) {
+      super(...(args.length ? args : [now]))
+    }
+    static now() {
+      return now
+    }
+  }
+  return { set: (time) => (now = time), stop: () => (globalThis.Date = Real) }
+}
+
+const LONG = 'the-very-long-lighthouse-keepers-almanac-and-tide-tables'
+const names = {
+  tidepool: 'Tidepool', moth: 'Moth', foxglove: 'Foxglove', birdsong: 'Birdsong', inkwell: 'Inkwell',
+  lanternfish: 'Lanternfish', saltmarsh: 'Saltmarsh', kite: 'Kite', pebble: 'Pebble', thistle: 'Thistle',
+  comet: 'Comet', brook: 'Brook', acorn: 'Acorn', bramble: 'Bramble', quartz: 'Quartz',
+  'paper-boats': 'Paper Boats', [LONG]: 'The Very Long Lighthouse Keeper’s Almanac and Tide Tables',
+  'acorn-service': 'Acorn Service', driftwood: 'Driftwood', marigold: 'Marigold',
+}
+const goals = {
+  tidepool: 'Watch the tide from any window',
+  foxglove: 'Keep a garden journal that writes its own index',
+  [LONG]: 'Tell every keeper on the coast when to light the lamp, when to trim it and when to go to bed',
+}
+const project = (id) => ({
+  id, name: names[id], path: '/made-up/' + id, repo: 'player/' + id, group: 'Player',
+  goal: goals[id] || '', branch: 'main', host: { kind: 'github', name: 'GitHub', reads: true },
+})
+
+const titles = [
+  'Show the next high tide on the front page', 'Remember which lamp was lit last', 'Draft the spring release notes',
+  'Fix the drifting clock on slow days', 'Let readers search by season', 'Trim the welcome page to one screen',
+  'Explain what a missing reading means', 'Teach the index to skip empty days', 'Benchmark the import with a year of notes',
+  'Write a guide for first-time keepers', 'Stop losing the last line when the lantern goes out',
+  'Give every chart a title people can read aloud without having to look at the legend first', 'Ship v2.1 to the harbor',
+]
+const issue = (project, number, fields = {}) => ({
+  id: `gh:player/${project}#${number}`, project, source: 'github', title: titles[number % titles.length],
+  status: 'todo', due: '', priority: '', ref: '#' + number, url: `https://github.com/player/${project}/issues/${number}`,
+  notes: 'A made-up task.\n\nIt has a finish line, a reason and a place to start.', blockedBy: [], dependency: '',
+  checklist: [], role: '', requires: '', tags: [], updatedAt: iso(NOW - DAY), ...fields,
+})
+const merge = (project, number, time, fields = {}) => ({
+  kind: 'pr', project, repo: 'player/' + project, number, title: titles[number % titles.length],
+  url: `https://github.com/player/${project}/pull/${number}`, at: iso(time), personal: true, host: 'github', ...fields,
+})
+
+// What the survey found in each project's folder.
+const calm = (id, days = 0) => ({
+  last: seconds(NOW - days * DAY - 2 * HOUR), mine: seconds(NOW - days * DAY - 2 * HOUR),
+  weeks: [2, 0, 3, 1, 4, 2, 5, 3, 1, 4, 6, 3], branch: 'main', upstream: 'origin/main', remote: true, behind: 0,
+  loose: { count: 0, oldest: 0, newest: 0, files: [] }, unsent: { count: 0, since: 0, branches: [] },
+  idle: { count: 0, branches: [] }, stashes: { count: 0, since: 0, items: [] },
+  detritus: { count: 0, files: [], large: [], worktrees: [], drift: [] }, secrets: { count: 0, files: [] },
+  conflicts: { count: 0, state: '', files: [] },
+  hygiene: { readme: true, license: true, gitignore: true, contributing: false, packages: [], lockfiles: [], coauthors: [], posts: 0 },
+  at: seconds(NOW - HOUR),
+})
+const outline = (at) => ({ path: 'docs/roadmap.md', at: seconds(at), outline: 'made-up', links: [], parts: { goal: 'Who it is for', next: 'The next milestone' } })
+const quietSignals = { checked: iso(NOW - HOUR), running: false, errors: [], lastSuccess: iso(NOW - HOUR), cities: {}, outreach: {} }
+const watching = (events, teammates = []) => ({
+  enabled: true, paused: false, running: false, checked: iso(NOW - 4 * 60000), lastSuccess: iso(NOW - 4 * 60000),
+  viewer: 'player', hosts: [{ name: 'GitHub', viewer: 'player', lastSuccess: iso(NOW - 4 * 60000), failing: false, problems: [] }],
+  errors: [], events, teammates, tickets: [],
+})
+const inventory = (ids, tasks = [], more = {}) => ({
+  projects: ids.map(project), tasks, closed: [], efforts: [], truncated: [],
+  synced: Object.fromEntries(ids.map((id) => [id, iso(NOW - 20 * 60000)])), errors: {}, scannedAt: iso(NOW - 5 * 60000),
+  supplyLines: [], supplyUnread: [], portfolio: { watchports: [], stances: {}, leagues: [] }, ...more,
+})
+const noNotes = { estates: [], tasks: [], inquiries: [], signals: [], activity: [], providers: [], errors: [], lastSuccess: null }
+const agents = [
+  { id: 't3', name: 'T3 Code', state: 'ready', capabilities: { threads: true, worktrees: true } },
+  { id: 'manual', name: 'Copy brief', state: 'ready', capabilities: {} },
+]
+const passes = [
+  { id: 'practice', name: 'Practice', state: 'ready', offline: true, custom: false, supportsModel: false, readOnlyEnforced: true },
+  { id: 'claude', name: 'Claude Code', state: 'ready', offline: false, custom: false, supportsModel: true, readOnlyEnforced: true },
+]
+
+const lit = (game) => ({ lights: new Map(game.pins.flat().filter(Boolean).map((id) => [id, { stage: 'lit' }])), postures: null })
+
+// Play one working day: read the morning, plan, finish work, judge it, build.
+function playDay(game, time, { cities, inv, judge = 2, errands = 0, full = true, tick }) {
+  tick(time)
+  G.roll(game)
+  G.settleDays(game, () => lit(game))
+  settleVerdicts(game, { heard: () => time })
+  readReport(game)
+  const n = game.history.length
+  const jobs = cities.map((id, k) => ({ ...issue(id, 100 + ((n + k * 7) % 800)), unlocks: k % 3 ? [] : ['one'], waiting: [] }))
+  if (full) for (const t of jobs.slice(0, 3)) G.plan(game, t)
+  jobs.forEach((t, k) => {
+    tick(time + (1 + k) * 20 * 60000)
+    const e = merge(t.project, 1000 + n + k, Date.now(), { title: t.title })
+    const gold = G.reward(game, t)
+    game.gold += gold
+    G.record(game, 'complete', t.title, { task: t.id, project: t.project, gold, origin: 'pr', url: e.url, repo: e.repo, ...(t.unlocks.length ? { opened: 1 } : {}) })
+    syncBatches(game, inv, [e])
+  })
+  for (let k = 0; k < errands; k++)
+    G.record(game, 'complete', 'Ended 23 quiet days', {
+      project: cities[k % cities.length], task: `errand:${cities[k % cities.length]}/quiet@${time}`, origin: 'errand',
+      errand: k ? 'ci' : 'quiet', gold: 30, ...(k ? { defense: true } : {}),
+    })
+  for (const batch of game.batches.filter((b) => b.status === 'open').slice(0, judge)) judgeBatch(game, batch.id, 'accept', { share: 30 })
+  for (const batch of game.batches.filter((b) => !b.kind && b.status !== 'open')) {
+    batch.kind = BATCH_KINDS[batch.prs[0].number % BATCH_KINDS.length].id
+    batch.sortedBy = 'practice'
+  }
+  // The hosts list open work only, so finished work leaves the save's copies.
+  for (const t of jobs) delete game.copies[t.id]
+  G.settle(game)
+  sail(game)
+  embark(game)
+  const done = syncBreakthroughs(game).completed
+  for (const entry of done) markSeen(game, entry.id)
+}
+
+// ----------------------------------------------------------------- a new game
+function newGame() {
+  const inv = inventory(['tidepool', 'moth', 'foxglove'], [issue('tidepool', 3), issue('tidepool', 5), issue('moth', 1)])
+  return {
+    game: null,
+    inventory: inv,
+    survey: { cities: Object.fromEntries(inv.projects.map((p, n) => [p.id, calm(p.id, n * 9)])) },
+    signals: quietSignals,
+    activity: watching([]),
+    correspondents: noNotes,
+  }
+}
+
+// ----------------------------------------------------------- an ordinary week
+function ordinaryWeek(tick) {
+  const ids = ['tidepool', 'moth', 'foxglove', 'birdsong', 'saltmarsh', 'kite', 'acorn']
+  const tasks = [
+    issue('tidepool', 14, { priority: 'high', due: '2026-03-20', status: 'doing' }),
+    issue('tidepool', 15, { blockedBy: ['gh:player/tidepool#14'] }),
+    issue('tidepool', 24, { due: '2026-03-16' }),
+    issue('moth', 17), issue('moth', 19), issue('foxglove', 20),
+    issue('birdsong', 21), issue('saltmarsh', 22), issue('acorn', 25),
+  ]
+  const inv = inventory(ids, tasks, { supplyLines: [{ from: 'acorn', to: 'tidepool', package: 'acorn-kit' }] })
+  tick(NOW - 12 * DAY)
+  const game = G.initial(inv)
+  game.dawn = 1
+  revealAll(game)
+  G.build(Object.assign(game, { gold: 120 }), 0)
+  selectBreakthrough(game, 'paper')
+  const week = [12, 9, 8, 7, 6, 5, 2, 1]
+  week.forEach((ago, n) => playDay(game, NOW - ago * DAY - 2 * HOUR, {
+    cities: [ids[n % 5], ids[(n + 1) % 5], ids[n % 3], ...(n % 2 ? [ids[0]] : [])], inv, judge: n % 3, full: n % 3 !== 1, tick,
+  }))
+  tick(NOW - HOUR)
+  selectBreakthrough(game, 'printing')
+  for (const id of Object.keys(game.breakthroughs.completed)) markSeen(game, id)
+  selectBreakthrough(game, 'glass-lenses')
+  game.breakthroughs.progress['glass-lenses'] = 6
+  game.breakthroughs.startedDay = dayOf()
+  game.breakthroughs.creditedDays.push(dayOf())
+  game.gold = 185
+  G.build(game, 1)
+  const today = [merge('tidepool', 2101, NOW - 70 * 60000), merge('tidepool', 2102, NOW - 66 * 60000), merge('moth', 2103, NOW - 40 * 60000)]
+  syncBatches(game, inv, today)
+  game.envoys = { 'gh:player/moth#17': { thread: 'made-up-thread', project: 'moth', mode: 'scout', at: NOW - 3 * HOUR } }
+  G.remember(game, tasks[3])
+  game.plan = []
+  for (const t of [tasks[0], tasks[5]]) G.plan(game, t)
+  const survey = { cities: Object.fromEntries(ids.map((id, n) => [id, calm(id, [0, 0, 3, 8, 24, 11, 1][n])])) }
+  Object.assign(survey.cities.tidepool, {
+    loose: { count: 4, oldest: seconds(NOW - 6 * DAY), newest: seconds(NOW - 5 * DAY), files: ['notes.md', 'tide.mjs', 'chart.css', 'a/very/long/path/to/a/file/that/nobody/has/opened/in/years.txt'] },
+    roadmap: outline(NOW - 12 * DAY),
+  })
+  survey.cities.birdsong.unsent = { count: 3, since: seconds(NOW - 9 * DAY), branches: ['main'] }
+  return {
+    game, inventory: inv, survey, signals: quietSignals,
+    activity: watching(today, [merge('acorn', 88, NOW - 26 * HOUR, { personal: false, author: 'robin' })]),
+    correspondents: noNotes,
+  }
+}
+
+// --------------------------------------------------------------- a late game
+function lateGame(tick) {
+  const map = [
+    ['tidepool', LONG, 'foxglove', 'birdsong', 'inkwell', 'lanternfish'],
+    ['saltmarsh', 'kite', 'pebble', 'thistle', 'comet', 'brook'],
+    ['acorn', 'bramble', 'quartz', 'paper-boats', 'moth', 'acorn-service'],
+  ]
+  const ids = map.flat()
+  const all = [...ids, 'driftwood', 'marigold']
+  const parent = 'gh:player/foxglove#40'
+  const tasks = [
+    ...all.flatMap((id, n) => [issue(id, 30 + n), issue(id, 60 + n, n % 4 ? {} : { priority: 'high', due: '2026-03-19' })]),
+    issue('foxglove', 40, { title: 'A garden journal that writes its own index' }),
+    ...[41, 42, 43, 44].map((n) => issue('foxglove', n, { parent, blockedBy: n > 42 ? ['gh:player/foxglove#' + (n - 1)] : [] })),
+    issue(LONG, 90, { title: 'Move every tide table printed before the great storm of last winter into the new almanac without losing a single footnote', due: '2026-03-11', priority: 'high' }),
+  ]
+  const inv = inventory(all, tasks, {
+    supplyLines: [
+      { from: 'acorn', to: 'acorn-service', package: 'acorn-kit', declared: '^1.2.0', upstream: '2.0.1' },
+      { from: 'tidepool', to: LONG, package: 'tide-math' }, { from: 'quartz', to: 'comet', package: 'quartz-clock' },
+    ],
+    portfolio: {
+      watchports: [{ repo: 'harbor-guild/beacon', name: 'Beacon' }, { repo: 'harbor-guild/' + LONG, name: 'The Harbor Guild’s Extremely Long Shared Almanac' }],
+      stances: {}, leagues: [{ id: 'coast', name: 'The Coastal League', members: ['tidepool', LONG, 'saltmarsh'] }],
+    },
+    errors: { brook: 'Could not reach GitHub' },
+  })
+  const start = NOW - 151 * DAY
+  tick(start)
+  const game = G.initial(inv)
+  Object.assign(game, { dawn: 1, pins: structuredClone(map), dailyAgent: { enabled: true, backend: 'practice' }, advisor: { enabled: true, backend: 'practice' } })
+  revealAll(game)
+  // Leave the longest name for last, so it is the one under way.
+  const order = breakthroughs.filter((b) => b.id !== 'closed-loop-recycling').sort((a, b) => Number(b.starter) - Number(a.starter))
+  for (let ago = 150, n = 0; ago > 0; ago--) {
+    const time = NOW - ago * DAY - 2 * HOUR
+    if ([0, 6].includes(new Date(time).getUTCDay())) continue
+    n++
+    if (!game.breakthroughs.active) {
+      const next = ago > 6 && order.find((b) => !game.breakthroughs.completed[b.id])
+      selectBreakthrough(game, next ? next.id : 'closed-loop-recycling')
+    }
+    playDay(game, time, { cities: Array.from({ length: 4 + (n % 3) }, (_, k) => ids[(n * 5 + k * 7) % ids.length]), inv, errands: n % 2 ? 2 : 0, full: n % 4 !== 0, judge: 3, tick })
+    // This player's treasury never runs dry while an age is under way.
+    const next = Array.from({ length: G.totalWonders }, (_, w) => w).sort((a, b) => G.rank(game, a) - G.rank(game, b)).find((w) => G.raisable(game, w))
+    if (next !== undefined && ago > 12) {
+      game.gold = Math.max(game.gold, G.price(game, next))
+      G.build(game, next)
+    }
+    advance(game)
+  }
+  tick(NOW - HOUR)
+  // Today's merges are already in the save, so the map opens without news.
+  const today = [
+    ...[0, 1, 2, 3].map((n) => merge(LONG, 3100 + n, NOW - (90 - n * 4) * 60000)),
+    merge('tidepool', 3110, NOW - 80 * 60000), merge('kite', 3111, NOW - 70 * 60000), merge('acorn', 3112, NOW - 65 * 60000),
+  ]
+  applyActivity(game, inv, today)
+  syncBatches(game, inv, today)
+  G.settle(game)
+  sail(game)
+  game.shown = {}
+  game.breakthroughs.active = 'closed-loop-recycling'
+  delete game.breakthroughs.completed['closed-loop-recycling']
+  game.breakthroughs.progress['closed-loop-recycling'] = 7
+  game.breakthroughs.startedDay = dayOf()
+  game.breakthroughs.creditedDays.push(dayOf())
+  game.history = game.history.filter((e) => e.breakthrough !== 'closed-loop-recycling')
+  game.gold = G.price(game, 0)
+  G.build(game, 0)
+  game.gold = 4820
+  const away = tasks.filter((t) => ['gh:player/kite#37', 'gh:player/thistle#39', 'gh:player/comet#40'].includes(t.id))
+  game.envoys = {}
+  for (const t of away) {
+    G.remember(game, t)
+    game.envoys[t.id] = { thread: 'made-up-' + t.project, project: t.project, mode: 'build', at: NOW - 3 * HOUR }
+  }
+  game.plan = []
+  for (const id of ['tidepool#30', LONG + '#90', 'foxglove#41']) G.plan(game, tasks.find((t) => t.id === 'gh:player/' + id))
+  // One campaign has been told as a story, and the next is under way.
+  const trip = [51, 52, 53].map((n, k) => ({ ...issue('birdsong', n), done: NOW - (9 - k) * DAY }))
+  follow(game, { id: 'gh:player/birdsong#51', title: 'Sing every song in the book', project: 'birdsong', stops: trip }, NOW - 20 * DAY)
+  conclude(game, new Map(trip.map((t) => [t.id, { ...t, status: 'done', finished: t.done }])), inv, NOW - 7 * DAY)
+  game.pennants[0].sung = true
+  follow(game, campaigns(game, new Map(tasks.map((t) => [t.id, t])), inv).find((c) => c.id === parent), NOW - 5 * DAY)
+  game.athenaeumPins = ['athenaeum:field-notes', 'athenaeum:reading', null, null, null]
+  game.callings = { tidepool: { picked: 'harbor' } }
+  const survey = { cities: Object.fromEntries(all.map((id, n) => [id, calm(id, n % 6 === 4 ? 30 : n % 6 === 2 ? 12 : n % 3)])) }
+  Object.assign(survey.cities.tidepool, {
+    loose: { count: 128, oldest: seconds(NOW - 16 * DAY), newest: seconds(NOW - 5 * DAY), files: ['tide.mjs'] }, behind: 12, roadmap: outline(NOW - 200 * DAY),
+  })
+  survey.cities.moth.error = 'Could not read this project'
+  survey.cities.quartz.stashes = { count: 2, since: seconds(NOW - 40 * DAY), items: [] }
+  const github = (fields = {}) => ({ github: { isPrivate: false, stars: 1280, forks: 64, watchers: 21, contributors: 9, releases: { count: 12, latest: { tag: 'v2.1.0', at: iso(NOW - 20 * DAY) }, downloads: 48210 }, community: { health: 85 }, ci: { state: 'success', branch: 'main' }, alerts: [], secretAlerts: [], stalePrs: [], staleIssues: [], reviewDuties: [], assignedDuties: [], ownPrFeedback: [], waitingAtCourt: [], checkedAt: iso(NOW - HOUR), ...fields } })
+  const signals = {
+    ...quietSignals,
+    cities: {
+      tidepool: github(), quartz: github({ stars: 42 }),
+      kite: github({ ci: { state: 'failure', branch: 'main', url: 'https://github.com/player/kite/actions' } }),
+      [LONG]: github({ ci: { state: 'failure', branch: 'main', url: 'https://github.com/player/almanac/actions' }, alerts: [{ id: 'GHSA-made-up', cve: 'CVE-2026-0000', severity: 'HIGH', package: 'lamp-oil', ecosystem: 'npm', manifest: 'package-lock.json', fixed: '1.2.3', summary: 'The lamp can be blown out from outside' }] }),
+      'watchport:harbor-guild/beacon': github({ stars: 20512, waitingAtCourt: [{ number: 12, title: 'Light the beacon earlier in winter', url: 'https://github.com/harbor-guild/beacon/pull/12', needsReply: true }] }),
+    },
+  }
+  const estate = (id, name, noteCount, days) => ({ id: 'athenaeum:' + id, name, source: 'obsidian', folder: id, vault: 'Notebook', configured: true, noteCount, lastTouched: seconds(NOW - days * DAY) })
+  const note = (n, estateId, title) => ({ id: 'note:' + n, estate: 'athenaeum:' + estateId, title, status: 'todo', due: '', ref: `${estateId}/${n}.md`, noteTitle: 'Notes on tides', uri: 'obsidian://open?vault=Notebook', vault: 'Notebook', updatedAt: seconds(NOW - 3 * DAY) })
+  return {
+    game, inventory: inv, survey, signals,
+    activity: watching(today, [merge('saltmarsh', 91, NOW - 26 * HOUR, { personal: false, author: 'robin' })]),
+    correspondents: {
+      ...noNotes, providers: ['obsidian'], lastSuccess: seconds(NOW - HOUR),
+      estates: [estate('field-notes', 'Field Notes', 128, 1), estate('reading', 'Everything I Mean to Read Before the Winter Lamps Are Lit', 42, 25), estate('letters', 'Letters', 7, 60)],
+      tasks: [note(1, 'field-notes', 'Copy the spring tide readings'), note(2, 'field-notes', 'Ask the keeper about the missing week'), note(3, 'reading', 'Finish the chapter on fog signals')],
+      inquiries: [{ id: 'q1', estate: 'athenaeum:field-notes', project: 'tidepool', projects: ['tidepool'], title: 'Why do the autumn readings drift?', kind: 'question', ref: 'field-notes/q.md', uri: 'obsidian://open?vault=Notebook' }],
+      signals: [{ id: 's1', estate: 'athenaeum:reading', kind: 'cooling_draft', title: 'An essay about lamps', ref: 'reading/lamps.md', days: 31 }],
+    },
+  }
+}
+
+// The day is closed in each of these, so the map keeps its evening light.
+function closed(save) {
+  const game = structuredClone(save.game)
+  G.record(game, 'complete', 'Show the next high tide on the front page', { task: 'gh:player/tidepool#999', project: 'tidepool', gold: 10, origin: 'pr' })
+  G.closeDay(game, () => lit(game))
+  return { ...save, game }
+}
+
+const thread = (id, title, waiting) => ({
+  id, title, status: waiting ? 'idle' : 'running', waiting, resumable: true, provider: 'codex', model: 'made-up-model', mode: 'build',
+  branch: 'keep-the-lamp-lit', worktree: true, pull: null, updatedAt: iso(NOW - 2 * HOUR),
+})
+export function saves() {
+  const time = clock(NOW)
+  try {
+    const made = {}
+    for (const [name, make] of Object.entries({ new: newGame, week: ordinaryWeek, late: lateGame })) {
+      made[name] = make(time.set)
+      time.set(NOW)
+    }
+    made['week-dusk'] = closed(made.week)
+    made['late-dusk'] = closed(made.late)
+    for (const save of Object.values(made)) {
+      const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) => thread(e.thread, save.game.copies[id].title, n === 0))
+      Object.assign(save, { agents, passes, threads })
+    }
+    return made
+  } finally {
+    time.stop()
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) process.stdout.write(JSON.stringify({ now: NOW, saves: saves() }))

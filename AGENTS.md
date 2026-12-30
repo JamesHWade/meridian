@@ -20,6 +20,7 @@ uvx pytest@9.2.0 -q
 
 - To play a change, start a second server with its own port, projects and save folder, as shown in [the README](README.md#checks). Port 7842 is the player's real game. Set `T3CODE_HOME` to a temporary folder too, because a separate save doesn't isolate T3.
 - To test with a real save, use a copy.
+- After a visible change, [open every screen](README.md#look-at-every-screen) at every size and look at the pictures. Add a new screen to the list in `screens/look.py`.
 - Before changing what play pays, compare the old and new numbers with [`replay.mjs`](README.md#try-different-pay-rules). It shows what past days would have paid. It can't show how players would respond.
 
 ## Build something new

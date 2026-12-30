@@ -724,6 +724,26 @@ GitHub runs both suites on Linux for every pull request and push to `main`, cove
 
 For a second instance alongside a running game, start a separate server with `python3 server.py --port 7843 --root /path/to/test-projects --data "$(mktemp -d)" --open`. This keeps test progress separate from your save and leaves the GitHub watch off. To test Sessions, also set `T3CODE_HOME` to a fresh temporary directory and use a disconnected test provider. A separate Meridian save does not isolate T3.
 
+### Look at every screen
+
+After changing how something looks, open the whole game at every size and read the pictures:
+
+```sh
+uvx --with playwright==1.66.1 python screens/look.py
+```
+
+It takes a little over a minute on a recent laptop. It opens each screen in three made-up saves: a new game, an ordinary week and a late game with a raid. It uses seven widths from 320 to 1920, a short laptop window and a page at 200% zoom, and shows the map in daylight and at dusk. It saves the pictures and an `index.html` that puts them side by side, prints where, and lists any text that is cut off, controls that overlap, spill out or are too small to tap, and errors. It misses most of what makes a screen look wrong, so open the pictures too.
+
+Name a screen to open only that one, and choose sizes and saves:
+
+```sh
+uvx --with playwright==1.66.1 python screens/look.py map 'square.*' --sizes 390,1280 --saves late
+```
+
+Add `--focus` to walk each screen with the Tab key, `--long` to save each page at its full height, or `--motion` to leave animations on. If Playwright has no browser yet, run `uvx playwright@1.66.1 install chromium-headless-shell` once.
+
+The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. When you add a screen, add it to the list in `screens/look.py`.
+
 ### Try different pay rules
 
 `public/rules.mjs` holds the numbers that decide what a day's work pays. Before changing one, replay a save to see what it would have done:
