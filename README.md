@@ -615,6 +615,25 @@ If you edit the file by hand, use **Rescan local** for projects and watchports o
 - The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account, keeping no copy of your account name. With `--cloudflare`, it also accepts requests through a Cloudflare Tunnel whose Cloudflare Access RS256 JWT verifies against your team’s signing keys and matches `.private/cloudflare.json` (or `--cloudflare-*` flags). Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal, the `projects.json` record of which project each name belongs to and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep all three files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.
 
+### Private weekly play report
+
+Turn on **Weekly play report** in **Settings → Saves and exports** to keep coarse weekly counts on this computer. It starts off, never sends data over the network, and shows the full Markdown or JSON report before you copy or save it. Turning it off deletes all stored counts from `.private/save.json` right away.
+
+While on, Meridian stores weekly buckets under `playReport` in `.private/save.json` (up to 52 weeks). To avoid double-counting within a week, each stored week keeps weekday offsets (`workDays` and `morningDays`, integers `0` through `6` for Monday through Sunday) instead of timestamps; those offsets are left out of exported reports. An in-memory timer tracks active time spent in the morning steps (`Morning report`, `Council`, and `Plan the day`), pauses when you leave those screens or switch tabs, and writes only a duration bucket when you press **Start the day**.
+
+| Field | JSON key | What it holds |
+| --- | --- | --- |
+| Format and version | `format`, `version` | Fixed report identifier (`meridian-weekly-play-report`) and schema version (`1`) |
+| Week | `week`, `weekEnd` | Monday start date and Sunday end date (`YYYY-MM-DD`), using Meridian’s 4 a.m. turn boundary |
+| Days worked | `daysWorked` | Count (`0`–`7`) of days in that week with at least one proven completion (excluding pulling other people’s commits and teammate closures) |
+| Mornings finished | `morningsFinished` | Count of mornings where you finished **Plan the day** by pressing **Start the day** |
+| Time per morning | `timePerMorning` | Bucket counts (`under1m`, `1to3m`, `3to5m`, `5to10m`, `over10m`), how many finished within three minutes (`withinThreeMinutes`), and the median bucket (`typicalBucket`) |
+| Decrees chosen | `decreesChosen` | Count of each council decree chosen, keyed by decree ID (`lamps`, `harbor`, `roads`, `tour`, `focus`, `wager`, `bulwark`, `gates`) and shown with its name in Markdown; swapping a decree on the same turn updates that turn’s count |
+| Verdicts given | `verdictsGiven` | Total verdicts you recorded (`total`) and counts by type (`byType`: `batch_accept`, `batch_problem`, `roadmap_compelling`, `roadmap_not_yet`); overnight light accepts and teammate actions are never counted |
+| Parts of the game opened | `partsOpened` | Count of visits to allowlisted screens and destinations (`morning_report`, `council`, `morning_plan`, `close_day`, `review_desk`, `morning_dispatch`, `sessions`, `tasks`, `turn_plan`, `projects`, `city_panel`, `city_streets`, `atlas`, `routes`, `campaigns`, `leagues`, `wonders`, `breakthroughs`, `explore`, `athenaeum`, `foreign`, `chronicle`, `advisor`, `settings`, `guide`) |
+
+The weekly play report never stores or exports project names or IDs, repository names, task titles or IDs, person names, file paths, or exact clock times.
+
 ## Checks
 
 Run both suites from the root of this repository. They use fixtures and isolated loopback servers. Playing the game requires neither Node nor pytest.

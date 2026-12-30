@@ -1080,6 +1080,118 @@
 .setupSection select { max-width: 100%; }
 .setupSection .extras { overflow-x: auto; }
 .setupSection p + .row, .setupSection p + button { margin-top: 8px; }
+.playReportSetup {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+.playReportSetup > h3,
+.playReportSetup > p { margin: 0; }
+.playReportControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.playReportWeekPick,
+.playReportWeekLabel {
+  display: grid;
+  gap: 4px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.playReportWeekLabel strong {
+  color: var(--bright);
+  font-size: 15px;
+  font-weight: 600;
+}
+.playReportFormat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.playReportStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.playReportStat {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c328;
+}
+.playReportStat span {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.playReportStat strong {
+  font-size: 17px;
+  color: #f3f1e8;
+}
+.playReportBox {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c333;
+}
+.playReportBoxHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.playReportBoxHead strong {
+  color: #ffebbf;
+  font-size: 14.5px;
+}
+.playReportBoxHead small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.playReportPreview {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: #06141f;
+  border: 1px solid #95b3c326;
+  color: #e6ecef;
+  font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 340px;
+  overflow: auto;
+}
+.playReportPreview:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.playReportActions {
+  margin-top: 2px;
+}
+@media (max-width: 680px) {
+  .playReportStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .playReportControls {
+    align-items: stretch;
+  }
+  .playReportFormat button,
+  .playReportActions button,
+  .playReportToggleRow button {
+    min-height: 44px;
+  }
+}
 .connectionIntro {
   display: flex;
   align-items: center;
