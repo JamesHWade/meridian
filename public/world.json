@@ -27,7 +27,13 @@
       "audio/town-03.mp3"
     ],
     "overture": "audio/overture.mp3",
-    "anthem": "audio/anthem.mp3"
+    "anthem": "audio/anthem.mp3",
+    "bt-founding": "audio/breakthroughs/founding.mp3",
+    "bt-golden": "audio/breakthroughs/golden.mp3",
+    "bt-lanterns": "audio/breakthroughs/lanterns.mp3",
+    "bt-sails": "audio/breakthroughs/sails.mp3",
+    "bt-stars": "audio/breakthroughs/stars.mp3",
+    "bt-legends": "audio/breakthroughs/legends.mp3"
   },
   "anthem": {
     "tent": 7.5,
