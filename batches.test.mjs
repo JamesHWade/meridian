@@ -24,7 +24,7 @@ import {
   verdictsOnDay,
 } from './public/batches.mjs'
 import { canSwapBatch, swapBatch } from './public/breakthrough-rules.mjs'
-import { counsel, decreeEarnedCount, freshCounsel, proclaim } from './public/decrees.mjs'
+import { counsel, decreeEarnedCount, describeDecreeSummary, freshCounsel, proclaim } from './public/decrees.mjs'
 import { buildWeeklyReport, enablePlayReport } from './public/play-report.mjs'
 import { rules } from './public/rules.mjs'
 import { standingOn } from './public/upkeep.mjs'
@@ -922,6 +922,11 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
   assert.equal(judgeBatch(game, 'gh:player/tidepool#3', 'problem', { day: '2026-03-10' }).verdictGold, rules.verdict * 2)
   assert.deepEqual(verdictPayout(game, { day: '2026-03-10' }), { gold: 0, doubled: false, nth: 4 })
   assert.equal(judgeBatch(game, 'gh:player/tidepool#4', 'accept', { day: '2026-03-10' }).verdictGold, 0)
+
+  // Day report records Hear the Court's +5 bonus and its non-gold catch cleanly.
+  const summary = describeDecreeSummary(G.decreeSummary(game, G.slotFor(game)), { open: true })
+  assert.equal(summary.earnedText, `Earned +${rules.verdict} gold`)
+  assert.match(summary.gaveUpText, /one fewer build/)
 })
 
 test('older saves without game.verdicts migrate cleanly and recognize legacy judged batches', () => {

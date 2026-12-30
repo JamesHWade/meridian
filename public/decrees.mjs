@@ -344,7 +344,7 @@ function scoredCounsel(game, signals = {}, { lastId = null } = {}) {
 
   const entries = [
     ['bulwark', threats > 0, threats, threats ? 10 + threats * 4 : -100],
-    ['court', courtReady, batches, courtReady ? Math.min(14, 6 + batches * 2) : -100],
+    ['court', courtReady, batches, courtReady ? Math.min(28, 16 + batches * 3) : -100],
     ['lamps', misted > 0, misted, misted ? Math.min(12, misted * 2) : -100],
     ['harbor', errands > 0, errands, errands ? Math.min(12, errands * 2) : -100],
     ['roads', roadCount > 0, roadCount, roadCount ? Math.min(12, roadCount * 2) : -100],
