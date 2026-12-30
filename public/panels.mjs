@@ -26,7 +26,7 @@ const field = (label, input) => `<label>${label}${input}</label>`
 const form = (type, content, id = '') =>
   `<form data-form="${type}" data-id="${esc(id)}">${content}</form>`
 
-export function councilPanel({ game, offers }) {
+export function councilPanel({ game, offers, freshDecreeHtml = '' }) {
   const current = decree(game)
   const cards = R.decreeCards(offers, current?.id, button, esc)
   const locked = current && game.decree.earned !== G.winsOf(game, G.slotFor(game)).length
@@ -45,7 +45,7 @@ export function councilPanel({ game, offers }) {
             current
               ? `${esc(current.name)} is in force. You can change it until you finish something.`
               : 'A decree lasts one day and changes what your work is worth from the moment you choose it.'
-          }</p>${cards}${settle}`
+          }</p>${cards}${freshDecreeHtml}${settle}`
     }`,
     'wide',
     'Turn ' + game.turn + ' · ' + G.date(game),
@@ -77,7 +77,7 @@ export function routePanel({ links, statuses, crest, projectName }) {
   ]
 }
 
-export function planPanel({ key, id, game, tasks, taskList, crest, projectName, statuses }) {
+export function planPanel({ key, id, game, tasks, taskList, crest, projectName, statuses, limit = 3, fourthSlotHtml = '' }) {
   const swap = key === 'swap'
   const rows = taskList
     .map(
@@ -89,12 +89,13 @@ export function planPanel({ key, id, game, tasks, taskList, crest, projectName, 
     .join('')
   return [
     swap ? 'Choose a task to swap' : 'Turn plan',
-    `<p>${swap ? 'Make room for “' + esc(tasks.get(id).title) + '”. The task you replace stays in your list.' : 'Choose up to three tasks. Each pays 5 extra gold the first time you complete it.'}</p>${rows}
-    ${game.plan.length < 3 ? row(button('pick', i('plus', 16) + 'Choose a task', 'gold'), button('suggest', 'Fill open slots', 'secondary')) : ''}
+    `<p>${swap ? 'Make room for “' + esc(tasks.get(id).title) + '”. The task you replace stays in your list.' : `Choose up to ${limit === 4 ? 'four' : 'three'} tasks. Each pays 5 extra gold the first time you complete it.`}</p>${rows}
+    ${game.plan.length < limit ? row(button('pick', i('plus', 16) + 'Choose a task', 'gold'), button('suggest', 'Fill open slots', 'secondary')) : ''}
+    ${!swap ? fourthSlotHtml : ''}
     ${!swap && game.plan.length === 2 ? button('compare', i('map', 17) + 'Compare last slot', 'secondary') : ''}
     ${!swap ? row(button('tasks', 'All tasks', 'text'), button('close', 'Back to map', 'text')) : ''}`,
     '',
-    'Turn ' + game.turn + ' · ' + game.plan.length + '/3',
+    'Turn ' + game.turn + ' · ' + game.plan.length + '/' + limit,
   ]
 }
 
@@ -148,9 +149,9 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
       game.history
         .map((e) => {
           const batch = e.origin === 'pr' ? batchByPr.get(e.url) || batchByPr.get(String(e.task || '').toLowerCase()) : null
-          return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+          return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', breakthrough: 'flask', unlock_buy: 'sparkle', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
       <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : ''}</small>
-      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
+      ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.kind === 'breakthrough' && e.breakthrough ? button('breakthrough-story', esc('Breakthrough · ' + e.title), 'text', e.breakthrough) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${batch ? ' ' + button('desk', batch.status === 'open' ? 'Judge batch' : 'Open batch', 'text', batchDeskId(batch.id)) : ''}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
       ${e.gold ? `<b>${e.gold > 0 ? '+' : ''}${e.gold} ${coin}</b>` : ''}</div>`
@@ -250,7 +251,7 @@ export function agePanel({ game }) {
   ]
 }
 
-export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '', setup = {} }) {
+export function settingsPanel({ key, game, inventory, busy, projectName, watchHtml, stageHtml = '', sources = '', storyPacksHtml = '', setup = {} }) {
   if (key === 'guide') {
     return [
       'How to play',
@@ -275,7 +276,8 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Start the day</h3><p>The gold button always names the next step. On a new day it opens the morning report, then the council, then your plan. Skip any of them. A turn is one real day, from 4 a.m. to 4 a.m., and it settles itself. Whatever you don’t finish carries over. Days without work cost nothing.</p>
     <h3>Plan a turn</h3><p>Pick up to three tasks with the flag or plus controls. Use the first task’s buttons to focus or copy a brief. The copy icon above it includes the whole open plan. A gold path shows what the next task can unlock across cities. Suggestions fill empty slots only when you accept them.</p>
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and up to 10 gold, plus 5 if planned. A city pays full gold for three tasks a day, half for the next three and 2 after that. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one day. Finish something and every lit city sends tribute when the day ends. If GitHub reports work late, it joins the day it happened and you get the difference. Larger cities send more, and a realm with no dark cities sends half as much again.</p>
-    <h3>Build a wonder</h3><p>Choose a wonder, pick its ground on the map and break it. The next three tasks you finish, in any city, raise the walls, set the crown and unveil it. Its bonus starts then. Each region can raise one at a time. Press Escape to skip a ceremony.</p>
+    <h3>Build a wonder</h3><p>Choose a wonder, pick its ground on the map and break it. The next three tasks you finish, in any city, raise the walls, set the crown and unveil it. Its bonus starts then. Each region can raise one at a time (or two after Blast Furnace). Press Escape to skip a ceremony.</p>
+    <h3>Learn through breakthroughs</h3><p>Open the Hall of Breakthroughs (or press K) to pick one breakthrough from the history of science. Real working days and verdicts that hold up carry it forward — about four working days each, however many projects you run — and each has a Spark that jumps it a third of the way once. Gold never buys breakthrough progress, and missed days cost nothing. Finishing one unveils its painting, one-minute story, sources and a new choice in Meridian; the next morning brings one optional question for a little extra progress. Groups can add private story packs in .private/story-packs/.</p>
     <h3>Enter a new age</h3><p>Build all nine wonders, gather city-days and finish three deeds. A city earns one city-day whenever you finish something there, however much you finish. Then begin the Golden Age, and every wonder can rise another rank. Each age asks for more. Build wonders shows the road ahead.</p>
     <p>When a merged PR updates a matching Markdown ticket, the map carries over its checked steps. Completing that ticket through a PR gives credit once. A PR that also closes a separate GitHub issue can earn both rewards.</p>
     <h3>Send work to an agent</h3><p>Tasks marked Agent-ready can go straight to an agent. Send a scout first when the task still asks a question. It reads, reports and proposes a finish line, and Build from this turns its report into the next brief. Choose T3 Code, Claude Code, Codex or your own command in Sessions. Use Copy brief to work in another app. When you merge its PR, the task finishes here.</p>
@@ -285,7 +287,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Follow a campaign</h3><p>Open Tasks, then Campaigns, to see efforts with an order and an end. Follow one and its next step stays on the map. New tickets join only if you add them. When it ends, a pennant flies by its city.</p>
     <h3>Know where a project is going</h3><p>Each city shows whether its roadmap answers five questions: where it is going, what comes next, how you will know it worked, what can wait and which open work leads there. Meridian quotes the answers it finds. Only you can say whether the plan is compelling. Your verdict lasts ${FRESH_DAYS} days or until the headings change. Draft roadmap asks an agent to propose a direction. In Projects, Needs a roadmap lists the mapped projects still without one.</p>
     <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to an agent or update any source tracker.</p>
-    <p class="subtle">N to add a task · / or ⌘/Ctrl+K to search · Enter to open a result · M for the morning dispatch · B to build · Enter on the map to press the turn button · Esc to return</p>
+    <p class="subtle">N to add a task · / or ⌘/Ctrl+K to search · Enter to open a result · M for the morning dispatch · B to build · K for breakthroughs · Enter on the map to press the turn button · Esc to return</p>
     ${button('close', 'Explore the map', 'gold')}`,
       'detail',
       'Field guide',
@@ -340,6 +342,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
         'Standard pauses tribute during raids and sieges; Cozy keeps visuals and bounties without reducing tribute',
       ),
     )}
+    ${storyPacksHtml}
     </section>
     ${section('projects')}${projectsSetup(game, inventory, { ...setup, busy })}</section>
     ${section('agents')}

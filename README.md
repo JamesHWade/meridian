@@ -338,6 +338,24 @@ The map waits to show each step until you are looking at it. Any click or **Esca
 
 Existing saves keep their gold, wonders, levels and discoveries. City-days and deeds are counted from the Chronicle, so earlier work already counts. Full plans from older turns count too.
 
+## Learn through breakthroughs
+
+Select **Breakthroughs** in the top bar, press **K** on the map, or open `#breakthroughs` to enter the **Hall of Breakthroughs**. Choose one breakthrough from the history of science at a time. Switching keeps all saved progress.
+
+- **Steady pacing.** Each breakthrough takes about four working days, shown in days left rather than points. A day with finished work counts once regardless of how many projects you run, and each verdict that held up nudges it forward too. Missed days cost nothing, and gold can never buy breakthrough progress.
+- **Sparks.** Each breakthrough names one kind of real work—such as finishing a writing task, shipping a release, closing three days, finding a problem in a batch, finishing a scout or inquiry task, or clearing a repair errand—that moves it a third of the way once, without a daily agent.
+- **Stories, art and music.** Finishing a breakthrough unveils its original painting, a one-minute global story (tracing earlier chapters in China and the Islamic world before Europe, alongside harms and people left out), verified sources and a new choice in Meridian, accompanied by an unveiling fanfare and era chamber themes. Finished breakthroughs join the **Chronicle** and stay readable anytime. Finishing four of a set’s six counts as a deed toward the next age.
+- **Next-morning check.** The morning after a breakthrough completes, the Morning report and Hall offer one optional question about the story. A right answer adds a little extra progress; a wrong answer reveals the right one and its explanation at zero cost.
+- **Six new choices.** Before its breakthrough is complete, each choice stays absent from the interface:
+  - **Paper** lets you pay gold to draw three fresh council decrees before proclaiming one.
+  - **Printing** lets you pay gold to open a fourth plan slot for the day.
+  - **Mechanical Clock** lets you pay gold to open one extra build slot in Morning dispatch (never starting an agent automatically, and respecting review limits).
+  - **Distillation** lets you swap one offered merged batch on the review desk for another waiting batch (you cannot skip the riskiest batch two days in a row).
+  - **Glass Lenses** previews tomorrow morning’s council decrees inside **Close the day**.
+  - **Blast Furnace** lets you break ground on two wonders at once in the same region.
+  Prices for the three gold purchases scale with your recent daily income, rise with each purchase that day, reset overnight, and can be undone for a full refund until used.
+- **Private story packs.** Teams, classes and groups can place local JSON story packs and artwork inside `.private/story-packs/` (ignored by Git). Packs can reuse existing Meridian unlocks but cannot define rules or run code; broken packs report plain-English diagnostics under **Settings → Gameplay and sound** without stopping the game, and removing a pack preserves earned progress and unlocks while hiding its stories. See [the story pack guide](docs/story-packs/README.md) and the included *Harbor Crafts* sample pack.
+
 ### Design choices
 
 - **Give work a finish line.** [Anthropic's guide to Claude Code](https://code.claude.com/docs/en/best-practices) recommends giving an agent a check it can run, settling the plan before building and reviewing in a fresh session. Build, Scout and Second opinion follow those steps.

@@ -175,12 +175,14 @@ export function rank({ game, tasks, projects, supplyLines = [], now = Date.now()
   return { send: ids(pools.send), scout: ids(pools.scout), self: ids(pools.self), why }
 }
 
-// Three builds are as much as one person can review in a day. Every session
-// already out comes back to the same desk, so it takes a place.
-export function room(team) {
+// Three builds are as much as one person can review in a day (plus any extra
+// build slot unlocked by Mechanical Clock and purchased for today). Every
+// session already out comes back to the same desk, so it takes a place.
+export function room(team, extraBuilds = 0) {
   const back = yours(team)
   const out = team.length - back
-  const free = Math.max(0, BUILDS - team.length)
+  const cap = BUILDS + (back >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
+  const free = back >= REVIEW_LIMIT ? 0 : Math.max(0, cap - team.length)
   const note =
     back >= REVIEW_LIMIT
       ? `${plural(back, 'session')} are waiting for you. Look at those before you send more.`
@@ -191,25 +193,27 @@ export function room(team) {
           : team.length
             ? `A shorter list today, with ${plural(team.length, 'session')} ${back ? 'waiting for you' : 'still out'}.`
             : ''
-  return { builds: free, scouts: free === BUILDS ? SCOUTS : free ? 1 : 0, note }
+  return { builds: free, scouts: free >= BUILDS ? SCOUTS : free ? 1 : 0, note }
 }
 
 // The player chose these together, so this warns and never leaves one out.
-export function crowding(team, rows) {
+export function crowding(team, rows, extraBuilds = 0) {
+  const cap = BUILDS + (yours(team) >= REVIEW_LIMIT ? 0 : Math.max(0, extraBuilds))
   const total = team.length + rows.length
-  if (!rows.length || total <= BUILDS) return ''
-  if (team.length >= BUILDS) return room(team).note
+  if (!rows.length || total <= cap) return ''
+  if (team.length >= cap) return room(team, extraBuilds).note
+  const word = cap === BUILDS ? 'Three' : String(cap)
   return team.length
-    ? `${plural(team.length, 'session')} ${team.length === 1 ? 'is' : 'are'} already out, so this makes ${total}. Three is a day’s review.`
-    : `This makes ${total} sessions to review. Three is a day’s worth, so you could leave some out.`
+    ? `${plural(team.length, 'session')} ${team.length === 1 ? 'is' : 'are'} already out, so this makes ${total}. ${word} is a day’s review.`
+    : `This makes ${total} sessions to review. ${word} is a day’s worth, so you could leave some out.`
 }
 
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
 
 // What to send today. The same portfolio always gives the same list.
-export function choose({ game, tasks, projects, team, supplyLines = [], now }) {
+export function choose({ game, tasks, projects, team, supplyLines = [], extraBuilds = 0, now }) {
   const pools = rank({ game, tasks, projects, supplyLines, now })
-  const { builds, scouts, note } = room(team)
+  const { builds, scouts, note } = room(team, extraBuilds)
   const project = projectOf(tasks)
   const { upstreamByDownstream } = buildSupplyMaps(supplyLines)
   const spread = (pool, size, { checkUpstream = false } = {}) => {
@@ -568,7 +572,11 @@ export function createMorning(app) {
     const held = [...pending, ...doubts, ...notes().keys()].filter((id) => !marks.has(id) && !world.game.envoys?.[id])
     if (list?.gathered) {
       list.rows = list.rows.filter((r) => marks.has(r.id) || (ready(r.id) && !held.includes(r.id)))
-      list.note = crowding([...world.team.filter((e) => !marks.has(e.id)), ...held.map(() => ({ phase: 'sent' }))], list.rows)
+      list.note = crowding(
+        [...world.team.filter((e) => !marks.has(e.id)), ...held.map(() => ({ phase: 'sent' }))],
+        list.rows,
+        world.extraBuilds || 0,
+      )
       return list
     }
     const next = choose({
@@ -853,6 +861,8 @@ export function createMorning(app) {
     const went = await run.send(ids, again)
     if (group && !begun(group)) group.held = null
     if (!went) return
+    const buildCount = app.world().team.filter((e) => e.mode === 'build').length
+    if (buildCount > BUILDS) app.usedExtraBuild?.()
     settle()
     draw()
     if (!root) {
@@ -1188,7 +1198,7 @@ export function createMorning(app) {
       ${section('send', lanes('send'))}
       ${section('scout', lanes('scout'))}
       ${laterView()}
-      ${editable && !list.gathered ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}${canGroup() ? act('group', icon('sessions', 16) + 'Group related tasks', 'text') : ''}${app.advisorBtn ? app.advisorBtn() : ''}</div>` : ''}
+      ${editable && !list.gathered ? `<div data-key="more" class="morningMore">${act('find', icon('plus', 16) + 'Add a task', 'text')}${canGroup() ? act('group', icon('sessions', 16) + 'Group related tasks', 'text') : ''}${app.extraBuild ? app.extraBuild({ sendCount: lanes('send').length, backCount: list.back.length }) : ''}${app.advisorBtn ? app.advisorBtn() : ''}</div>` : ''}
       ${list.own && !finished() ? section('self', [{ id: list.own, lane: 'self' }]) : ''}`
     morphChildren(
       root,
@@ -1233,6 +1243,33 @@ export function createMorning(app) {
       picked.clear()
       draw()
       return look()
+    }
+    if (name === 'buy-extra-build') {
+      const ok = app.buyExtraBuild?.()
+      if (!ok) return
+      if (!marks.size) list.touched = false
+      else {
+        const nextBuild = list.pools.send.find(
+          (tid) =>
+            ready(tid) &&
+            !list.rows.some((r) => r.id === tid) &&
+            !list.rows.some((r) => r.lane === 'send' && task(r.id)?.project === task(tid)?.project),
+        )
+        if (nextBuild) list.rows.push({ id: nextBuild, lane: 'send' })
+      }
+      says = 'One extra build slot opened for today. Review and approve before sending.'
+      return draw()
+    }
+    if (name === 'undo-extra-build') {
+      const ok = app.undoExtraBuild?.()
+      if (!ok) return
+      if (!marks.size) list.touched = false
+      else {
+        const idx = list.rows.findLastIndex((r) => r.lane === 'send' && !marks.has(r.id))
+        if (idx >= 0) list.rows.splice(idx, 1)
+      }
+      says = 'Extra build slot undone and gold refunded.'
+      return draw()
     }
     if (name === 'dismiss' && list.gathered) return app.back()
     if (name === 'dismiss') {

@@ -68,8 +68,41 @@ import {
   triageBrief,
   waiveKnowledgeErrand,
 } from './athenaeum.mjs'
-import { counsel, decree, decrees, proclaim } from './decrees.mjs'
+import { counsel, decree, decrees, freshCounsel, proclaim, tomorrowCounsel } from './decrees.mjs'
 import { advance, horizon, nearest } from './ages.mjs'
+import { catalog as baseBreakthroughs, mergeStoryPacks } from './breakthroughs.mjs'
+import {
+  answerQuestion,
+  buyUnlock,
+  canBuyUnlock,
+  canSwapBatch,
+  checkCountSparks,
+  ensureBreakthroughs,
+  extraBuildSlots,
+  hasUnlock,
+  markSeen,
+  markUnlockUsed,
+  orderedOpenBatches,
+  planLimit,
+  selectBreakthrough,
+  skipQuestion,
+  sparkKindsForTask,
+  swapBatch,
+  syncBreakthroughs,
+  triggerSparks,
+  undoUnlock,
+  undoablePurchase,
+  unlockPrice,
+} from './breakthrough-rules.mjs'
+import {
+  breakthroughHud,
+  hallPanel,
+  morningBreakthroughInsert,
+  storyPacksSettingsBox,
+  storyPanel,
+  tomorrowDecreesPreview,
+  unlockPurchaseBar,
+} from './breakthroughs-ui.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
 import * as R from './realm.mjs'
 import * as W from './wonders.mjs'
@@ -104,6 +137,7 @@ function audioScene() {
   return state.sea ? 'sea' : 'world'
 }
 function audioTheme() {
+  if (state.btMusic && ['breakthroughs', 'breakthrough-story'].includes(state.page)) return state.btMusic
   if (state.page === 'town') return 'town'
   if (state.sea) return seaData.music || 'sea'
   return G.maps[game?.region || 0]?.music || 'crownlands'
@@ -134,8 +168,16 @@ const state = {
   project: '',
   filter: 'open',
   scope: 'all',
+  btTab: 'starter',
+  btAge: 1,
+  btMusic: '',
+  btUnveiling: '',
+  btQuizAnswer: null,
   folded: matchMedia('(max-width:680px), (max-height:560px)').matches,
 }
+let btCatalog = baseBreakthroughs
+let btPackProblems = []
+let btPackFolder = '.private/story-packs'
 let inventory,
   game,
   version,
@@ -472,6 +514,11 @@ function collect(initial = false) {
   const afterBatches = (game.batches || []).map((b) => `${b.id}:${b.prs.length}:${b.status}`).join('|')
   const found = sail(game)
   if (G.settle(game).length) marvels.herald()
+  const btRes = advanceBreakthroughs({
+    sparkKinds: earned.flatMap((e) => sparkKindsForTask(null, e)),
+    announce: !initial,
+    autoOpen: false,
+  })
   const live = initial ? [] : earned.filter((e) => e.time >= openedAt)
   const landed = live.length ? found : []
   pendingLandfalls.push(...landed)
@@ -488,8 +535,70 @@ function collect(initial = false) {
       newTickets ||
       found.length ||
       earned.length ||
+      btRes.changed ||
       before !== Object.keys(game.arrivals || {}).length ||
       beforeBatches !== afterBatches,
+  }
+}
+
+function advanceBreakthroughs({ sparkKinds = [], announce = true, autoOpen = false } = {}) {
+  if (!game) return { changed: false, completed: [], sparked: [] }
+  const synced = syncBreakthroughs(game, { cat: btCatalog })
+  const countSparks = checkCountSparks(game, { cat: btCatalog })
+  const liveSparks = sparkKinds.length ? triggerSparks(game, sparkKinds, { cat: btCatalog }) : { sparked: [], completed: [] }
+  const completed = [...synced.completed, ...countSparks.completed, ...liveSparks.completed]
+  const sparked = [...countSparks.sparked, ...liveSparks.sparked]
+  const changed = synced.advanced > 0 || completed.length > 0 || sparked.length > 0
+  if (completed.length && announce) {
+    const first = completed[0]
+    sound.play('breakthrough')
+    if (autoOpen && !['desk', 'edit', 'new', 'dispatch', 'sessions', 'morning'].includes(state.page)) {
+      state.btUnveiling = first.id
+      setTimeout(() => go('breakthrough-story', first.id), 120)
+    } else {
+      notify(
+        'Breakthrough complete · ' + first.title,
+        button('breakthrough-story', 'Read story', 'small', first.id),
+        null,
+        remark('breakthrough', true),
+      )
+    }
+  } else if (sparked.length && announce) {
+    const first = sparked[0]
+    sound.play('spark')
+    notify(
+      'Spark lit · ' + first.title + ' (moved a third of the way)',
+      button('breakthroughs', 'Hall', 'small'),
+      null,
+      remark('spark'),
+    )
+  }
+  return { changed, completed, sparked }
+}
+
+async function loadStoryPacks(silent = true) {
+  try {
+    const payload = await api('story-packs')
+    btPackFolder = payload.folder || '.private/story-packs'
+    const merged = mergeStoryPacks(payload.packs || [], baseBreakthroughs)
+    btCatalog = merged
+    btPackProblems = [
+      ...(payload.problems || []),
+      ...(merged.rejectedPacks || []).map((p) => ({ file: p.id || p.title, errors: p.errors })),
+    ]
+    if (!silent) {
+      renderWorld()
+      if (['breakthroughs', 'breakthrough-story', 'settings'].includes(state.page)) show()
+      notify(
+        btPackProblems.length
+          ? `Story packs reloaded (${btCatalog.packs?.length || 0} loaded, ${btPackProblems.length} with issues)`
+          : btCatalog.packs?.length
+            ? `Loaded ${count(btCatalog.packs.length, 'story pack')}`
+            : 'No story packs found in ' + btPackFolder,
+      )
+    }
+  } catch {
+    if (!silent) notify('Could not read story packs from the local server.')
   }
 }
 
@@ -639,9 +748,15 @@ function reckon(force = false, { announce = true } = {}) {
     if ((e.errand === 'cve' || e.errand === 'secret') && !siegeDrawn.has(e.project)) siegeDrawn.set(e.project, 'besieged')
   }
   recalculate()
+  const btCleared = cleared.length
+    ? advanceBreakthroughs({
+        sparkKinds: cleared.flatMap((e) => sparkKindsForTask(null, e)),
+        announce: false,
+      })
+    : { changed: false, completed: [], sparked: [] }
   const nights = settleNights()
   const seen = !!survey && noteStanding(game, light, posture)
-  if (turned || nights.length || seen || changed || renownEarned.length) save(!force)
+  if (turned || nights.length || seen || changed || renownEarned.length || btCleared.changed) save(!force)
   renderWorld()
   town?.refresh(tasks, projects)
   // The report can open before the first survey has counted the tribute.
@@ -996,7 +1111,7 @@ function openCharter(inquiry, targetId = '', extraReport = '') {
 function deskQueue() {
   return [
     ...waiting(team()).map((e) => ({ kind: 'envoy', id: e.id, envoy: e })),
-    ...openBatches(game).map((b) => ({ kind: 'batch', id: batchDeskId(b.id), batch: b })),
+    ...orderedOpenBatches(game, openBatches(game)).map((b) => ({ kind: 'batch', id: batchDeskId(b.id), batch: b })),
   ]
 }
 
@@ -1018,6 +1133,14 @@ function deskPage() {
   }
   if (chosen.kind === 'batch') {
     const batch = chosen.batch
+    const openList = openBatches(game)
+    const swapCheck =
+      batch.status === 'open' && hasUnlock(game, 'swap_batch', btCatalog) && openList.length >= 2
+        ? (() => {
+            const check = canSwapBatch(game, batch.id, openList, { cat: btCatalog })
+            return { ...check, showReason: /two days in a row/.test(check.reason || '') }
+          })()
+        : null
     closeSessions = openBatchDesk({
       page,
       batch,
@@ -1026,6 +1149,16 @@ function deskPage() {
       crest: crest(batch.project, 22),
       stacked: state.stack.length > 0,
       advisorBtn: advisorButton(game, 'batch', 'Check against finish line', batch.id),
+      swap: swapCheck,
+      onSwap: () => {
+        const res = swapBatch(game, batch.id, openBatches(game), { cat: btCatalog })
+        if (!res.ok) return notify(res.reason)
+        sound.play('plan')
+        save()
+        renderWorld()
+        showDesk(batchDeskId(res.replacement.id))
+        notify('Batch swapped for ' + projectName(res.replacement.project))
+      },
       resolveLinked: (hostLinked) =>
         linkedTasks(batch, {
           game,
@@ -1037,10 +1170,27 @@ function deskPage() {
       judge: (verdict) => {
         const next = nextOnDesk(chosen.id)
         if (!judgeBatch(game, batch.id, verdict)) return
+        const btRes = advanceBreakthroughs({
+          sparkKinds: verdict === 'problem' ? ['find_problem'] : [],
+          announce: false,
+        })
         save()
         renderWorld()
         showDesk(next)
-        notify(verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted')
+        if (btRes.completed.length) {
+          sound.play('breakthrough')
+          notify(
+            'Breakthrough complete · ' + btRes.completed[0].title,
+            button('breakthrough-story', 'Read story', 'small', btRes.completed[0].id),
+            null,
+            remark('breakthrough', true),
+          )
+        } else if (btRes.sparked.length) {
+          sound.play('spark')
+          notify('Verdict recorded · Spark lit for ' + btRes.sparked[0].title)
+        } else {
+          notify(verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted')
+        }
       },
     })
     return
@@ -1087,6 +1237,7 @@ function deskPage() {
       const next = nextOnDesk(e.id)
       delete game.envoys?.[e.id]
       if (e.id.startsWith('inquiry:')) delete game.copies[e.id]
+      advanceBreakthroughs({ sparkKinds: ['scout_or_research', 'writing'], announce: true, autoOpen: false })
       save()
       renderWorld()
       showDesk(next)
@@ -1127,6 +1278,7 @@ function deskPage() {
       go('follow', e.id)
     },
     build(checks, report) {
+      advanceBreakthroughs({ sparkKinds: ['scout_or_research'], announce: true, autoOpen: false })
       follow = handoffFor().build(e.id, checks, report)
       go('follow', e.id)
     },
@@ -1180,7 +1332,44 @@ async function currentSave() {
 
 // The morning dispatch borrows the game. Its page and its queue live apart.
 const morning = createMorning({
-  world: () => ({ game, tasks, projects, team: team(), supplyLines: inventory?.supplyLines || [], day: G.today() }),
+  world: () => ({
+    game,
+    tasks,
+    projects,
+    team: team(),
+    supplyLines: inventory?.supplyLines || [],
+    extraBuilds: extraBuildSlots(game),
+    day: G.today(),
+  }),
+  extraBuild: ({ backCount }) => {
+    if (!hasUnlock(game, 'extra_dispatch_build', btCatalog) || backCount >= REVIEW_LIMIT) return ''
+    const check = canBuyUnlock(game, 'extra_dispatch_build', { cat: btCatalog })
+    const undo = undoablePurchase(game, 'extra_dispatch_build')
+    const buyBtn = check.price
+      ? `<button type="button" class="text" data-morning="buy-extra-build" ${check.ok ? '' : 'disabled'} title="${esc(check.ok ? 'Open one extra build slot for today' : check.reason)}">${i('plus', 15)}One more build · ${check.price} ${coin}</button>`
+      : ''
+    const undoBtn = undo
+      ? `<button type="button" class="text" data-morning="undo-extra-build">Undo extra build · +${undo.gold} ${coin}</button>`
+      : ''
+    return buyBtn + undoBtn
+  },
+  buyExtraBuild: () => {
+    if (!buyUnlock(game, 'extra_dispatch_build', { cat: btCatalog })) return false
+    sound.play('plan')
+    save()
+    renderWorld()
+    return true
+  },
+  undoExtraBuild: () => {
+    if (!undoUnlock(game, 'extra_dispatch_build')) return false
+    sound.play('undo')
+    save()
+    renderWorld()
+    return true
+  },
+  usedExtraBuild: () => {
+    if (markUnlockUsed(game, 'extra_dispatch_build')) save()
+  },
   job: (id) => handoffFor(tasks.get(id)).job,
   sent: (id, thread, mode, group) => handoffFor().sent(id, thread, mode, group),
   request,
@@ -1742,7 +1931,8 @@ function turnPanel(plan, next) {
     </div>`
     })
     .join('')
-  const pips = Array.from({ length: 3 }, (_, idx) => {
+  const maxPlan = planLimit(game)
+  const pips = Array.from({ length: maxPlan }, (_, idx) => {
     const cls = idx < done ? 'done' : idx < plan.length ? 'planned' : ''
     return `<i class="${cls}"></i>`
   }).join('')
@@ -1750,7 +1940,7 @@ function turnPanel(plan, next) {
     ${bubble(state.says)}
     <div class="planhead">
       ${button('ask', face('tolliver', ''), 'fox', '', 'Ask Tolliver what to do next')}
-      ${button('fold', '<strong>' + (G.closedDay(game) ? 'Next turn' : 'This turn') + '</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of 3 finished', 'aria-expanded="' + !state.folded + '"')}
+      ${button('fold', '<strong>' + (G.closedDay(game) ? 'Next turn' : 'This turn') + '</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of ' + maxPlan + ' finished', 'aria-expanded="' + !state.folded + '"')}
       ${full || state.folded ? dispatch : ''}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
@@ -1758,11 +1948,11 @@ function turnPanel(plan, next) {
     </div>
     ${full || state.folded ? '' : dispatch}
     ${state.folded ? '' : R.edict(game, button, esc)}
-    ${state.folded ? '' : envoyStrip(plan.length < 3 ? 1 : 0)}
+    ${state.folded ? '' : envoyStrip(plan.length < maxPlan ? 1 : 0)}
     <div class="orders">${rows}
     ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
-    ${!lead && plan.length < 3 ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
-    ${done === 3 ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
+    ${!lead && plan.length < maxPlan ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
+    ${done >= 3 && done === plan.length ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
     ${state.folded ? '' : advisorButton(game, 'next', 'Ask advisor · What next?')}
     </div>
   </aside>`
@@ -1845,14 +2035,14 @@ function dock() {
   )
 }
 
-function offers() {
+function councilSignals() {
   const recent = G.earned(game).filter((e) => e.turn >= game.turn - 1)
   const tally = new Map()
   for (const e of recent) tally.set(e.project, (tally.get(e.project) || 0) + 1)
   const [busiest] = [...tally].sort((a, b) => b[1] - a[1])
   const open = sorted.filter(active)
   const fPorts = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
-  return counsel(game, {
+  return {
     misted: open.filter((t) => t.kind === 'quiet').length,
     errands: open.filter((t) => isErrand(t) && t.kind !== 'quiet').length,
     threats: open.filter((t) => isErrand(t) && t.defense).length,
@@ -1862,12 +2052,59 @@ function offers() {
     alliedDuties: open.filter((t) => ['review_duty', 'assigned_duty', 'own_pr_stale'].includes(t.kind)).length,
     foreignPorts: fPorts.length,
     busiest: busiest && busiest[1] * 2 > recent.length ? projectName(busiest[0]) : '',
+  }
+}
+
+function offers() {
+  const sig = councilSignals()
+  const day = G.slotFor(game).day
+  const reroll = game.breakthroughs?.rerolledDecrees
+  if (reroll?.day === day && reroll.offers?.length === 3) {
+    const byId = new Map(freshCounsel(game, sig, []).map((d) => [d.id, d]))
+    for (const d of counsel(game, sig)) byId.set(d.id, d)
+    const saved = reroll.offers.map((id) => byId.get(id) || (decrees[id] ? { id, ...decrees[id], why: D.counsels[id]?.(0) || '' } : null)).filter(Boolean)
+    if (saved.length === 3) return saved
+  }
+  return counsel(game, sig)
+}
+
+function freshDecreeControls() {
+  if (!hasUnlock(game, 'fresh_decrees', btCatalog)) return ''
+  const check = canBuyUnlock(game, 'fresh_decrees', { cat: btCatalog })
+  const undo = undoablePurchase(game, 'fresh_decrees')
+  if (!check.price && !undo) return ''
+  return unlockPurchaseBar({
+    label: 'Draw fresh decrees',
+    price: check.price || unlockPrice(game, 'fresh_decrees'),
+    canAfford: check.ok,
+    disabledReason: check.ok ? '' : check.reason,
+    buyAct: 'bt-fresh-decrees',
+    undoPrice: undo?.gold || 0,
+    undoAct: 'bt-undo-fresh-decrees',
+  })
+}
+
+function fourthSlotControls() {
+  if (!hasUnlock(game, 'fourth_plan_slot', btCatalog)) return ''
+  const check = canBuyUnlock(game, 'fourth_plan_slot', { cat: btCatalog })
+  const undo = undoablePurchase(game, 'fourth_plan_slot')
+  if (planLimit(game) > 3) {
+    return undo
+      ? `<div class="btUnlockBar">${button('bt-undo-fourth-slot', `Undo fourth slot · +${undo.gold} ${coin}`, 'text btUndoBtn')}</div>`
+      : ''
+  }
+  return unlockPurchaseBar({
+    label: 'Open a fourth plan slot',
+    price: check.price || unlockPrice(game, 'fourth_plan_slot'),
+    canAfford: check.ok,
+    disabledReason: check.ok ? '' : check.reason,
+    buyAct: 'bt-fourth-slot',
   })
 }
 
 function councilPage() {
   if (game.chatter !== false && D.stage(game, projectName)) store()
-  page(...P.councilPanel({ game, offers: offers() }))
+  page(...P.councilPanel({ game, offers: offers(), freshDecreeHtml: freshDecreeControls() }))
   if (M.stepOf(game) === 'council') dialog.querySelector('.heading > div').insertAdjacentHTML('afterend', M.trail('council'))
 }
 
@@ -1895,10 +2132,16 @@ function reportPage() {
   if (!story) return go('world')
   const next = M.stepOf(game)
   const leads = ['council', 'plan'].includes(next) && !state.stack.length
+  const btHtml = morningBreakthroughInsert(game, {
+    cat: btCatalog,
+    day: G.slotFor(game).day,
+    answered: state.btQuizAnswer,
+  })
   stepPage(leads ? 'report' : '', {
     ...M.reportPage({
       game, story, chosen: state.id, crest, projectName, light,
       quiet: hostWatch.silence(watch),
+      breakthroughHtml: btHtml,
     }),
     foot: leads
       ? M.nextButton(next, 'autofocus') + button('close', 'Skip to the map', 'text')
@@ -1927,9 +2170,10 @@ function openDay(said = null) {
   offerDispatch()
 }
 function dayPage() {
+  const limit = planLimit(game)
   const plan = game.plan.filter((id) => tasks.get(id) && !tasks.get(id).archived)
-  const ideas = G.suggest(game, tasks, 3 - plan.length).map((t) => t.id)
-  daySlots = M.arrange(daySlots, [...plan, ...ideas])
+  const ideas = G.suggest(game, tasks, Math.max(0, limit - plan.length)).map((t) => t.id)
+  daySlots = M.arrange(daySlots, [...plan, ...ideas], limit)
   stepPage(
     'plan',
     M.dayPage({
@@ -1943,6 +2187,8 @@ function dayPage() {
       said: daySaid && aside(daySaid.who, daySaid.line),
       note: dispatchNote,
       advisorBtn: advisorButton(game, 'next', 'Ask advisor', '', 'text'),
+      limit,
+      fourthSlotHtml: fourthSlotControls(),
     }),
   )
 }
@@ -2113,6 +2359,7 @@ function athenaeumWorld() {
       ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
       ${lanterns()}
       ${defensesPill()}
+      ${breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day })}
     </div>
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
@@ -2230,6 +2477,7 @@ function renderWorld(remember = true) {
       ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
       ${lanterns()}
       ${defensesPill()}
+      ${breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day })}
       ${W.craft(game, region)}
     </div>
     <div data-key="hud-camera" class="camera frame">
@@ -2704,7 +2952,9 @@ function show() {
     return
   }
   if (key === 'world') {
-    if (location.hash === '#sessions')
+    state.btMusic = ''
+    state.btUnveiling = ''
+    if (location.hash === '#sessions' || location.hash === '#breakthroughs')
       history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
@@ -2894,6 +3144,41 @@ function show() {
   if (key === 'dispatch-form') return dispatchFormPage(id)
   if (key === 'advisor') return advisorPage(id)
   if (key === 'chronicle') return chronicle()
+  if (key === 'breakthroughs') {
+    page(
+      ...hallPanel({
+        game,
+        cat: btCatalog,
+        tab: state.btTab,
+        ageFilter: state.btAge,
+        day: G.slotFor(game).day,
+        answeredQuiz: state.btQuizAnswer,
+        packProblems: btPackProblems,
+        eraPlaying: state.btMusic,
+      }),
+    )
+    syncAudio()
+    return
+  }
+  if (key === 'breakthrough-story') {
+    const entry = btCatalog.byId(id)
+    const unveiling = state.btUnveiling === id || (!!game.breakthroughs?.completed?.[id] && !game.breakthroughs.completed[id].seen)
+    if (markSeen(game, id)) save(true)
+    state.btUnveiling = unveiling ? id : ''
+    page(
+      ...storyPanel({
+        game,
+        entry,
+        cat: btCatalog,
+        day: G.slotFor(game).day,
+        unveiling,
+        eraPlaying: state.btMusic,
+        answeredQuiz: state.btQuizAnswer,
+      }),
+    )
+    syncAudio()
+    return
+  }
   if (key === 'council') return councilPage()
   if (key === 'build') return buildPage()
   if (key === 'age') return agePage()
@@ -3626,7 +3911,7 @@ function listPage(key, id) {
     isCity ? 'side' : work ? 'wide tasks' : 'wide',
     isCity
       ? locationOf(id) || p.group
-      : work ? work.rows.length + ' projects · ' + game.plan.length + '/3 planned'
+      : work ? work.rows.length + ' projects · ' + game.plan.length + '/' + planLimit(game) + ' planned'
       : queued.length + ' open · ' + queued.filter((t) => t.status === 'blocked').length + ' blocked',
   )
   if (work && curator) drawThemes()
@@ -3760,7 +4045,7 @@ function results() {
     `<div class="listhead">${list.length} ${list.length === 1 ? 'task' : 'tasks'}
     ${term && canDispatch(list[0]) && !game.envoys?.[list[0].id] && !morning.sending(list[0].id) ? '<span class="dispatchHint">⌘ / Ctrl + Enter drafts the first task</span>' : ''}
     ${state.page === 'pick' ? '' : button('campaigns', i('map', 14) + ' Campaigns', 'text', state.page === 'city' ? state.id : state.project)}
-    ${button('edit-plan', i('flag', 14) + ' Turn plan · ' + game.plan.length + '/3', 'text')}</div>` +
+    ${button('edit-plan', i('flag', 14) + ' Turn plan · ' + game.plan.length + '/' + planLimit(game), 'text')}</div>` +
     (list.map((t) => taskRow(t, state.page === 'pick')).join('') ||
       empty('No tasks here. Change the filters or add a task.'))
 }
@@ -3855,6 +4140,8 @@ function planPage(key, id) {
       crest,
       projectName,
       statuses,
+      limit: planLimit(game),
+      fourthSlotHtml: fourthSlotControls(),
     }),
   )
 }
@@ -4199,7 +4486,7 @@ function advisorPage(rawId) {
       const t = tasks.get(tid)
       if (!t) return
       if (t.status === 'blocked') return notify('Check the prerequisites before planning this task.')
-      if (game.plan.length >= 3) return notify('Today’s turn already has three tasks.')
+      if (game.plan.length >= planLimit(game)) return notify(`Today’s turn already has ${planLimit(game)} tasks.`)
       if (!G.plan(game, t)) return notify('This task cannot be added to today’s turn.')
       sound.play('plan')
       save()
@@ -4261,7 +4548,12 @@ function keepNote() {
 // goes straight to the page.
 let nightfall = false, fell = ''
 function openEvening() {
-  if (!G.closedDay(game) && !G.closable(game)) return
+  if (!G.closedDay(game) && !G.closable(game)) {
+    if (state.page === 'breakthrough-story') {
+      notify('Finish something today, then Close the day will show tomorrow’s council.')
+    }
+    return
+  }
   const { day } = G.slotFor(game)
   if (dialog.open || state.sea || state.athenaeum || nightfall || fell === day || G.closedDay(game) || reducedMotion()) return go('review')
   fell = day
@@ -4295,12 +4587,16 @@ function eveningPage() {
   const own = E.written(game)
   // An untouched draft keeps up with the day.
   if (own === null) ghost.text = hartley()
+  const tomorrowHtml = hasUnlock(game, 'preview_tomorrow_decrees', btCatalog)
+    ? tomorrowDecreesPreview(tomorrowCounsel(game, councilSignals()))
+    : ''
   const { eyebrow, title, body, foot } = E.closePage({
     game, crest, projectName, standing: tonight(),
     text: own ?? ghost.text,
     ghost: !!ghost.text && (own ?? ghost.text) === ghost.text,
     carry: rec ? [] : taskList().filter((t) => ['todo', 'doing'].includes(t.status)).map(short),
     advisorBtn: advisorButton(game, 'reflect', 'Draft from recent work', '', 'text'),
+    tomorrowHtml,
   })
   page(title, body, 'wide dawn', eyebrow)
   dialog.querySelector('.content').insertAdjacentHTML('afterend', `<div class="foot">${foot}</div>`)
@@ -4323,9 +4619,21 @@ function closeDay() {
   }
   const rec = G.closeDay(game, stood)
   trimPlan()
+  const btClosed = advanceBreakthroughs({
+    sparkKinds: text ? ['chronicle_note'] : [],
+    announce: false,
+  })
   save()
   go('world')
   renderWorld()
+  if (btClosed.completed.length) {
+    sound.play('breakthrough')
+    state.btUnveiling = btClosed.completed[0].id
+    setTimeout(() => go('breakthrough-story', btClosed.completed[0].id), 180)
+  } else if (btClosed.sparked.length) {
+    sound.play('spark')
+    notify('Day closed · Spark lit for ' + btClosed.sparked[0].title)
+  }
   const pins = game.pins[game.region]
   for (const id of Object.keys(rec.sent || {}))
     if (pins.includes(id)) goldArc(stage, G.maps[game.region].sites[pins.indexOf(id)], $('#hud [data-key="res-gold"]'), 3)
@@ -4402,6 +4710,10 @@ async function rescanNotes({ announce = false, refreshView = false } = {}) {
         wins,
         studies: studies.filter((e) => e.kind === 'study' && known.has(e.project)),
         landed,
+      })
+      advanceBreakthroughs({
+        sparkKinds: ['writing', ...wins.flatMap((e) => sparkKindsForTask(null, e))],
+        announce: false,
       })
     }
     recalculate()
@@ -4501,6 +4813,11 @@ function settings(key) {
       watchHtml: watchControls(),
       stageHtml: stageControls(),
       sources: backlogTable({ projects, tasks, inventory, viewer: watch.viewer, mapped: slots().filter(Boolean) }),
+      storyPacksHtml: storyPacksSettingsBox({
+        packs: btCatalog.packs || [],
+        problems: btPackProblems,
+        folder: btPackFolder,
+      }),
       setup: {
         section: state.id, feed: correspondents, failed: scanFailed,
         ports: foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
@@ -4780,7 +5097,11 @@ function toggle(t, { stayDesk = false } = {}) {
   const win = game.history[0]
   const landed = earned ? sail(game) : []
   pendingLandfalls.push(...landed)
+  const btWin = !was
+    ? advanceBreakthroughs({ sparkKinds: sparkKindsForTask(t, win), announce: false })
+    : { changed: false, completed: [], sparked: [] }
   if (was) sound.play('reopen')
+  else if (btWin.completed.length) sound.play('breakthrough')
   else if (!earned || !markProgress({ wins: [win], landed })) {
     if (landmark) sound.play('milestone')
     else if (grew) sound.play('levelUp')
@@ -4834,9 +5155,17 @@ function toggle(t, { stayDesk = false } = {}) {
       ? button('town', visitLabel(deeds(t.project)), 'small', t.project)
       : ''
   const plan = taskList()
-  const full = earned && prior.plan.includes(t.id) && plan.length === 3 && plan.every((x) => x.status === 'done')
-  const said = landmark ? 'landmark' : full ? 'full' : landed.length ? 'landfall' : ''
-  notify(result + reward, visit + reveal + opened + button('undo', 'Undo', 'text'), prior, said ? remark(said) : null)
+  const full = earned && prior.plan.includes(t.id) && plan.length >= 3 && plan.filter((x) => x.status === 'done').length >= 3
+  const said = btWin.completed.length ? 'breakthrough' : btWin.sparked.length ? 'spark' : landmark ? 'landmark' : full ? 'full' : landed.length ? 'landfall' : ''
+  const btAction = btWin.completed.length
+    ? button('breakthrough-story', 'Read ' + esc(btWin.completed[0].title), 'small', btWin.completed[0].id)
+    : ''
+  const btNote = btWin.completed.length
+    ? ' · Breakthrough complete: ' + btWin.completed[0].title
+    : btWin.sparked.length
+      ? ' · Spark lit: ' + btWin.sparked[0].title
+      : ''
+  notify(result + reward + btNote, btAction + visit + reveal + opened + button('undo', 'Undo', 'text'), prior, said ? remark(said) : null)
 }
 async function sync(ids) {
   if (busy) return
@@ -4903,7 +5232,7 @@ function comparisonWorld() {
 
 function addPlan(t) {
   if (t.status === 'blocked') return notify('Check the prerequisites before planning this task.')
-  if (game.plan.length >= 3) return go('swap', t.id)
+  if (game.plan.length >= planLimit(game)) return go('swap', t.id)
   if (!G.plan(game, t)) return
   sound.play('plan')
   const choosing = state.page === 'day'
@@ -5220,11 +5549,123 @@ async function handle(a, id, control) {
       return pastCouncil()
     case 'proclaim':
       if (!proclaim(game, id, G.winsOf(game, G.slotFor(game)).length)) return
+      markUnlockUsed(game, 'fresh_decrees')
       sound.play('decree')
       if (M.stepOf(game) === 'plan' && !state.stack.length) return pastCouncil(remark('decree:' + id, true))
       update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
       return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
+    case 'breakthroughs':
+      return go('breakthroughs')
+    case 'breakthrough-story':
+      return go('breakthrough-story', id)
+    case 'bt-tab':
+      state.btTab = id
+      return show()
+    case 'bt-age':
+      state.btAge = Number(id) || 1
+      return show()
+    case 'bt-choose': {
+      const res = selectBreakthrough(game, id, { cat: btCatalog })
+      if (!res.ok) return
+      sound.play('plan')
+      save()
+      renderWorld()
+      if (res.completed) {
+        sound.play('breakthrough')
+        state.btUnveiling = res.completed.id
+        return go('breakthrough-story', res.completed.id, true)
+      }
+      show()
+      const chosen = btCatalog.byId(id)
+      return notify('Now pursuing ' + (chosen?.title || id))
+    }
+    case 'bt-music': {
+      if (!game.sound) {
+        game.sound = true
+        sound.unlock()
+        store()
+      }
+      state.btMusic = state.btMusic === id ? '' : id
+      syncAudio()
+      return show()
+    }
+    case 'bt-answer': {
+      const cut = id.lastIndexOf('|')
+      if (cut < 0) return
+      const btId = id.slice(0, cut)
+      const choiceIdx = Number(id.slice(cut + 1))
+      const entry = btCatalog.byId(btId)
+      const result = answerQuestion(game, btId, choiceIdx, { cat: btCatalog })
+      if (!result) return
+      state.btQuizAnswer = { entry, result }
+      if (result.completed) sound.play('breakthrough')
+      else sound.play(result.correct ? 'spark' : 'tick', { done: result.correct })
+      save()
+      renderWorld()
+      if (result.completed) {
+        state.btUnveiling = result.completed.id
+        return go('breakthrough-story', result.completed.id)
+      }
+      show()
+      if (result.correct) notify('Correct! Extra progress added.', '', null, remark('quizRight', true))
+      return
+    }
+    case 'bt-skip-quiz': {
+      if (!skipQuestion(game, id)) return
+      state.btQuizAnswer = null
+      save()
+      renderWorld()
+      return show()
+    }
+    case 'bt-reload-packs':
+      return loadStoryPacks(false)
+    case 'bt-fresh-decrees': {
+      const day = G.slotFor(game).day
+      const currentOffers = offers().map((d) => d.id)
+      const bt = ensureBreakthroughs(game)
+      const prevExcluded = bt.rerolledDecrees?.day === day ? [...bt.rerolledDecrees.excluded] : []
+      const excluded = [...new Set([...prevExcluded, ...currentOffers])]
+      const next = freshCounsel(game, councilSignals(), excluded)
+      const receipt = buyUnlock(game, 'fresh_decrees', {
+        day,
+        cat: btCatalog,
+        meta: { prevOffers: currentOffers, prevExcluded },
+      })
+      if (!receipt) return notify('Not enough gold for fresh decrees.')
+      bt.rerolledDecrees = { day, excluded, offers: next.map((d) => d.id) }
+      sound.play('plan')
+      update()
+      return notify(`Fresh decrees drawn · −${receipt.gold} gold`)
+    }
+    case 'bt-undo-fresh-decrees': {
+      const day = G.slotFor(game).day
+      const undone = undoUnlock(game, 'fresh_decrees', { day })
+      if (!undone) return
+      const bt = ensureBreakthroughs(game)
+      if (undone.prevOffers?.length === 3) {
+        bt.rerolledDecrees = { day, excluded: undone.prevExcluded || [], offers: undone.prevOffers }
+      } else {
+        bt.rerolledDecrees = { day: '', excluded: [], offers: [] }
+      }
+      sound.play('undo')
+      update()
+      return notify(`Fresh decrees undone · +${undone.gold} gold`)
+    }
+    case 'bt-fourth-slot': {
+      const receipt = buyUnlock(game, 'fourth_plan_slot', { cat: btCatalog })
+      if (!receipt) return notify('Not enough gold for a fourth plan slot.')
+      sound.play('plan')
+      update()
+      return notify(`Fourth plan slot opened for today · −${receipt.gold} gold`)
+    }
+    case 'bt-undo-fourth-slot': {
+      const undone = undoUnlock(game, 'fourth_plan_slot')
+      if (!undone) return
+      sound.play('undo')
+      update()
+      return notify(`Fourth plan slot undone · +${undone.gold} gold`)
+    }
     case 'world':
     case 'explore': {
       const iconEl = $('.brand img')
@@ -5498,7 +5939,7 @@ async function handle(a, id, control) {
       return update()
     }
     case 'suggest': {
-      const ideas = G.suggest(game, tasks, 3 - game.plan.length)
+      const ideas = G.suggest(game, tasks, Math.max(0, planLimit(game) - game.plan.length))
       if (!ideas.length) return notify('No ready suggestions. Choose a task from the backlog.')
       for (const idea of ideas) G.plan(game, idea)
       sound.play('plan')
@@ -5740,6 +6181,7 @@ dialog.addEventListener('submit', (e) => {
   if (el.dataset.form === 'dispatch') {
     const logged = logDispatch(game, data)
     if (!logged) return notify('Please enter a title or summary.')
+    advanceBreakthroughs({ sparkKinds: ['writing'], announce: false })
     sound.play('plan')
     update('back')
     return notify(
@@ -5815,7 +6257,7 @@ dialog.addEventListener('submit', (e) => {
   const task = tasks.get(key)
   if (task.status === 'blocked' && game.timer?.id === key) game.timer = null
   if (task.status === 'blocked') game.plan = game.plan.filter((x) => x !== key)
-  const swap = planned && game.plan.length === 3 && task.status !== 'blocked'
+  const swap = planned && game.plan.length >= planLimit(game) && task.status !== 'blocked'
   if (planned && !swap) G.plan(game, task)
   sound.play('plan')
   update('back')
@@ -5863,6 +6305,7 @@ document.addEventListener('keydown', (e) => {
     Escape: state.sea ? 'world' : '',
     '/': 'tasks',
     b: 'build',
+    k: 'breakthroughs',
     m: 'morning',
     '?': 'guide',
     ArrowRight: state.sea ? 'chart' : 'next',
@@ -5962,13 +6405,23 @@ async function openLinkedBrief() {
 }
 async function start() {
   try {
-    const [data, saved, activity, sigs, corr] = await Promise.all([
+    const [data, saved, activity, sigs, corr, packsPayload] = await Promise.all([
       api('inventory'),
       api('save'),
       api('activity').catch(() => null),
       api('signals').catch(() => null),
       api('correspondents').catch(() => null),
+      api('story-packs').catch(() => null),
     ])
+    if (packsPayload) {
+      btPackFolder = packsPayload.folder || '.private/story-packs'
+      const merged = mergeStoryPacks(packsPayload.packs || [], baseBreakthroughs)
+      btCatalog = merged
+      btPackProblems = [
+        ...(packsPayload.problems || []),
+        ...(merged.rejectedPacks || []).map((p) => ({ file: p.id || p.title, errors: p.errors })),
+      ]
+    }
     inventory = data
     game = saved.game ? G.migrate(saved.game, data) : G.initial(data)
     version = saved.version
@@ -5984,6 +6437,7 @@ async function start() {
     visits = homecoming(game, watch.viewer)
     collect(true)
     G.roll(game)
+    if (syncBreakthroughs(game, { cat: btCatalog }).advanced > 0) store(true)
     recalculate()
     if (correspondents && !correspondents.errors?.length) {
       const { changed } = applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
@@ -6023,6 +6477,7 @@ async function start() {
     else if (city !== null) go('town', city)
     else if (briefLink) openLinkedBrief()
     else if (location.hash === '#sessions') go('sessions')
+    else if (location.hash === '#breakthroughs') go('breakthroughs')
     // Let other news finish first, but don't leave the open land unexplained.
     const opened = Date.now()
     const welcome = () => {
@@ -6071,6 +6526,7 @@ async function start() {
       else if (location.hash === '#prologue') playPrologue()
       else if (location.hash.startsWith('#brief/')) openLinkedBrief()
       else if (location.hash === '#sessions') go('sessions', '', true)
+      else if (location.hash === '#breakthroughs') go('breakthroughs', '', true)
       else switchSea(location.hash === '#explore')
     })
   } catch (err) {
