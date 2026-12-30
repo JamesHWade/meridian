@@ -585,6 +585,7 @@ test('morning report vista counts paid vault completions only once without infla
       tribute: [],
       others: [],
       late: [],
+      verdicts: { settled: [], asks: [], gold: 0 },
       total: 20,
       grown: [{ project: estId, before: 2, after: 4, events: [] }],
     },

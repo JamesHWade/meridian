@@ -7,15 +7,19 @@
 // open before a survey has settled its days. `waiting` holds what it could say
 // of each, so the next report tells the rest.
 
-import { dayAfter, dayBefore, dayEnd, weekday } from './calendar.mjs'
+import { batchDeskId, findBatch } from './batches.mjs'
+import { dayAfter, dayBefore, dayEnd, daysAfter, weekday } from './calendar.mjs'
 import { milestone, planned, site, stageName, vista } from './cities.mjs'
 import { decree, decrees, describeDecreeSummary } from './decrees.mjs'
 import { dawn, few } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
 import * as G from './game.mjs'
 import { icon as i } from './icons.mjs'
+import { activeRepairsOfBatch } from './daily-agent.mjs'
+import { tellVerdicts, verdictNews, WAIT_DAYS } from './outcomes.mjs'
 import { rules, estateStageFor } from './rules.mjs'
 import { changes, snapshot } from './visits.mjs'
+import { hostNames } from './watch.mjs'
 import { face } from './cast.mjs'
 import { realms } from './world.mjs'
 
@@ -37,8 +41,9 @@ const unsettled = (game, day) =>
   Object.fromEntries(game.history.filter((e) => G.isRecord(e) && e.day < day && e.owed && !e.settled).map((e) => [e.day, [e.gold, e.tribute]]))
 
 // Everything the report has to tell, already grouped. Pass an earlier window to
-// read an older report again, with `held` for the days it was still waiting on.
-export function news(game, { read, mark, waiting = {} } = game.rise, { day = today(game), end = game.history.length, held = {} } = {}) {
+// read an older report again, with `held` for the days it was still waiting on
+// and `told` for the day whose verdicts it read out.
+export function news(game, { read, mark, waiting = {} } = game.rise, { day = today(game), end = game.history.length, held = {}, told = '' } = {}) {
   // Later differences have entries of their own, so leave them out of the day's.
   const added = {}
   for (const e of game.history) if (e.kind === 'late') added[e.day] = (added[e.day] || 0) + e.tribute
@@ -86,22 +91,24 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
   const past = known.filter((e) => on(e) < day)
   const grown = changes({ history: past }, snapshot({ history: past.filter((e) => !seen.has(e)) }))
   const first = fresh.reduce((d, e) => (on(e) < d ? on(e) : d), day)
+  const verdicts = verdictNews(game, { day, told })
   return {
-    cities, tribute, bonus, others, late, grown,
+    cities, tribute, bonus, others, late, grown, verdicts,
     decrees: decreeReports,
     since: read ? dayAfter(read) : first,
     days: [...by(fresh.filter((e) => e.kind === 'complete' || e.gold > 0), on)].sort(([a], [b]) => (a < b ? -1 : 1)),
     waiting: settled.some((e) => e.owed && !e.settled),
-    total: sum(wins) + sum(settled) + sum(others) + sum(late),
+    total: sum(wins) + sum(settled) + sum(others) + sum(late) + verdicts.gold,
   }
 }
-// A day that only held a plan has nothing to tell.
-const worthTelling = ({ cities, total, decrees: decs = [] }) =>
-  cities.length > 0 || total > 0 || decs.some((d) => d.stake > 0)
+// A day that only held a plan has nothing to tell. A verdict still waiting on
+// something else doesn't either, but one waiting on the player does.
+const worthTelling = ({ cities, total, decrees: decs = [], verdicts }) =>
+  cities.length > 0 || total > 0 || decs.some((d) => d.stake > 0) || verdicts.settled.length > 0 || verdicts.asks.length > 0
 
 // The report the player opened last, as it read then.
 export const lastReport = (game) =>
-  game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark, held: game.rise.waiting }) : null
+  game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark, held: game.rise.waiting, told: game.rise.on }) : null
 
 // A survey can settle a day after its report was opened. If that report is on
 // screen it can tell the rest itself, and then the next one won't.
@@ -132,6 +139,7 @@ export function read(game) {
   const { waiting, ...rise } = game.rise
   const { read, mark, on = '', day: stepped = '' } = rise
   if (on === day) return
+  tellVerdicts(game, day)
   const left = unsettled(game, day)
   game.rise = {
     ...rise,
@@ -167,9 +175,10 @@ export const nextButton = (step, extra = '') =>
 
 const greeting = (hour) => (hour < 12 && hour >= 4 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening')
 // Name a day the way someone would say it.
+const dateName = (day) => new Date(day + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
 export const dayName = (day, now) => {
   const gone = Math.round((dayEnd(now) - dayEnd(day)) / (24 * 60 * 60 * 1000))
-  return gone === 1 ? 'yesterday' : gone < 7 ? weekday(day) : new Date(day + 'T12:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+  return gone === 1 ? 'yesterday' : gone < 7 ? weekday(day) : dateName(day)
 }
 
 // The city that changed most gets the picture. A new stage counts for more
@@ -252,16 +261,93 @@ const line = (mark, title, text, gold, items) => {
 }
 const seal = (name) => `<span class="mark">${i(name, 23)}</span>`
 
+// Show the first few rows and fold the rest into one. One more row is no longer
+// than the row that would hide it.
 const SHOWN = 5
-function ledger(game, story, { crest, projectName, light, now }) {
+const shownOf = (rows) => (rows.length > SHOWN + 1 ? SHOWN : rows.length)
+
+// What the player was right about, what they weren't and what only they can say.
+const sentence = (text) => (/[.!?…]$/.test(text.trim()) ? text.trim() : text.trim() + '.')
+const numbered = (batch) => (batch.prs.length > 1 ? plural(batch.prs.length, 'PR') : '#' + batch.prs[0].number)
+const waitsFor = {
+  unsorted: ({ city }) => `The daily agent hasn’t sorted all the later work in ${city}`,
+  unheard: ({ host }) => `Meridian hasn’t heard from ${host} since`,
+  unfinished: () => 'Its follow-up isn’t finished',
+}
+const gaveUp = {
+  unsorted: ({ city }) => ` The daily agent didn’t sort all the later work in ${city} within a week.`,
+  unheard: ({ host }) => ` Meridian didn’t hear from ${host} within a week.`,
+  unanswered: () => ' You didn’t say within a week whether you were right.',
+  unfinished: () => ' Its follow-up wasn’t finished within a week.',
+  'no-followup': () => ' It had no follow-up to check.',
+}
+function aboutVerdict(game, v, { projectName, now }) {
+  const batch = v.teammate ? null : findBatch(game, v.id)
+  const theirs = (v.prs || []).map((key) => '#' + key.split('#').pop())
+  const prs = batch ? numbered(batch) : theirs.length === 1 ? theirs[0] : plural(theirs.length || 1, 'PR')
+  const what = v.teammate ? `a teammate’s change (${esc(prs)})` : prs
+  const name = projectName(v.project)
+  return {
+    batch,
+    which: name + ' ' + prs,
+    city: esc(name),
+    host: hostNames[batch?.host] || 'the code host',
+    did: `You ${v.verdict === 'problem' ? 'found a problem in' : 'accepted'} ${what} on ${dayName(v.given, now)}`,
+  }
+}
+function verdictRows(game, { settled, asks }, view) {
+  const row = (icon, title, text, gold, actions = '') =>
+    `<div class="newsline outcomeLine"><div class="still">${seal(icon)}<span class="what"><strong>${title}</strong><small>${text}</small></span><b>${gold ? '+' + gold : ''}</b></div>${actions ? `<div class="row">${actions}</div>` : ''}</div>`
+  const opens = (batch, which) => (batch ? button('desk', 'Open batch', 'text', batchDeskId(batch.id), 'Open batch: ' + which) : '')
+  const questions = asks.map((v) => {
+    const { batch, city, which, did } = aboutVerdict(game, v, view)
+    const [title, yes, no] = v.verdict === 'problem'
+      ? ['Was the problem real?', 'It was real', 'It wasn’t']
+      : ['Did it hold up?', 'It held up', 'It needed a repair']
+    const answer = (say, label) => button('held-up', label, 'small', say + '|' + v.id, `${label}: ${which}`)
+    return row('help', `${city} · ${title}`, `${did}. ${v.teammate ? 'Only you see this.' : 'The daily agent is off, so you decide.'}`, 0, answer('yes', yes) + answer('no', no) + opens(batch, which))
+  })
+  const outcomes = settled.map((v) => {
+    const { batch, city, which, host, did } = aboutVerdict(game, v, view)
+    const { result, gold, by, why } = v.outcome
+    const problem = v.verdict === 'problem'
+    const open = opens(batch, which)
+    const kept = v.gold ? ` You keep the ${v.gold} gold it paid.` : ''
+    if (result === 'held') {
+      const proof = by
+        ? `you say it ${problem ? 'was real' : 'held up'}`
+        : problem ? 'its follow-up is finished' : 'no later work had to repair it'
+      return row('check', `${city} · ${problem ? 'The problem was real' : 'Held up'}`, `${did}, and ${proof}.`, gold)
+    }
+    if (result === 'wrong') {
+      const repairs = by || !batch ? [] : activeRepairsOfBatch(game, batch.id)
+      const found = by
+        ? `, and you say it ${problem ? 'wasn’t real' : 'needed a repair'}.`
+        : '.' + repairs.map((b) => ` ${numbered(b)} repaired it: ${esc(sentence(b.repairOf.reason))}`).join('')
+      const dispute = repairs.map((b) => button('dispute-repair', numbered(b) + ' wasn’t a repair', 'small', b.id, `${numbered(b)} wasn’t a repair of ${which}`))
+      return row('hammer', `${city} · ${problem ? 'No problem after all' : 'Needed a repair'}`, did + found + kept, 0, dispute.join('') + open)
+    }
+    return row('info', `${city} · Can’t tell`, `${did}.${gaveUp[why]?.({ city, host }) || ''}${kept}`, 0, open)
+  })
+  return [...questions, ...outcomes]
+}
+// There's nothing to do about these yet, so they share one row.
+function waitingRow(game, waiting, view) {
+  const rows = waiting.map((v) => {
+    const { city, host, did } = aboutVerdict(game, v, view)
+    return { city, text: `${did}. ${waitsFor[v.why]({ city, host })}. Meridian keeps checking until ${dateName(daysAfter(v.given, WAIT_DAYS))}.` }
+  })
+  if (rows.length < 2) return rows.map((w) => line(seal('clock'), `${w.city} · Still waiting`, w.text, 0)).join('')
+  return line(seal('clock'), `${rows.length} verdicts still waiting`, 'Each settles once Meridian can tell', 0, rows.map((w) => item(`${w.city}: ${w.text}`, 0)))
+}
+function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
   const names = (events) => [...new Set(events.map((e) => projectName(e.project)))]
   const cities = story.cities.map(({ id, events, gold, planned }) => {
     const done = events.length
     const text = `${done} finished${planned ? (done === 1 ? ', and it was planned' : `, ${planned === done ? 'all' : planned} planned`) : ''}`
     return line(crest(id), esc(projectName(id)), text, gold, events.map((e) => item(link(e), e.gold)))
   })
-  // One more row is no longer than the row that would hide it.
-  const cut = cities.length > SHOWN + 1 ? SHOWN : cities.length
+  const cut = shownOf(cities)
   const rest = story.cities.slice(cut)
   const folded = rest.length
     ? `<details class="newsfold"><summary>${seal('cities')}<span class="what"><strong>${plural(rest.length, 'more city', 'more cities')}</strong><small>${sum(rest.flatMap((c) => c.events)) ? plural(rest.reduce((n, c) => n + c.events.length, 0), 'task') + ' finished' : ''}</small></span><b>+${rest.reduce((n, c) => n + c.gold, 0)}</b>${i('down', 16)}</summary>${cities.slice(cut).join('')}</details>`
@@ -322,10 +408,16 @@ function ledger(game, story, { crest, projectName, light, now }) {
   const late = story.late.length
     ? line(seal('clock'), 'Late news from ' + (lateDays.length > 2 ? few(lateDays.length) + ' earlier days' : list(lateDays.map((d) => dayName(d, now)))), lateText, sum(story.late), lateItems)
     : ''
-  return cities.slice(0, cut).join('') + folded + bonus + tribute + decreeLine + others + late
+  const verdicts = verdictRows(game, story.verdicts, { projectName, now })
+  const first = shownOf(verdicts)
+  const more = verdicts.length > first
+    ? `<details class="newsfold"><summary>${seal('scroll')}<span class="what"><strong>${plural(verdicts.length - first, 'more verdict')}</strong></span><b></b>${i('down', 16)}</summary>${verdicts.slice(first).join('')}</details>`
+    : ''
+  return verdicts.slice(0, first).join('') + more + waitingRow(game, waiting, { projectName, now }) +
+    cities.slice(0, cut).join('') + folded + bonus + tribute + decreeLine + others + late
 }
 
-export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', breakthroughHtml = '', now = today(game), hour = new Date().getHours() }) {
+export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', breakthroughHtml = '', waiting = [], now = today(game), hour = new Date().getHours() }) {
   const seen = game.rise.was?.seen || ''
   const away = !!seen && seen < dayBefore(now)
   const fresh = game.rise.on === now
@@ -336,7 +428,7 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
           const where = new Set(wins.map((e) => e.project)).size
           return `<div class="newsline"><div class="still"><span class="what"><strong>${dayName(day, now).replace(/^y/, 'Y')}</strong><small>${wins.length ? `${plural(wins.length, 'task')} in ${plural(where, 'city', 'cities')}` : 'Tribute'}</small></span><b>+${sum(events)}</b></div></div>`
         })
-        .join('')}</details>`
+        .join('')}${story.verdicts.gold ? `<div class="newsline"><div class="still"><span class="what"><strong>This morning</strong><small>Verdicts that held up</small></span><b>+${story.verdicts.gold}</b></div></div>` : ''}</details>`
     : ''
   const name = dayName(story.since, now)
   return {
@@ -344,7 +436,7 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
     body: `${sight(game, story, { away, chosen, projectName, hour })}
       ${breakthroughHtml}
       <p class="newsTotal"><strong>+${story.total} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
-      ${ledger(game, story, { crest, projectName, light, now })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
+      ${ledger(game, story, { crest, projectName, light, now, waiting })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
   }
 }
 

@@ -19,6 +19,8 @@ export const rules = {
   radiant: 1.5,
   // Immediate reward for a daily verdict (Accept or Found a problem), up to 3/day.
   verdict: 5,
+  // The larger share, paid once on the third morning for a verdict that held up.
+  verdictHeld: 30,
   // Decrees. Lanterns pays its bounties this many times over again.
   lamps: 1,
   harbor: 15,

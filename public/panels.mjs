@@ -12,6 +12,7 @@ import { count, kinds } from './errands.mjs'
 import { decree, decreeEarnedCount, decreeLocked, decrees, describeDecreeSummary } from './decrees.mjs'
 import { activeDayRule, ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
+import { rules } from './rules.mjs'
 import { thumbnail } from './cities.mjs'
 import { snapshot } from './visits.mjs'
 import * as D from './dialogue.mjs'
@@ -129,7 +130,34 @@ export function regionPanel({ key, id, game, projectName, previews = {} }) {
   ]
 }
 
-export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '', advisorBtn = '' }) {
+const outcomeWords = ({ verdict, outcome: { result } }) => {
+  const problem = verdict === 'problem'
+  if (result === 'held') return problem ? 'The problem was real' : 'Held up'
+  if (result === 'wrong') return problem ? 'No problem after all' : 'Needed a repair'
+  return problem ? 'Can’t tell if it was real' : 'Can’t tell if it held up'
+}
+
+// How safe it was to leave work unjudged. A share of a handful says little, so
+// it waits for more.
+const ENOUGH = 10
+export function repairRatesView({ light, random }) {
+  const say = ({ total, repaired }, none) =>
+    total
+      ? `<strong>${repaired} of ${total}</strong> needed a repair${total < ENOUGH ? '. Too few for a rate yet.' : `, or ${Math.round((repaired / total) * 100)}%.`}`
+      : none
+  return `<div class="watchBox repairRates"><h3>${i('scroll', 17)} How often work needed a repair</h3>
+ <p>Light accepts: ${say(light, 'none checked yet.')}</p>
+ <p>Random picks: ${say(random, 'none settled yet.')}</p>
+ <p class="subtle">Meridian looks at each for three days. A light accept counts once the daily agent has sorted it and the work after it. A random pick is the third batch the desk offers in a day.</p></div>`
+}
+
+export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml = '', advisorBtn = '', rates = null }) {
+  // Only the player's own work appears here. A teammate's change never does.
+  const became = new Map(
+    Object.values(game.verdicts?.days || {}).flat().filter((v) => v.outcome && !v.teammate).map((v) => [v.id, { words: outcomeWords(v), gold: v.outcome.gold }]),
+  )
+  // The verdict's own row shows what it paid later, since its gold is the first part.
+  const later = ({ words, gold }) => words + (gold ? ` · +${gold} gold` : '')
   const batchByPr = new Map()
   for (const b of game.batches || []) {
     for (const pr of b.prs || []) {
@@ -154,12 +182,13 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         ? 'Repair link disputed'
         : 'Linked repair'
       : ''
-    return [status, kind, repair].filter(Boolean).join(' · ')
+    return [status, became.get(b.id)?.words, kind, repair].filter(Boolean).join(' · ')
   }
   return [
     'Chronicle',
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
     ${watchHtml}
+    ${rates && game.batches?.length ? repairRatesView(rates) : ''}
     ${stageHtml}
     ${G.earned(game).length || advisorBtn ? row(G.earned(game).length ? button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary') : '', game.rise.was ? button('report', i('sun', 17) + ' Read the last report', 'secondary') : '', advisorBtn) : ''}
     ${
@@ -167,7 +196,7 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         .map((e) => {
           const batch = e.origin === 'pr' ? batchByPr.get(e.url) || batchByPr.get(String(e.task || '').toLowerCase()) : null
           return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', breakthrough: 'flask', unlock_buy: 'sparkle', verdict: 'scroll', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
-      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : ''}</small>
+      <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${new Date(e.day ? e.day + 'T12:00' : e.time).toLocaleDateString()} ${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + e.links.length + ' ticket' + (e.links.length === 1 ? '' : 's') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : became.has(e.batch) ? ' · ' + esc(later(became.get(e.batch))) : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.kind === 'breakthrough' && e.breakthrough ? button('breakthrough-story', esc('Breakthrough · ' + e.title), 'text', e.breakthrough) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)} ${i('out', 14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${batch ? ' ' + button('desk', batch.status === 'open' ? 'Judge batch' : 'Open batch', 'text', batchDeskId(batch.id)) : ''}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
@@ -309,7 +338,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Send work to an agent</h3><p>Tasks marked Agent-ready can go straight to an agent. Send a scout first when the task still asks a question. It reads, reports and proposes a finish line, and Build from this turns its report into the next brief. Choose T3 Code, Claude Code, Codex or your own command in Sessions. Use Copy brief to work in another app. When you merge its PR, the task finishes here.</p>
     <p>Choose Draft for agent on a task or use ⌘/Ctrl+K to search and ⌘/Ctrl+Enter to draft the first task. Choose an existing session or start a new one. In the message box, ⌘/Ctrl+Enter sends. Choose Repo cleanup in a city or a blank session to draft a cleanup with checks for the detected languages. Use Add repo checks on other drafts to include the same guidance. Review the instructions, provider, model, effort and workspace. Start session sends the prompt to your agent. T3 can allow commands and file changes with full access. Open in T3 shows approvals, diffs and stop controls. Sending work earns no rewards.</p>
     <h3>Send the morning dispatch</h3><p>Open it from your morning plan, from your turn panel, from Sessions or with M. It suggests a few builds, a scout or two and one task for you, and leaves your planned tasks to you. Swap or remove anything, then send it all at once. It returns tomorrow.</p>
-    <h3>Review what comes back</h3><p>When an agent returns or pull requests merge, open the review desk. Answer the short prompt before reading the report, tick what you have seen work and look at the marked places first. One verdict makes the day count and three is enough; Accept and Found a problem pay the same small amount, and Found a problem drafts a Follow-up task with a finish line. When none of your own work is waiting, a teammate’s merged change from a shared project can count for the day while staying private on your computer. Errands check Git live so you can complete verified work, keep remaining items or leave them be. Detach session stops watching the thread while leaving the task open.</p>
+    <h3>Review what comes back</h3><p>When an agent returns or pull requests merge, open the review desk. Answer the short prompt before reading the report, tick what you have seen work and look at the marked places first. One verdict makes the day count and three is enough; Accept and Found a problem pay the same small amount, and Found a problem drafts a Follow-up task with a finish line. On the third morning, the morning report says whether you were right, and a verdict that held up pays ${rules.verdictHeld} more gold. An accept held up if nothing had to repair the work, and a problem was real if its Follow-up was finished. Dispute a repair you don’t agree with. If the daily agent is off, the report asks you. A wrong verdict takes nothing back. When none of your own work is waiting, a teammate’s merged change from a shared project can count for the day while staying private on your computer. Errands check Git live so you can complete verified work, keep remaining items or leave them be. Detach session stops watching the thread while leaving the task open.</p>
     <h3>Follow a campaign</h3><p>Open Tasks, then Campaigns, to see efforts with an order and an end. Follow one and its next step stays on the map. New tickets join only if you add them. When it ends, a pennant flies by its city.</p>
     <h3>Know where a project is going</h3><p>Each city shows whether its roadmap answers five questions: where it is going, what comes next, how you will know it worked, what can wait and which open work leads there. Meridian quotes the answers it finds. Only you can say whether the plan is compelling. Your verdict lasts ${FRESH_DAYS} days or until the headings change. Draft roadmap asks an agent to propose a direction. In Projects, Needs a roadmap lists the mapped projects still without one.</p>
     <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to an agent or update any source tracker. Turn on Weekly play report in Settings → Saves and exports if you want private local counts of days worked, mornings finished, decrees, verdicts and opened screens—nothing is ever sent anywhere, and turning it off deletes the counts.</p>

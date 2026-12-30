@@ -36,7 +36,7 @@ const batchPrNumbers = (batch) =>
     (a, b) => a - b,
   )
 
-const batchOrderBefore = (earlier, later) => {
+export const batchOrderBefore = (earlier, later) => {
   const eLast = Number.isFinite(earlier?.lastAt) ? earlier.lastAt : 0
   const lLast = Number.isFinite(later?.lastAt) ? later.lastAt : 0
   if (eLast !== lLast) return eLast < lLast
@@ -426,7 +426,7 @@ export function repairsOfBatch(game, targetBatchId) {
   )
 }
 
-// Downstream #94 helper: only undisputed repairs count against an earlier batch's verdict.
+// Only undisputed repairs count against an earlier batch's verdict.
 export function activeRepairsOfBatch(game, targetBatchId) {
   return repairsOfBatch(game, targetBatchId).filter((b) => b.repairOf?.disputed !== true)
 }

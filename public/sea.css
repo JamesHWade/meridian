@@ -421,6 +421,9 @@
   overflow-wrap: anywhere;
   font-size: 14px;
 }
+.repairRates > * {
+  grid-column: 1/-1;
+}
 .seaItem {
   display: flex;
   width: 100%;

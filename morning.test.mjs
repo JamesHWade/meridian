@@ -3,7 +3,11 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import * as M from './public/morning.mjs'
 import { applyActivity } from './public/arrivals.mjs'
+import { judgeBatch, judgeTeammateBatch, syncBatches } from './public/batches.mjs'
+import { tidyDailyAgent } from './public/daily-agent.mjs'
 import { proclaim } from './public/decrees.mjs'
+import { answerVerdict, settleVerdicts, tellVerdicts, waitingVerdicts } from './public/outcomes.mjs'
+import { rules } from './public/rules.mjs'
 import { pins } from './fixtures.mjs'
 
 const at = (date, hour = 12, minute = 0) => +new Date(2026, 9, date, hour, minute)
@@ -361,4 +365,110 @@ test('titles and links from a code host cannot add markup', () => {
   r.go(6)
   r.read()
   assert.doesNotMatch(r.page().body, /<img src=x|javascript:/)
+})
+
+// Verdicts given on Monday the 5th, read from Thursday the 8th on.
+function judged({ agent = true } = {}) {
+  const r = realm()
+  if (agent) r.game.dailyAgent = { ...tidyDailyAgent(), enabled: true }
+  r.follow = () => settleVerdicts(r.game, { heard: () => Date.now() })
+  r.follow()
+  r.merge = (id, n, date, more = {}) => {
+    const [batch] = syncBatches(r.game, r.inventory, [{
+      kind: 'pr', project: id, repo: 'player/' + id, number: n, title: 'Work', personal: true,
+      url: `https://github.com/player/${id}/pull/${n}`, at: new Date(at(date, 10, n)).toISOString(),
+    }])
+    return Object.assign(batch, { kind: 'feature', sortedPrs: [n] }, more)
+  }
+  r.go = (date, hour = 9) => { mock.timers.setTime(at(date, hour)); r.settle(); r.follow() }
+  r.waiting = () => waitingVerdicts(r.game, { heard: () => Date.now() })
+  return r
+}
+
+test('the morning report says what became of each verdict and adds up what it paid', () => {
+  const r = judged()
+  const [kept, broken, real] = ['tidepool', 'moth', 'foxglove'].map((id, n) => r.merge(id, n + 1, 5))
+  judgeBatch(r.game, kept.id, 'accept')
+  judgeBatch(r.game, broken.id, 'accept')
+  judgeBatch(r.game, real.id, 'problem', { followUp: 'foxglove1' })
+  r.finish('foxglove1')
+  const fix = r.merge('moth', 9, 6, { kind: 'repair', repairOf: { batchId: broken.id, reason: 'Restores the <b>lamp</b>', disputed: false } })
+  r.go(7)
+  r.read()
+  r.go(8)
+  assert.equal(M.stepOf(r.game), 'report', 'the news is worth a report on its own')
+  const story = r.read()
+  assert.equal(story.total, 2 * rules.verdictHeld)
+  const { body } = r.page()
+  assert.match(words(body), new RegExp(`\\+${2 * rules.verdictHeld} gold since yesterday`))
+  assert.match(words(body), new RegExp(`Tidepool · Held up You accepted #1 on Monday, and no later work had to repair it\\. \\+${rules.verdictHeld}`))
+  assert.match(words(body), new RegExp(`Foxglove · The problem was real You found a problem in #3 on Monday, and its follow-up is finished\\. \\+${rules.verdictHeld}`))
+  assert.match(words(body), new RegExp(`Moth · Needed a repair You accepted #2 on Monday\\. #9 repaired it: Restores the &lt;b&gt;lamp&lt;/b&gt;\\. You keep the ${rules.verdict} gold it paid\\.`))
+  assert.match(body, new RegExp(`data-act="dispute-repair" data-id="${fix.id}"[^>]*>#9 wasn’t a repair`))
+
+  // Read once. The last report still tells it, and the next one doesn't.
+  assert.equal(r.page().body, body)
+  r.go(9)
+  assert.equal(M.stepOf(r.game), 'council')
+})
+
+test('a question makes a report, and other waiting doesn’t', () => {
+  const asked = judged({ agent: false })
+  const batch = asked.merge('tidepool', 1, 5)
+  asked.finish('tidepool1')
+  judgeBatch(asked.game, batch.id, 'accept')
+  asked.go(6)
+  asked.read()
+  asked.go(7)
+  assert.equal(M.stepOf(asked.game), 'council')
+  asked.go(8)
+  assert.equal(M.stepOf(asked.game), 'report')
+  asked.read()
+  const { body } = asked.page()
+  assert.match(words(body), /Tidepool · Did it hold up\? You accepted #1 on Monday\. The daily agent is off, so you decide\. It held up It needed a repair Open batch/)
+  assert.match(body, new RegExp(`data-id="yes\\|${batch.id}"[^>]*aria-label="It held up: Tidepool #1"`))
+  answerVerdict(asked.game, batch.id, true)
+  tellVerdicts(asked.game, asked.game.rise.on)
+  assert.match(words(asked.page().body), /Tidepool · Held up You accepted #1 on Monday, and you say it held up\./)
+  assert.equal(M.lastReport(asked.game).total, rules.verdictHeld)
+
+  const waits = judged()
+  waits.finish('moth1')
+  judgeBatch(waits.game, waits.merge('moth', 2, 5).id, 'accept')
+  waits.merge('moth', 3, 6, { kind: undefined })
+  waits.go(6)
+  waits.read()
+  waits.go(8)
+  assert.equal(M.stepOf(waits.game), 'council')
+  assert.match(words(waits.page({ waiting: waits.waiting() }).body), /Moth · Still waiting You accepted #2 on Monday\. The daily agent hasn’t sorted all the later work in Moth\. Meridian keeps checking until October 12\./)
+
+  // A week on, it says why nothing more was paid.
+  waits.go(12)
+  assert.equal(M.stepOf(waits.game), 'report')
+  assert.equal(waits.read().total, 0)
+  assert.match(words(waits.page().body), new RegExp(`Moth · Can’t tell You accepted #2 on October 5\\. The daily agent didn’t sort all the later work in Moth within a week\\. You keep the ${rules.verdict} gold it paid\\.`))
+})
+
+test('a question about a teammate’s change names nobody, and many verdicts fold', () => {
+  const r = judged()
+  judgeTeammateBatch(r.game, {
+    id: 'teammate:github:player/moth#40', teammate: true, project: 'moth', host: 'github', repo: 'player/moth',
+    prs: [{ number: 40, title: 'Secret plan', url: 'https://example.org', at: '', author: 'robin' }],
+  }, 'problem')
+  r.go(8)
+  r.read()
+  const { body } = r.page()
+  assert.match(words(body), /Moth · Was the problem real\? You found a problem in a teammate’s change \(#40\) on Monday\. Only you see this\. It was real It wasn’t/)
+  assert.doesNotMatch(body, /robin|Secret plan|example\.org/)
+
+  const busy = judged({ agent: false })
+  for (const [date, from] of [[5, 0], [6, 3], [7, 6]]) {
+    if (date > 5) busy.go(date)
+    for (const n of [1, 2, 3]) judgeBatch(busy.game, busy.merge(cities[n], from + n, date).id, 'accept')
+  }
+  busy.go(10)
+  busy.read()
+  const html = busy.page().body
+  assert.match(words(html), /4 more verdicts/)
+  assert.equal(html.match(/newsline outcomeLine/g).length, 9)
 })
