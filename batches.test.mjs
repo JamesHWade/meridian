@@ -24,7 +24,7 @@ import {
   verdictsOnDay,
 } from './public/batches.mjs'
 import { canSwapBatch, swapBatch } from './public/breakthrough-rules.mjs'
-import { counsel, decreeEarnedCount, describeDecreeSummary, freshCounsel, proclaim } from './public/decrees.mjs'
+import { counsel, decreeEarnedCount, decreeLocked, describeDecreeSummary, freshCounsel, proclaim } from './public/decrees.mjs'
 import { buildWeeklyReport, enablePlayReport } from './public/play-report.mjs'
 import { rules } from './public/rules.mjs'
 import { standingOn } from './public/upkeep.mjs'
@@ -949,8 +949,13 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
     assert.equal(res.verdictGold, n === 3 ? rules.verdict * 2 : rules.verdict)
   }
   assert.equal(teamGame.history.length, 0, 'teammate verdicts never enter history')
+  assert.equal(decreeLocked(teamGame, 0), true, 'teammate Court bonus locks Hear the Court even with earned=0')
+  assert.equal(proclaim(teamGame, 'tour', 0), false, 'cannot swap away after teammate Court bonus')
   const migratedTeam = G.migrate(JSON.parse(JSON.stringify(teamGame)), teamInv)
-  const teamSummary = describeDecreeSummary(G.decreeSummary(migratedTeam, G.slotFor(migratedTeam)), { open: true })
+  assert.equal(decreeLocked(migratedTeam, 0), true)
+  const teamRawSummary = G.decreeSummary(migratedTeam, G.slotFor(migratedTeam))
+  assert.equal(teamRawSummary.earned, rules.verdict)
+  const teamSummary = describeDecreeSummary(teamRawSummary, { open: true })
   assert.equal(teamSummary.earnedText, `Earned +${rules.verdict} gold`)
   assert.match(teamSummary.gaveUpText, /one fewer build/)
 })

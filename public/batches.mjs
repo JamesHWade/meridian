@@ -552,6 +552,19 @@ export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now
   }
 }
 
+// Total Hear the Court bonus paid on local teammate verdicts for a day.
+// Shared by decreeSummary and decreeLocked so teammate verdicts stay out of history.
+export function teammateCourtBonus(game, day, since = 0) {
+  if (!day || !Array.isArray(game?.verdicts?.days?.[day])) return 0
+  return game.verdicts.days[day].reduce((sum, v) => {
+    if (!v?.teammate) return sum
+    if (since && Number.isFinite(v.at) && v.at < since) return sum
+    if (v.decree === 'court' && Number.isFinite(v.decreeGain) && v.decreeGain > 0) return sum + v.decreeGain
+    if (!v.decree && Number.isFinite(v.gold) && v.gold > rules.verdict) return sum + (v.gold - rules.verdict)
+    return sum
+  }, 0)
+}
+
 // Build ephemeral teammate batches from shared (non-foreign, non-watchport)
 // projects. Never mutates game.batches and never stores author identities.
 export function teammateBatches(

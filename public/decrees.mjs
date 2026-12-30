@@ -1,4 +1,4 @@
-import { COURT_MIN_BATCHES, verdictsOnDay } from './batches.mjs'
+import { COURT_MIN_BATCHES, teammateCourtBonus, verdictsOnDay } from './batches.mjs'
 import { counsels } from './dialogue.mjs'
 import { rules } from './rules.mjs'
 import { book, slotFor, winsOf } from './turns.mjs'
@@ -425,15 +425,24 @@ export function decreeLocked(game, earned = 0) {
   if (!current) return false
   if (game.decree.earned !== earned) return true
   const at = Number.isFinite(game.decree.at) ? game.decree.at : 0
-  return (game.history || []).some(
-    (e) =>
-      e &&
-      e.turn === game.turn &&
-      Number.isFinite(e.decreeGain) &&
-      e.decreeGain > 0 &&
-      (!e.decree || e.decree === current.id) &&
-      (!at || !Number.isFinite(e.time) || e.time >= at),
-  )
+  if (
+    (game.history || []).some(
+      (e) =>
+        e &&
+        e.turn === game.turn &&
+        Number.isFinite(e.decreeGain) &&
+        e.decreeGain > 0 &&
+        (!e.decree || e.decree === current.id) &&
+        (!at || !Number.isFinite(e.time) || e.time >= at),
+    )
+  ) {
+    return true
+  }
+  if (current.id === 'court') {
+    const day = game.day || slotFor(game).day
+    if (teammateCourtBonus(game, day, at) > 0) return true
+  }
+  return false
 }
 
 export function canProclaim(game, id, earned = 0) {
