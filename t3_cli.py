@@ -9,6 +9,11 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+if __package__:
+    from . import hosts
+else:
+    import hosts
+
 
 class T3Error(RuntimeError):
     """A T3 failure suitable for showing in the browser."""
@@ -50,15 +55,20 @@ def _time(raw: dict) -> float:
 def _pull(raw: dict) -> dict | None:
     """The pull request to look at: the newest open one, or else the newest."""
     rows = raw.get("pullRequests")
-    found = [
-        {"number": row["number"], "url": row["url"], "state": _text(row.get("state"))}
-        for row in (rows if isinstance(rows, list) else [])
-        if isinstance(row, dict)
-        and type(row.get("number")) is int
-        and re.fullmatch(
-            r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", _text(row.get("url"))
-        )
-    ]
+    found = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or type(row.get("number")) is not int:
+            continue
+        url = _text(row.get("url"))
+        _, pull = hosts.find_pull(url)
+        if pull is not None and pull.number == row["number"]:
+            found.append(
+                {
+                    "number": row["number"],
+                    "url": url,
+                    "state": _text(row.get("state")),
+                }
+            )
     return max(
         found, key=lambda row: (row["state"] == "open", row["number"]), default=None
     )

@@ -7,16 +7,22 @@ script elsewhere, so these also check how each system starts it.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import os
 import shlex
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 import azure_cli
+import azure_pulls
 import hosts
+import reviews
+import server
 from activity import Watch, stamp
 from identity import HostError, identify
 from server import MeridianState
@@ -644,3 +650,824 @@ def test_one_organization_out_of_reach_leaves_the_others_tickets_readable(az: Az
 )
 def test_recognizes_a_companys_own_server(url: str, name: str) -> None:
     assert identify(url).public()["name"] == name
+
+
+# ----------------------------------------------------------- review desk PRs
+
+PR_URL = "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7"
+POLICIES_URL = f"fjord/{AREA}/_apis/policy/evaluations"
+
+
+def policy(
+    status: str,
+    name: str = "CI-Build-Validation",
+    *,
+    kind: str = "Build",
+    build_id: int | None = None,
+    settings: dict | None = None,
+    context: dict | None = None,
+    enabled: bool = True,
+    deleted: bool = False,
+) -> dict:
+    cfg_settings = {"displayName": name, **(settings or {})}
+    ctx = {**({"buildId": build_id} if build_id is not None else {}), **(context or {})}
+    return {
+        "status": status,
+        "configuration": {
+            "isEnabled": enabled,
+            "isDeleted": deleted,
+            "type": {"displayName": kind},
+            "settings": cfg_settings,
+        },
+        "context": ctx,
+    }
+
+
+def pr_status(
+    state: str,
+    name: str = "lint",
+    *,
+    genre: str = "ci",
+    target_url: str = "",
+    iteration_id: int | None = None,
+    row_id: int = 1,
+    updated: str = "2026-03-09T10:00:00Z",
+) -> dict:
+    return {
+        "id": row_id,
+        **({"iterationId": iteration_id} if iteration_id is not None else {}),
+        "state": state,
+        "updatedDate": updated,
+        "targetUrl": target_url,
+        "context": {"genre": genre, "name": name},
+    }
+
+
+def change_entry(
+    path: str,
+    change_type: str = "edit",
+    *,
+    was: str = "",
+    is_folder: bool = False,
+    git_type: str = "blob",
+) -> dict:
+    entry: dict = {
+        "changeType": change_type,
+        "item": {
+            "path": "/" + path.lstrip("/"),
+            "gitObjectType": "tree" if is_folder else git_type,
+            **({"isFolder": True} if is_folder else {}),
+        },
+    }
+    if was:
+        entry["sourceServerItem"] = "/" + was.lstrip("/")
+    return entry
+
+
+def _git(path: Path, *args: str) -> str:
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_AUTHOR_NAME": "Someone",
+        "GIT_AUTHOR_EMAIL": "a@example.com",
+        "GIT_COMMITTER_NAME": "Someone",
+        "GIT_COMMITTER_EMAIL": "a@example.com",
+    }
+    return subprocess.run(
+        ["git", "-C", str(path), *args],
+        check=True,
+        capture_output=True,
+        env=env,
+        encoding="utf-8",
+    ).stdout
+
+
+def _commit(path: Path, files: dict[str, str]) -> str:
+    for rel, text in files.items():
+        target = path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    _git(path, "add", "-A")
+    _git(path, "commit", "-qm", "Change")
+    return _git(path, "rev-parse", "HEAD").strip()
+
+
+def test_parse_azure_pull_request_urls_accepts_cloud_and_legacy_and_rejects_unsafe() -> None:
+    for url in (
+        PR_URL,
+        "https://dev.azure.com/Fjord/Tide%20Pool/_git/Quay/pullRequest/7",
+        "https://fjord.visualstudio.com/Tide%20Pool/_git/Quay/pullrequest/7",
+        "https://fjord.visualstudio.com/DefaultCollection/Tide%20Pool/_git/Quay/pullrequest/7",
+    ):
+        assert azure_pulls.parse_pull_url(url) == (KEY, 7), url
+    assert azure_pulls.parse_pull_url("https://dev.azure.com/fjord/_git/Quay/pullrequest/3") == (
+        "dev.azure.com/fjord/quay/quay",
+        3,
+    )
+    for bad in (
+        "http://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://user@dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:8443/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:bad/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:99999/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://fjord.visualstudio.com:bad/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7?x=1",
+        "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7#frag",
+        "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/0",
+        "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7/../../x",
+        "https://dev.azure.com.evil.example/fjord/p/_git/r/pullrequest/7",
+        "https://a.b.visualstudio.com/p/_git/r/pullrequest/7",
+        "https://dev.azure.com/fjord&calc/p/_git/r/pullrequest/7",
+        "javascript:alert(1)",
+    ):
+        assert azure_pulls.parse_pull_url(bad) is None, bad
+    for bad_link in (
+        "https://dev.azure.com:bad/fjord/tide%20pool/_build/results?buildId=1",
+        "https://dev.azure.com:99999/fjord/tide%20pool/_build/results?buildId=1",
+        "https://dev.azure.com:/fjord/tide%20pool/_build/results?buildId=1",
+        "https://fjord.visualstudio.com:bad/tide/_build/results?buildId=1",
+        "https://evil.example/fjord",
+        "javascript:alert(1)",
+    ):
+        assert azure_pulls.azure_url(bad_link) == "", bad_link
+
+
+def test_azure_checks_match_github_states_words_and_deduplicate_retries_and_policies() -> None:
+    # Build policy + matching build status URL deduplicates; status policy inherits safe targetUrl.
+    build_link = "https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=501"
+    status_link = "https://fjord.visualstudio.com/tide%20pool/_build/results?buildId=602"
+    combined = azure_pulls.checks(
+        [
+            policy("approved", "Unit Tests", build_id=501),
+            policy("rejected", "Build Linux", build_id=502),
+            policy("rejected", "Canceled Build", build_id=503, context={"buildResult": "canceled"}),
+            policy("rejected", "Stale Build", build_id=504, context={"isExpired": True}),
+            policy("broken", "Broken Gate", kind="Status"),
+            policy("running", "Windows Build", build_id=505),
+            policy("queued", "Minimum number of reviewers", kind="Minimum number of reviewers"),
+            policy("queued", "Manual Smoke", kind="Build", settings={"manualEvaluation": True}),
+            policy("notApplicable", "Optional Check", kind="Status"),
+            policy("rejected", "Disabled Policy", enabled=False),
+            policy("rejected", "Deleted Policy", deleted=True),
+            policy("approved", "", kind="Status", settings={"statusGenre": "ci", "statusName": "sec"}),
+        ],
+        [
+            # Duplicate of build 501 — must not double-count.
+            pr_status("succeeded", "Unit Tests", genre="Azure Pipelines", target_url=build_link, row_id=1),
+            # Duplicate of ci/sec status policy — must not double-count.
+            pr_status("succeeded", "sec", genre="ci", target_url=status_link, row_id=2),
+            # Older failed iteration superseded by later succeeded iteration.
+            pr_status("failed", "lint", genre="ci", iteration_id=1, row_id=3),
+            pr_status("succeeded", "lint", genre="ci", iteration_id=2, row_id=4),
+            # External or malformed-port targetUrl is stripped without raising; check name stays plain text.
+            pr_status("failed", "<b>scan</b>", genre="sec", target_url="https://dev.azure.com:bad/x", row_id=5),
+            pr_status("pending", "docs", genre="ci", target_url="javascript:alert(1)", row_id=6),
+            pr_status("notApplicable", "skip-me", genre="ci", row_id=7),
+        ],
+        key=KEY,
+        current_iteration=2,
+    )
+    assert combined["state"] == "failed"
+    assert combined["counts"] == {"failed": 5, "running": 4, "passed": 3, "skipped": 2}
+    assert [(c["name"], c["word"], c["url"]) for c in combined["failed"]] == [
+        ("Build Linux", "Failed", "https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=502"),
+        ("Canceled Build", "Cancelled", "https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=503"),
+        ("Stale Build", "Never finished", "https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=504"),
+        ("Broken Gate", "Failed", ""),
+        ("sec / <b>scan</b>", "Failed", ""),
+    ]
+    assert [(c["name"], c["word"], c["url"]) for c in combined["running"]] == [
+        ("Windows Build", "Running", "https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=505"),
+        ("Minimum number of reviewers", "Waiting", ""),
+        ("Manual Smoke", "Waiting", ""),
+        ("ci / docs", "Running", ""),
+    ]
+
+    # Empty or only skipped checks report "none", never "passed".
+    assert azure_pulls.checks([], [])["state"] == "none"
+    assert azure_pulls.checks([policy("notApplicable", "Skip")], [])["state"] == "none"
+    # Running + passed reports "running".
+    assert azure_pulls.checks([policy("approved", "A"), policy("running", "B")], [])["state"] == "running"
+    # Only approved/succeeded reports "passed".
+    assert azure_pulls.checks([policy("approved", "A")], [pr_status("succeeded", "B")])["state"] == "passed"
+    # Unknown future status never passes.
+    assert azure_pulls.checks([policy("mystery", "Future")], [])["state"] == "running"
+
+
+def test_obsolete_iteration_statuses_never_pass_for_newer_push_while_pr_wide_statuses_stay(
+    az: Az,
+) -> None:
+    # Direct checks(): iteration-1 success is excluded on iteration 2; PR-wide status stays.
+    stale_only = azure_pulls.checks(
+        [],
+        [pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1)],
+        key=KEY,
+        current_iteration=2,
+    )
+    assert stale_only["state"] == "none"
+    assert stale_only["counts"]["passed"] == 0
+
+    with_pr_wide = azure_pulls.checks(
+        [],
+        [
+            pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+            pr_status("succeeded", "cla", genre="legal", iteration_id=None, row_id=2),
+            pr_status("pending", "build", genre="ci", iteration_id=2, row_id=3),
+        ],
+        key=KEY,
+        current_iteration=2,
+    )
+    assert with_pr_wide["state"] == "running"
+    assert with_pr_wide["counts"] == {"failed": 0, "running": 1, "passed": 1, "skipped": 0}
+
+    # End-to-end pull_request(): after a push creates iteration 2, an iteration-1 success alone is NOT "passed".
+    az.says(
+        **{
+            f"{PULLS}/7": {"pullRequestId": 7, "status": "active", "title": "Pushed fix"},
+            POLICIES_URL: {"value": []},
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [
+                    pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+                ]
+            },
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}, {"id": 2}]},
+            f"{ROOT}/pullRequests/7/iterations/2/changes+0": {
+                "changeEntries": [change_entry("src/app.py", "edit")],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+    res = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert res["checks"]["state"] == "none"
+    assert res["checks"]["counts"]["passed"] == 0
+    # Shared scope cache means /iterations was only fetched once for both facts() and files_page().
+    iter_calls = [
+        a
+        for a in az.asked()
+        if a[4:5] == [f"https://dev.azure.com/{ROOT}/pullRequests/7/iterations"]
+    ]
+    assert len(iter_calls) == 1
+
+    # When a PR-wide status is also present, it stays active on iteration 2.
+    az.says(
+        **{
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [
+                    pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+                    pr_status("succeeded", "cla", genre="legal", row_id=2),
+                ]
+            },
+        }
+    )
+    az.write()
+    with_wide = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert with_wide["checks"]["state"] == "passed"
+    assert with_wide["checks"]["counts"]["passed"] == 1
+
+    # When /iterations fails while an iteration-scoped status exists, never fake a pass.
+    az.says(
+        **{
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1)]
+            },
+            f"{ROOT}/pullRequests/7/iterations": {"fail": "ERROR: Forbidden(no)"},
+        }
+    )
+    az.write()
+    unknown = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert unknown["checks"]["state"] == "unknown"
+    assert "isn’t allowed to read this" in unknown["problems"]["checks"]
+
+
+def test_open_azure_pr_shows_description_checks_votes_ranked_files_and_only_gets(az: Az) -> None:
+    az.says(
+        **{
+            f"{PULLS}/7": {
+                "pullRequestId": 7,
+                "codeReviewId": 7,
+                "status": "active",
+                "isDraft": True,
+                "mergeStatus": "conflicts",
+                "title": "Harden <script>tide</script> auth",
+                "description": "## Summary\n- Rotate credentials\n\nhttps://dev.azure.com/fjord/tide%20pool/_build/results?buildId=88",
+                "targetRefName": "refs/heads/main",
+                "sourceRefName": "refs/heads/feature/auth",
+                "reviewers": [
+                    {"displayName": "Hedy Lamarr", "vote": 0, "isRequired": False},
+                    {"displayName": "Katherine Johnson", "vote": 10, "isRequired": True},
+                    {"displayName": "Alan Turing", "vote": 5, "isRequired": False},
+                    {"displayName": "Ada Lovelace", "vote": -5, "isRequired": True},
+                    {"displayName": "Grace Hopper", "vote": -10, "isRequired": True},
+                ],
+            },
+            POLICIES_URL: {
+                "value": [
+                    policy("approved", "Build", build_id=88),
+                    policy("queued", "Minimum number of reviewers", kind="Minimum number of reviewers"),
+                ]
+            },
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [pr_status("succeeded", "lint", genre="ci")]
+            },
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}, {"id": 2}]},
+            f"{ROOT}/pullRequests/7/iterations/2/changes+0": {
+                "changeEntries": [
+                    change_entry("src/newdir", "add", is_folder=True),
+                    change_entry("README.md", "edit"),
+                    change_entry("tests/test_auth.py", "add"),
+                    change_entry("azure-pipelines.yml", "edit"),
+                    change_entry("src/auth/old.py", "delete, sourceRename"),
+                    change_entry("src/auth/login.py", "rename, edit", was="src/auth/old.py"),
+                    change_entry("docs/moved.md", "rename", was="docs/old.md"),
+                ],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+
+    result = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert result["host"] == {"kind": "azure", "name": "Azure DevOps"}
+    assert result["problems"] == {}
+    assert result["pull"]["title"] == "Harden <script>tide</script> auth"
+    assert "Rotate credentials" in result["pull"]["body"]
+    assert result["pull"]["state"] == "open"
+    assert result["pull"]["draft"] is True
+    assert result["pull"]["mergeable"] == "no"
+    assert result["pull"]["decision"] == "changes"
+    assert (result["pull"]["base"], result["pull"]["branch"]) == ("main", "feature/auth")
+    assert result["pull"]["reviewers"] == [
+        {"name": "Grace Hopper", "vote": "rejected", "word": "Rejected", "required": True},
+        {"name": "Ada Lovelace", "vote": "waiting", "word": "Waiting for author", "required": True},
+        {"name": "Alan Turing", "vote": "suggestions", "word": "Approved with suggestions", "required": False},
+        {"name": "Katherine Johnson", "vote": "approved", "word": "Approved", "required": True},
+        {"name": "Hedy Lamarr", "vote": "none", "word": "No vote", "required": False},
+    ]
+    assert result["checks"]["state"] == "running"
+    assert result["checks"]["counts"] == {"failed": 0, "running": 1, "passed": 2, "skipped": 0}
+
+    # Ranked by existing rules in reviews.py: CI pipeline, auth file, plain files, folded test.
+    paths = [f["path"] for f in result["files"]]
+    assert paths == [
+        "azure-pipelines.yml",
+        "src/auth/login.py",
+        "README.md",
+        "docs/moved.md",
+        "tests/test_auth.py",
+    ]
+    by_path = {f["path"]: f for f in result["files"]}
+    assert by_path["azure-pipelines.yml"]["group"] == "first"
+    assert "Runs in CI" in by_path["azure-pipelines.yml"]["reasons"]
+    assert by_path["src/auth/login.py"]["group"] == "first"
+    assert by_path["src/auth/login.py"]["was"] == "src/auth/old.py"
+    assert by_path["src/auth/login.py"]["shown"] == "unavailable"
+    assert by_path["src/auth/login.py"]["url"] == (
+        f"{PR_URL}?_a=files&path=/src/auth/login.py"
+    )
+    # Pure rename without edit is not marked diff-unavailable.
+    assert by_path["docs/moved.md"]["shown"] == ""
+    assert by_path["docs/moved.md"]["reasons"] == ["Moved, nothing else"]
+    assert by_path["README.md"]["shown"] == "unavailable"
+    assert any("Inline diffs appear once these commits are fetched locally" in n for n in result["notes"])
+
+    # Strictly read-only GETs, no chosen project/repo names on the command line, single repo listing.
+    asked = az.asked()
+    repo_calls = [a for a in asked if a[4:5] == ["https://dev.azure.com/fjord/_apis/git/repositories"]]
+    assert len(repo_calls) == 1
+    for args in asked:
+        assert args[:4] == ["rest", "--method", "get", "--url"]
+        assert "--body" not in args
+        assert "tide" not in " ".join(args).lower()
+        assert "quay" not in " ".join(args).lower()
+
+
+def test_azure_pr_uses_hook_free_local_checkout_diffs_when_commits_are_present(
+    az: Az, tmp_path: Path
+) -> None:
+    repo = tmp_path / "quay"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "remote", "add", "origin", "https://dev.azure.com/Fjord/Tide%20Pool/_git/Quay")
+    base_sha = _commit(repo, {"src/app.py": "x = 1\n", "README.md": "hello\n"})
+    _git(repo, "switch", "-qc", "feature/quay")
+    head_sha = _commit(
+        repo,
+        {
+            "src/app.py": 'x = 2\nAPI_KEY = "abcd1234efgh5678"\n',
+            "README.md": "hello world\n",
+        },
+    )
+    # Plant a hostile Git filter and hook to verify local diff fallback stays hook/filter-free.
+    trap = tmp_path / "trap_ran"
+    script = tmp_path / "trap.sh"
+    script.write_text(f"#!/bin/sh\ntouch '{trap}'\ncat\n", encoding="utf-8")
+    script.chmod(0o755)
+    _git(repo, "config", "diff.external", str(script))
+    _git(repo, "config", "filter.trap.clean", str(script))
+
+    az.says(
+        **{
+            f"{PULLS}/7": {
+                "pullRequestId": 7,
+                "status": "active",
+                "title": "Update app",
+                "description": "Local commits exist",
+                "targetRefName": "refs/heads/main",
+                "sourceRefName": "refs/heads/feature/quay",
+                "lastMergeTargetCommit": {"commitId": base_sha},
+                "lastMergeSourceCommit": {"commitId": head_sha},
+                "reviewers": [{"displayName": "Ada", "vote": 10, "isRequired": True}],
+            },
+            POLICIES_URL: {"value": [policy("approved", "CI", build_id=99)]},
+            f"{ROOT}/pullRequests/7/statuses": {"value": []},
+            f"{ROOT}/pullRequests/7/iterations": {
+                "value": [
+                    {
+                        "id": 1,
+                        "commonRefCommit": {"commitId": base_sha},
+                        "sourceRefCommit": {"commitId": head_sha},
+                    }
+                ]
+            },
+            f"{ROOT}/pullRequests/7/iterations/1/changes+0": {
+                "changeEntries": [
+                    change_entry("src/app.py", "edit"),
+                    change_entry("README.md", "edit"),
+                ],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+
+    class FakeSessions:
+        def request(self, body: dict, projects: list[dict]) -> dict:
+            return {"threads": [{"id": "t1", "pull": {"number": 7, "url": PR_URL}}]}
+
+    projects = [{**QUAY, "path": "quay"}]
+    result = reviews.read({"project": "quay", "thread": "t1"}, projects, tmp_path, FakeSessions())
+    assert result["source"] == "pull"
+    assert result["host"] == {"kind": "azure", "name": "Azure DevOps"}
+    assert result["checks"]["state"] == "passed"
+    assert result["pull"]["decision"] == "approved"
+    assert result["pull"]["added"] == 3 and result["pull"]["deleted"] == 2
+    assert not any("not in your local checkout" in n for n in result["notes"])
+    # Content-based risk ranking fired from the local diff!
+    assert result["files"][0]["path"] == "src/app.py"
+    assert result["files"][0]["group"] == "first"
+    assert "May contain a password or key" in result["files"][0]["reasons"]
+    assert '+API_KEY = "abcd1234efgh5678"' in result["files"][0]["patch"]
+    assert not trap.exists()
+
+
+def test_completed_azure_batch_reads_via_api_and_keeps_diffs_out_of_journal(
+    az: Az, tmp_path: Path
+) -> None:
+    az.says(
+        **{
+            f"{PULLS}/10": {
+                "pullRequestId": 10,
+                "status": "completed",
+                "title": "Add pipeline",
+                "description": "First completed PR",
+                "targetRefName": "refs/heads/main",
+                "sourceRefName": "refs/heads/ci",
+                "reviewers": [{"displayName": "Katherine Johnson", "vote": 10, "isRequired": True}],
+            },
+            f"{PULLS}/11": {
+                "pullRequestId": 11,
+                "status": "completed",
+                "title": "Fix permissions",
+                "description": "Second completed PR",
+                "targetRefName": "refs/heads/main",
+                "sourceRefName": "refs/heads/perm",
+                "reviewers": [{"displayName": "Alan Turing", "vote": 5, "isRequired": False}],
+            },
+            POLICIES_URL: {"value": [policy("approved", "CI", build_id=77)]},
+            f"{ROOT}/pullRequests/10/statuses": {"value": []},
+            f"{ROOT}/pullRequests/11/statuses": {
+                "value": [pr_status("failed", "security", genre="ci")]
+            },
+            f"{ROOT}/pullRequests/10/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/11/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/10/iterations/1/changes+0": {
+                "changeEntries": [change_entry("azure-pipelines.yml", "add")],
+                "nextSkip": 0,
+            },
+            f"{ROOT}/pullRequests/11/iterations/1/changes+0": {
+                "changeEntries": [change_entry("src/permissions.py", "edit")],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+
+    app = server.MeridianServer(
+        ("127.0.0.1", 0),
+        server.MeridianRequestHandler,
+        root=tmp_path / "projects",
+        data=tmp_path / "data",
+        scanner=lambda root: {"projects": [QUAY], "tasks": []},
+        fetcher=lambda projects: {},
+    )
+    app.watch._store(
+        events=[
+            {
+                "kind": "pr",
+                "host": "azure",
+                "project": "quay",
+                "repo": KEY,
+                "number": 10,
+                "title": "Add pipeline",
+                "url": "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/10",
+                "at": "2026-03-09T10:00:00Z",
+                "personal": True,
+            },
+            {
+                "kind": "pr",
+                "host": "azure",
+                "project": "quay",
+                "repo": KEY,
+                "number": 11,
+                "title": "Fix permissions",
+                "url": "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/11",
+                "at": "2026-03-09T10:04:00Z",
+                "personal": True,
+            },
+        ]
+    )
+    threading.Thread(target=app.serve_forever, daemon=True).start()
+    try:
+        port = app.server_address[1]
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request(
+            "POST",
+            "/api/review",
+            json.dumps({"kind": "batch", "project": "quay", "pulls": [10, 11]}),
+            {
+                "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{port}",
+                "X-Meridian-Sessions": "1",
+            },
+        )
+        res = conn.getresponse()
+        payload = json.loads(res.read())
+        conn.close()
+        assert res.status == 200
+        assert payload["source"] == "batch"
+        assert payload["host"] == {"kind": "azure", "name": "Azure DevOps"}
+        assert [f["path"] for f in payload["files"]] == [
+            "azure-pipelines.yml",
+            "src/permissions.py",
+        ]
+        assert payload["checks"]["state"] == "failed"
+        assert payload["checks"]["failed"][0]["pr"] == 11
+        assert payload["checks"]["failed"][0]["name"] == "ci / security"
+        assert payload["pulls"][0]["reviewers"][0]["word"] == "Approved"
+        assert payload["pulls"][1]["reviewers"][0]["word"] == "Approved with suggestions"
+        # Repository listing shared across the whole batch.
+        repo_calls = [
+            a for a in az.asked() if a[4:5] == ["https://dev.azure.com/fjord/_apis/git/repositories"]
+        ]
+        assert len(repo_calls) == 1
+        journal = (tmp_path / "data" / "activity.json").read_text(encoding="utf-8")
+        assert "First completed PR" not in journal and "Katherine Johnson" not in journal
+    finally:
+        app.shutdown()
+        app.server_close()
+
+
+def test_azure_pr_pagination_survives_folders_and_notes_truncation(az: Az) -> None:
+    # Page 1 has 5 folders + 95 files and nextSkip=100; pages 2-3 have 100 each and still more.
+    p1 = [change_entry(f"dir{i}", "add", is_folder=True) for i in range(5)] + [
+        change_entry(f"src/p1/f{i}.py", "edit") for i in range(95)
+    ]
+    p2 = [change_entry(f"src/p2/f{i}.py", "edit") for i in range(100)]
+    p3 = [change_entry(f"src/p3/f{i}.py", "edit") for i in range(100)]
+    az.says(
+        **{
+            f"{PULLS}/7": {"pullRequestId": 7, "status": "active", "title": "Huge PR"},
+            POLICIES_URL: {"value": []},
+            f"{ROOT}/pullRequests/7/statuses": {"value": []},
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+0": {"changeEntries": p1, "nextSkip": 100},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+100": {"changeEntries": p2, "nextSkip": 200},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+200": {"changeEntries": p3, "nextSkip": 300},
+        }
+    )
+    az.write()
+
+    result = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert len(result["files"]) == 295
+    assert any(
+        "This lists the first 295 files. See the rest on Azure DevOps." == note
+        for note in result["notes"]
+    )
+
+
+def test_azure_review_desk_errors_never_fake_passed_checks(
+    az: Az, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Partial check failure: PR readable, policies denied, statuses succeeded -> MUST be unknown!
+    az.says(
+        **{
+            f"{PULLS}/7": {
+                "pullRequestId": 7,
+                "status": "active",
+                "title": "Readable PR",
+                "description": "Body survives check refusal",
+                "reviewers": [{"displayName": "Ada", "vote": 10, "isRequired": True}],
+            },
+            POLICIES_URL: {"fail": "ERROR: Forbidden(no)"},
+            f"{ROOT}/pullRequests/7/statuses": {"value": [pr_status("succeeded", "ci")]},
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+0": {"changeEntries": [], "nextSkip": 0},
+        }
+    )
+    az.write()
+    partial = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert partial["pull"]["title"] == "Readable PR"
+    assert partial["pull"]["reviewers"][0]["word"] == "Approved"
+    assert partial["checks"]["state"] == "unknown"
+    assert "isn’t allowed to read this" in partial["problems"]["checks"]
+
+    # 2. Unreadable repository reports clearly without leaking internals.
+    az.says(**{"fjord/_apis/git/repositories": {"value": []}})
+    az.write()
+    missing_repo = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert "checks" not in missing_repo
+    assert "quay isn’t among the repositories" in missing_repo["problems"]["checks"]
+
+    # 3. Signed-out / expired az sign-in reports cleanly.
+    az.says(**{"fjord/_apis/git/repositories": {"fail": "ERROR: AADSTS700082: expired" + HINT}})
+    az.write()
+    expired = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert "Run az login" in expired["problems"]["checks"]
+    assert "AADSTS" not in expired["problems"]["checks"]
+
+    # 4. Unreachable organization reports cleanly.
+    az.says(**{"fjord/_apis/git/repositories": {"fail": "Max retries exceeded"}})
+    az.write()
+    offline = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert "can’t be reached" in offline["problems"]["checks"]
+
+    # 5. Missing az executable reports cleanly on both single PR and batch.
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    no_az = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert "not installed" in no_az["problems"]["checks"]
+    batch_no_az = reviews.batch(
+        [{"number": 7, "url": PR_URL, "title": "Moor", "at": "2026-03-09T10:00:00Z"}],
+        {KEY},
+    )
+    assert batch_no_az["checks"]["state"] == "unknown"
+    assert "not installed" in batch_no_az["problems"]["checks"]
+    assert "not installed" in batch_no_az["problems"]["files"]
+
+
+def test_azure_pr_outside_checkout_is_never_read_and_surrogates_stay_json_safe(az: Az) -> None:
+    az.write()
+    outside = reviews.pull_request({"number": 7, "url": PR_URL}, {"dev.azure.com/fjord/other/repo"})
+    assert az.asked() == []
+    assert "did not read it" in outside["problems"]["files"]
+
+    # Half-surrogates and hostile strings from Azure DevOps serialize safely to UTF-8 JSON.
+    az.says(
+        **{
+            f"{PULLS}/7": {
+                "raw": json.dumps(
+                    {
+                        "pullRequestId": 7,
+                        "status": "active",
+                        "title": "Bad \ud800 <img src=x>",
+                        "description": "Body \udfff",
+                        "reviewers": [{"displayName": "Rev \ud800", "vote": 10}],
+                    }
+                )
+            },
+            POLICIES_URL: {
+                "raw": json.dumps({"value": [policy("rejected", "Check \ud800")]})
+            },
+            f"{ROOT}/pullRequests/7/statuses": {"value": []},
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+0": {
+                "raw": json.dumps(
+                    {
+                        "changeEntries": [change_entry("src/half\ud800.py", "edit")],
+                        "nextSkip": 0,
+                    }
+                )
+            },
+        }
+    )
+    az.write()
+    res = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    json.dumps(res, ensure_ascii=False).encode("utf-8")
+    assert res["pull"]["title"] == "Bad ? <img src=x>"
+    assert res["pull"]["reviewers"][0]["name"] == "Rev ?"
+    assert res["checks"]["failed"][0]["name"] == "Check ?"
+    assert res["files"][0]["path"] == "src/half?.py"
+
+
+def test_completed_azure_pr_uses_local_merge_commit_for_diff_and_large_batch_notes_omissions(
+    az: Az, tmp_path: Path
+) -> None:
+    repo = tmp_path / "quay"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "remote", "add", "origin", "https://fjord.visualstudio.com/Tide%20Pool/_git/Quay")
+    base_sha = _commit(repo, {"src/quay.py": "tide = 1\n"})
+    merge_sha = _commit(repo, {"src/quay.py": "tide = 2\n"})
+
+    # 1. Completed PR whose lastMergeCommit is in the local checkout diffs cleanly via merge^1..merge.
+    az.says(
+        **{
+            f"{PULLS}/7": {
+                "pullRequestId": 7,
+                "status": "completed",
+                "title": "Raise tide",
+                "lastMergeTargetCommit": {"commitId": base_sha},
+                "lastMergeCommit": {"commitId": merge_sha},
+                "reviewers": [{"displayName": "Ada", "vote": 10, "isRequired": True}],
+            },
+            POLICIES_URL: {"value": [policy("rejected", "Build", build_id=55)]},
+            # Even when PR statuses fail to read, a confirmed failed policy still surfaces with the warning.
+            f"{ROOT}/pullRequests/7/statuses": {"fail": "ERROR: Forbidden(no)"},
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/7/iterations/1/changes+0": {
+                "changeEntries": [change_entry("src/quay.py", "edit")],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+    completed = reviews.pull_request(
+        {"number": 7, "url": "https://fjord.visualstudio.com/Tide%20Pool/_git/Quay/pullrequest/7"},
+        reviews.own_repos(repo, QUAY),
+        checkout=repo,
+    )
+    assert completed["pull"]["state"] == "merged"
+    assert completed["checks"]["state"] == "failed"
+    assert "isn’t allowed to read this" in completed["problems"]["checks"]
+    assert completed["files"][0]["added"] == 1 and completed["files"][0]["deleted"] == 1
+    assert "+tide = 2" in completed["files"][0]["patch"]
+
+    # 2. Large Azure DevOps batch (> MAX_BATCH_PRS) omits older PRs and notes unfetched files.
+    total_prs = reviews.MAX_BATCH_PRS + 2
+    batch_pulls = [
+        {
+            "number": n,
+            "url": f"https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/{n}",
+            "title": f"Azure PR {n}",
+            "at": f"2026-03-09T10:{n:02d}:00Z",
+        }
+        for n in range(1, total_prs + 1)
+    ]
+    replies: dict = {
+        POLICIES_URL: {"value": [policy("approved", "CI", build_id=12)]},
+    }
+    for n in range(total_prs - reviews.MAX_BATCH_PRS + 1, total_prs + 1):
+        replies[f"{PULLS}/{n}"] = {
+            "pullRequestId": n,
+            "status": "completed",
+            "title": f"Azure PR {n}",
+        }
+        replies[f"{ROOT}/pullRequests/{n}/statuses"] = {"value": []}
+        replies[f"{ROOT}/pullRequests/{n}/iterations"] = {"value": [{"id": 1}]}
+        if n == total_prs:
+            replies[f"{ROOT}/pullRequests/{n}/iterations/1/changes+0"] = {
+                "changeEntries": [change_entry("src/auth/secrets.py", "edit")],
+                "nextSkip": 0,
+            }
+        else:
+            replies[f"{ROOT}/pullRequests/{n}/iterations/1/changes+0"] = {
+                "changeEntries": [
+                    change_entry(f"dist/pr{n}_f{i}.min.js", "edit") for i in range(50)
+                ],
+                "nextSkip": 100,
+            }
+            replies[f"{ROOT}/pullRequests/{n}/iterations/1/changes+100"] = {
+                "changeEntries": [
+                    change_entry(f"dist/pr{n}_g{i}.min.js", "edit") for i in range(50)
+                ],
+                "nextSkip": 200,
+            }
+    az.says(**replies)
+    az.write()
+
+    large = reviews.batch(batch_pulls, {KEY})
+    assert len(large["pulls"]) == total_prs
+    assert sum(1 for p in large["pulls"] if p.get("omitted")) == 2
+    assert large["checks"]["state"] == "unknown"
+    assert large["checks"]["unreadPrs"] == [1, 2]
+    assert large["files"][0]["path"] == "src/auth/secrets.py"
+    assert large["files"][0]["group"] == "first"
+    joined = " ".join(large["notes"])
+    assert f"Read the {reviews.MAX_BATCH_PRS} newest of {total_prs} pull requests" in joined
+    assert "2 older pull requests were left out for size. See them on Azure DevOps." in joined
+    assert "More files were not fetched from Azure DevOps." in joined
+
+

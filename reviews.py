@@ -15,6 +15,7 @@ import subprocess
 import threading
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -85,7 +86,7 @@ def read(
     path = checkout(root, projects, project_id)
     if row.get("pull"):
         project = next(p for p in projects if p["id"] == project_id)
-        return pull_request(row["pull"], own_repos(path, project))
+        return pull_request(row["pull"], own_repos(path, project), checkout=path)
     try:
         # Only a full reading of the session names its branch.
         return local_change(path, ask("show")["thread"].get("branch") or "")
@@ -111,7 +112,12 @@ def own_repos(path: Path, project: Mapping[str, Any]) -> set[str]:
 # --------------------------------------------------------- pull requests
 
 
-def pull_request(pull: Mapping[str, Any], repos: set[str]) -> dict[str, Any]:
+def pull_request(
+    pull: Mapping[str, Any],
+    repos: set[str],
+    *,
+    checkout: Path | None = None,
+) -> dict[str, Any]:
     """Read a pull request. Whatever part fails says so and leaves the rest."""
 
     number = pull["number"]
@@ -129,29 +135,61 @@ def pull_request(pull: Mapping[str, Any], repos: set[str]) -> dict[str, Any]:
         problem = "This pull request is in a repository this checkout doesn’t use, so Meridian did not read it."
         return {**result, "problems": {"checks": problem, "files": problem}}
 
-    with ThreadPoolExecutor(2) as pool:
-        facts = pool.submit(host.checks, found)
-        first = pool.submit(host.changes, found, 1)
-    try:
-        about, result["checks"] = facts.result()
-        result["pull"].update(about)
-    except HostError as exc:
-        result["problems"]["checks"] = str(exc)
-    try:
-        files = first.result()
-        for page in range(2, MAX_FILES // host.page + 1):
-            if len(files) < (page - 1) * host.page:
-                break
-            files += host.changes(found, page)
-        result["files"], notes = trim(rank(files))
-        result["notes"] += notes
-        total = result["pull"].get("changed") or len(files)
-        if total > len(files):
-            result["notes"].append(
-                f"This lists the first {len(files)} of {total} files. See the rest on {host.name}."
-            )
-    except HostError as exc:
-        result["problems"]["files"] = str(exc)
+    commits: dict[str, str] = {}
+    with _host_scope(host):
+        with ThreadPoolExecutor(2) as pool:
+            facts = pool.submit(host.checks, found)
+            first = pool.submit(host.changes, found, 1)
+        try:
+            raw_about, raw_checks = facts.result()
+            about = dict(raw_about)
+            commits.update(about.pop("_commits", None) or {})
+            if isinstance(raw_checks, Mapping) and raw_checks.get("error"):
+                pr_checks = dict(raw_checks)
+                result["problems"]["checks"] = str(pr_checks.pop("error"))
+                result["checks"] = pr_checks
+            else:
+                result["checks"] = raw_checks
+            result["pull"].update(about)
+        except HostError as exc:
+            result["problems"]["checks"] = str(exc)
+        try:
+            last_page = first.result()
+            page_commits = getattr(last_page, "commits", None)
+            if isinstance(page_commits, Mapping):
+                commits.update(page_commits)
+            files = list(last_page)
+            max_pages = MAX_FILES // max(1, host.page)
+            for page in range(2, max_pages + 1):
+                if not _has_more(last_page, host.page):
+                    break
+                last_page = host.changes(found, page)
+                files += list(last_page)
+            more_unfetched = _has_more(last_page, host.page)
+            if checkout is not None and any(f.get("diffUnavailable") for f in files):
+                matched = _fill_local_diffs(checkout, files, commits)
+                if matched:
+                    if "added" not in result["pull"]:
+                        result["pull"]["added"] = sum(_int(f.get("added")) for f in files)
+                    if "deleted" not in result["pull"]:
+                        result["pull"]["deleted"] = sum(_int(f.get("deleted")) for f in files)
+            result["files"], notes = trim(rank(files))
+            result["notes"] += notes
+            total = result["pull"].get("changed") or len(files)
+            if total > len(files):
+                result["notes"].append(
+                    f"This lists the first {len(files)} of {total} files. See the rest on {host.name}."
+                )
+            elif more_unfetched:
+                result["notes"].append(
+                    f"This lists the first {len(files)} files. See the rest on {host.name}."
+                )
+            if any(f.get("shown") == "unavailable" for f in result["files"]):
+                result["notes"].append(
+                    f"Inline diffs appear once these commits are fetched locally, or open any file on {host.name}."
+                )
+        except HostError as exc:
+            result["problems"]["files"] = str(exc)
     return result
 
 
@@ -214,7 +252,7 @@ def read_batch(
     if project is None:
         raise ValueError("This project is not in your portfolio.")
 
-    host = hosts.reader(project)
+    host = hosts.reviewer(project)
     if host is None:
         host_info = project.get("host") if isinstance(project.get("host"), Mapping) else None
         host_name = str(host_info.get("name") or "This host") if host_info else "This project"
@@ -230,8 +268,10 @@ def read_batch(
             "problems": {"checks": problem, "files": problem},
         }
 
+    checkout_path: Path | None = None
     if project.get("path"):
-        repos = own_repos(checkout(root, all_projects, project_id), project)
+        checkout_path = checkout(root, all_projects, project_id)
+        repos = own_repos(checkout_path, project)
     else:
         repos = {hosts.key_of(project)} - {""}
 
@@ -254,7 +294,13 @@ def read_batch(
         key=lambda e: (str(e.get("at") or ""), int(e["number"])),
     )
     missing = [n for n in wanted if n not in matched]
-    return batch(found_events, repos, missing=missing, host_fallback=host)
+    return batch(
+        found_events,
+        repos,
+        missing=missing,
+        host_fallback=host,
+        checkout=checkout_path,
+    )
 
 
 def batch(
@@ -262,7 +308,8 @@ def batch(
     repos: set[str],
     *,
     missing: list[int] | None = None,
-    host_fallback: hosts.CodeHost | None = None,
+    host_fallback: hosts.ReviewHost | None = None,
+    checkout: Path | None = None,
 ) -> dict[str, Any]:
     """Read a batch of merged pull requests through their code host.
 
@@ -273,9 +320,9 @@ def batch(
     """
 
     missing_nums = list(missing or [])
-    verified: list[tuple[Mapping[str, Any], hosts.CodeHost, hosts.Pull]] = []
+    verified: list[tuple[Mapping[str, Any], hosts.ReviewHost, hosts.Pull]] = []
     rejected: list[tuple[Mapping[str, Any], str]] = []
-    host_used: hosts.CodeHost | None = host_fallback
+    host_used: hosts.ReviewHost | None = host_fallback
 
     for item in pulls:
         number = item.get("number")
@@ -346,49 +393,62 @@ def batch(
     facts_errors: dict[int, str] = {}
     files_by_pr: dict[int, list[dict[str, Any]]] = {}
     files_errors: dict[int, str] = {}
+    page_commits_by_pr: dict[int, dict[str, str]] = {}
+    has_more_by_pr: dict[int, bool] = {}
 
     workers = min(6, max(2, len(to_read) * 2))
-    with ThreadPoolExecutor(workers) as pool:
-        facts_futs = {
-            found.number: pool.submit(host.checks, found)
-            for _, host, found in to_read
-        }
-        files_futs = {
-            found.number: pool.submit(host.changes, found, 1)
-            for _, host, found in to_read
-        }
-        for _, _, found in to_read:
-            try:
-                facts_results[found.number] = facts_futs[found.number].result()
-            except HostError as exc:
-                facts_errors[found.number] = str(exc)
-            try:
-                files_by_pr[found.number] = list(files_futs[found.number].result())
-            except HostError as exc:
-                files_errors[found.number] = str(exc)
+    with _host_scope(host_used):
+        with ThreadPoolExecutor(workers) as pool:
+            facts_futs = {
+                found.number: pool.submit(host.checks, found)
+                for _, host, found in to_read
+            }
+            files_futs = {
+                found.number: pool.submit(host.changes, found, 1)
+                for _, host, found in to_read
+            }
+            for _, host, found in to_read:
+                try:
+                    facts_results[found.number] = facts_futs[found.number].result()
+                except HostError as exc:
+                    facts_errors[found.number] = str(exc)
+                try:
+                    first_rows = files_futs[found.number].result()
+                    files_by_pr[found.number] = list(first_rows)
+                    has_more_by_pr[found.number] = _has_more(first_rows, host.page)
+                    page_commits = getattr(first_rows, "commits", None)
+                    if isinstance(page_commits, Mapping):
+                        page_commits_by_pr[found.number] = dict(page_commits)
+                except HostError as exc:
+                    files_errors[found.number] = str(exc)
 
-    # Round-robin deeper file pages across PRs so one giant PR can't starve others.
-    raw_total = sum(len(rows) for rows in files_by_pr.values())
-    more_pages = [
-        (host, found, 2)
-        for _, host, found in to_read
-        if found.number in files_by_pr and len(files_by_pr[found.number]) >= host.page
-    ]
-    while more_pages and raw_total < MAX_BATCH_RAW_FILES:
-        next_round: list[tuple[hosts.CodeHost, hosts.Pull, int]] = []
-        for host, found, page in more_pages:
-            if raw_total >= MAX_BATCH_RAW_FILES or page > MAX_FILES // max(1, host.page):
-                break
-            try:
-                rows = host.changes(found, page)
-            except HostError as exc:
-                files_errors[found.number] = str(exc)
-                continue
-            files_by_pr[found.number].extend(rows)
-            raw_total += len(rows)
-            if len(rows) >= host.page:
-                next_round.append((host, found, page + 1))
-        more_pages = next_round
+        # Round-robin deeper file pages across PRs so one giant PR can't starve others.
+        raw_total = sum(len(rows) for rows in files_by_pr.values())
+        more_pages = [
+            (host, found, 2)
+            for _, host, found in to_read
+            if found.number in files_by_pr and has_more_by_pr.get(found.number)
+        ]
+        while more_pages and raw_total < MAX_BATCH_RAW_FILES:
+            next_round: list[tuple[hosts.ReviewHost, hosts.Pull, int]] = []
+            for host, found, page in more_pages:
+                if raw_total >= MAX_BATCH_RAW_FILES or page > MAX_FILES // max(1, host.page):
+                    break
+                try:
+                    rows = host.changes(found, page)
+                except HostError as exc:
+                    files_errors[found.number] = str(exc)
+                    has_more_by_pr[found.number] = False
+                    continue
+                files_by_pr[found.number].extend(rows)
+                raw_total += len(rows)
+                still_more = _has_more(rows, host.page)
+                has_more_by_pr[found.number] = still_more
+                if still_more:
+                    next_round.append((host, found, page + 1))
+            more_pages = next_round
+
+    has_unfetched_unknown = any(has_more_by_pr.values())
 
     multi = len(verified) + len(rejected) + len(missing_nums) > 1
     pull_rows: list[dict[str, Any]] = []
@@ -418,10 +478,21 @@ def batch(
     for item, _, found in to_read:
         number = found.number
         url = str(item.get("url") or "")
-        about, pr_checks = facts_results.get(number, ({}, None))
+        raw_about, pr_checks = facts_results.get(number, ({}, None))
+        about = dict(raw_about)
+        commits = {
+            **(about.pop("_commits", None) or {}),
+            **page_commits_by_pr.get(number, {}),
+        }
         check_err = facts_errors.get(number, "")
         file_err = files_errors.get(number, "")
         pr_files = files_by_pr.get(number)
+        if (
+            checkout is not None
+            and pr_files is not None
+            and any(f.get("diffUnavailable") for f in pr_files)
+        ):
+            _fill_local_diffs(checkout, pr_files, commits)
 
         added = (
             about["added"]
@@ -462,6 +533,8 @@ def batch(
             "changed": changed,
             "at": str(item.get("at") or ""),
             "read": not (check_err and file_err),
+            **({"decision": str(about["decision"])} if about.get("decision") else {}),
+            **({"reviewers": list(about["reviewers"])} if about.get("reviewers") else {}),
             **({"problems": pr_problems} if pr_problems else {}),
         }
         pull_rows.append(row)
@@ -548,12 +621,20 @@ def batch(
             f"{unfetched_files:,} more {'file was' if unfetched_files == 1 else 'files were'} "
             f"not fetched from {host_name}. See the rest on {host_name}."
         )
+    elif has_unfetched_unknown:
+        notes.append(
+            f"More files were not fetched from {host_name}. See the rest on {host_name}."
+        )
     if omitted_files:
         notes.append(
             f"Showing the {len(kept_files)} highest-priority files of {len(ranked_files):,} fetched; "
             f"{omitted_files:,} lower-priority {'file was' if omitted_files == 1 else 'files were'} left out."
         )
     notes.extend(trim_notes)
+    if any(f.get("shown") == "unavailable" for f in shown_files):
+        notes.append(
+            f"Inline diffs appear once these commits are fetched locally, or open any file on {host_name}."
+        )
 
     problems: dict[str, str] = {}
     if checks_problem:
@@ -627,6 +708,7 @@ def _combine_files(
             deleted = _int(raw.get("deleted"))
             patch = str(raw.get("patch") or "")
             binary = bool(raw.get("binary"))
+            diff_unavailable = bool(raw.get("diffUnavailable"))
             anchor = str(raw.get("anchor") or "")
             file_url = str(raw.get("url") or "")
             pr_ref = {
@@ -635,7 +717,7 @@ def _combine_files(
                 "anchor": anchor,
                 **({"fileUrl": file_url} if file_url else {}),
             }
-            patch_entry = (number, patch, binary, added + deleted)
+            patch_entry = (number, patch, binary, added + deleted, diff_unavailable)
 
             # Follow renames across PRs inside the same batch.
             if was and was in by_path and path != was and path not in by_path:
@@ -682,19 +764,23 @@ def _combine_files(
     for entry in by_path.values():
         patches = entry.pop("_patches")
         if len(patches) == 1:
-            _, patch, binary, _ = patches[0]
+            _, patch, binary, _, unavailable = patches[0]
             partial = False
         else:
-            parts = [_tag_patch(p, n) for n, p, _, _ in patches if p]
+            parts = [_tag_patch(p, n) for n, p, _, _, _ in patches if p]
             patch = "\n".join(parts)
-            binary = not patch and all(b for _, _, b, _ in patches)
-            partial = any(not p and not b and sz > 0 for _, p, b, sz in patches)
+            binary = not patch and all(b for _, _, b, _, _ in patches)
+            unavailable = not patch and not binary and any(u for _, _, _, _, u in patches)
+            partial = bool(parts) and any(
+                not p and not b and (sz > 0 or u) for _, p, b, sz, u in patches
+            )
         combined.append(
             {
                 **entry,
                 "patch": patch,
                 "binary": binary,
                 **({"partial": True} if partial else {}),
+                **({"diffUnavailable": True} if unavailable else {}),
             }
         )
     return combined
@@ -734,8 +820,15 @@ def _combine_checks(
         state = checks.get("state") if isinstance(checks, Mapping) else ""
         if state not in ("failed", "running", "passed", "none"):
             unread_prs.append(number)
-            errors.append((number, f"Checks could not be read from {host_name}."))
+            reason = (
+                str(checks.get("error") or "")
+                if isinstance(checks, Mapping)
+                else ""
+            ) or f"Checks could not be read from {host_name}."
+            errors.append((number, reason))
             continue
+        if isinstance(checks, Mapping) and checks.get("error"):
+            errors.append((number, str(checks["error"])))
         read_count += 1
         counts = checks.get("counts") if isinstance(checks.get("counts"), Mapping) else {}
         pr_failed = checks.get("failed") if isinstance(checks.get("failed"), list) else []
@@ -804,6 +897,100 @@ def _combine_checks(
 
 def _int(value: Any) -> int:
     return value if type(value) is int and value >= 0 else 0
+
+
+def _host_scope(host: Any):
+    scope_fn = getattr(host, "scope", None)
+    return scope_fn() if callable(scope_fn) else nullcontext()
+
+
+def _has_more(rows: list[dict[str, Any]], page_size: int) -> bool:
+    if hasattr(rows, "has_more"):
+        return bool(rows.has_more)
+    return len(rows) >= page_size
+
+
+_COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _has_commit(where: Path, rev: str) -> bool:
+    try:
+        survey._git(where, "cat-file", "-e", f"{rev}^{{commit}}")
+        return True
+    except survey.SurveyError:
+        return False
+
+
+def _local_span(where: Path, commits: Mapping[str, str]) -> list[str] | None:
+    """Resolve a read-only local commit range matching the pull request, if fetched."""
+
+    def valid(name: str) -> str:
+        sha = str(commits.get(name) or "").strip().lower()
+        return sha if _COMMIT_SHA.fullmatch(sha) else ""
+
+    common, source, target, merge = (
+        valid("common"),
+        valid("source"),
+        valid("target"),
+        valid("merge"),
+    )
+    if common and source and _has_commit(where, common) and _has_commit(where, source):
+        return [common, source]
+    if target and source and _has_commit(where, target) and _has_commit(where, source):
+        try:
+            base = survey._git(where, "merge-base", target, source).strip().lower()
+            if _COMMIT_SHA.fullmatch(base):
+                return [base, source]
+        except survey.SurveyError:
+            pass
+    if target and merge and _has_commit(where, target) and _has_commit(where, merge):
+        try:
+            base = survey._git(where, "merge-base", target, merge).strip().lower()
+            if base == target:
+                return [target, merge]
+        except survey.SurveyError:
+            pass
+    if merge and _has_commit(where, merge) and _has_commit(where, f"{merge}^1"):
+        return [f"{merge}^1", merge]
+    return None
+
+
+def _fill_local_diffs(
+    where: Path, files: list[dict[str, Any]], commits: Mapping[str, str]
+) -> int:
+    """Enrich host-listed files with hook-free local Git diffs when commits are local."""
+
+    if not commits or not where.is_dir():
+        return 0
+    span = _local_span(where, commits)
+    if not span:
+        return 0
+    try:
+        local = {entry["path"]: entry for entry in _changed(where, span)}
+    except (ReviewError, survey.SurveyError):
+        return 0
+    matched: list[dict[str, Any]] = []
+    for file in files:
+        hit = local.get(file["path"])
+        if hit is None:
+            continue
+        file["added"] = hit["added"]
+        file["deleted"] = hit["deleted"]
+        file["binary"] = hit["binary"]
+        if not file.get("was") and hit.get("was"):
+            file["was"] = hit["was"]
+        file.pop("diffUnavailable", None)
+        matched.append(file)
+    if matched:
+        try:
+            order = {f["path"]: idx for idx, f in enumerate(rank(matched))}
+            prioritized = sorted(
+                matched, key=lambda f: order.get(f["path"], len(order))
+            )
+            _load_patches(where, span, prioritized)
+        except (ReviewError, survey.SurveyError):
+            pass
+    return len(matched)
 
 
 # ------------------------------------------------------------ local branches
@@ -1345,6 +1532,12 @@ def _plain(file: dict[str, Any], role: str) -> str:
         return "Not a text file"
     if file["kind"] == "added":
         return "New file"
+    if file.get("diffUnavailable"):
+        if file["kind"] == "renamed":
+            return "Renamed and changed"
+        if _suffix(file["path"]) in _DOCS:
+            return "Documentation"
+        return "Changed"
     if file["kind"] == "renamed" and not size:
         return "Moved, nothing else"
     if _suffix(file["path"]) in _DOCS:
@@ -1396,6 +1589,8 @@ def trim(files: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
         shown = ""
         if file["binary"]:
             text, shown = "", "binary"
+        elif not text and file.get("diffUnavailable"):
+            shown = "unavailable"
         elif not text and file["added"] + file["deleted"]:
             shown = "large"
         elif len(text) > left:
@@ -1407,7 +1602,11 @@ def trim(files: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
         left -= len(text)
         result.append(
             {
-                **{k: v for k, v in file.items() if k not in ("binary", "partial")},
+                **{
+                    k: v
+                    for k, v in file.items()
+                    if k not in ("binary", "partial", "diffUnavailable")
+                },
                 "patch": text,
                 "shown": shown,
             }

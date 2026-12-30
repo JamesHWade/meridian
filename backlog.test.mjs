@@ -79,7 +79,7 @@ test('a project on a host Meridian cannot read says what is missing and stays pl
   const followed = { ...quay, host: { ...host, merges: true } }
   const f = backlog(followed, tasks, inventory, 'player')
   assert.equal(summary(f, followed), '1 ticket · Azure DevOps work items not read')
-  assert.match(f.notes[0], /completed pull requests from Azure DevOps.*earn gold.*can’t read work items or checks/)
+  assert.match(f.notes[0], /pull requests from Azure DevOps.*checks and changes on the review desk.*earn gold.*can’t read work items/)
   const own = { ...quay, host: { kind: 'other', name: 'Azure DevOps Server', key: 'x/_git/y', reads: false, merges: false } }
   assert.match(backlog(own, tasks, inventory, 'player').notes[0], /Azure DevOps Server.*only the cloud service/)
   assert.match(notesView(backlog({ ...quay, host: { ...host, name: '<b>' } }, tasks, inventory, '')), /&lt;b&gt; hosts/)
