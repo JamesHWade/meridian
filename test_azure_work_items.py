@@ -1176,6 +1176,195 @@ def test_late_pr_link_on_previously_paid_completion_reaches_journal_after_overla
     assert ("workitem", 81) not in fresh_events
 
 
+def test_unassigned_team_work_item_fetches_completed_and_open_predecessors(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    az.add_items(
+        wi(60, "Completed predecessor", state="Shipped", closed_date="2026-03-08T10:00:00Z"),
+        wi(
+            61,
+            "Ready team story",
+            state="Triaged",
+            relations=[
+                branch_rel(REPO_COVE),
+                wi_rel("System.LinkTypes.Dependency-Reverse", 60),
+            ],
+        ),
+        wi(64, "Still active predecessor", state="Active"),
+        wi(
+            63,
+            "Blocked team story",
+            state="Triaged",
+            relations=[
+                branch_rel(REPO_COVE),
+                wi_rel("System.LinkTypes.Dependency-Reverse", 64),
+            ],
+        ),
+    )
+    # No assigned items at all; only team unassigned items are returned.
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::assigned"] = {"workItems": []}
+    az.replies[f"fjord/{AREA}/{TEAM_DOCK}/_apis/wit/wiql::unassigned"] = {
+        "workItems": [{"id": 61}, {"id": 63}]
+    }
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    ok, _ = state.save(0, {"azure": {"teams": {SCOPE: [TEAM_DOCK]}}})
+    assert ok
+    refreshed = state.refresh(["cove"])
+    unassigned = {u["id"]: u for u in refreshed["azure"]["unassigned"]}
+    # #60 was fetched and recognized as Completed, so #61 is NOT blocked.
+    assert unassigned["ado:fjord#61"]["status"] == "todo"
+    assert unassigned["ado:fjord#61"]["blockedBy"] == []
+    # #64 is still Active, so #63 stays blocked on #64.
+    assert unassigned["ado:fjord#63"]["status"] == "blocked"
+    assert unassigned["ado:fjord#63"]["blockedBy"] == ["ado:fjord#64"]
+
+
+def test_unresolved_historical_two_repo_linkage_update_never_becomes_payable(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    import activity as activity_mod
+    import azure_activity
+
+    dec1 = "2026-12-01T10:00:00Z"
+    dec29 = "2026-12-29T10:00:00Z"
+    dec30 = "2026-12-30T10:00:00Z"
+    az.add_items(
+        wi(
+            90,
+            "December 1 completed item linked to two repos on Dec 30",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=dec1,
+            changed_date=dec30,
+            relations=[pr_rel(REPO_QUAY, 91), pr_rel(REPO_COVE, 92)],
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": 90}]
+    }
+    az.write()
+
+    # Direct fetch emits the unresolved historical linkage update strictly as
+    # linkOnly=True, personal=False (never payable).
+    fetched = azure_activity.fetch([QUAY, COVE], dec29)
+    assert fetched["events"] == []
+    assert len(fetched["unresolved"]) == 1
+    assert fetched["unresolved"][0]["id"] == "ado:fjord#90"
+    assert fetched["unresolved"][0]["linkOnly"] is True
+    assert fetched["unresolved"][0]["personal"] is False
+    assert fetched["unresolved"][0]["linkedPrs"] == [91, 92]
+
+    # Watch ignores unpaid historical linkage updates: not stored in pending,
+    # not shown in ambiguous banner, and never promoted to payable after city choice.
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    watch = Watch(state)
+    watch.data["accounts"] = {
+        "azure": {"viewer": "me@example.com", "checked": None, "since": dec29}
+    }
+    watch.check()
+    assert watch.status()["events"] == []
+    assert watch.data["accounts"]["azure"].get("pending", []) == []
+    assert state.inventory_response()["azure"]["ambiguous"] == []
+
+    state.save(0, {"azure": {"cities": {"ado:fjord#90": "cove"}}})
+    watch.check()
+    assert watch.status()["events"] == []
+
+    # Even if a linkOnly pending entry is passed directly into _promote_pending,
+    # promotion preserves linkOnly=True and personal=False (0 gold).
+    promoted_log: dict[str, dict] = {}
+    pending_map = {"ado:fjord#90": dict(fetched["unresolved"][0])}
+    assert activity_mod._promote_pending(
+        pending_map,
+        promoted_log,
+        {"ado:fjord#90": "cove"},
+        {"quay": QUAY, "cove": COVE},
+        "azure",
+    )
+    assert promoted_log["ado:fjord#90"]["linkOnly"] is True
+    assert promoted_log["ado:fjord#90"]["personal"] is False
+    assert promoted_log["ado:fjord#90"]["linkedPrs"] == [91, 92]
+
+    # When #90 WAS already paid in save.json, Watch keeps a linkOnly event with
+    # linkedPrs=[91, 92] so neither PR pays a second time without prompting for a city.
+    paid_state = MeridianState(
+        data=tmp_path / "paid-data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    paid_state.save(
+        0,
+        {
+            "history": [
+                {
+                    "kind": "complete",
+                    "task": "ado:fjord#90",
+                    "project": "quay",
+                    "gold": 10,
+                    "origin": "workitem",
+                }
+            ]
+        },
+    )
+    paid_watch = Watch(paid_state)
+    paid_watch.data["accounts"] = {
+        "azure": {"viewer": "me@example.com", "checked": None, "since": dec29}
+    }
+    paid_watch.check()
+    paid_events = {(e["kind"], e["number"]): e for e in paid_watch.status()["events"]}
+    assert paid_events[("workitem", 90)]["linkOnly"] is True
+    assert paid_events[("workitem", 90)]["personal"] is False
+    assert paid_events[("workitem", 90)]["linkedPrs"] == [91, 92]
+    assert paid_watch.data["accounts"]["azure"].get("pending", []) == []
+
+
+def test_watch_reconciles_journaled_work_item_city_when_player_changes_city(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    recent = "2999-01-01T10:00:00Z"
+    az.add_items(
+        wi(
+            55,
+            "Moved between sibling cities",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=recent,
+            changed_date=recent,
+            relations=[branch_rel(REPO_QUAY)],
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {"workItems": [{"id": 55}]}
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    watch = Watch(state)
+    watch.check()
+    ev1 = next(e for e in watch.status()["events"] if e["kind"] == "workitem")
+    assert ev1["project"] == "quay"
+    assert ev1["repo"] == QUAY_KEY
+
+    # Player overrides #55 to sibling city "cove" after the watch already journaled it.
+    state.save(0, {"azure": {"cities": {"ado:fjord#55": "cove"}}})
+    assert watch.resolve_pending() is True
+    ev2 = next(e for e in watch.status()["events"] if e["kind"] == "workitem")
+    assert ev2["project"] == "cove"
+    assert ev2["repo"] == COVE_KEY
+    assert ev2["personal"] is True
+    assert ev2["at"] == recent
+
+
 def test_github_only_inventory_has_no_azure_section(tmp_path: Path) -> None:
     state = MeridianState(
         data=tmp_path / "data",

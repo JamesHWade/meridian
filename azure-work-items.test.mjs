@@ -765,3 +765,75 @@ test('completed unresolved work item in ambiguous banner stays out of open catal
   // Completed pending items must NOT appear as open todo tasks in catalog().
   assert.equal(G.catalog(inventory, game).tasks.has('ado:fjord#50'), false)
 })
+
+test('applyActivity reconciles journaled Azure completion when player changes city to sibling repo', () => {
+  const t55 = wiTask(55, { project: 'quay', status: 'todo' })
+  const otherOrg = {
+    id: 'harbor',
+    name: 'Harbor',
+    repo: '',
+    host: { kind: 'azure', name: 'Azure DevOps', key: 'dev.azure.com/other/proj/harbor', reads: false, merges: true, work: true },
+  }
+  const inventory = { projects: [quay, cove, otherOrg], tasks: [t55] }
+  const game = G.initial(inventory)
+  const startGold = game.gold
+
+  // Player moves #55 from Quay to sibling city Cove before receiving the
+  // completion event already journaled for Quay.
+  chooseCity(game, 'ado:fjord#55', 'cove')
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#55').project, 'cove')
+
+  const quayEvent = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 55,
+    title: 'Moved between sibling cities',
+    url: t55.url,
+    at: '2026-03-09T10:00:00Z',
+    personal: true,
+  }
+  const awarded = applyActivity(game, inventory, [quayEvent])
+  assert.equal(awarded.length, 1)
+  assert.equal(awarded[0].project, 'cove')
+  assert.equal(awarded[0].repo, COVE_KEY)
+  assert.equal(game.gold, startGold + 10)
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#55').status, 'done')
+  // Replay stays idempotent.
+  assert.deepEqual(applyActivity(game, inventory, [quayEvent]), [])
+  assert.equal(game.gold, startGold + 10)
+
+  // A cross-org override must NEVER redirect an event from fjord to another org.
+  const t56 = wiTask(56, { project: 'quay', status: 'todo' })
+  const inv2 = { projects: [quay, cove, otherOrg], tasks: [t56] }
+  const game2 = G.initial(inv2)
+  chooseCity(game2, 'ado:fjord#56', 'harbor')
+  const start2 = game2.gold
+  const ev56 = { ...quayEvent, number: 56, url: t56.url }
+  assert.deepEqual(applyActivity(game2, inv2, [ev56]), [])
+  assert.equal(game2.gold, start2)
+})
+
+test('historical linkOnly event promoted after city choice awards 0 gold', () => {
+  const inventory = { projects: [quay, cove], tasks: [] }
+  const game = G.initial(inventory)
+  const startGold = game.gold
+  chooseCity(game, 'ado:fjord#90', 'cove')
+  const historicalLinkOnly = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'cove',
+    repo: COVE_KEY,
+    number: 90,
+    title: 'Dec 1 completed item',
+    url: 'https://dev.azure.com/fjord/Tide%20Pool/_workitems/edit/90',
+    at: '2026-12-01T10:00:00Z',
+    personal: false,
+    linkOnly: true,
+    linkedPrs: [91, 92],
+  }
+  assert.deepEqual(applyActivity(game, inventory, [historicalLinkOnly]), [])
+  assert.equal(game.gold, startGold)
+  assert.equal(G.earned(game).length, 0)
+})

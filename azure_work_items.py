@@ -948,20 +948,26 @@ def fetch(
                     result["errors"][pid] = str(exc)
                 continue
 
-            # Fetch immediate parents, children, and predecessors for campaigns & blockers.
+            # Fetch immediate parents, children, and predecessors for campaigns & blockers
+            # across both assigned and unassigned team work items so completed
+            # predecessors on team items are recognized instead of staying blocked.
+            assigned_set = set(assigned_ids)
             related_ids: list[int] = []
+            related_seen: set[int] = set()
             parent_ids: set[int] = set()
-            for wid in assigned_ids:
+            for wid in primary_ids:
                 row = all_items.get(wid)
                 if not row:
                     continue
                 rels = parse_relations(row.get("relations"))
-                if rels["parent"]:
+                if wid in assigned_set and rels["parent"]:
                     parent_ids.add(rels["parent"])
-                    if rels["parent"] not in all_items:
+                    if rels["parent"] not in all_items and rels["parent"] not in related_seen:
+                        related_seen.add(rels["parent"])
                         related_ids.append(rels["parent"])
                 for ref_id in (*rels["children"], *rels["predecessors"]):
-                    if ref_id not in all_items:
+                    if ref_id not in all_items and ref_id not in related_seen:
+                        related_seen.add(ref_id)
                         related_ids.append(ref_id)
             if related_ids:
                 try:
@@ -1281,16 +1287,34 @@ def completed_events(
             wi_id, rels["repo_ids"], area_projects, saved_cities
         )
         if not city or city not in repo_by_project:
-            in_window = (
-                closed_at >= min_start
-                or num in pending_set
-                or (changed_at is not None and changed_at >= min_start and bool(linked_prs))
-            )
-            if (
-                len(candidates) > 1
-                and in_window
-                and (personal or num in watched_set or num in pending_set)
-            ):
+            if len(candidates) <= 1:
+                continue
+            if closed_at >= min_start or num in pending_set:
+                if personal or num in watched_set or num in pending_set:
+                    unresolved.append(
+                        {
+                            "id": wi_id,
+                            "org": org,
+                            "areaId": area_id,
+                            "areaName": area_name,
+                            "number": num,
+                            "ref": f"#{num}",
+                            "source": "azure",
+                            "title": title,
+                            "url": url,
+                            "at": _stamp(closed_at),
+                            "personal": personal,
+                            "candidates": candidates,
+                            "completed": True,
+                            "sourceState": state,
+                            "stateCategory": "Completed",
+                            "workItemType": wi_type,
+                            **({"linkedPrs": linked_prs} if linked_prs else {}),
+                        }
+                    )
+            elif changed_at is not None and changed_at >= min_start and linked_prs:
+                # Preserve linkage-only semantics when an older completion gains
+                # multi-repo PR links after its original completion window.
                 unresolved.append(
                     {
                         "id": wi_id,
@@ -1303,13 +1327,14 @@ def completed_events(
                         "title": title,
                         "url": url,
                         "at": _stamp(closed_at),
-                        "personal": personal,
+                        "personal": False,
+                        "linkOnly": True,
                         "candidates": candidates,
                         "completed": True,
                         "sourceState": state,
                         "stateCategory": "Completed",
                         "workItemType": wi_type,
-                        **({"linkedPrs": linked_prs} if linked_prs else {}),
+                        "linkedPrs": linked_prs,
                     }
                 )
             continue

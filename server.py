@@ -317,6 +317,8 @@ class MeridianState:
                 if isinstance(item, Mapping)
             }
             for item in self._pending_azure_completions():
+                if item.get("linkOnly"):
+                    continue
                 uid = str(item.get("id") or "").lower()
                 if not uid or uid in seen_ambiguous:
                     continue

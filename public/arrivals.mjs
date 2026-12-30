@@ -105,10 +105,32 @@ export function applyActivity(game, inventory, events, tickets = []) {
       for (const n of cleanPrNumbers(entry.mergedPrs)) noteLinkedPr(entry, entry.repo, n, true)
     }
   }
-  const incoming = orderEvents(events.filter(valid)).filter((e) => {
+  const azureArea = (repo) => {
+    const parts = lower(repo).split('/')
+    return parts.length === 4 && parts[0] === 'dev.azure.com' ? parts.slice(0, 3).join('/') : ''
+  }
+  const savedAzureCities = game.azure?.cities || {}
+  const incoming = orderEvents(events.filter(valid)).flatMap((e) => {
     const host = eventHost(e)
     const home = projects.get(e.project)
-    return projectHost(home) === host && homeOf(home) === lower(e.repo)
+    if (projectHost(home) !== host || homeOf(home) !== lower(e.repo)) return []
+    if (host === 'azure' && e.kind === 'workitem') {
+      const wiId = receiptOf('azure', e.repo, e.number, 'workitem')
+      const chosen = savedAzureCities[wiId]
+      if (chosen && chosen !== e.project) {
+        const target = projects.get(chosen)
+        const area = azureArea(e.repo)
+        if (
+          target &&
+          projectHost(target) === 'azure' &&
+          area &&
+          azureArea(homeOf(target)) === area
+        ) {
+          return [{ ...e, project: chosen, repo: target.host.key }]
+        }
+      }
+    }
+    return [e]
   })
   // Reconcile links on already-paid work items before processing PRs in this
   // batch so a PR arriving in a later poll never pays a second time.

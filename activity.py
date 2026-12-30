@@ -244,14 +244,14 @@ class Watch:
                 projects[i] = {**p, **extra}
         return projects, tasks
 
-    def _azure_save_state(self) -> tuple[dict[str, str], set[str]]:
+    def _azure_save_state(self) -> tuple[dict[str, str], dict[str, str]]:
         try:
             saved = self.state.load_save()
         except Exception:
-            return {}, set()
+            return {}, {}
         game = saved.get("game") if isinstance(saved, dict) else None
         if not isinstance(game, dict):
-            return {}, set()
+            return {}, {}
         azure_cfg = game.get("azure") if isinstance(game.get("azure"), dict) else {}
         raw_cities = azure_cfg.get("cities") if isinstance(azure_cfg.get("cities"), dict) else {}
         cities = {
@@ -259,20 +259,21 @@ class Watch:
             for k, v in raw_cities.items()
             if isinstance(k, str) and isinstance(v, str) and k and v
         }
-        paid: set[str] = set()
+        paid: dict[str, str] = {}
         for entry in game.get("history") or []:
             if not isinstance(entry, dict) or entry.get("kind") != "complete":
                 continue
+            proj = entry.get("project") if isinstance(entry.get("project"), str) else ""
             task_id = entry.get("task")
             if isinstance(task_id, str) and task_id.lower().startswith("ado:"):
-                paid.add(task_id.lower())
+                paid.setdefault(task_id.lower(), proj)
             for link_id in entry.get("links") or []:
                 if isinstance(link_id, str) and link_id.lower().startswith("ado:"):
-                    paid.add(link_id.lower())
+                    paid.setdefault(link_id.lower(), proj)
         return cities, paid
 
     def resolve_pending(self) -> bool:
-        """Promote stored unresolved completions whose city has now been chosen."""
+        """Promote unresolved completions and reconcile journaled cities against saved choices."""
         with self.lock:
             if self.damaged:
                 return False
@@ -285,7 +286,11 @@ class Watch:
                 for item in (account.get("pending") or [])
                 if isinstance(item, dict) and isinstance(item.get("id"), str)
             ]
-            if not existing:
+            has_wi_events = any(
+                _host_of(e) == AZURE and e.get("kind") == "workitem"
+                for e in self.data.get("events", [])
+            )
+            if not existing and not has_wi_events:
                 return False
         portfolio = self.state.inventory_response()
         projects_by_id = {p["id"]: p for p in portfolio.get("projects") or []}
@@ -300,16 +305,21 @@ class Watch:
                 if isinstance(item, dict) and isinstance(item.get("id"), str)
             }
             log = {key(e): e for e in self.data["events"]}
-            if not _promote_pending(pending_map, log, saved_cities, projects_by_id, AZURE):
+            promoted = _promote_pending(pending_map, log, saved_cities, projects_by_id, AZURE)
+            reconciled = _reconcile_saved_cities(log, saved_cities, projects_by_id)
+            if not promoted and not reconciled:
                 return False
+            extra = {}
+            if pending_map or existing:
+                extra["pending"] = sorted(
+                    pending_map.values(), key=lambda x: x.get("at", ""), reverse=True
+                )
             self._keep(
                 azure_host,
                 sorted(log.values(), key=lambda e: e["at"]),
                 list(self.data.get("tickets", [])),
                 checked=stamp(dt.datetime.now(dt.UTC)),
-                pending=sorted(
-                    pending_map.values(), key=lambda x: x.get("at", ""), reverse=True
-                ),
+                **extra,
             )
             return True
 
@@ -376,7 +386,7 @@ class Watch:
                 projects, list(tasks.values()), pending
             )
         saved_cities, known_paid = (
-            self._azure_save_state() if host.kind == AZURE else ({}, set())
+            self._azure_save_state() if host.kind == AZURE else ({}, {})
         )
         projects_by_id = {p["id"]: p for p in projects}
         with self.lock:
@@ -442,6 +452,50 @@ class Watch:
                 if not isinstance(item, dict) or not isinstance(item.get("id"), str):
                     continue
                 uid = item["id"].lower()
+                if item.get("linkOnly"):
+                    prs = list(item.get("linkedPrs") or [])
+                    if uid in log:
+                        if prs:
+                            merged_prs = sorted(
+                                {*(log[uid].get("linkedPrs") or []), *prs}
+                            )
+                            if merged_prs != log[uid].get("linkedPrs"):
+                                log[uid] = {**log[uid], "linkedPrs": merged_prs}
+                    elif uid in pending_map:
+                        if prs:
+                            merged_prs = sorted(
+                                {*(pending_map[uid].get("linkedPrs") or []), *prs}
+                            )
+                            pending_map[uid] = {
+                                **pending_map[uid],
+                                "linkedPrs": merged_prs,
+                            }
+                    elif uid in known_paid and prs:
+                        # Already paid in save.json: keep a linkOnly event for PR
+                        # deduplication without ever making it payable or prompting.
+                        cands = item.get("candidates") or []
+                        chosen = (
+                            saved_cities.get(uid)
+                            or known_paid.get(uid)
+                            or (cands[0] if cands else "")
+                        )
+                        target = projects_by_id.get(chosen) if chosen else None
+                        repo_key = hosts.key_of(target) if target else ""
+                        if target and repo_key:
+                            log[uid] = {
+                                "host": host.kind,
+                                "kind": "workitem",
+                                "project": chosen,
+                                "repo": repo_key,
+                                "number": item["number"],
+                                "title": item["title"],
+                                "url": item["url"],
+                                "at": item["at"],
+                                "personal": False,
+                                "linkOnly": True,
+                                "linkedPrs": sorted(set(prs)),
+                            }
+                    continue
                 if uid in log and not log[uid].get("linkOnly"):
                     if item.get("linkedPrs"):
                         merged_prs = sorted(
@@ -455,16 +509,25 @@ class Watch:
                     merged_prs = sorted(
                         {*(prev.get("linkedPrs") or []), *(item.get("linkedPrs") or [])}
                     )
+                    is_link_only = bool(prev.get("linkOnly") and item.get("linkOnly"))
                     pending_map[uid] = {
                         **prev,
                         **item,
-                        "personal": bool(prev.get("personal") or item.get("personal")),
+                        "personal": False
+                        if is_link_only
+                        else bool(prev.get("personal") or item.get("personal")),
+                        **({"linkOnly": True} if is_link_only else {}),
                         **({"linkedPrs": merged_prs} if merged_prs else {}),
                     }
+                    if not is_link_only:
+                        pending_map[uid].pop("linkOnly", None)
                 elif item.get("personal") or uid in watched:
                     pending_map[uid] = dict(item)
-            if host.kind == AZURE and pending_map:
-                _promote_pending(pending_map, log, saved_cities, projects_by_id, AZURE)
+            if host.kind == AZURE:
+                if pending_map:
+                    _promote_pending(pending_map, log, saved_cities, projects_by_id, AZURE)
+                if saved_cities:
+                    _reconcile_saved_cities(log, saved_cities, projects_by_id)
             tickets = {t["id"]: t for t in self.data.get("tickets", [])}
             for t in snapshots:
                 if host.kind != GITHUB:
@@ -516,6 +579,39 @@ class Watch:
 _FAILED = "Activity check failed. Retrying automatically with the previous journal."
 
 
+def _azure_area(repo_key: str) -> str:
+    parts = repo_key.lower().split("/")
+    return "/".join(parts[:3]) if len(parts) == 4 and parts[0] == "dev.azure.com" else ""
+
+
+def _reconcile_saved_cities(
+    log: dict[str, dict],
+    saved_cities: dict[str, str],
+    projects_by_id: dict[str, dict],
+) -> bool:
+    """Keep journaled Azure work item events aligned with player city overrides."""
+    changed = False
+    for uid, event in list(log.items()):
+        if _host_of(event) != AZURE or event.get("kind") != "workitem":
+            continue
+        chosen = saved_cities.get(uid)
+        if not chosen or chosen == event.get("project"):
+            continue
+        target = projects_by_id.get(chosen)
+        if not target:
+            continue
+        target_host = target.get("host")
+        if not (isinstance(target_host, dict) and target_host.get("kind") == AZURE):
+            continue
+        target_key = hosts.key_of(target)
+        area = _azure_area(str(event.get("repo") or ""))
+        if not area or _azure_area(target_key) != area:
+            continue
+        log[uid] = {**event, "project": chosen, "repo": target_key}
+        changed = True
+    return changed
+
+
 def _promote_pending(
     pending_map: dict[str, dict],
     log: dict[str, dict],
@@ -550,6 +646,7 @@ def _promote_pending(
         merged_prs = sorted(
             {*(item.get("linkedPrs") or []), *(log.get(uid, {}).get("linkedPrs") or [])}
         )
+        is_link_only = bool(item.get("linkOnly"))
         log[uid] = {
             "host": host_kind,
             "kind": "workitem",
@@ -559,7 +656,8 @@ def _promote_pending(
             "title": item["title"],
             "url": item["url"],
             "at": item["at"],
-            "personal": bool(item.get("personal")),
+            "personal": False if is_link_only else bool(item.get("personal")),
+            **({"linkOnly": True} if is_link_only else {}),
             **({"linkedPrs": merged_prs} if merged_prs else {}),
         }
         del pending_map[uid]
