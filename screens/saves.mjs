@@ -270,7 +270,6 @@ function lateGame(tick) {
   syncBatches(game, inv, today)
   G.settle(game)
   sail(game)
-  game.shown = {}
   game.breakthroughs.active = 'closed-loop-recycling'
   delete game.breakthroughs.completed['closed-loop-recycling']
   game.breakthroughs.progress['closed-loop-recycling'] = 7
@@ -350,6 +349,8 @@ export function saves() {
     made['week-dusk'] = closed(made.week)
     made['late-dusk'] = closed(made.late)
     for (const save of Object.values(made)) {
+      // Every wonder has been seen, so none is unveiled over another screen.
+      if (save.game) save.game.shown = {}
       const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) => thread(e.thread, save.game.copies[id].title, n === 0))
       Object.assign(save, { agents, passes, threads })
     }

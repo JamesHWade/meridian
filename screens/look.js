@@ -161,6 +161,11 @@
       const [r, s] = [seen(a), seen(b)]
       return Math.min(Math.min(r.right, s.right) - Math.max(r.left, s.left), Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top))
     }
+    // News comes and goes by itself, so it must never land on something to press.
+    // While a wonder is raised or unveiled, the map's panels are only a backdrop.
+    const ceremony = document.querySelector('.ceremony')
+    for (const news of ceremony ? [] : document.querySelectorAll('#notice.visible, .proclaim.still'))
+      for (const el of controls) if (!el.closest('#stage, #news, #notice') && cross(news, el) > 3) say('covered', `${label(el)} by ${label(news)}`)
     // A drawer the player opened may cover what is behind it.
     const drawer = top.querySelector('.townDrawer:not([hidden])')
     const behind = (a, b) => drawer && drawer.contains(a) !== drawer.contains(b)
@@ -169,8 +174,8 @@
         if (!a.contains(b) && !b.contains(a) && !behind(a, b) && pinned(a) === pinned(b) && cross(a, b) > much) say('overlap', `${label(a)} and ${label(b)}`)
       }))
     }
-    if (!document.querySelector('dialog[open]')) {
-      const panels = [...document.querySelectorAll('#hud > *, #focusbar > *, #intro')].flatMap((el) => (drawn(getComputedStyle(el)) || getComputedStyle(el).pointerEvents !== 'none' ? el : [...el.children])).filter((el) => shown(el) && (drawn(getComputedStyle(el)) || el.childElementCount))
+    if (!ceremony && !document.querySelector('dialog[open]')) {
+      const panels = [...document.querySelectorAll('#hud > *, #focusbar > *, #news > *, .proclaim.still')].flatMap((el) => (drawn(getComputedStyle(el)) || getComputedStyle(el).pointerEvents !== 'none' ? el : [...el.children])).filter((el) => shown(el) && (drawn(getComputedStyle(el)) || el.childElementCount))
       apart(panels, 1)
       for (const el of panels) {
         const r = box(el)

@@ -54,8 +54,11 @@ SIZES = {
 
 LONG = "the-very-long-lighthouse-keepers-almanac-and-tide-tables"
 
+FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}#90"})
+
 # Each screen: the button that opens it, what it opens, and what to press after.
 # `in` names the saves that have it, and `dusk` whether it shows the map.
+# `unseen` is a finished wonder to unveil, and `until` something to wait for.
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
 SCREENS = {
@@ -65,14 +68,23 @@ SCREENS = {
     "routes": {"act": "routes", "in": "week late", "dusk": True},
     "route-list": {"act": "routes", "press": ["[data-act=route-list]"], "in": "week late"},
     "map-focus": {"act": "focus", "id": {"week": "gh:player/moth#19", "late": f"gh:player/{LONG}#90"}, "press": ["[data-act=mix-menu]"], "in": "week late"},
+    "map-focus-news": {"act": "focus", "id": "gh:player/moth#19", "press": ["[data-act=mix-menu]"], "then": ("plan", "gh:player/moth#19"), "in": "week"},
     "routes-focus": {"act": "routes", "then": ("focus", f"gh:player/{LONG}#90"), "in": "late"},
     "wonder-site": {"act": "site", "id": "3", "in": "week", "wait": 300},
+    "wonder-high": {"unseen": "1", "until": ".proclaim", "in": "week late"},
+    "wonder-low": {"unseen": "0", "until": ".proclaim", "in": "week"},
+    "wonder-focus": {"unseen": "4", "act": "focus", "id": f"gh:player/{LONG}#90", "then": ("travel", "1"), "until": ".proclaim", "in": "late"},
     "explore": {"act": "explore", "in": "week late", "dusk": True},
     "athenaeum": {"act": "athenaeum", "in": "week late", "dusk": True},
+    "routes-news": {"act": "routes", "then": FINISH, "in": "week late"},
+    "explore-news": {"act": "explore", "then": FINISH, "in": "week late"},
+    "athenaeum-news": {"act": "athenaeum", "then": FINISH, "in": "week late"},
     "foreign": {"act": "foreign", "in": "week late"},
     "square": {"act": "town", "id": {"new": "tidepool", "week": "tidepool", "late": LONG}},
     "square-ruined": {"act": "town", "id": "kite", "in": "late", "dusk": True},
     "square-board": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=board]"], "in": "week late"},
+    "square-news": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "then": FINISH, "in": "week late"},
+    "square-board-news": {"act": "town", "id": "tidepool", "press": ["[data-town=board]"], "then": ("toggle", "gh:player/tidepool#14"), "in": "week"},
     "square-craft": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=craft]"], "in": "week late"},
     "square-mood": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=mood]"], "in": "week late"},
     "square-history": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=scrapbook]"], "in": "week late"},
@@ -236,6 +248,7 @@ class Visit:
     def __init__(self, name, save, size, options):
         self.name, self.save, self.size, self.options = name, save, size, options
         self.fail, self.broken, self.hold, self.fresh = [], [], False, True
+        self.asked, self.unseen = 0.0, None
         self.noise: list[str] = []
         self.held: list = []  # What a page that is still loading has asked for.
         width, height, zoom = SIZES[size]
@@ -255,6 +268,7 @@ class Visit:
         self.page.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and self.noise.append(m.text))
 
     def route(self, route):
+        self.asked = time.monotonic()
         path = route.request.url.split("/api/")[1].split("?")[0]
         if self.hold:
             return self.held.append(route)
@@ -264,18 +278,31 @@ class Visit:
         if path in self.broken:
             return route.fulfill(status=500, body="Internal Server Error")
         status, reply = answer(self.save, path, body)
+        if self.unseen and "game" in reply:
+            reply["game"] = {**reply["game"], "shown": {self.unseen: 0}}
         route.fulfill(status=status, json=reply)
 
     def load(self, screen):
         self.fail, self.broken, self.hold = screen.get("fail", []), screen.get("broken", []), screen.get("hold", False)
+        self.unseen = screen.get("unseen")
         # A new address without a new page would keep the last screen's state.
         self.page.goto("about:blank")
         self.page.goto(desk["origin"] + "/" + screen.get("hash", ""), wait_until="commit" if self.hold else "load")
         if not self.hold and "inventory" not in self.broken:
             self.page.wait_for_selector("#hud [data-key], #prologue", state="attached")
-        self.page.wait_for_timeout(screen.get("wait", 120))
+        # News and the unveiling of a wonder come up to 200 ms after the map.
+        self.rest(screen.get("wait", 320))
+
+    def rest(self, ms):
+        """Wait until the page has settled and has had every answer it asked for."""
+        # The page's own clock counts, so a busy computer can't cut this short.
+        self.page.evaluate("(ms) => new Promise((done) => setTimeout(done, ms))", ms)
+        while not self.hold and time.monotonic() - self.asked < 0.12:
+            self.page.wait_for_timeout(40)
 
     def press(self, act, target=""):
+        """Press a button by what it does and to which. Either may differ by save."""
+        act, target = (v[self.name.split("-")[0]] if isinstance(v, dict) else v for v in (act, target))
         self.page.evaluate(
             """([act, id]) => {
               const b = document.createElement('button')
@@ -296,14 +323,16 @@ class Visit:
             self.press("world")
         self.fresh = alone
         if "act" in screen:
-            self.press(*(v[self.name.split("-")[0]] if isinstance(v, dict) else v for v in (screen["act"], screen.get("id", ""))))
-            self.page.wait_for_timeout(screen.get("wait", 60))
+            self.press(screen["act"], screen.get("id", ""))
+            self.rest(screen.get("wait", 60))
         if "type" in screen:
             self.page.fill(*screen["type"])
         for selector in screen.get("press", []):
             self.page.click(selector)
         if "then" in screen:
             self.press(*screen["then"])
+        if "until" in screen:
+            self.page.wait_for_selector(screen["until"])
         if self.options.motion:
             self.page.wait_for_timeout(600)  # Let what fades finish fading.
         self.page.evaluate("document.fonts.ready")
