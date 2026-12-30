@@ -69,6 +69,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
         repo: e.repo,
         task: t?.id || id,
         gold,
+        ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
         ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
         ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
         url: e.url,
@@ -115,6 +116,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
       if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
         receipt.planned = true
         if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
+          receipt.decree ||= 'harbor'
           receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
         } else {
           receipt.gold += rules.planned

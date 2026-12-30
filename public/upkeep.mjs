@@ -667,6 +667,7 @@ function clearErrand(game, id, e, now, clearedAmount = null, supplyLines = []) {
     task: t.receipt,
     project: e.project,
     gold,
+    ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
     ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
     ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     origin: 'errand',

@@ -304,9 +304,16 @@ export function decreeSummary(game, slot = slotFor(game), { lights = null, postu
   const id = chosen.id
   const dayEvents = game.history.filter((e) => e.turn === slot.turn && (!e.day || !slot.day || e.day === slot.day))
   const wins = dayEvents.filter((e) => e.kind === 'complete')
-  const eventGain = dayEvents.reduce((sum, e) => sum + (Number.isFinite(e.decreeGain) ? e.decreeGain : 0), 0)
-  const eventCost = dayEvents.reduce((sum, e) => sum + (Number.isFinite(e.decreeCost) ? e.decreeCost : 0), 0)
-  const pausedTasks = wins.filter((e) => e.pausedWonder).length
+  const matches = (e) => !e.decree || e.decree === id
+  const eventGain = dayEvents.reduce(
+    (sum, e) => sum + (matches(e) && Number.isFinite(e.decreeGain) ? e.decreeGain : 0),
+    0,
+  )
+  const eventCost = dayEvents.reduce(
+    (sum, e) => sum + (matches(e) && Number.isFinite(e.decreeCost) ? e.decreeCost : 0),
+    0,
+  )
+  const pausedTasks = id === 'bulwark' ? wins.filter((e) => e.pausedWonder).length : 0
   const stake = Number.isFinite(chosen.stake) && chosen.stake > 0 ? chosen.stake : 0
   const plan = planOf(game, slot)
   const done = plan.filter((tid) => wins.some((e) => finishes(e, tid)))

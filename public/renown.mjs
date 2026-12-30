@@ -165,7 +165,7 @@ function award(game, key, title, details, now) {
     time: now,
     gold: total,
     milestone: key,
-    ...(gatesBonus ? { decreeGain: gatesBonus } : {}),
+    ...(gatesBonus ? { decree: 'gates', decreeGain: gatesBonus } : {}),
     ...details,
   })
   return game.history[0]
@@ -366,7 +366,7 @@ export function logDispatch(game, { title, url = '', channel = 'blog', project =
   G.record(game, 'dispatch', `${channels[cleanChannel]} · ${cleanTitle}`, {
     time: now,
     gold,
-    ...(gatesBonus ? { decreeGain: gatesBonus } : {}),
+    ...(gatesBonus ? { decree: 'gates', decreeGain: gatesBonus } : {}),
     ...(project ? { project } : {}),
     ...(cleanUrl ? { url: cleanUrl } : {}),
     diplomacy: true,

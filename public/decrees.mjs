@@ -385,10 +385,26 @@ export function tomorrowCounsel(game, signals = {}) {
   return pickOffers(scoredCounsel({ ...game, turn: (game?.turn || 1) + 1 }, signals, { lastId: current }), 3)
 }
 
+export function decreeLocked(game, earned = 0) {
+  const current = decree(game)
+  if (!current) return false
+  if (game.decree.earned !== earned) return true
+  const at = Number.isFinite(game.decree.at) ? game.decree.at : 0
+  return (game.history || []).some(
+    (e) =>
+      e &&
+      e.turn === game.turn &&
+      Number.isFinite(e.decreeGain) &&
+      e.decreeGain > 0 &&
+      (!e.decree || e.decree === current.id) &&
+      (!at || !Number.isFinite(e.time) || e.time >= at),
+  )
+}
+
 export function canProclaim(game, id, earned = 0) {
   if (!decrees[id]) return { ok: false, reason: 'Unknown decree.', stake: 0 }
   const current = decree(game)
-  if (current && game.decree.earned !== earned) {
+  if (decreeLocked(game, earned)) {
     return { ok: false, reason: 'Today’s decree stands until the day ends.', stake: 0 }
   }
   const prevStake = current && Number.isFinite(game.decree.stake) && game.decree.stake > 0 ? game.decree.stake : 0

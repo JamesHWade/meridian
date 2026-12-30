@@ -646,6 +646,7 @@ export function complete(game, t) {
     task: t.id,
     project: t.project,
     gold,
+    ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
     ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
     ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     ...(estate ? { estate: true } : {}),

@@ -521,6 +521,7 @@ export function applyAthenaeum(game, correspondents = null, now = Date.now()) {
         origin: 'notes',
         estate: true,
         gold,
+        ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
         ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
         ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
       })
@@ -636,6 +637,7 @@ function clearKnowledgeErrand(game, id, e, now, clearedAmount = null) {
     task: t.receipt,
     project: e.project,
     gold,
+    ...((detail.decreeGain || detail.decreeCost) && detail.decreeId ? { decree: detail.decreeId } : {}),
     ...(detail.decreeGain ? { decreeGain: detail.decreeGain } : {}),
     ...(detail.decreeCost ? { decreeCost: detail.decreeCost } : {}),
     origin: 'errand',

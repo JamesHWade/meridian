@@ -9,7 +9,7 @@ import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
 import { count, kinds } from './errands.mjs'
-import { decree, decrees, describeDecreeSummary } from './decrees.mjs'
+import { decree, decreeLocked, decrees, describeDecreeSummary } from './decrees.mjs'
 import { activeDayRule, ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
 import { thumbnail } from './cities.mjs'
@@ -34,7 +34,7 @@ export function councilPanel({ game, offers, freshDecreeHtml = '', standing = nu
     gold: game.gold,
     currentStake: current?.stake || 0,
   })
-  const locked = current && game.decree.earned !== G.winsOf(game, G.slotFor(game)).length
+  const locked = decreeLocked(game, G.winsOf(game, G.slotFor(game)).length)
   const summary = locked ? describeDecreeSummary(G.decreeSummary(game, G.slotFor(game), standing || {}), { open: true }) : null
   const settle = row(button('undecided', current ? 'Back to map' : 'Decide later', 'text'))
   const talk = game.chatter !== false && game.talk?.turn === game.turn && game.talk.lines

@@ -12,6 +12,7 @@ import {
   canProclaim,
   counsel,
   decree,
+  decreeLocked,
   decrees,
   describeOffers,
   forecastDecree,
@@ -680,4 +681,45 @@ test('late work from a legacy pre-upgrade Grand Tour day preserves uncapped new-
   const repeatModern = G.payoutDetail(modern.game, { id: 'm:r', project: 'tidepool', title: 'Modern repeat' }, at(5, 17))
   assert.equal(repeatModern.gold, 2, 'modern Tour applies 2g repeat catch')
   assert.equal(repeatModern.decreeCost, 8)
+})
+
+test('Open the Gates dispatch bonus locks swapping and is never attributed to another decree', () => {
+  const { game, lights } = makeRealm({ gold: 100 })
+  assert.ok(proclaim(game, 'gates', 0, at(5, 9)))
+  assert.equal(decreeLocked(game, 0), false)
+
+  const posted = logDispatch(game, {
+    title: 'Release notes',
+    channel: 'blog',
+    project: 'tidepool',
+    now: at(5, 10),
+  })
+  assert.equal(posted.gold, 20)
+  assert.equal(posted.event.decree, 'gates')
+  assert.equal(posted.event.decreeGain, rules.gates)
+
+  // Once Open the Gates has paid a dispatch bonus, the decree locks for the day.
+  assert.equal(decreeLocked(game, 0), true)
+  assert.equal(canProclaim(game, 'tour', 0).ok, false)
+  assert.equal(proclaim(game, 'tour', 0, at(5, 11)), false)
+  assert.equal(decree(game).id, 'gates')
+
+  const [, councilBody] = P.councilPanel({ game, offers: describeOffers(counsel(game, {}), game, {}) })
+  assert.match(words(councilBody), /Open the Gates stands until the day ends/)
+  assert.match(words(councilBody), /Earned \+10 gold/)
+
+  // Even if another decree is recorded on a turn containing a Gates dispatch receipt,
+  // decreeSummary and the persisted turn record never attribute Gates's bonus to it.
+  const swapped = makeRealm({ gold: 100 })
+  assert.ok(proclaim(swapped.game, 'gates', 0, at(5, 9)))
+  logDispatch(swapped.game, { title: 'Post', channel: 'blog', project: 'tidepool', now: at(5, 10) })
+  swapped.game.decree = { id: 'tour', turn: swapped.game.turn, earned: 0, at: at(5, 11), tracked: true }
+
+  const openSummary = G.decreeSummary(swapped.game, G.slotFor(swapped.game))
+  assert.equal(openSummary.id, 'tour')
+  assert.equal(openSummary.earned, 0, 'Gates dispatch bonus is not attributed to Tour')
+
+  const rec = G.closeDay(swapped.game, () => ({ lights: swapped.lights }))
+  assert.equal(rec.decree.id, 'tour')
+  assert.equal(rec.decree.earned, 0, 'closing the day persists 0 earned for Tour')
 })
