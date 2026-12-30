@@ -8,30 +8,30 @@ Help players judge the work that comes back to them, and choose where to spend t
 
 Each part below links to an issue that holds its tasks. A task can start as soon as the ones it waits for are done. Nothing waits for outside testers.
 
-## Now · Make every day a turn
+## Now · Finish the daily turn and Azure DevOps
 
-[A turn becomes one real day.](https://github.com/JamesHWade/meridian/issues/73) It opens with a short morning report, asks for a decree and a plan, and settles itself overnight. Every decree gains a catch, and new players meet the game one part at a time. [A walkthrough](walkthroughs/daily-turn.md) shows the day, screen by screen.
+[A turn is now one real day.](https://github.com/JamesHWade/meridian/issues/73) Morning reports, evening closing, and rule replays are built ([walkthrough](walkthroughs/daily-turn.md)). Still ahead: giving every decree a catch, revealing the interface one part at a time for new players, and adding an opt-in private weekly play report.
 
-At the same time, Meridian learns to [read pull requests and work items from Azure DevOps](https://github.com/JamesHWade/meridian/issues/74), so players there get the whole game.
-
-### How we’ll know
-
-Over two weeks of play in a sandbox, every day with work settles once and pays its tribute. A normal morning takes three minutes or less. Merged work in a real Azure DevOps organization grows a city.
-
-## Next · Judge what comes back, and learn as you go
-
-[Merged work reaches the review desk](https://github.com/JamesHWade/meridian/issues/75) in batches, wherever it started. One careful verdict makes the day count, and three is enough. On the third morning, players learn whether their verdicts held up and collect the larger share of the gold.
-
-Days and sound verdicts also carry players through [the history of science](https://github.com/JamesHWade/meridian/issues/76). Each breakthrough tells a true story and opens a new choice. The first six run from paper to the blast furnace.
+At the same time, Meridian now reads Azure DevOps pull requests and finishes [full Azure DevOps support](https://github.com/JamesHWade/meridian/issues/74): bringing work items into the day, showing checks and changes on the review desk, and adding a one-page guide for using Meridian at work.
 
 ### How we’ll know
 
-On the busiest day, the desk still asks for no more than three verdicts, and there’s something worth judging without agents. A steady player finishes at least two breakthroughs in a month, however many projects they run. A random daily pick shows whether the work nobody judged was safe to accept.
+Over two weeks of play in a sandbox, every day with work settles once and pays its tribute. A normal morning takes three minutes or less. Merged work and work items in a real Azure DevOps organization drive a full day of play.
+
+## Next · Judge what comes back
+
+[Merged work already reaches the review desk](https://github.com/JamesHWade/meridian/issues/75) in batches, wherever it started. Next: one careful verdict makes the day count and three is enough, an opt-in daily agent sorts each batch and links repairs, verdicts that hold up pay the larger share on the third morning, and Meridian learns to start Copilot and in-house agents.
+
+The first six breakthroughs from the history of science (paper through the blast furnace, plus private story packs) shipped in the Hall of Breakthroughs.
+
+### How we’ll know
+
+On the busiest day, the desk still asks for no more than three verdicts, and there’s something worth judging without agents. A random daily pick shows whether the work nobody judged was safe to accept.
 
 ## Later
 
 1. **[Give gold something to do.](https://github.com/JamesHWade/meridian/issues/77)** Decorate the map, build districts that suit a city’s calling and fund the council’s projects.
-2. **[Change the map with every age.](https://github.com/JamesHWade/meridian/issues/78)** Build the Age of Lanterns and the Age of Sails, each with its own breakthroughs, then decide whether to continue.
+2. **[Change the map with every age.](https://github.com/JamesHWade/meridian/issues/78)** Ages now pace by active days across the realm. Next: count held-up verdicts toward the next age, then build the Age of Lanterns and the Age of Sails and decide whether to continue.
 
 ## What can wait
 
