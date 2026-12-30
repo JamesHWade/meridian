@@ -618,7 +618,7 @@ export function payoutDetail(game, t, now = Date.now(), slot = slotFor(game, now
     if (catchId === 'roads') decreeCost += guild
     else add('Guildhall', guild)
   }
-  const decreeGain = decreeBonus(id, t, wins)
+  const decreeGain = decreeBonus(id, t, wins, { legacy: !!(id && !catchId) })
   add(decrees[id]?.name, decreeGain)
   const gold = parts.reduce((sum, [, g]) => sum + g, 0)
   return { parts, gold, decreeId: id, decreeGain, decreeCost, pausedWonder: catchId === 'bulwark' }

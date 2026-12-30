@@ -528,6 +528,8 @@ test('late work from a legacy pre-upgrade Hold the Walls day preserves wonder cr
     },
   ])
   assert.equal(arrived.length, 1)
+  assert.equal(arrived[0].turn, 3)
+  assert.equal(arrived[0].day, '2026-10-04')
   assert.equal(arrived[0].pausedWonder, undefined, 'legacy Bulwark day does not pause wonder building')
   assert.equal(G.siteIn(migrated, 0).done, 3, 'late work from legacy Bulwark day completes the 3rd course')
   assert.deepEqual(G.settle(migrated).map((s) => s.wonder), [0])
@@ -567,4 +569,115 @@ test('late work from a legacy pre-upgrade Hold the Walls day preserves wonder cr
   assert.equal(lateModern.length, 1)
   assert.equal(lateModern[0].pausedWonder, true)
   assert.equal(G.siteIn(modern.game, 0).done, 0, 'modern Bulwark turn still pauses wonder progress')
+})
+
+test('late work from a legacy pre-upgrade Grand Tour day preserves uncapped new-city bonus', () => {
+  mock.timers.setTime(at(5, 10))
+  const cities = ['tidepool', 'hearth', 'quarry', 'orchard', 'beacon']
+  const inventory = {
+    projects: cities.map((id) => ({ id, name: id, repo: `player/${id}` })),
+    tasks: [],
+  }
+  const legacySave = {
+    schema: 1,
+    turn: 4,
+    day: '2026-10-05',
+    dawn: at(1, 0),
+    since: { day: '2026-10-01', turn: 1 },
+    gold: 100,
+    region: 0,
+    pins: [
+      ['tidepool', 'hearth', 'quarry', 'orchard', 'beacon', null],
+      Array(6).fill(null),
+      Array(6).fill(null),
+    ],
+    plan: [],
+    built: [],
+    history: [
+      {
+        kind: 'turn',
+        title: 'Autumn, Year 1 · 4 finished',
+        time: at(4, 23),
+        turn: 3,
+        day: '2026-10-04',
+        gold: 10,
+        tribute: 10,
+        bonus: 0,
+        plan: [],
+        settled: true,
+        // Pre-catch Grand Tour turn (no `tracked` field): uncapped new-city bonus and no repeat penalty.
+        decree: { id: 'tour', at: at(4, 9) },
+      },
+      { kind: 'complete', title: 'City 4', time: at(4, 15), turn: 3, day: '2026-10-04', project: 'orchard', task: 'seed:4', gold: 25 },
+      { kind: 'complete', title: 'City 3', time: at(4, 13), turn: 3, day: '2026-10-04', project: 'quarry', task: 'seed:3', gold: 25 },
+      { kind: 'complete', title: 'City 2', time: at(4, 12), turn: 3, day: '2026-10-04', project: 'hearth', task: 'seed:2', gold: 25 },
+      { kind: 'complete', title: 'City 1', time: at(4, 11), turn: 3, day: '2026-10-04', project: 'tidepool', task: 'seed:1', gold: 25 },
+    ],
+    rise: { read: '2026-10-04', mark: 4 },
+  }
+
+  const migrated = G.migrate(structuredClone(legacySave), inventory)
+  const arrived = applyActivity(migrated, inventory, [
+    {
+      kind: 'pr',
+      project: 'beacon',
+      repo: 'player/beacon',
+      number: 5,
+      title: 'Fifth city PR on legacy Tour day',
+      url: 'https://github.com/player/beacon/pull/5',
+      at: new Date(at(4, 17)).toISOString(),
+      personal: true,
+    },
+    {
+      kind: 'pr',
+      project: 'beacon',
+      repo: 'player/beacon',
+      number: 6,
+      title: 'Repeat PR on legacy Tour day',
+      url: 'https://github.com/player/beacon/pull/6',
+      at: new Date(at(4, 18)).toISOString(),
+      personal: true,
+    },
+  ])
+  assert.equal(arrived.length, 2)
+  assert.equal(arrived[0].turn, 3)
+  assert.equal(arrived[0].day, '2026-10-04')
+  assert.equal(arrived[0].gold, 25, 'delayed 5th-city PR on legacy Tour day still earns 10 + 15')
+  assert.equal(arrived[0].decreeGain, 15)
+  assert.equal(arrived[0].decreeCost, undefined)
+  assert.equal(arrived[1].gold, 10, 'repeat PR on legacy Tour day keeps normal wage without new 2g catch')
+  assert.equal(arrived[1].decreeCost, undefined)
+
+  // Migrated open pre-upgrade Grand Tour decree also stays uncapped.
+  const openLegacy = G.migrate(
+    {
+      ...structuredClone(legacySave),
+      day: '2026-10-05',
+      decree: { id: 'tour', turn: 4, earned: 0, at: at(5, 8) },
+      history: [
+        { kind: 'complete', title: 'City 4', time: at(5, 13), turn: 4, day: '2026-10-05', project: 'orchard', task: 'open:4', gold: 25 },
+        { kind: 'complete', title: 'City 3', time: at(5, 12), turn: 4, day: '2026-10-05', project: 'quarry', task: 'open:3', gold: 25 },
+        { kind: 'complete', title: 'City 2', time: at(5, 11), turn: 4, day: '2026-10-05', project: 'hearth', task: 'open:2', gold: 25 },
+        { kind: 'complete', title: 'City 1', time: at(5, 10), turn: 4, day: '2026-10-05', project: 'tidepool', task: 'open:1', gold: 25 },
+      ],
+    },
+    inventory,
+  )
+  assert.equal(openLegacy.decree.legacy, true)
+  const fifthOpen = G.payoutDetail(openLegacy, { id: 'open:5', project: 'beacon', title: 'City 5' }, at(5, 15))
+  assert.equal(fifthOpen.gold, 25)
+  assert.equal(fifthOpen.decreeGain, 15)
+
+  // Contrast: a modern Grand Tour turn caps at four cities and applies the repeat-task catch.
+  const modern = makeRealm({ gold: 100 })
+  assert.ok(proclaim(modern.game, 'tour', 0, at(5, 9)))
+  for (let i = 0; i < 4; i++) {
+    G.complete(modern.game, { id: `m:${i}`, project: cities[i], title: `Modern ${i}` })
+  }
+  const fifthModern = G.payoutDetail(modern.game, { id: 'm:4', project: 'beacon', title: 'Modern 5th' }, at(5, 16))
+  assert.equal(fifthModern.gold, 10, 'modern Tour caps bonus at four cities')
+  assert.equal(fifthModern.decreeGain, 0)
+  const repeatModern = G.payoutDetail(modern.game, { id: 'm:r', project: 'tidepool', title: 'Modern repeat' }, at(5, 17))
+  assert.equal(repeatModern.gold, 2, 'modern Tour applies 2g repeat catch')
+  assert.equal(repeatModern.decreeCost, 8)
 })

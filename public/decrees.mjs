@@ -86,7 +86,7 @@ export function decree(game) {
 }
 
 // `wins` holds the completions already credited that day.
-export function decreeBonus(id, t, wins) {
+export function decreeBonus(id, t, wins, { legacy = false } = {}) {
   if (id === 'lamps') return t.kind === 'quiet' ? t.bounty * rules.lamps : 0
   if (id === 'harbor') return t.source === 'errand' && t.kind !== 'quiet' ? rules.harbor : 0
   if (id === 'bulwark') return t.source === 'errand' && t.defense ? rules.bulwark : 0
@@ -94,7 +94,8 @@ export function decreeBonus(id, t, wins) {
   if (id === 'roads') return t.unlocks?.length || t.kind === 'resupply' || t.keystone ? rules.roads : 0
   if (id === 'tour') {
     const visited = new Set(wins.map((e) => e.project))
-    return visited.has(t.project) || visited.size >= rules.tourCities ? 0 : rules.tour
+    if (visited.has(t.project)) return 0
+    return !legacy && visited.size >= rules.tourCities ? 0 : rules.tour
   }
   if (id === 'focus') {
     const repeats = wins.length - new Set(wins.map((e) => e.project)).size
