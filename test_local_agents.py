@@ -839,3 +839,71 @@ print(json.dumps({"reply": reply, "session": session or "corp-42"}))
     res_demo2 = finish(hub, k_demo)
     assert res_demo2["thread"]["status"] == "completed"
     assert "turn 2" in res_demo2["messages"][-1]["text"]
+
+    # 7. Exact documented agents.json snippet in integrations/README.md parses cleanly with argparse.
+    readme_text = (
+        Path(__file__).resolve().parent / "integrations" / "README.md"
+    ).read_text(encoding="utf-8")
+    snippet_start = readme_text.index('{\n  "inhouse":')
+    snippet_end = readme_text.index("\n```", snippet_start)
+    documented = json.loads(readme_text[snippet_start:snippet_end])
+    doc_args = documented["inhouse"]["args"]
+    assert "--read-only-flag=--read-only" in doc_args
+    # Replace only the placeholder binary/script paths while keeping every documented flag verbatim.
+    mapped_args: list[str] = []
+    for arg in doc_args:
+        if arg == "/absolute/path/to/meridian/integrations/inhouse_agent.py":
+            mapped_args.append(str(wrapper))
+        elif arg == "/opt/corp/bin/inhouse-code":
+            mapped_args.extend([sys.executable, "--arg", str(fake_internal)])
+        else:
+            mapped_args.append(arg)
+    doc_config = tmp_path / "doc-agents.json"
+    doc_config.write_text(
+        json.dumps(
+            {
+                "inhouse": {
+                    **documented["inhouse"],
+                    "executable": sys.executable,
+                    "args": mapped_args,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    doc_hub = sessions.AgentHub(tmp_path, tmp_path / "doc-data", doc_config)
+    (tmp_path / "doc-data").mkdir(parents=True, exist_ok=True)
+    k_doc = ask(doc_hub, "start", backend="inhouse", mode="scout", message="SECRET_BRIEF")["id"]
+    res_doc = finish(doc_hub, k_doc)
+    assert res_doc["thread"]["status"] == "completed", res_doc
+    assert "Read-only scout in a" in res_doc["messages"][-1]["text"]
+
+    # Also verify the documented --offline-demo substitution keeps all flags valid.
+    demo_args = [
+        str(wrapper)
+        if a == "/absolute/path/to/meridian/integrations/inhouse_agent.py"
+        else "--offline-demo"
+        if a == "--command"
+        else a
+        for a in doc_args
+        if a != "/opt/corp/bin/inhouse-code"
+    ]
+    demo_config = tmp_path / "doc-demo-agents.json"
+    demo_config.write_text(
+        json.dumps(
+            {
+                "inhouse": {
+                    **documented["inhouse"],
+                    "executable": sys.executable,
+                    "args": demo_args,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    demo_hub = sessions.AgentHub(tmp_path, tmp_path / "doc-demo-data", demo_config)
+    (tmp_path / "doc-demo-data").mkdir(parents=True, exist_ok=True)
+    k_doc_demo = ask(demo_hub, "start", backend="inhouse", mode="scout", message="Check")["id"]
+    res_doc_demo = finish(demo_hub, k_doc_demo)
+    assert res_doc_demo["thread"]["status"] == "completed", res_doc_demo
+    assert "read-only" in res_doc_demo["messages"][-1]["text"]

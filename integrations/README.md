@@ -104,7 +104,7 @@ Meridian:
     "args": [
       "/absolute/path/to/meridian/integrations/inhouse_agent.py",
       "--command", "/opt/corp/bin/inhouse-code",
-      "--read-only-flag", "--read-only",
+      "--read-only-flag=--read-only",
       "--auth-env", "INHOUSE_AGENT_TOKEN",
       "--login-command", "inhouse-code login"
     ],
@@ -113,9 +113,11 @@ Meridian:
 }
 ```
 
-To try the wrapper locally without an internal binary, replace `--command ...`
-with `--offline-demo`. On Windows, point `executable` to `python.exe` with
-forward slashes (for example `"C:/Tools/Python/python.exe"`).
+Use `--read-only-flag=<flag>` (equals syntax) whenever the flag value starts
+with `-`, or omit it to use the default `--read-only`. To try the wrapper
+locally without an internal binary, replace `--command ...` with
+`--offline-demo`. On Windows, point `executable` to `python.exe` with forward
+slashes (for example `"C:/Tools/Python/python.exe"`).
 
 Keep stdout events (or a plain report) within 1 MiB each. Send diagnostics to
 stderr. Meridian discards stderr and keeps the latest 20 messages in memory,

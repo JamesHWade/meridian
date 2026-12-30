@@ -28,8 +28,22 @@ export function agentSelection(models, hasDefault, saved = {}) {
 export const effortLevels = (efforts, provider, model) =>
   efforts?.[provider]?.[model] ?? efforts?.[provider]?.[''] ?? []
 
+const VALID_MODES = new Set(['build', 'scout', 'review'])
+
 export const sessionMode = (project, jobMode = '') =>
   project?.estate && project?.vault ? 'scout' : jobMode || 'build'
+
+export function effectiveSessionMode(project, { jobMode = '', draftMode = '' } = {}) {
+  const mode = jobMode || (VALID_MODES.has(draftMode) ? draftMode : '')
+  return sessionMode(project, mode)
+}
+
+export function restoredDraft(detail) {
+  const message = detail?.messages?.findLast((m) => m.role === 'user')?.text || ''
+  if (!message) return null
+  const mode = VALID_MODES.has(detail?.thread?.mode) ? detail.thread.mode : ''
+  return mode ? { message, mode } : { message }
+}
 
 export function chooseSessionBackend(catalog, { vault = false, preferred = '', selected = '' } = {}) {
   if (vault && !selected) {
@@ -221,10 +235,14 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     reading = false,
     revision = 0
   const isVault = () => !!(current?.estate && current?.vault)
+  const restoredMode = () => (!selected ? drafts.get(current.id, '').mode || '' : '')
   const effectiveMode = (forTask = handingOff()) =>
-    sessionMode(current, forTask && routed() ? job.mode : '')
+    effectiveSessionMode(current, {
+      jobMode: forTask && routed() ? job.mode : '',
+      draftMode: restoredMode(),
+    })
   const handingOff = () => drafts.get(current.id, selected).task
-  const readOnly = () => isVault() || (routed() && job.mode !== 'build')
+  const readOnly = () => effectiveMode() !== 'build'
   const agentKey = () => JSON.stringify([host.environment, current.path || current.id])
   const routed = () => !!job && job.project === current.id
   const route = () => routed() && job.mode !== 'review'
@@ -515,10 +533,9 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       ? 'Resolve the pending question in T3 or choose another session.'
       : draftError(draft, useDefault))
     const cleanup = $('[data-session="cleanup"]')
-    if (cleanup) {
-      cleanup.hidden = !!withoutSkills(draft.message).trim()
-      $('[data-session="guidance"]').hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
-    }
+    if (cleanup) cleanup.hidden = !!withoutSkills(draft.message).trim()
+    const guidance = $('[data-session="guidance"]')
+    if (guidance) guidance.hidden = !draft.message.trim() || draft.message.includes('Repository checks\n')
     if (direct() && selected) {
       $('.sessionMessage').hidden = !!target && !target.resumable && target.status !== 'running' && !handingOff()
       $('.sendLine').hidden = $('.sessionMessage').hidden
@@ -592,9 +609,13 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     if (selected) box.innerHTML = '<p>Loading session…</p>'
     else if (backend === 'desktop') return intro('Desktop reports', 'Choose a report or switch destinations to draft new work.')
     else {
+      const preserved = !handingOff() && restoredMode()
+      const preservedReadOnly = preserved && preserved !== 'build'
       $('.threadHead').innerHTML = isVault()
         ? `<div><h3>New read-only session</h3><div class="subtle">${esc(current.name)} · Vault stays untouched</div></div>`
-        : `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
+        : preservedReadOnly
+          ? `<div><h3>New ${esc((modes[preserved] || preserved).toLowerCase())} session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''} · Read-only</div></div>${button('clear-mode', 'Switch to Build')}${button('guidance', 'Add repo checks')}`
+          : `<div><h3>New session</h3><div class="subtle">${esc(current.path)}${current.branch ? ' · ' + esc(current.branch) : ''}</div></div>${button('cleanup', 'Repo cleanup')}${button('guidance', 'Add repo checks')}`
       box.replaceChildren()
     }
     if (backend !== 'desktop') compose()
@@ -663,7 +684,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       if (action === 'cleanup' && body.trim()) return
       if (action === 'cleanup') {
         job = null
-        drafts.save(current.id, '', { task: true, ...fields(), message: withSkills(cleanupBrief(current), names) })
+        drafts.save(current.id, '', { task: true, mode: '', ...fields(), message: withSkills(cleanupBrief(current), names) })
         return change()
       }
       message.value = withSkills(withRepoChecks(body, current), names, readOnly())
@@ -688,7 +709,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         action === 'build'
           ? handoff.build(actions.envoy.id, actions.checks, actions.report)
           : handoff.review(actions.envoy.id, actions.thread)
-      drafts.save(job.project, '', { task: true, message: job.briefs[job.mode], worktree: job.worktree })
+      drafts.save(job.project, '', { task: true, mode: '', message: job.briefs[job.mode], worktree: job.worktree })
       selected = ''
       if (backend === 'desktop') {
         catalog = catalog.filter((b) => b.id !== 'desktop')
@@ -704,12 +725,26 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       host = undefined
       return act('switch')
     }
-    if (action === 'restore' && detail?.messages?.length) {
-      const lastPrompt = detail.messages.findLast((m) => m.role === 'user')?.text || ''
-      if (lastPrompt) {
-        drafts.save(current.id, '', { message: lastPrompt })
+    if (action === 'restore') {
+      const restored = restoredDraft(detail)
+      if (restored) {
+        job = null
+        drafts.save(current.id, '', { task: false, mode: '', ...restored })
         selected = ''
-        report('Draft restored. Review your message or choose another destination.')
+        const keptReadOnly = restored.mode && restored.mode !== 'build'
+        report(
+          keptReadOnly
+            ? `Draft restored in ${(modes[restored.mode] || restored.mode).toLowerCase()} (read-only) mode. Review your message or choose another destination.`
+            : 'Draft restored. Review your message or choose another destination.',
+        )
+        return change()
+      }
+      return
+    }
+    if (action === 'clear-mode') {
+      if (!selected && !isVault()) {
+        drafts.save(current.id, '', { ...fields(), mode: '' })
+        report('Switched to Build mode.')
         return change()
       }
       return
