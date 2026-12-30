@@ -383,6 +383,50 @@ const remarks = {
 }
 export const occasions = Object.keys(remarks)
 
+// ---------------------------------------------------------------------------
+// First meetings with newly revealed parts of Meridian. Each line stays true
+// whether a player earned the trigger naturally or jumped straight in via a
+// link or keyboard shortcut.
+
+export const introductions = {
+  projects: [
+    'tolliver',
+    'The rest of your realm is on the chart now. Open Projects to see every city, its backlog, and what needs a hand.',
+  ],
+  sessions: [
+    'wren',
+    'Sessions is open now. Hand a task to a coding agent, and whatever comes back waits on your review desk.',
+  ],
+  wonders: [
+    'ashlar',
+    'Wonders are open now. Bring the gold to break ground on the map, and three finished tasks will raise one.',
+  ],
+  tasks: [
+    'dabney',
+    'The full task ledger is open in Tasks. Filter across every project by what’s ready, due, or unblocking other work.',
+  ],
+  breakthroughs: [
+    'hartley',
+    'The Hall of Breakthroughs is open. Choose a story from the history of science—your working days carry it forward.',
+  ],
+  explore: [
+    'dabney',
+    'Explore opens the Veiled Sea. Every finished task carries your ship another league across the mist toward new shores.',
+  ],
+  chronicle: [
+    'hartley',
+    'I’ve opened the Chronicle. Every finished task, day’s entry, and merged pull request stays written down here.',
+  ],
+  routes: [
+    'wren',
+    'Routes is open on the map. Use it to trace prerequisites and supply lines between your cities.',
+  ],
+  knowledge: [
+    'maud',
+    'The Athenaeum is open in Knowledge—a quiet place for writing, reading, and notes beside your cities.',
+  ],
+}
+
 // Lines take turns. A character who has just spoken up unasked keeps quiet for
 // a while, however much is going on.
 export function createVoices({ now = Date.now, rest = 10 * 60000 } = {}) {

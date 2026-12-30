@@ -190,4 +190,17 @@ test('each destination keeps its accessible name and exactly one marks the curre
     assert.ok(active[0].includes(`data-act="${expected}"`))
   }
   assert.equal(navigation('athenaeum').title, 'Knowledge')
+
+  // Progressive reveal filters hidden destinations while always keeping World map and the active page.
+  const calm = navigation('world', new Set(['world']))
+  const calmButtons = calm.html.match(/<button [^>]+>/g)
+  assert.equal(calmButtons.length, 1)
+  assert.ok(calmButtons[0].includes('data-act="world"'))
+  assert.ok(calmButtons[0].includes('aria-current="page"'))
+
+  const partial = navigation('sessions', new Set(['world', 'projects']))
+  const partialButtons = partial.html.match(/<button [^>]+>/g)
+  assert.equal(partialButtons.length, 3)
+  assert.equal(partial.title, 'Sessions')
+  assert.equal(partialButtons.filter((b) => b.includes('aria-current="page"')).length, 1)
 })

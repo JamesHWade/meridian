@@ -3145,3 +3145,141 @@ body:has(#time) .routeList {
     max-width: 100%;
   }
 }
+
+/* Calm one-at-a-time council introductions for newly revealed parts (#84). */
+.revealIntro[hidden] {
+  display: none;
+}
+.revealIntro {
+  position: fixed;
+  z-index: 14;
+  top: calc(var(--top) + 74px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(468px, calc(100vw - 24px));
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 10px;
+  pointer-events: auto;
+  animation: revealIn 0.24s ease-out both;
+}
+body:has(#time) .revealIntro {
+  top: calc(var(--top) + 134px);
+}
+.revealIntro .castFace {
+  width: 56px;
+  height: 56px;
+  margin-top: 2px;
+}
+.revealBody {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.revealHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.revealTag {
+  color: #98e1d7;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.revealBody p {
+  margin: 0;
+  color: #e6ecee;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.revealActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.revealActions .revealCta {
+  min-height: 34px;
+  padding: 6px 13px;
+  font-size: 14px;
+}
+.revealActions .text {
+  min-height: 34px;
+  padding: 4px 6px;
+  font-size: 14.5px;
+}
+.revealClose {
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+  margin: -4px -4px 0 0;
+}
+.revealGlow {
+  box-shadow:
+    0 0 0 2px #f5d07a,
+    0 0 14px #ffd16688;
+  border-radius: 7px;
+  animation: revealPulse 2.2s ease-in-out infinite;
+}
+nav .revealGlow {
+  box-shadow:
+    inset 0 0 0 2px #f5d07a,
+    0 0 12px #ffd16666;
+  border-radius: 6px;
+}
+@keyframes revealIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes revealPulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.16);
+  }
+}
+@media (max-width: 680px) {
+  .revealIntro {
+    top: calc(var(--top) + 58px);
+    width: calc(100vw - 20px);
+    max-width: 410px;
+    gap: 10px;
+    padding: 10px 10px 10px 12px;
+  }
+  body:has(#time) .revealIntro {
+    top: calc(var(--top) + 122px);
+  }
+  .revealIntro .castFace {
+    width: 44px;
+    height: 44px;
+  }
+  .revealBody p {
+    font-size: 14.5px;
+  }
+  .revealActions .revealCta,
+  .revealActions .text {
+    min-height: 38px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revealIntro,
+  .revealGlow {
+    animation: none;
+  }
+}

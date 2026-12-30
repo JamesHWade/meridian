@@ -435,6 +435,10 @@ The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others.
 
 ## Your first turn
 
+A new game starts calm: the map, one suggested city, today’s turn and **Settings**. Other destinations and map controls appear as they become useful—**Projects** and **Sessions** after your first finished task, **Wonders** when you can afford one, **Tasks** and the **Hall of Breakthroughs** once you move past your first task, **Explore** at your first landfall, **Chronicle** when you close your first day or reach your first morning, **Routes** when projects depend on each other, and **Knowledge** when you add a study, connect a vault or reach turn 3. A council member introduces each newly revealed part in a line or two, one at a time.
+
+Choose **Settings → Show everything** to reveal every destination and control immediately. Existing saves start with everything shown. Direct links (`#explore`, `#sessions`, `#breakthroughs`, `#chronicle`, `#athenaeum`, `#foreign`, `#tasks`, `#projects`, `#build`, `#routes`, `#city/...`) and keyboard shortcuts (`k`, `b`, `m`, `e`, `/`, `⌘/Ctrl+K`) to a hidden part always work and reveal it automatically.
+
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
 2. **Read the gold path.** It leads from your next planned project to cities where finishing that task will open work. **Routes → Inspect project links** shows cross-project prerequisites across the whole portfolio. **Tasks → Unlocks work** also includes dependencies within a project.
 3. **Pick a first task.** The gold button takes you there. The council and its decrees arrive on your second morning. You can plan up to three tasks a day. The pencil beside **This turn** changes the order. Empty slots offer suggestions based on open dependencies, deadlines, priorities, recent completions and the current region. One suggestion is kept for upkeep when a city needs it. Tap **+** to accept one, or choose your own.

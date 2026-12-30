@@ -105,6 +105,23 @@ import {
 } from './breakthroughs-ui.mjs'
 import { judge, outlook, roadmapBrief, roadPanel, roadTag, wanting } from './roadmap.mjs'
 import * as R from './realm.mjs'
+import {
+  acknowledgeIntro,
+  allRevealed,
+  anyRevealed,
+  evaluateReveals,
+  introCard,
+  introMeta,
+  isRevealed,
+  linkedDestination,
+  MODAL_HASHES,
+  partsForAction,
+  pendingIntros,
+  revealAll,
+  revealPart,
+  suggestedCity,
+  visibleTabs,
+} from './reveal.mjs'
 import * as W from './wonders.mjs'
 import * as C from './campaigns.mjs'
 import * as J from './journey.mjs'
@@ -120,7 +137,8 @@ import { admireWonderFX, bindWorldToys, goldArc, seasonDrift, sendCaravans, sieg
 
 const $ = (s) => document.querySelector(s)
 const dialog = $('#overlay'),
-  stage = $('#stage')
+  stage = $('#stage'),
+  introEl = $('#intro')
 const sound = createAudio({ tracks: musicTracks })
 const fx = createFx()
 const moments = createMoments(sound, dialog)
@@ -279,12 +297,121 @@ function recalculate() {
       ]),
   )
 }
+function revealContext() {
+  const wonderAffordable = G.maps.some((_, r) =>
+    G.wonders.some((__, n) => W.prospect(game, r * G.wonders.length + n).state === 'ready'),
+  )
+  const crossRoutes = routes().length
+  const mapped = new Set(slots().filter(Boolean))
+  const supplyLines = (inventory?.supplyLines || []).filter(
+    (line) => line.from !== line.to && mapped.has(line.from) && mapped.has(line.to),
+  ).length
+  const estates = estatesOf(game, correspondents).length
+  const plannedProjects = new Set(
+    (game.plan || []).map((tid) => tasks?.get?.(tid)?.project).filter(Boolean),
+  ).size
+  return {
+    wonderAffordable,
+    crossRoutes,
+    supplyLines,
+    estates,
+    plannedProjects,
+    hasRisingWonder: G.works(game).length > 0,
+  }
+}
+function syncReveals() {
+  if (!game || !tasks || !projects) return []
+  return evaluateReveals(game, revealContext())
+}
+function currentStarter() {
+  if (!game || !tasks || !projects) return ''
+  return suggestedCity(game, tasks, projects, G.suggest(game, tasks, 3))
+}
+function revealFor(act, id = '') {
+  if (!game || !act) return false
+  const parts = partsForAction(act, id, {
+    starter: currentStarter(),
+    isEstate: !!(id && G.isEstate(game, id, correspondents)),
+  })
+  let changed = false
+  for (const part of parts) {
+    if (revealPart(game, part)) changed = true
+  }
+  return changed
+}
+let introTimer = null,
+  activeIntro = ''
+function clearIntroGlow() {
+  for (const el of document.querySelectorAll('.revealGlow')) el.classList.remove('revealGlow')
+}
+function applyIntroGlow(part) {
+  clearIntroGlow()
+  const selector = introMeta(part)?.highlight
+  if (!selector) return
+  for (const el of document.querySelectorAll(selector)) el.classList.add('revealGlow')
+}
+function hideIntro() {
+  clearTimeout(introTimer)
+  introTimer = null
+  clearIntroGlow()
+  activeIntro = ''
+  if (introEl) {
+    introEl.hidden = true
+    introEl.replaceChildren()
+  }
+}
+function canShowIntro() {
+  if (!game || !introEl || game.chatter === false || opening || dialog.open || document.hidden) return false
+  if (document.body.classList.contains('ceremony') || $('#world')?.classList.contains('siting')) return false
+  if (moments.pending() || document.querySelector('.moments')) return false
+  return true
+}
+function scheduleIntro(delay = null, { focus = false } = {}) {
+  clearTimeout(introTimer)
+  introTimer = null
+  if (!game || !introEl) return
+  const pending = pendingIntros(game)
+  if (!pending.length || game.chatter === false) return hideIntro()
+  if (!canShowIntro()) {
+    hideIntro()
+    if (!opening && !dialog.open && !document.hidden) {
+      introTimer = setTimeout(() => scheduleIntro(200), 900)
+    }
+    return
+  }
+  const part = pending[0]
+  if (activeIntro === part && !introEl.hidden && Number(introEl.dataset.count) === pending.length) {
+    applyIntroGlow(part)
+    return
+  }
+  const wait = delay ?? (reducedMotion() ? 0 : activeIntro ? 220 : 450)
+  const present = () => {
+    introTimer = null
+    if (!canShowIntro()) {
+      if (!opening && !dialog.open && !document.hidden) introTimer = setTimeout(() => scheduleIntro(200), 900)
+      return
+    }
+    const current = pendingIntros(game)
+    if (!current.length) return hideIntro()
+    const next = current[0]
+    activeIntro = next
+    introEl.dataset.part = next
+    introEl.dataset.count = String(current.length)
+    introEl.innerHTML = introCard(next, current.length)
+    introEl.hidden = false
+    applyIntroGlow(next)
+    if (focus) introEl.querySelector('[data-act="intro-open"]')?.focus({ preventScroll: true })
+  }
+  if (wait <= 0) present()
+  else introTimer = setTimeout(present, wait)
+}
 function save(yields = false) {
   if (G.settle(game).length) marvels.herald()
   dismissNotice()
   recalculate()
   C.conclude(game, tasks, inventory)
   if (campaign && !game.campaign) recalculate()
+  syncReveals()
   store(yields)
 }
 const saved = () => saving.then(() => !$('#save-error').textContent)
@@ -429,8 +556,17 @@ function matters() {
   const plan = taskList()
   const next = G.nextMove(game, tasks)
   const road = horizon(game)
+  const showProjects = isRevealed(game, 'projects')
+  const showWonders = isRevealed(game, 'wonders')
+  const showExplore = isRevealed(game, 'explore')
+  const showSessions = isRevealed(game, 'sessions')
   const here = game.pins[game.region].filter(Boolean)
-  const mapped = [...here, ...slots().filter((id) => id && !here.includes(id))].filter((id) => projects.has(id))
+  const starter = showProjects ? '' : currentStarter()
+  const mapped = showProjects
+    ? [...here, ...slots().filter((id) => id && !here.includes(id))].filter((id) => projects.has(id))
+    : starter && projects.has(starter)
+      ? [starter]
+      : []
   const near = mapped
     .filter((id) => openWork(id).some((t) => t.status !== 'blocked'))
     .map((id) => {
@@ -442,21 +578,26 @@ function matters() {
   const siegeTask = sorted.find(
     (t) => active(t) && isErrand(t) && t.tier >= 4 && mapped.includes(t.project),
   )
-  const wonder = G.wonders
-    .map((w, n) => ({ id: game.region * G.wonders.length + n, name: w.name }))
-    .find((w) => W.prospect(game, w.id).state === 'ready')
+  const wonder = showWonders
+    ? G.wonders
+        .map((w, n) => ({ id: game.region * G.wonders.length + n, name: w.name }))
+        .find((w) => W.prospect(game, w.id).state === 'ready')
+    : null
   const { target, missing } = voyage(game)
   return {
-    back: yours(team()),
+    back: showSessions ? yours(team()) : 0,
     siege: siegeTask && { id: siegeTask.id, city: projectName(siegeTask.project) },
-    age: road.ready ? road.next : '',
+    age: showWonders && road.ready ? road.next : '',
     done: plan.filter((t) => t.status === 'done').length,
     planned: plan.length,
     wonder,
     near,
-    sea: target && missing ? { missing } : null,
+    sea: showExplore && target && missing ? { missing } : null,
     mist: mist && { id: mist.project, city: projectName(mist.project) },
-    campaign: campaign?.open && campaign.open <= 3 ? { id: campaign.id, title: campaign.title, left: campaign.open } : null,
+    campaign:
+      isRevealed(game, 'tasks') && campaign?.open && campaign.open <= 3
+        ? { id: campaign.id, title: campaign.title, left: campaign.open }
+        : null,
     next: next && { id: next.id, title: short(next), unlocks: next.unlocks.length },
   }
 }
@@ -470,7 +611,15 @@ function greet(since = Date.now()) {
   // Someone who has already asked him something needs no greeting.
   if (asks.land || greeted === day || game.chatter === false || M.stepOf(game) === 'report') return
   const occupied =
-    opening || dialog.open || state.sea || document.hidden || undoGame || $('#notice.visible, .ceremony, .siting') || document.body.classList.contains('ceremony')
+    opening ||
+    dialog.open ||
+    state.sea ||
+    document.hidden ||
+    undoGame ||
+    $('#notice.visible, .ceremony, .siting') ||
+    document.body.classList.contains('ceremony') ||
+    (introEl && !introEl.hidden) ||
+    pendingIntros(game).length > 0
   // Once the day's work has begun, a greeting would only interrupt it.
   if (!occupied && (survey || Date.now() - since > 15000) && !state.folded) {
     greeted = day
@@ -528,6 +677,7 @@ function collect(initial = false) {
         !game.portSeals.some((s) => s.id === e.project || s.repo?.toLowerCase() === e.repo.toLowerCase()))
       pendingTreaties.add(e.project)
   }
+  const revealed = tasks && projects ? syncReveals() : []
   return {
     marked: marked || live.some((e) => pendingTreaties.has(e.project)),
     earned,
@@ -536,6 +686,7 @@ function collect(initial = false) {
       found.length ||
       earned.length ||
       btRes.changed ||
+      revealed.length > 0 ||
       before !== Object.keys(game.arrivals || {}).length ||
       beforeBatches !== afterBatches,
   }
@@ -756,7 +907,8 @@ function reckon(force = false, { announce = true } = {}) {
     : { changed: false, completed: [], sparked: [] }
   const nights = settleNights()
   const seen = !!survey && noteStanding(game, light, posture)
-  if (turned || nights.length || seen || changed || renownEarned.length || btCleared.changed) save(!force)
+  const revealed = syncReveals()
+  if (turned || nights.length || seen || changed || renownEarned.length || btCleared.changed || revealed.length) save(!force)
   renderWorld()
   town?.refresh(tasks, projects)
   // The report can open before the first survey has counted the tribute.
@@ -1100,6 +1252,7 @@ let follow,
   charterDraft = null,
   critiqueDraft = null
 function openCharter(inquiry, targetId = '', extraReport = '') {
+  if (revealPart(game, 'sessions')) store(true)
   const target = targetId && inventory.projects.find((p) => p.id === targetId && p.path)
   if (!target) {
     charterDraft = { inquiry, extraReport }
@@ -1598,6 +1751,7 @@ function watchLink() {
 }
 
 function switchSea(show) {
+  if (show && revealPart(game, 'explore')) store(true)
   const changed = !!state.sea !== !!show || !!state.athenaeum
   state.sea = show
   state.athenaeum = false
@@ -1610,6 +1764,7 @@ function switchSea(show) {
 }
 
 function switchAthenaeum(show = true) {
+  if (show && revealPart(game, 'knowledge')) store(true)
   const changed = !!state.athenaeum !== !!show
   state.athenaeum = !!show
   if (show) state.sea = false
@@ -1657,6 +1812,7 @@ function seaWorld() {
   else if (entering) shipCenter()
   pendingLandfalls = []
   renderTimer()
+  scheduleIntro()
 }
 
 function renderTop() {
@@ -1668,7 +1824,7 @@ function renderTop() {
           ? 'athenaeum'
           : 'world'
       : state.page
-  const nav = navigation(current)
+  const nav = navigation(current, visibleTabs(game))
   const title = current === 'connections' ? connectionTitle(state.id)
     : realmTitles[current] || (current === 'settings' ? 'Settings' : nav.title)
   if (!game.timer || realmTitles[current]) document.title = 'Meridian · ' + title
@@ -1695,6 +1851,7 @@ function routes() {
 }
 
 function routeMap(next) {
+  if (!isRevealed(game, 'projects') && !state.routes) return ''
   const pins = game.pins[game.region]
   const sites = G.maps[game.region].sites
   const supplyPaths = []
@@ -1769,12 +1926,14 @@ const flightButton = (t, flight, cls = 'secondary') => flight === 'unsure'
   ? button('recheck', i('sessions', 16) + 'Check session', cls, t.id, 'Check whether it started · ' + t.title)
   : `<span class="${cls} sending">${i('sessions', 16)}${flights.starting}</span>`
 const dispatchButton = (t) => {
+  if (!isRevealed(game, 'sessions') && !game.envoys?.[t.id]) return ''
   const flight = morning.sending(t.id)
   if (flight) return flightButton(t, flight)
   return canDispatch(t) ? button('dispatch', i('sessions', 16) + dispatchLabel(t), 'secondary', t.id) : ''
 }
 // One place on every row, which either sends the task or says where it went.
 function sessionSlot(t, size) {
+  if (!isRevealed(game, 'sessions') && !game.envoys?.[t.id] && !morning.sending(t.id)) return ''
   const flight = !game.envoys?.[t.id] && morning.sending(t.id)
   if (flight) return flightButton(t, flight, 'slotbutton away')
   if (game.envoys?.[t.id]) {
@@ -1845,14 +2004,29 @@ function envoyStrip(room) {
 
 function turnPanel(plan, next) {
   const done = plan.filter((t) => t.status === 'done').length
+  const showProjects = isRevealed(game, 'projects')
+  const showSessions = isRevealed(game, 'sessions')
   // The dispatch has suggestions of its own, so it takes the last one's place.
   const full = plan.length > 2 || (plan.length > 1 && !next)
   // Until the day has started, the morning steps lead there instead.
-  const dispatch = M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : full ? 'small' : 'line') : ''
+  const dispatch = showSessions && M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : full ? 'small' : 'line') : ''
   // Sessions or merged batches take the room of the other suggestions.
   const out = team().length || openBatches(game).length ? 2 : 0
   const spare = 3 - plan.length - (dispatch && !full ? 1 : 0)
-  const ideas = G.suggest(game, tasks, Math.max(next || !spare ? 0 : 1, spare - out))
+  let ideas
+  if (!showProjects) {
+    if (plan.length) {
+      ideas = []
+    } else {
+      const starter = currentStarter()
+      const starterTask = starter
+        ? sorted.find((t) => t.project === starter && G.candidate(game, t))
+        : null
+      ideas = starterTask ? [starterTask] : G.suggest(game, tasks, 1)
+    }
+  } else {
+    ideas = G.suggest(game, tasks, Math.max(next || !spare ? 0 : 1, spare - out))
+  }
   const lead = next || ideas[0]
   const rows = [...plan, ...ideas]
     .map((t) => {
@@ -1925,7 +2099,7 @@ function turnPanel(plan, next) {
         idea
           ? button('plan', i('plus', 15) + 'Add to turn', 'gold', t.id) +
             button('pick', 'Browse tasks', 'secondary')
-          : focusButton(t, 'gold') + (canDispatch(t)
+          : focusButton(t, 'gold') + (showSessions && canDispatch(t)
               ? dispatchButton(t) + ib('copy', 'copy', 'Copy brief', t.id, 'bare', 16)
               : copyButton(t))
       }</div>
@@ -1960,8 +2134,10 @@ function turnPanel(plan, next) {
 }
 
 function defensesPill() {
-  const alerts = slots()
-    .filter(Boolean)
+  const showProjects = isRevealed(game, 'projects')
+  const starter = showProjects ? '' : currentStarter()
+  const visible = showProjects ? slots().filter(Boolean) : starter ? [starter] : []
+  const alerts = visible
     .map((id) => ({ id, p: posture.get(id) }))
     .filter(({ p }) => p && p.tier >= 3)
   if (!alerts.length) return ''
@@ -2196,6 +2372,7 @@ function dayPage() {
 // Dabney speaks up only when an agent answers and there is work to suggest.
 let dispatchNote = ''
 async function offerDispatch() {
+  if (!isRevealed(game, 'sessions')) return
   const n = await morning.offer().catch(() => 0)
   if (!n) return
   dispatchNote = advisorBar('dabney', D.labels(n), button('morning', 'See the dispatch', 'secondary'))
@@ -2342,6 +2519,23 @@ function athenaeumWorld() {
     : !estates.length
       ? `<div data-key="ath-banner" class="athenaeumBanner frame">${advisorBar('hartley', D.pages.athenaeum(0))}<div class="row">${button('connections', i('book', 15) + 'Connect a vault', 'gold', 'vault')}${button('new-project', i('plus', 15) + 'Start a personal study', 'secondary', 'study:0')}</div></div>`
       : ''
+  const showWonders = isRevealed(game, 'wonders')
+  const showChronicle = isRevealed(game, 'chronicle')
+  const showProjects = isRevealed(game, 'projects')
+  const showBreakthroughs = isRevealed(game, 'breakthroughs')
+  const showExplore = isRevealed(game, 'explore')
+  const showGold = showWonders || showChronicle || renown > 0 || game.gold !== 25
+  const economyBits = [
+    showGold
+      ? button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')
+      : '',
+    showChronicle
+      ? button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')
+      : '',
+    showProjects ? lanterns() : '',
+    defensesPill(),
+    showBreakthroughs ? breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day }) : '',
+  ].filter(Boolean)
   morphChildren(
     $('#hud'),
     `
@@ -2355,20 +2549,14 @@ function athenaeumWorld() {
       ${estates.length ? button('estates', i('tasks', 15) + '<span>Estates (' + estates.length + ')</span>', '', '', 'View and pin all Estates') : ''}
     </div>
     ${scanWarn}
-    <div data-key="hud-economy" class="economy frame">
-      ${button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')}
-      ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
-      ${lanterns()}
-      ${defensesPill()}
-      ${breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day })}
-    </div>
+    ${economyBits.length ? `<div data-key="hud-economy" class="economy frame">${economyBits.join('')}</div>` : ''}
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${watchLink()}
-    ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
+    ${showChronicle ? watchLink() : ''}
+    ${showExplore ? button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"') : ''}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
       ${dock()}
@@ -2379,6 +2567,7 @@ function athenaeumWorld() {
   fx.syncCounters($('#hud'))
   syncAudio()
   renderTimer()
+  scheduleIntro()
 }
 
 function renderWorld(remember = true) {
@@ -2411,11 +2600,32 @@ function renderWorld(remember = true) {
   morphChildren($('#landmarks'), W.landmarks(game, region))
   const plan = taskList(),
     next = G.nextMove(game, tasks)
+  const showProjects = isRevealed(game, 'projects')
+  const showWonders = isRevealed(game, 'wonders')
+  const showChronicle = isRevealed(game, 'chronicle')
+  const showBreakthroughs = isRevealed(game, 'breakthroughs')
+  const showExplore = isRevealed(game, 'explore')
+  const showRoutes = isRevealed(game, 'routes')
+  const starter = showProjects ? '' : currentStarter()
+  const openingCities = showProjects
+    ? null
+    : new Set([
+        ...(starter ? [starter] : []),
+        ...game.plan.map((tid) => tasks.get(tid)?.project).filter(Boolean),
+        ...(game.timer ? [tasks.get(game.timer.id)?.project].filter(Boolean) : []),
+      ])
   morphChildren(
     $('#towns'),
     routeMap(next) +
       game.pins[region]
         .map((id, s) => {
+          if (!showProjects) {
+            if (openingCities.size) {
+              if (!id || !openingCities.has(id)) return ''
+            } else if (s !== 0) {
+              return ''
+            }
+          }
           const [x, y] = map.sites[s],
             p = projects.get(id)
           const open = openWork(id)
@@ -2466,40 +2676,52 @@ function renderWorld(remember = true) {
   const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'
   const voyagePct = target ? Math.min(100, (miles / islands[target].miles) * 100) : 100
   const renown = G.earned(game).length
+  const showGold = showWonders || showChronicle || renown > 0 || game.gold !== 25
+  const economyBits = [
+    showGold
+      ? button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')
+      : '',
+    showChronicle
+      ? button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')
+      : '',
+    showProjects ? lanterns() : '',
+    defensesPill(),
+    showBreakthroughs ? breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day }) : '',
+    showWonders ? W.craft(game, region) : '',
+  ].filter(Boolean)
+  const showGuide = anyRevealed(game)
   morphChildren(
     $('#hud'),
     `
-    <div data-key="hud-region" class="region frame">
+    ${
+      showProjects
+        ? `<div data-key="hud-region" class="region frame">
       ${ib('prev', 'left', 'Previous region')}${button('regions', i('map', 18) + esc(map.name), 'mapTitle', '', 'Choose region · ' + map.name)}${ib('next', 'right', 'Next region')}
-    </div>
+    </div>`
+        : ''
+    }
     ${J.ribbon(campaign, charts())}
-    <div data-key="hud-economy" class="economy frame">
-      ${button('build', coin + '<b data-counter="gold" data-value="' + game.gold + '">' + game.gold + '</b>', 'resource', '', 'Gold · Build wonders', 'data-key="res-gold"')}
-      ${button('chronicle', gem + '<b data-counter="renown" data-value="' + renown + '">' + renown + '</b>', 'resource', '', 'Renown · Unique tasks completed', 'data-key="res-renown"')}
-      ${lanterns()}
-      ${defensesPill()}
-      ${breakthroughHud(game, { cat: btCatalog, day: G.slotFor(game).day })}
-      ${W.craft(game, region)}
-    </div>
+    ${economyBits.length ? `<div data-key="hud-economy" class="economy frame">${economyBits.join('')}</div>` : ''}
     <div data-key="hud-camera" class="camera frame">
        ${ib('zoomIn', 'plus', 'Zoom in')}${ib('zoomOut', 'minus', 'Zoom out')}${ib('home', 'target', 'Recenter map')}
        ${ib('full', document.fullscreenElement ? 'collapse' : 'expand', 'Toggle full screen')}
     </div>
     ${turnPanel(plan, next)}
-    ${watchLink()}
-    ${button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"')}
+    ${showChronicle ? watchLink() : ''}
+    ${showExplore ? button('explore', `<img draggable="false" src="art/caravel.webp" alt=""><span>${log.length || lap > 1 ? (target ? 'Voyage ' + (lap > 1 ? lap + ' ' : '') + '· ' + log.length + '/' + (islands.length - 1) : 'Sea charted') : 'Set sail'}<small>${signal}</small><span class="gauge" aria-hidden="true"><b style="width:${voyagePct}%"></b></span></span>${i('right', 15)}`, 'voyageLink frame', '', 'Explore the Veiled Sea · ' + signal, 'data-key="hud-voyage"') : ''}
     <div data-key="hud-dock" class="turnDock">
       <div class="season">Turn ${game.turn} <span>◆</span> ${G.seasons[idx]}</div>
       ${dock()}
     </div>
-    ${button('routes', i('branch', 17) + '<span>Routes</span>', 'routes frame', '', 'Toggle project routes', 'data-key="hud-routes" aria-pressed="' + !!state.routes + '"')}
-    ${state.routes ? button('route-list', i('branch', 17) + 'Inspect project links · ' + routes().length + i('right', 16), 'routeList frame', '', '', 'data-key="hud-route-list"') : ''}
-    ${button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"')}
+    ${showRoutes ? button('routes', i('branch', 17) + '<span>Routes</span>', 'routes frame', '', 'Toggle project routes', 'data-key="hud-routes" aria-pressed="' + !!state.routes + '"') : ''}
+    ${showRoutes && state.routes ? button('route-list', i('branch', 17) + 'Inspect project links · ' + routes().length + i('right', 16), 'routeList frame', '', '', 'data-key="hud-route-list"') : ''}
+    ${showGuide ? button('guide', i('help', 21), 'guide', '', 'How to play', 'data-key="hud-guide"') : ''}
   `,
   )
   fx.syncCounters($('#hud'))
   syncAudio()
   renderTimer()
+  scheduleIntro()
 }
 const FOCUS_RING_C = +(2 * Math.PI * 9).toFixed(2)
 function focusRingSvg(frac = 1) {
@@ -2690,6 +2912,13 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
 }
 function go(key, id = '', reset = false) {
   dismissNotice()
+  if (key !== 'world') {
+    hideIntro()
+    if (revealFor(key, id)) {
+      store(true)
+      renderWorld(false)
+    }
+  }
   const { page: from, id: previousId } = state
   if (reset || key === 'world') state.stack = []
   else if (state.page === key && state.id === id) {
@@ -2956,7 +3185,7 @@ function show() {
     state.btMusic = ''
     state.btUnveiling = ''
     state.btQuizAnswer = null
-    if (location.hash === '#sessions' || location.hash === '#breakthroughs')
+    if (MODAL_HASHES.has(location.hash))
       history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
     dialog.close()
@@ -2976,6 +3205,7 @@ function show() {
       if (item.kind === 'city') celebrate(item.pid, item.amount, item)
     })
     marvels.refresh()
+    scheduleIntro()
     if (watch.checked !== appliedCheck && !polling) poll()
     return
   }
@@ -3904,7 +4134,7 @@ function listPage(key, id) {
     ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc, advisorButton(game, 'roadmap', 'Check drift & gaps', id))}
     ${p.path || p.repo ? sourcesView(p) : ''}
-    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), isRevealed(game, 'sessions') && p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', isRevealed(game, 'sessions') && p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : 'Refresh issues'), 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     `
     : work ? portfolioPanel(work) : ''
   page(
@@ -4069,7 +4299,7 @@ function handoffNote(t) {
   if (flight)
     return `<div class="handoffNote away"><div><strong>${flights[flight]}</strong><span>${flight === 'unsure'
       ? 'The agent never confirmed it. Check before you send this again.' : 'Waiting for the agent to confirm. You can carry on.'}</span></div></div>`
-  if (!canDispatch(t)) return ''
+  if (!isRevealed(game, 'sessions') || !canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
     send: t.checklist?.length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
@@ -4706,7 +4936,8 @@ async function rescanNotes({ announce = false, refreshView = false } = {}) {
   const wins = [...paidStudies, ...cleared]
   const landed = wins.length ? sail(game) : []
   pendingLandfalls.push(...landed)
-  if (studies.length || cleared.length || errandsChanged) {
+  const revealed = syncReveals()
+  if (studies.length || cleared.length || errandsChanged || revealed.length) {
     if (wins.length || studies.length) {
       markProgress({
         wins,
@@ -5245,6 +5476,20 @@ function addPlan(t) {
 }
 async function handle(a, id, control) {
   if (a !== 'ask') hush()
+  if (activeIntro && !['intro-open', 'intro-next'].includes(a)) {
+    const matched = partsForAction(a, id, {
+      starter: currentStarter(),
+      isEstate: !!(id && G.isEstate(game, id, correspondents)),
+    })
+    if (matched.includes(activeIntro) && acknowledgeIntro(game, activeIntro)) {
+      hideIntro()
+      store(true)
+    }
+  }
+  if (a === 'site' && revealPart(game, 'wonders')) {
+    store(true)
+    renderWorld(false)
+  }
   if (marvels.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
@@ -5305,7 +5550,34 @@ async function handle(a, id, control) {
       $('.tasks select[name="filter"]').focus({ preventScroll: true })
       return
     case 'dismiss-moments':
-      return moments.clear()
+      moments.clear()
+      scheduleIntro(200)
+      return
+    case 'reveal-all': {
+      const prior = structuredClone(game)
+      if (!revealAll(game)) return
+      hideIntro()
+      update()
+      return notify('Everything is now shown.', button('undo', 'Undo', 'text'), prior)
+    }
+    case 'intro-next': {
+      const hadFocus = !!(introEl && introEl.contains(document.activeElement))
+      if (acknowledgeIntro(game, id)) store(true)
+      hideIntro()
+      if (pendingIntros(game).length) {
+        scheduleIntro(reducedMotion() ? 0 : 240, { focus: hadFocus })
+      } else if (hadFocus) {
+        $('.endturn')?.focus({ preventScroll: true })
+      }
+      return
+    }
+    case 'intro-open': {
+      const meta = introMeta(id)
+      if (acknowledgeIntro(game, id)) store(true)
+      hideIntro()
+      if (!meta) return
+      return handle(meta.act, '')
+    }
     case 'visit-moment': {
       const event = moments.take(+id)
       if (!event) return
@@ -5813,24 +6085,28 @@ async function handle(a, id, control) {
     case 'close':
       return dismissModal()
     case 'routes':
+      if (revealPart(game, 'routes')) store(true)
       state.routes = !state.routes
       return renderWorld()
     case 'fold':
       state.folded = !state.folded
       return renderWorld()
     case 'prev':
+      if (revealPart(game, 'projects')) store(true)
       return state.athenaeum
         ? travel(G.maps.length - 1)
-        : game.region === 0
+        : game.region === 0 && isRevealed(game, 'knowledge')
           ? switchAthenaeum(true)
           : travel(game.region - 1)
     case 'next':
+      if (revealPart(game, 'projects')) store(true)
       return state.athenaeum
         ? travel(0)
-        : game.region === G.maps.length - 1
+        : game.region === G.maps.length - 1 && isRevealed(game, 'knowledge')
           ? switchAthenaeum(true)
           : travel(game.region + 1)
     case 'travel':
+      if (revealPart(game, 'projects')) store(true)
       return travel(+id)
     case 'layout':
       draftLayout = suggestLayout(layoutWorld())
@@ -6297,6 +6573,10 @@ document.addEventListener('keydown', (e) => {
     dialog.open
   )
     return
+  if (e.key === 'Escape' && activeIntro && introEl && !introEl.hidden && (!state.sea || introEl.contains(e.target))) {
+    e.preventDefault()
+    return handle('intro-next', activeIntro)
+  }
   if (e.key === 'Enter' && e.target === document.body && !state.sea) {
     e.preventDefault()
     return $('.endturn')?.click()
@@ -6339,6 +6619,7 @@ async function playPrologue(first = false) {
   if (dialog.open) go('world')
   if (state.sea || state.athenaeum) switchSea(false)
   hush()
+  hideIntro()
   dismissNotice()
   const from = game.region
   opening = { loud: false }
@@ -6389,6 +6670,11 @@ async function playPrologue(first = false) {
   if (skipped && !first) return
   const placed = !skipped && choice >= 0
   const id = placed ? game.pins[0][choice] : ''
+  if (placed && projects.has(id) && game.reveal && !game.reveal.all && game.reveal.starter !== id) {
+    game.reveal.starter = id
+    store(true)
+    renderWorld(false)
+  }
   if (placed && !projects.has(id)) return go(projects.size ? 'choose' : 'new-project', choice)
   const next = id && openWork(id).find((t) => t.status !== 'blocked' && !t.missing && !buildHold(t))
   speak(D.firstStep(id && { id, name: projectName(id), built: deeds(id) }, next && { id: next.id, title: short(next) }), 26000)
@@ -6476,18 +6762,39 @@ async function start() {
       })
     }
     const realm = linkedRealm(location.hash)
-    state.athenaeum = realm === 'athenaeum'
-    state.sea = location.hash === '#explore' || !!(realm && realm !== 'athenaeum' && history.state?.sea)
+    const dest = linkedDestination(location.hash)
     const city = linkedCity(location.hash, projects)
     const briefLink = location.hash.startsWith('#brief/')
-    renderWorld(!(realm && realm !== 'athenaeum') && city === null && !briefLink && location.hash !== '#sessions')
+    let startupRevealed = syncReveals().length > 0
+    if (dest) {
+      for (const part of dest.parts) {
+        if (revealPart(game, part)) startupRevealed = true
+      }
+    }
+    if (briefLink && revealPart(game, 'sessions')) startupRevealed = true
+    if (city !== null) {
+      for (const part of partsForAction('town', city, {
+        starter: currentStarter(),
+        isEstate: !!(city && G.isEstate(game, city, correspondents)),
+      })) {
+        if (revealPart(game, part)) startupRevealed = true
+      }
+    }
+    if (startupRevealed) store(true)
+    state.athenaeum = realm === 'athenaeum'
+    state.sea = location.hash === '#explore' || !!(realm && realm !== 'athenaeum' && history.state?.sea)
+    const modalHash = !!dest?.page
+    renderWorld(!(realm && realm !== 'athenaeum') && city === null && !briefLink && !modalHash)
     if (location.hash === '#prologue') playPrologue()
     else if (!location.hash && unseen()) playPrologue(true)
     if (realm && realm !== 'athenaeum') go(realm)
     else if (city !== null) go('town', city)
     else if (briefLink) openLinkedBrief()
-    else if (location.hash === '#sessions') go('sessions')
-    else if (location.hash === '#breakthroughs') go('breakthroughs')
+    else if (dest?.page === 'route-list') {
+      state.routes = true
+      renderWorld(false)
+      go('route-list')
+    } else if (dest?.page) go(dest.page)
     // Let other news finish first, but don't leave the open land unexplained.
     const opened = Date.now()
     const welcome = () => {
@@ -6515,6 +6822,7 @@ async function start() {
       }
       away = null
       if (!dialog.open) visits.remember(game)
+      scheduleIntro()
       poll()
       patrol()
       if (settled()) rescanNotes({ announce: true, refreshView: true })
@@ -6525,6 +6833,7 @@ async function start() {
     window.addEventListener('hashchange', (event) => {
       const id = linkedCity(location.hash, projects)
       const realm = linkedRealm(location.hash)
+      const dest = linkedDestination(location.hash)
       const leaving = returningFromRealm(state, location.hash)
       if (leaving && linkedRealm(new URL(event.oldURL).hash) === leaving.page) {
         state.stack.length = leaving.depth
@@ -6534,10 +6843,17 @@ async function start() {
       else if (realm) go(realm)
       else if (id !== null) go('town', id, true)
       else if (location.hash === '#prologue') playPrologue()
-      else if (location.hash.startsWith('#brief/')) openLinkedBrief()
-      else if (location.hash === '#sessions') go('sessions', '', true)
-      else if (location.hash === '#breakthroughs') go('breakthroughs', '', true)
-      else switchSea(location.hash === '#explore')
+      else if (location.hash.startsWith('#brief/')) {
+        if (revealPart(game, 'sessions')) store(true)
+        openLinkedBrief()
+      } else if (dest?.page === 'route-list') {
+        if (revealPart(game, 'routes')) store(true)
+        state.routes = true
+        renderWorld(false)
+        go('route-list', '', true)
+      } else if (dest?.page) {
+        go(dest.page, '', true)
+      } else switchSea(location.hash === '#explore')
     })
   } catch (err) {
     console.error(err)
