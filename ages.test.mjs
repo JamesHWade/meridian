@@ -214,6 +214,79 @@ test('deeds read the chronicle, so older saves arrive with credit', () => {
   assert.equal(count('radiant', [turn('', 0, { radiant: true }), turn('', 1, { radiant: true })]), 2)
 })
 
+// One verdict each day with work, given on day 0, 1, 2 and so on.
+const judged = (results, fields = {}) => ({
+  since: '2026-01-05',
+  days: Object.fromEntries(
+    results.map((result, d) => {
+      const day = new Date(at(d)).toISOString().slice(0, 10)
+      const outcome = result && { outcome: { result, day, gold: result === 'held' ? 30 : 0 } }
+      return [day, [{ id: 'github:player/tidepool#' + d, project: 'a', verdict: d % 3 ? 'accept' : 'problem', gold: 5, at: at(d), teammate: false, ...outcome, ...fields }]]
+    }),
+  ),
+})
+const deedOf = (game, id = 'judgment') => horizon(game).deeds.find((d) => d.id === id)
+
+test('the judgment deed counts verdicts that held up, and only those', () => {
+  const { game } = realm()
+  assert.deepEqual([deedOf(game).count, deedOf(game).need, deedOf(game).text], [0, 8, 'Give 8 verdicts that hold up'])
+  game.verdicts = judged(['held', 'wrong', 'unproven', undefined, 'held', 'held'])
+  assert.equal(deedOf(game).count, 3)
+  assert.equal(deedOf(G.migrate(structuredClone(game))).count, 3, 'a reload keeps them')
+  game.verdicts = judged(['held'], { teammate: true })
+  assert.equal(deedOf(game).count, 1, 'judging a teammate’s change counts too')
+  game.verdicts = judged(Array(8).fill('held'))
+  assert.ok(deedOf(game).met)
+})
+
+test('one verdict a day keeps up with the judgment deed in every age', () => {
+  const { game } = realm()
+  for (let age = 1; age <= 12; age++) {
+    const days = G.DAYS_PER_AGE * age
+    // Half hold up, and the last three days are still waiting.
+    game.verdicts = judged(Array.from({ length: days }, (_, d) => (d >= days - 3 ? undefined : d % 2 ? 'wrong' : 'held')))
+    assert.equal(deedOf(game).need, 8 * age)
+    assert.ok(deedOf(game).met, `age ${age}`)
+    G.record(game, 'age', 'Next', { age: age + 1 })
+  }
+})
+
+test('the judgment deed is only ever a choice, and no other deed changes', () => {
+  const { game, win } = realm()
+  const others = () => horizon(game).deeds.filter((d) => d.id !== 'judgment').map((d) => [d.id, d.count, d.need])
+  // No verdicts, no agent and no GitHub.
+  game.built = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  for (let d = 0; d < 20; d++) {
+    win('a', at(d), { opened: 1 })
+    G.record(game, 'turn', 'Turn', { full: true, radiant: true, time: at(d) })
+  }
+  const before = others()
+  assert.deepEqual(before, [
+    ['plans', 5, 5], ['errands', 0, 10], ['roads', 4, 4], ['radiant', 3, 3],
+    ['returns', 0, 3], ['defend', 0, 2], ['diplomacy', 0, 3], ['breakthroughs', 0, 4],
+  ])
+  assert.equal(deedOf(game).count, 0)
+  assert.ok(horizon(game).ready, 'any three others will do')
+  game.verdicts = judged(Array(20).fill('held'))
+  assert.deepEqual(others(), before)
+  assert.ok(advance(game))
+})
+
+test('an older save starts the judgment deed at nothing and keeps the rest', () => {
+  const { game, win } = realm()
+  for (let d = 0; d < 6; d++) win('a', at(d), { opened: 1 })
+  const save = structuredClone(game)
+  save.batches = Array.from({ length: 12 }, (_, d) => {
+    const day = new Date(at(d)).toISOString().slice(0, 10)
+    return { id: 'github:player/tidepool#' + d, project: 'a', host: 'github', repo: 'player/tidepool', day, firstAt: at(d), lastAt: at(d), prs: [{ number: d, title: 'Work', url: '', at: '' }], status: 'judged', verdict: 'accept', judgedAt: at(d), gold: 5 }
+  })
+  delete save.verdicts
+  const old = G.migrate(save)
+  assert.equal(deedOf(old).count, 0, 'nobody checked whether those held up')
+  assert.equal(deedOf(old, 'roads').count, 4)
+  assert.equal(old.gold, game.gold)
+})
+
 test('saves without ages open unchanged, and damaged ranks are dropped', () => {
   const save = { turn: 9, gold: 70, built: [0, 4], history: [], raised: { 0: 2, 7: 3, 4: 'x' } }
   const game = G.migrate(save)

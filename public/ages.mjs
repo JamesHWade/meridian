@@ -1,4 +1,5 @@
 import { record, earned, activeDays, DAYS_PER_AGE, dayFor, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+import { heldVerdicts } from './batches.mjs'
 import { breakthroughSetProgress, DEED_SET_NEED } from './breakthrough-rules.mjs'
 
 // An age asks for attention over time, which no burst of agent work can buy.
@@ -20,6 +21,8 @@ const upkeep = (game) => earned(game).filter((e) => e.origin === 'errand')
 const evenings = (game, test) =>
   new Set(game.history.filter((e) => e.kind === 'turn' && test(e)).map((e) => dayFor(game, e))).size
 
+// Each age asks a little more of a deed than the age before it did. A `fixed`
+// deed asks for the same again, so it never outgrows the days an age takes.
 export const deeds = [
   {
     id: 'plans',
@@ -76,6 +79,17 @@ export const deeds = [
       (game.history || []).filter(
         (e) => e.diplomacy || e.kind === 'renown' || e.kind === 'dispatch',
       ).length,
+  },
+  {
+    id: 'judgment',
+    icon: 'scroll',
+    // Of the 20 active days an age takes, so one verdict a day is plenty.
+    step: 8,
+    fixed: true,
+    rule: (n) => `Give ${n} verdicts that hold up`,
+    // Read from the outcome saved beside each verdict. An older verdict without
+    // one was never checked, so it doesn't count.
+    count: (game) => heldVerdicts(game).length,
   },
   {
     id: 'breakthroughs',
