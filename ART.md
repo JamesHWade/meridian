@@ -571,3 +571,33 @@ References: `public/art/lemon.webp`, `public/art/coast.webp`, and each matching 
 - **Bastion** (`3`): Whitewashed stucco and golden ochre-sandstone crenellated coastal sea-fort flanked by twin round watchtowers with vivid cobalt-azure ribbed domes and azure-gold pennants, terracotta-roofed central keep, vaulted portcullis gate topped by a gleaming golden sun shield crest, crimson-and-gold banners, blazing brass gate braziers, slender cypresses, magenta bougainvillea and potted lemon trees.
 - **Library** (`4`): Whitewashed marble and pale limestone classical Mediterranean basilica library with cobalt-azure upper roofs, terracotta cloister roofs, cobalt-and-gold octagonal reading-lantern cupola with a golden spire finial, fluted four-column marble portico with a carved golden open-book pediment, tall glowing arched windows, slender cypresses, potted lemon trees and magenta bougainvillea.
 - **Academy** (`5`): Ochre-sandstone and whitewashed marble scholars' tower with ornate arches, vivid cobalt-azure gilded dome, azure-and-gold sun banners and a gleaming golden brass armillary sphere finial, adjoined to a vaulted faceted brass-and-glass botanical conservatory dome lit by warm hanging lamps, marble portico steps, magenta bougainvillea, potted lemon trees and dark cypresses.
+
+## Evening on the Veiled Sea
+
+Seven light sheets, one for each island, drawn above dusk with `screen` blending: [isle-0-lights.webp](public/art/isle-0-lights.webp) to [isle-6-lights.webp](public/art/isle-6-lights.webp) (quality 80 with alpha, 31 to 56 KB each). The game adds a sheet to the page only once the ship has reached that island, so nothing shines through the mist.
+
+Nothing was generated for these. Each sheet was cut from [isles.webp](public/art/isles.webp) at its own size, so every light falls on something the painting already shows. `lights` in [world.json](public/world.json) says where a sheet lies on the chart, as left, top, width and height in percent.
+
+| Island | What shines |
+| --- | --- |
+| `0` Port Meridian | The windows and doors, painted dark by day, the watchtower’s gallery, and lanterns on the pier with their reflections |
+| `1` Rainfall Arch | The falls in moonlight, seven lanterns the crew left along the paths, and fireflies |
+| `2` Pearlstrand | The hall and its arches, the great shell lit from inside, the pool and the coral |
+| `3` Starglass | The observatory windows, a pale signal at the top of the spire, and the ice |
+| `4` Bloomwake | The cottages, the door in the tree and nineteen lanterns in its branches |
+| `5` Emberhold | The lava, the gates and their glow on the water |
+| `6` The Sunspire | The golden beacon and its rays, the windows and the lower arches |
+
+To make or change a sheet:
+
+1. **Pick what shines.** Keep the painting’s own warm pixels where it already shows a lit window, lava or the beacon. Fill windows and doors painted dark with lamplight, `#ffe3a0` at the sill and `#ffc061` above, in their own shape. Add lanterns as points 1 to 2 pixels across.
+2. **Let it fall on what is near.** Multiply the light by the painting’s own color, so a lamp picks out the wall, planks or blossom beside it. A plain soft circle looks like fog.
+3. **Add a glow** from three blurs of 2, 8 and about 26 pixels, at roughly 50%, 26% and 16%.
+4. **Take the blue out of warm light over water.** Without this it turns green.
+5. Subtract 2% so no edge shows, crop to what is left, and store the brightest channel as alpha.
+
+Compare the sea with a region at dusk, at 390, 1024 and 1280 wide:
+
+```sh
+uvx --with playwright==1.66.1 python screens/look.py map explore --saves week-dusk,late-dusk,charted-dusk --sizes 390,1024,1280
+```

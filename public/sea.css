@@ -6,6 +6,7 @@
   min-width: calc((100dvh - var(--top)) * 1.45);
 }
 #ocean,
+#veil,
 .paths {
   position: absolute;
   inset: 0;
@@ -13,7 +14,8 @@
   height: 100%;
   pointer-events: none;
 }
-#ocean {
+#ocean,
+#veil {
   isolation: isolate;
 }
 #ocean button {
@@ -251,11 +253,11 @@
 }
 .vessel img {
   width: 100%;
-  animation: roll 3.9s ease-in-out infinite alternate;
+  animation: swell 3.9s ease-in-out infinite alternate;
   filter: drop-shadow(0 5px 3px #041a2db5);
   transform-origin: 50% 78%;
 }
-@keyframes roll {
+@keyframes swell {
   from {
     transform: rotate(-3deg) translateY(2px);
   }
@@ -546,6 +548,7 @@
   }
   .course strong {
     font-size: 18px;
+    white-space: normal;
   }
   .course small {
     font-size: 13px;

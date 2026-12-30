@@ -4,6 +4,7 @@ import { destinations } from './destinations.mjs'
 import { esc } from './dom.mjs'
 import { count, num, purse, stat } from './say.mjs'
 import { voyage, islands } from './voyage.mjs'
+import { sea } from './world.mjs'
 import { aside } from './cast.mjs'
 import { shores } from './dialogue.mjs'
 import { SOUVENIRS, souvenirForIsland, unlockedSouvenirs } from './delight.mjs'
@@ -29,11 +30,39 @@ function leg(n) {
   }
 }
 
-export function ocean(game, button, reveal = []) {
+// Evening falls on the painting and the mist. The lights shine through it, and
+// what the player reads and presses stays above them both.
+export const seaStage = `<img draggable="false" src="art/${esc(sea.art)}.webp" alt=""><canvas aria-hidden="true"></canvas><div id="veil" aria-hidden="true"></div><div id="dusk"></div><div id="shoreLights" aria-hidden="true"></div><div id="ocean"></div><div id="fx" aria-hidden="true"></div>`
+
+// Mist hides every island the ship hasn't reached, and parts over a new one.
+export function veil(game, reveal = []) {
+  const { ports } = voyage(game)
+  return islands
+    .map((p, n) =>
+      ports.has(n) && !reveal.includes(n)
+        ? ''
+        : `<div data-key="fog-${n}" class="fog bank${n} ${ports.has(n) ? 'lift' : ''}" style="left:${p.x}%;top:${p.y}%"></div>`,
+    )
+    .join('')
+}
+
+// Evening lights, for the harbor and the islands the ship has reached. An island
+// still in the mist gets none, not even a hidden one, so nothing gives it away.
+export function shoreLights(game, reveal = []) {
+  const { ports } = voyage(game)
+  return islands
+    .map(({ lights: [x, y, w, h] }, n) =>
+      ports.has(n)
+        ? `<img data-key="lights-${n}" class="${reveal.includes(n) ? 'kindling' : ''}" draggable="false" src="art/isle-${n}-lights.webp" alt="" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%">`
+        : '',
+    )
+    .join('')
+}
+
+export function ocean(game, button) {
   const { ports, available, target, miles } = voyage(game)
   const routes = [],
-    marks = [],
-    fog = []
+    marks = []
   islands.forEach((p, n) => {
     const known = ports.has(n),
       reachable = available.includes(n)
@@ -43,10 +72,6 @@ export function ocean(game, button, reveal = []) {
         `<path class="seaLine ${n === target ? 'sailing' : known ? 'discovered' : 'option'}" d="${path}"/>`,
       )
     }
-    if (!known || reveal.includes(n))
-      fog.push(
-        `<div aria-hidden="true" data-key="fog-${n}" class="fog bank${n} ${known ? 'lift' : ''}" style="left:${p.x}%;top:${p.y}%"></div>`,
-      )
     const label = known ? p.name : reachable ? p.hint : 'Uncharted waters'
     const marker = known
       ? `<span class="harbour">${i(n ? 'flag' : 'anchor', 16)}${p.name}</span>`
@@ -98,7 +123,6 @@ export function ocean(game, button, reveal = []) {
     `data-key="drift-bottle" style="left:${bx}%;top:${by}%"`,
   )
   return (
-    fog.join('') +
     `<svg data-key="sea-paths" class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${routes.join('')}</svg>
    <div data-key="vessel" class="vessel" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
     bottle +

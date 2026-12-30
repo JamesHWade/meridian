@@ -87,7 +87,7 @@ import {
 } from './batches.mjs'
 import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
-import { ocean, seaControls, chartPanel, islandPanel, lapName } from './sea.mjs'
+import { ocean, seaControls, seaStage, shoreLights, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
@@ -2182,14 +2182,15 @@ function seaWorld() {
   const entering = scene !== 'sea'
   if (entering) {
     cleanup?.()
-    stage.innerHTML =
-      `<img draggable="false" src="art/${esc(seaData.art)}.webp" alt=""><canvas aria-hidden="true"></canvas><div id="ocean"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = seaStage
     cleanup = animate(stage.querySelector('canvas'), 'sea', 0)
     scene = 'sea'
   }
   const previous = $('.vessel')
   const prevPos = previous ? { left: previous.style.left, top: previous.style.top } : null
-  morphChildren($('#ocean'), ocean(game, button, pendingLandfalls))
+  morphChildren($('#veil'), veil(game, pendingLandfalls))
+  morphChildren($('#shoreLights'), shoreLights(game, pendingLandfalls))
+  morphChildren($('#ocean'), ocean(game, button))
   const vessel = $('.vessel')
   if (
     prevPos &&

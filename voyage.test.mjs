@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { charted, embark, voyage, sail, steer, islands } from './public/voyage.mjs'
 import { DAY } from './public/errands.mjs'
+import { button } from './public/dom.mjs'
+import { ocean, seaStage, shoreLights, veil } from './public/sea.mjs'
 
 function world(n) {
   return {
@@ -82,4 +84,45 @@ test('a charted sea can be sailed again, and then follows city-days instead of v
     const { price, loot } = voyage(g)
     assert.ok(price > loot(n))
   }
+})
+
+const drawn = (html, key) => [...html.matchAll(new RegExp(`data-key="${key}-(\\d)"`, 'g'))].map((m) => +m[1])
+
+test('in the evening only the harbor and the islands reached have lights', () => {
+  const g = world(0)
+  const check = (reached, why) => {
+    assert.deepEqual(drawn(shoreLights(g), 'lights'), reached, why)
+    assert.deepEqual(drawn(veil(g), 'fog'), islands.map((_, n) => n).filter((n) => !reached.includes(n)), why)
+    // A picture that is fetched but not shown would still give the island away.
+    const all = shoreLights(g) + veil(g) + ocean(g, button)
+    for (const [n] of islands.entries()) assert.equal(all.includes(`isle-${n}-lights`), reached.includes(n), why)
+  }
+  check([0], 'a new game')
+  g.history = world(18).history
+  sail(g)
+  check([0, 1, 2], 'two islands in')
+  g.history.push(...world(200).history)
+  sail(g)
+  check([0, 1, 2, 3, 4, 5, 6], 'the whole chart, with the golden beacon')
+  embark(g)
+  check([0], 'the mist closes behind a new voyage')
+})
+
+test('a new island is lit once its mist has parted', () => {
+  const g = world(18)
+  const landfalls = sail(g)
+  assert.deepEqual(landfalls, [1, 2])
+  assert.match(veil(g, [2]), /class="fog bank2 lift"/)
+  assert.doesNotMatch(veil(g, [2]), /fog-1/)
+  assert.match(shoreLights(g, [2]), /data-key="lights-2" class="kindling"/)
+  assert.match(shoreLights(g, [2]), /data-key="lights-1" class=""/)
+  assert.doesNotMatch(shoreLights(g), /kindling/)
+})
+
+test('evening falls on the sea and its mist, and stays under what the player reads', () => {
+  const order = ['<img', '<canvas', 'id="veil"', 'id="dusk"', 'id="shoreLights"', 'id="ocean"', 'id="fx"'].map((part) => seaStage.indexOf(part))
+  assert.ok(order.every((at, k) => at >= 0 && (!k || at > order[k - 1])), order.join())
+  const above = ocean(world(4), button)
+  for (const part of ['class="paths"', 'class="vessel"', 'driftBottle', 'medallion', 'harbour']) assert.ok(above.includes(part), part)
+  assert.doesNotMatch(above, /class="fog/)
 })
