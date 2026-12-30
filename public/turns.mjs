@@ -1,4 +1,4 @@
-import { settleBatches } from './batches.mjs'
+import { settleBatches, teammateCourtBonus } from './batches.mjs'
 import { dayBefore, dayEnd, dayOf, HOUR, isDay, midnightDay } from './calendar.mjs'
 import { decrees } from './decrees.mjs'
 import { countOn, date, estateTier, isEstate, level, works } from './game.mjs'
@@ -319,7 +319,13 @@ export function decreeSummary(game, slot = slotFor(game), { lights = null, postu
   const done = plan.filter((tid) => wins.some((e) => finishes(e, tid)))
   const full = !!(slot.rec?.full || (plan.length >= 3 && done.length >= 3))
   const wagerGain = id === 'wager' && full ? rules.wager : 0
-  const earned = Math.max(eventGain + wagerGain, slot.rec?.settled && Number.isFinite(chosen.earned) ? chosen.earned : 0)
+  // Local teammate verdicts stay out of history/Chronicle, so include any
+  // Hear the Court bonus recorded on them in the local verdict ledger.
+  const teammateCourtGain = id === 'court' ? teammateCourtBonus(game, slot.day) : 0
+  const earned = Math.max(
+    eventGain + teammateCourtGain + wagerGain,
+    slot.rec?.settled && Number.isFinite(chosen.earned) ? chosen.earned : 0,
+  )
 
   let tributeCost = 0
   let tributePending = false

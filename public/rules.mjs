@@ -17,6 +17,8 @@ export const rules = {
   tributeMost: 10,
   // Tribute is multiplied when every waking city is lit.
   radiant: 1.5,
+  // Immediate reward for a daily verdict (Accept or Found a problem), up to 3/day.
+  verdict: 5,
   // Decrees. Lanterns pays its bounties this many times over again.
   lamps: 1,
   harbor: 15,

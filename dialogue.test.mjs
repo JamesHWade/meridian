@@ -268,8 +268,10 @@ test('a page says the same facts in its owner’s voice', () => {
   assert.match(D.pages.chronicle(0), /blank page/)
   assert.match(D.counsels.lamps(1), /^1 city has gone quiet/)
   assert.match(D.counsels.harbor(1), /^1 errand is sitting on my quay\. I’ve given it a name/)
-  for (const [id, args] of Object.entries({ lamps: [1, 9], harbor: [1, 9], roads: [1, 9], tour: ['Tidepool', ''], focus: [''], wager: [''] }))
+  for (const [id, args] of Object.entries({ lamps: [1, 9], harbor: [1, 9], roads: [1, 9], tour: ['Tidepool', ''], focus: [''], wager: [''], court: [3, 32] }))
     for (const about of args) sound(D.counsels[id](about))
+  assert.doesNotMatch(D.counsels.court(32), /\d/, 'Hear the Court counsel never shows unjudged batch count')
+  sound(D.pages.deskDone())
 })
 
 test('the square, the hold and every shore have something to say', () => {

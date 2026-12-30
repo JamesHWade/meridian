@@ -279,6 +279,61 @@ test('unlock prices scale with income, rise within a day, reset next morning, an
   assert.equal(unlockPrice(richGame, 'fresh_decrees', '2026-03-11'), p1)
 })
 
+test('recentDailyIncome and unlockPrice include local teammate verdicts without double-counting personal ones', () => {
+  const game = G.migrate(G.initial(inv()), inv())
+  game.gold = 300
+  game.breakthroughs.completed.printing = {
+    day: '2026-03-07',
+    turn: 1,
+    time: 1,
+    seen: true,
+    unlock: 'fourth_plan_slot',
+    set: 'golden',
+  }
+
+  // Day 1: 200-gold workday in history.
+  // Day 2: 15-gold teammate-only day in game.verdicts.days (zero history entries).
+  game.history = [{ kind: 'complete', day: '2026-03-08', gold: 200, time: +new Date(2026, 2, 8, 12) }]
+  game.verdicts = {
+    days: {
+      '2026-03-09': [
+        { id: 'teammate:github:team/alpha#1', project: 'alpha', verdict: 'accept', gold: 5, at: 100, teammate: true },
+        { id: 'teammate:github:team/alpha#2', project: 'alpha', verdict: 'problem', gold: 5, at: 200, teammate: true },
+        { id: 'teammate:github:team/alpha#3', project: 'alpha', verdict: 'accept', gold: 5, at: 300, teammate: true },
+      ],
+      // Current day's teammate verdict must NOT affect today's own unlock price.
+      '2026-03-10': [
+        { id: 'teammate:github:team/alpha#4', project: 'alpha', verdict: 'accept', gold: 5, at: 400, teammate: true },
+      ],
+    },
+  }
+
+  // Median of [15, 200] = 107.5 -> fourth_plan_slot (0.22 * 107.5 = 23.65) rounds to 25 (not 45).
+  assert.equal(recentDailyIncome(game, '2026-03-10'), 107.5)
+  assert.equal(unlockPrice(game, 'fourth_plan_slot', '2026-03-10'), 25)
+  assert.equal(game.history.length, 1, 'teammate verdicts never enter Chronicle history')
+
+  // Mixed day (2026-03-07): 30g task + 5g personal verdict (in BOTH history and verdicts.days)
+  // + 5g teammate verdict (verdicts.days only) = 40g total, NOT 45g.
+  game.history.push(
+    { kind: 'complete', day: '2026-03-07', gold: 30, time: +new Date(2026, 2, 7, 11) },
+    {
+      kind: 'verdict',
+      day: '2026-03-07',
+      batch: 'github:player/alpha#9',
+      gold: 5,
+      time: +new Date(2026, 2, 7, 12),
+    },
+  )
+  game.verdicts.days['2026-03-07'] = [
+    { id: 'github:player/alpha#9', project: 'alpha', verdict: 'accept', gold: 5, at: 50, teammate: false },
+    { id: 'teammate:github:team/alpha#5', project: 'alpha', verdict: 'accept', gold: 5, at: 60, teammate: true },
+  ]
+
+  // Sorted 3-day incomes: [15, 40, 200] -> exact median is 40 (would be 45 if personal verdict double-counted).
+  assert.equal(recentDailyIncome(game, '2026-03-10'), 40)
+})
+
 test('all six starter unlocks work cleanly and stay absent before unlocking', () => {
   const game = G.migrate(G.initial(inv()), inv())
   game.gold = 500

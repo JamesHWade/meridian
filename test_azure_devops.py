@@ -161,6 +161,20 @@ def test_counts_what_the_player_wrote_or_completed_and_nothing_else(az: Az) -> N
         "at": "2026-03-09T10:00:00Z",
         "personal": True,
     }
+    assert result["teammates"] == [
+        {
+            "kind": "pr",
+            "project": "quay",
+            "repo": KEY,
+            "number": 3,
+            "title": "Moor the ferry 3",
+            "url": "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/3",
+            "at": "2026-03-09T10:00:00Z",
+            "personal": False,
+        }
+    ]
+    for mate in result["teammates"]:
+        assert "author" not in mate and "createdBy" not in mate and "closedBy" not in mate
 
 
 def test_only_reads_and_never_puts_a_chosen_name_on_the_command_line(az: Az) -> None:
@@ -522,6 +536,7 @@ def test_repositories_in_one_project_share_a_list(az: Az) -> None:
     result = az.merged([QUAY, *others])
     assert not result["errors"] and not result["unread"]
     assert {(e["project"], e["number"]) for e in result["events"]} == {("quay", 1), ("cove-0", 2)}
+    assert {(e["project"], e["number"]) for e in result["teammates"]} == {("cove-0", 3)}
     assert lists(az) == [SHARED] * 2  # Its page, then the empty one.
     # Nothing is asked about a repository the player doesn't follow.
     assert not any(stranger in " ".join(a) for a in az.asked())

@@ -92,9 +92,9 @@ def _event(item, kind, who, bindings, since):
     if dt.datetime.fromisoformat(at) < since:
         return None
     if kind == "pr":
-        personal = _personal_pr(item, who)
-        if not personal:
+        if not item.get("mergedAt") or item.get("isDraft"):
             return None
+        personal = _personal_pr(item, who)
     else:
         closures = (item.get("timelineItems") or {}).get("nodes") or []
         closure = (closures[-1] or {}) if closures else {}
@@ -119,7 +119,7 @@ def fetch(projects: list[dict], since: str) -> dict:
     entries, invalid = _validated_projects(projects)
     bindings = {repo.lower(): (pid, repo) for pid, repo in entries}
     errors = list(invalid.values())
-    result = {"viewer": "", "events": [], "errors": errors}
+    result = {"viewer": "", "events": [], "teammates": [], "errors": errors}
     if not bindings:
         return result
     try:
@@ -131,6 +131,7 @@ def fetch(projects: list[dict], since: str) -> dict:
         return result
     pending = _queries([r for _, r in entries], since)
     events = {}
+    teammates = {}
     for _ in range(10):
         try:
             completed = _run_gh(*_request(pending))
@@ -157,7 +158,11 @@ def fetch(projects: list[dict], since: str) -> dict:
             kind = "pr" if alias.startswith("pr") else "issue"
             for node in page["nodes"]:
                 event = _event(node or {}, kind, viewer.lower(), bindings, start)
-                if event:
+                if not event:
+                    continue
+                if kind == "pr" and not event["personal"]:
+                    teammates[(event["repo"], event["number"])] = event
+                else:
                     events[(event["repo"], event["number"])] = event
             if page["pageInfo"].get("hasNextPage"):
                 cursor = page["pageInfo"].get("endCursor")
@@ -174,5 +179,8 @@ def fetch(projects: list[dict], since: str) -> dict:
         )
     result["events"] = sorted(
         events.values(), key=lambda event: event["at"], reverse=True
+    )
+    result["teammates"] = sorted(
+        teammates.values(), key=lambda event: event["at"], reverse=True
     )
     return result

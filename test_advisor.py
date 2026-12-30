@@ -1066,3 +1066,109 @@ def test_http_api_advisor_enforces_csrf_and_leaves_save_untouched(
     finally:
         app.shutdown()
         app.server_close()
+
+
+def test_teammate_batches_and_verdicts_never_enter_advisor_or_play_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inv, save, watch, corr = _sample_world(tmp_path)
+    today = save["game"]["day"]
+    # Inject a teammate PR into watch.teammates, a rogue teammate batch into game.batches,
+    # and a local teammate verdict into game.verdicts.
+    save["game"]["batches"].append(
+        {
+            "id": "teammate:github:harbor/tidepool#77",
+            "project": "tidepool",
+            "host": "github",
+            "repo": "harbor/tidepool",
+            "day": today,
+            "lastAt": 1700000000000,
+            "status": "judged",
+            "verdict": "problem",
+            "teammate": True,
+            "prs": [{"number": 77, "title": "TEAMMATE_SECRET_PR_TITLE"}],
+        }
+    )
+    save["game"]["verdicts"] = {
+        "days": {
+            today: [
+                {
+                    "id": "teammate:github:harbor/tidepool#77",
+                    "project": "tidepool",
+                    "verdict": "problem",
+                    "gold": 5,
+                    "teammate": True,
+                    "at": 1700000000000,
+                }
+            ]
+        }
+    }
+
+    class WatchWithTeammate:
+        def status(self) -> dict[str, Any]:
+            return {
+                **watch.status(),
+                "teammates": [
+                    {
+                        "kind": "pr",
+                        "personal": False,
+                        "project": "tidepool",
+                        "host": "github",
+                        "repo": "harbor/tidepool",
+                        "number": 77,
+                        "title": "TEAMMATE_SECRET_PR_TITLE",
+                        "url": "https://github.com/harbor/tidepool/pull/77",
+                        "at": dt.datetime.now(dt.UTC).isoformat().replace("+00:00", "Z"),
+                    }
+                ],
+            }
+
+    seen_watch_teammates: list[list[Any]] = []
+    real_read_batch = reviews.read_batch
+
+    def spy_read_batch(body, projects, root, w, watchports=None):
+        seen_watch_teammates.append(list((w.status() if w else {}).get("teammates") or []))
+        return real_read_batch(body, projects, root, w, watchports=watchports)
+
+    monkeypatch.setattr(reviews, "read_batch", spy_read_batch)
+    captured_prompts: list[str] = []
+
+    def fake_runner(lens: str):
+        def _run(cmd, prompt, model):
+            captured_prompts.append(prompt)
+            if lens == "reflect":
+                return json.dumps({"summary": "Clean week.", "entry": "Finished work."})
+            if lens == "roadmap":
+                return json.dumps({"summary": "Clean.", "answers": {}, "drift": [], "staleTasks": []})
+            if lens == "batch":
+                return json.dumps({"summary": "Checked.", "riskLevel": "high", "riskWhy": "Unread", "criteria": [], "watchOut": [], "question": ""})
+            return json.dumps({"summary": "Clean.", "picks": [], "themes": []})
+        return _run
+
+    for lens, extra in (
+        ("next", {}),
+        ("reflect", {}),
+        ("roadmap", {"project": "tidepool"}),
+        ("batch", {"project": "tidepool", "pulls": [77]}),
+    ):
+        for backend in ("practice", "claude"):
+            res = advisor.handle(
+                {"action": "run", "lens": lens, "backend": backend, **extra},
+                inventory_data=inv,
+                save_data=save,
+                root=tmp_path,
+                watch=WatchWithTeammate(),
+                correspondents=corr,
+                commands=_fake_commands(tmp_path),
+                runner=fake_runner(lens) if backend == "claude" else None,
+            )
+            serialized = json.dumps(res)
+            assert "TEAMMATE_SECRET_PR_TITLE" not in serialized
+            assert "teammate:github:harbor/tidepool#77" not in serialized
+
+    assert captured_prompts
+    for prompt in captured_prompts:
+        assert "TEAMMATE_SECRET_PR_TITLE" not in prompt
+        assert "teammate:github:harbor/tidepool#77" not in prompt
+    # The batch lens strips watch.teammates before calling reviews.read_batch.
+    assert seen_watch_teammates and all(items == [] for items in seen_watch_teammates)

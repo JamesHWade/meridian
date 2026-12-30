@@ -296,6 +296,7 @@ export const counsels = {
   bulwark: (n) =>
     `${n === 1 ? '1 wall is' : n + ' walls are'} taking hits. Patch them first and the mortar pays extra.`,
   gates: () => 'Open the harbor. A release, a post or a kind reply brings travelers.',
+  court: () => 'Merged work is waiting on your desk. Slow the dispatches and give three a proper look.',
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +381,7 @@ const remarks = {
   'decree:wager': ['tolliver', ['Sixty says you can’t. I’d love to be wrong.', 'You’re on. No typos. Typos are mine.']],
   'decree:bulwark': ['ashlar', ['Good. Shields up, trowels out.', 'Patch the weak stones first. Everything else waits.']],
   'decree:gates': ['wren', ['Gates wide! I’ll carry word down the coast.', 'Share what you built. Travelers love a lighthouse.']],
+  'decree:court': ['wren', ['Court is in session. Three proper verdicts, fewer new fires.', 'Give three a fair hearing. The rest can wait.']],
 }
 export const occasions = Object.keys(remarks)
 
@@ -638,6 +640,7 @@ export const pages = {
       ? `${Few(n)} finished ${plural(n, 'task')}, all written down. I’ve only embellished the weather.`
       : 'A blank page! Finish something. Anything. The quill is wet.',
   desk: () => 'That’s everything I carried in, and you’ve judged all of it.',
+  deskDone: () => 'Three verdicts is a full day at the desk. Everything else settles overnight.',
   dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
   frontier: 'I’ve already sharpened the pencil.',
   athenaeum: (n) =>

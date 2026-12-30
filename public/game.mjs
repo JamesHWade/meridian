@@ -1,6 +1,6 @@
 import { errandTask } from './errands.mjs'
 import { tidyAdvisor } from './advisor.mjs'
-import { tidyBatches } from './batches.mjs'
+import { tidyBatches, tidyVerdicts } from './batches.mjs'
 import { tidyDailyAgent } from './daily-agent.mjs'
 import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from './breakthrough-rules.mjs'
 import { isDay, today } from './calendar.mjs'
@@ -340,6 +340,7 @@ export function initial(inventory) {
     history: [],
     ageDayCredit: 0,
     batches: [],
+    verdicts: tidyVerdicts(null),
     breakthroughs: tidyBreakthroughs(null),
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
@@ -369,6 +370,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.breakthroughs = tidyBreakthroughs(game.breakthroughs)
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
+  game.verdicts = tidyVerdicts(game.verdicts)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
   if (game.dailyAgent !== undefined) game.dailyAgent = tidyDailyAgent(game.dailyAgent)
   const playReport = tidyPlayReport(game.playReport)

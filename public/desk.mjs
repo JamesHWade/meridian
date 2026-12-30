@@ -598,13 +598,179 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
   return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
 }
 
-export function clearDesk({ out, finished, ready }) {
+export function clearDesk({ out, finished, ready, judgedToday = 0 }) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
     ${aside('wren', pages.desk())}
+    ${judgedToday >= 1 ? '<p>The day counts as judged.</p>' : ''}
     ${finished ? `<p>${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
     <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
+}
+
+// Shown once the player has recorded three verdicts today. Extra batches can
+// still be opened voluntarily, without ever showing a count of unjudged work.
+export function judgingDoneDesk({
+  judgedCount = 3,
+  extraBatchId = '',
+  extraSessionId = '',
+  out = 0,
+  finished = 0,
+  ready = false,
+} = {}) {
+  return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
+    <h2>Today’s judging is done</h2>
+    ${aside('wren', pages.deskDone())}
+    <p>You recorded ${esc(count(judgedCount, 'verdict'))} today. You can still open another batch to look closer, though extra verdicts today pay nothing extra.</p>
+    ${finished ? `<p class="hush">${count(finished, 'task')} finished today.</p>` : ''}
+    ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
+    <div class="row">${button('close', 'Back to the map', 'gold')}${extraSessionId ? button('desk', 'Open returned session', 'secondary', extraSessionId) : ''}${extraBatchId ? button('desk', 'Open another batch', 'secondary', extraBatchId) : ''}${!extraBatchId && !extraSessionId && ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
+}
+
+// Ask one short question answerable with a tap before showing the agent's or
+// pull request's report, so the player forms a first check before reading it.
+export function preReportPrompt({ facts = null, batch = null, scout = false } = {}) {
+  if (batch?.teammate) {
+    return {
+      question: 'Before reading the pull request report: what do you want to check first?',
+      choices: [
+        { id: 'fit', label: 'How it fits the codebase' },
+        { id: 'edges', label: 'Tests and edge cases' },
+        { id: 'impact', label: 'Impact on my work' },
+        { id: 'browse', label: 'Just reading through' },
+      ],
+    }
+  }
+  if (scout) {
+    return {
+      question: 'Before reading the scout’s report: how big do you expect this to be?',
+      choices: [
+        { id: 'small', label: 'A small fix' },
+        { id: 'single', label: 'One pull request' },
+        { id: 'multi', label: 'Several steps' },
+        { id: 'unsure', label: 'Not sure yet' },
+      ],
+    }
+  }
+  const hasRisky = !!facts?.files?.some((f) => f.group === 'first')
+  const question = batch
+    ? hasRisky
+      ? 'Before reading the pull request report: where is a mistake most likely here?'
+      : (batch.prs?.length || 0) > 1
+        ? 'Before reading the pull request report: what matters most across this batch?'
+        : 'Before reading the pull request report: what matters most to check here?'
+    : hasRisky
+      ? 'Before reading the agent’s report: where is a mistake most likely here?'
+      : 'Before reading the agent’s report: what matters most to check in this change?'
+  return {
+    question,
+    choices: [
+      { id: 'finish', label: 'Matches the finish line' },
+      { id: 'edges', label: 'Tests and edge cases' },
+      { id: 'risky', label: 'Risky files or config' },
+      { id: 'unsure', label: 'Not sure — show me' },
+    ],
+  }
+}
+
+export function preReportView(prompt, answer = '') {
+  if (!prompt) return ''
+  if (answer) {
+    const hit = prompt.choices.find((c) => c.id === answer)
+    const label = hit ? hit.label : answer
+    return `<p class="deskPromptDone"><span>First check:</span> <strong>${esc(label)}</strong></p>`
+  }
+  return `<div class="deskPrompt" role="group" aria-label="Quick check before reading the report">
+    <p class="deskPromptQ">${esc(prompt.question)}</p>
+    <div class="deskPromptChoices">${prompt.choices
+      .map(
+        (c) =>
+          `<button type="button" class="secondary deskTap" data-desk="prompt-choice" data-id="${esc(c.id)}">${esc(c.label)}</button>`,
+      )
+      .join('')}</div></div>`
+}
+
+// Draft a Follow-up task from the player's notes and batch context, with a
+// concrete finish line ready to send to an agent.
+export function draftFollowUp({ batch, projectName = '', notes = '', linked = [], facts = null } = {}) {
+  const prs = Array.isArray(batch?.prs) ? batch.prs : []
+  const prRefs = formatPrRefs(prs.map((p) => p.number))
+  const subject = prs.length === 1 ? said(prs[0].title || `PR #${prs[0].number}`) : said(batchTitle(batch))
+  const title = (`Follow-up · ${subject || 'Merged change'}`).slice(0, 140)
+
+  const checks = []
+  const seen = new Set()
+  const addCheck = (raw) => {
+    const cleaned = said(String(raw || '').replace(/^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?/, ''))
+    if (!cleaned) return
+    const key = cleaned.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    checks.push(cleaned)
+  }
+
+  for (const line of String(notes || '').split('\n')) {
+    if (checks.length >= 6) break
+    if (line.trim()) addCheck(line)
+  }
+  for (const item of linked || []) {
+    for (const c of item.checklist || []) {
+      if (checks.length >= 8) break
+      if (!c.done && c.text) addCheck(c.text)
+    }
+  }
+  for (const c of facts?.checks?.failed || []) {
+    if (checks.length >= 10) break
+    if (c?.name) addCheck(`Make failing check ${c.name} pass`)
+  }
+  if (!checks.length) {
+    addCheck(prRefs ? `Fix the problem found in ${prRefs}` : 'Fix the problem found during review')
+  }
+  if (!checks.some((line) => /\b(test|tests|check|checks|verify|pass)\b/i.test(line))) {
+    addCheck('Add or update a test covering the fix')
+  }
+
+  const prLines = prs.map((p) => {
+    const href = hostLink(p.url)
+    const label = `PR #${p.number}${p.title ? ' · ' + said(p.title) : ''}`
+    return href ? `- ${label} (${href})` : `- ${label}`
+  })
+  const failed = (facts?.checks?.failed || []).map((c) => `- ${said(c.name)}`)
+  const body = [
+    `Follow-up from review verdict${projectName ? ' in ' + said(projectName) : ''}.`,
+    prLines.length && 'Merged change:\n' + prLines.join('\n'),
+    notes.trim() && 'Problem noted during review:\n' + reveal(notes.trim()),
+    failed.length && 'Failed checks seen during review:\n' + failed.join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  return { title, notes: body, checklist: checks }
+}
+
+// Draft a strictly local private note for a teammate's merged change. Never
+// creates a task, never sends to an agent, and never enters a play report.
+export function draftPrivateNote({ batch, projectName = '', notes = '', linked = [], facts = null } = {}) {
+  const prs = Array.isArray(batch?.prs) ? batch.prs : []
+  const prRefs = formatPrRefs(prs.map((p) => p.number))
+  const prLines = prs.map((p) => {
+    const href = hostLink(p.url)
+    const label = `PR #${p.number}${p.title ? ' · ' + said(p.title) : ''}`
+    return href ? `- ${label} (${href})` : `- ${label}`
+  })
+  const open = (linked || [])
+    .flatMap((t) => (t.checklist || []).filter((c) => !c.done).map((c) => '- ' + said(c.text)))
+    .slice(0, 6)
+  const failed = (facts?.checks?.failed || []).map((c) => '- ' + said(c.name)).slice(0, 6)
+  return [
+    `Private note${projectName ? ' · ' + said(projectName) : ''}${prRefs ? ' (' + prRefs + ')' : ''}`,
+    prLines.length && prLines.join('\n'),
+    notes.trim() ? 'Notes:\n' + reveal(notes.trim()) : 'Notes:\n',
+    open.length && 'Open points:\n' + open.join('\n'),
+    failed.length && 'Checks to watch:\n' + failed.join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 // Show one returned task. The finish line is there at once. The report and the
@@ -648,11 +814,14 @@ export function openDesk({
     composing = false,
     posting = false
 
+  const hasBatchesInQueue = queue.some((x) => x.kind === 'batch')
   const place = queue.findIndex((x) => x.id === e.id)
   const next = queue[(place + 1) % queue.length]
   const pager =
     next && next.id !== e.id
-      ? `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
+      ? hasBatchesInQueue
+        ? `<div class="deskPager">${ib('desk', 'right', 'Next on desk', next.id)}</div>`
+        : `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
       : ''
   const status = e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
   const canSendBack = choices(e, kept.facts?.value, check()).includes('back')
@@ -686,11 +855,21 @@ export function openDesk({
     box.innerHTML = done === all ? `${i('check', 15)}${all === 1 ? 'Verified' : `All ${all} verified`}` : `${done} of ${all} verified`
   }
 
+  const needsPrePrompt = () => e.phase === 'back' && !kept.promptAnswer
+
   function paintFinish() {
+    const proposed =
+      needsPrePrompt()
+        ? undefined
+        : report()
+          ? finishLine(report().text)
+          : kept.report?.error
+            ? []
+            : undefined
     $('.deskFinish').innerHTML =
       finishView(t, {
         scout,
-        proposed: report() ? finishLine(report().text) : kept.report?.error ? [] : undefined,
+        proposed,
         check: stateCheck(),
       }) + button('task', 'Open task', 'text', t.id)
     tally()
@@ -700,9 +879,15 @@ export function openDesk({
     const { value, error } = kept.report || {}
     const text = value?.text
     const description = !scout && facts()?.pull?.body
+    const prompt = e.phase === 'back' ? preReportPrompt({ facts: facts(), scout }) : null
+    const gated = !!(prompt && !kept.promptAnswer)
     morphChildren(
       $('.deskReport'),
       `<div class="deskHead"><h2>${e.phase === 'asking' ? 'What the agent last said' : scout ? 'The scout’s report' : 'The agent’s report'}</h2>${e.phase === 'lost' || choices(e, facts(), stateCheck()).some((key) => key === 'session' || key === 'answer') ? '' : button('envoy', 'Open session', 'text', e.id)}</div>
+      ${
+        gated
+          ? preReportView(prompt, '')
+          : `${prompt ? preReportView(prompt, kept.promptAnswer) : ''}
       ${value?.error ? `<p class="caution">${plain(value.error)}</p>` : ''}
       ${
         text
@@ -713,11 +898,12 @@ export function openDesk({
               ? `<div class="trouble"><p>${esc(error)}</p>${e.phase === 'lost' ? '' : retry}</div>`
               : '<p class="hush deskWait">Reading the report…</p>'
       }
-      ${description ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(description)}</div></details>` : ''}`,
+      ${description ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(description)}</div></details>` : ''}`
+      }`,
     )
     const box = $('.deskReport > .prose')
     const more = $('[data-desk="whole"]')
-    if (more) more.hidden = scout || (!kept.whole && box.scrollHeight <= box.clientHeight + 4)
+    if (more && box) more.hidden = scout || (!kept.whole && box.scrollHeight <= box.clientHeight + 4)
   }
 
   function paintChange() {
@@ -882,7 +1068,16 @@ export function openDesk({
     if (!el || el.disabled) return
     const act = el.dataset.desk
     if (act === 'again') load(true)
-    else if (act === 'whole') {
+    else if (act === 'prompt-choice' && el.dataset.id) {
+      kept.promptAnswer = el.dataset.id
+      if (scout) paintFinish()
+      paintReport()
+      const sec = $('.deskReport')
+      if (sec) {
+        sec.setAttribute('tabindex', '-1')
+        sec.focus({ preventScroll: true })
+      }
+    } else if (act === 'whole') {
       kept.whole = !kept.whole
       paintReport()
       if (!kept.whole) $('.deskReport').scrollIntoView({ block: 'nearest' })
@@ -1027,7 +1222,7 @@ export function batchFinishView({
   return `${head}<p>No linked tasks or finish lines were found for this batch. Judge it by the pull requests and changed files below.</p>`
 }
 
-export function batchPullsView(batch, facts, opened = new Set()) {
+export function batchPullsView(batch, facts, opened = new Set(), { showBodies = true } = {}) {
   const byNum = new Map((facts?.pulls || []).map((p) => [p.number, p]))
   const rows = (batch?.prs || []).map((pr) => {
     const live = byNum.get(pr.number) || {}
@@ -1050,7 +1245,7 @@ export function batchPullsView(batch, facts, opened = new Set()) {
   const folded = earlier.length
     ? `<details class="deskFold" data-key="/pulls" data-fold="/pulls" ${opened.has('/pulls') ? 'open' : ''}><summary>${count(earlier.length, 'earlier pull request')}</summary><ul class="batchPulls">${earlier.join('')}</ul></details>`
     : ''
-  const bodies = (facts?.pulls || []).filter((p) => p.body && p.body.trim())
+  const bodies = showBodies ? (facts?.pulls || []).filter((p) => p.body && p.body.trim()) : []
   const descriptions = bodies.length
     ? `<details class="deskFold" data-key="/about" data-fold="/about" ${opened.has('/about') ? 'open' : ''}><summary>${bodies.length === 1 ? 'Pull request description' : `Pull request descriptions (${bodies.length})`}</summary><div class="batchBodies">${bodies
         .map(
@@ -1062,11 +1257,44 @@ export function batchPullsView(batch, facts, opened = new Set()) {
   return `<ul class="batchPulls">${visible.join('')}</ul>${folded}${descriptions}`
 }
 
-export function batchChangeView({ batch, facts, error, opened = new Set() }) {
+export function batchReportView(
+  batch,
+  facts,
+  { prompt = null, answer = '', advisorBtn = '', error = '' } = {},
+) {
+  const heading = batch?.teammate ? 'Pull request summary' : 'Pull request report'
+  const gated = batch?.status === 'open' && prompt && !answer
+  const head = `<div class="deskHead"><h2>${heading}</h2>${!gated && advisorBtn ? advisorBtn : ''}</div>`
+  if (gated) return head + preReportView(prompt, '')
+  const doneLine = prompt && answer ? preReportView(prompt, answer) : ''
+  if (!facts) {
+    return (
+      head +
+      doneLine +
+      (error ? `<p class="hush">${esc(error)}</p>` : '<p class="hush deskWait">Reading the pull request report…</p>')
+    )
+  }
+  const bodies = (facts.pulls || []).filter((p) => p.body && p.body.trim())
+  if (!bodies.length) {
+    return (
+      head +
+      doneLine +
+      '<p class="hush">No pull request description was written. Judge the change by its finish line, checks and files below.</p>'
+    )
+  }
+  return `${head}${doneLine}<div class="batchBodies">${bodies
+    .map(
+      (p) =>
+        `${bodies.length > 1 ? `<h4>PR #${p.number}${p.title ? ' · ' + name(p.title) : ''}</h4>` : ''}<div class="prose whole">${prose(p.body)}</div>`,
+    )
+    .join('')}</div>`
+}
+
+export function batchChangeView({ batch, facts, error, opened = new Set(), notable = false, showBodies = true }) {
   const total = facts?.changed ?? facts?.files?.length ?? 0
   const lines = facts && size({ added: facts.added ?? 0, deleted: facts.deleted ?? 0 })
   const head = `<div class="deskHead"><h2>The change</h2>${total ? `<span class="sum">${count(total, 'file')} ${lines}</span>` : ''}</div>`
-  const pullsHtml = batchPullsView(batch, facts, opened)
+  const pullsHtml = batchPullsView(batch, facts, opened, { showBodies })
   if (!facts) {
     return (
       head +
@@ -1082,10 +1310,10 @@ export function batchChangeView({ batch, facts, error, opened = new Set() }) {
   const problem = facts.problems?.files
   return `${head}${pullsHtml}${omitBanner}
     ${problem ? `<div class="trouble"><p>${esc(problem)}</p>${retry}</div>` : ''}
-    ${facts.files?.length ? filesView(facts, opened, false) : problem ? '' : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}`
+    ${facts.files?.length ? filesView(facts, opened, notable) : problem ? '' : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}`
 }
 
-export function batchFoot(batch, swap = null) {
+export function batchFoot(batch, swap = null, { payout = null, doneToday = false } = {}) {
   if (batch.status === 'open') {
     const swapBtn = swap
       ? swap.ok
@@ -1094,13 +1322,35 @@ export function batchFoot(batch, swap = null) {
           ? `<button type="button" class="text" disabled title="${esc(swap.reason)}">${i('repeat', 15)}Swap unavailable</button>`
           : ''
       : ''
-    return `<span class="batchHint">${swap && !swap.ok && swap.showReason ? esc(swap.reason) : 'Unjudged batches settle overnight as light accepts.'}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
+    const hint =
+      swap && !swap.ok && swap.showReason
+        ? swap.reason
+        : batch.teammate
+          ? payout?.gold
+            ? `Stays on your computer · Both verdicts pay +${payout.gold} gold`
+            : 'Stays on your computer · Extra verdicts today pay nothing extra'
+          : doneToday
+            ? 'Today’s judging is done · Extra verdicts pay nothing extra'
+            : payout?.doubled
+              ? `Hear the Court · Your third verdict pays double (+${payout.gold} gold)`
+              : payout?.gold
+                ? `Both verdicts pay +${payout.gold} gold · Unjudged batches settle overnight`
+                : 'Unjudged batches settle overnight as light accepts.'
+    return `<span class="batchHint">${esc(hint)}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
   }
   const status =
     batch.status === 'light_accept'
       ? 'Settled overnight · Light accept'
       : `Verdict recorded · ${batch.verdict === 'problem' ? 'Found a problem' : 'Accepted'}`
   return `<span class="batchHint">${esc(status)}</span>${button('close', 'Back to the map', 'gold')}`
+}
+
+const reasonLabels = {
+  riskiest: 'Riskiest waiting',
+  'other-city': 'Another city’s risky change',
+  risky: 'Next riskiest',
+  random: 'Random check',
+  extra: 'Extra look',
 }
 
 export function openBatchDesk({
@@ -1118,22 +1368,35 @@ export function openBatchDesk({
   judge,
   swap = null,
   onSwap = null,
+  payout = null,
+  judgedToday = 0,
+  doneToday = false,
+  reason = '',
+  canSendFollowUp = false,
 }) {
-  const kept = batchShelf.get(batch.id) || { opened: new Set(), checked: new Set() }
+  const kept = batchShelf.get(batch.id) || { opened: new Set(), checked: new Set(), notes: '' }
   batchShelf.set(batch.id, kept)
+  const touch = matchMedia('(pointer: coarse)').matches
   const stop = new AbortController()
   let closed = false,
     serial = 0,
     busy = false,
-    disputingId = ''
+    disputingId = '',
+    composing = ''
 
   const deskId = 'batch:' + batch.id
   const place = queue.findIndex((x) => x.id === deskId)
   const next = queue[(place + 1) % queue.length]
-  const pager =
-    next && next.id !== deskId
-      ? `<div class="deskPager"><span>${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</span>${ib('desk', 'right', `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)}</div>`
-      : ''
+  // Never display a count of unjudged batches. Only show today's judging state
+  // and a Next button when another offered item is ready.
+  const progressText = doneToday
+    ? 'Day’s judging done'
+    : judgedToday >= 1
+      ? `Day judged · ${judgedToday} today`
+      : 'First verdict today'
+  const pager = `<div class="deskPager"><span>${esc(progressText)}</span>${
+    next && next.id !== deskId ? ib('desk', 'right', 'Next on desk', next.id) : ''
+  }</div>`
   const status =
     batch.status === 'light_accept'
       ? 'Light accept'
@@ -1141,25 +1404,44 @@ export function openBatchDesk({
         ? batch.verdict === 'problem'
           ? 'Found a problem'
           : 'Accepted'
-        : 'Merged batch'
-  const kindWord = kindLabel(batch.kind)
+        : batch.teammate
+          ? 'Teammate’s change'
+          : 'Merged batch'
+  const kindWord = batch.teammate ? '' : kindLabel(batch.kind)
+  const roleTag = batch.status === 'open' && !batch.teammate && reasonLabels[reason] ? ` · ${reasonLabels[reason]}` : ''
   const title = batchTitle(batch)
+  const teammateBanner = batch.teammate
+    ? '<p class="deskShared teammateBanner"><strong>Private to your computer</strong><span>A teammate’s merged change from a shared project. Counts as today’s verdict, never enters a play report, and only drafts a private note.</span></p>'
+    : ''
 
   page(
     title,
-    `<div class="deskBody" tabindex="-1">
+    `${teammateBanner}<div class="deskBody" tabindex="-1">
       <section class="deskFinish" aria-label="Linked tasks and finish lines"></section>
-      <div class="deskRail"><section class="deskChecks" aria-label="Checks"></section></div>
+      <div class="deskRail">
+        <section class="deskChecks" aria-label="Checks"></section>
+        ${
+          batch.status === 'open'
+            ? `<label class="deskNotes">${batch.teammate ? 'Private notes (stays on your computer)' : 'Notes'}<textarea rows="4" maxlength="8000" placeholder="${
+                batch.teammate
+                  ? 'Private notes for yourself — never shared or sent'
+                  : 'What looks wrong, missing, or needs a follow-up?'
+              }"></textarea></label>`
+            : ''
+        }
+      </div>
+      <section class="deskReport" aria-label="${batch.teammate ? 'Pull request summary' : 'Pull request report'}"></section>
       <section class="deskChange" aria-label="The change"></section>
     </div><div class="deskFoot"></div>`,
     'desk batchDesk',
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}${esc(roleTag)}</div><h1 id="heading">${name(title)}</h1></div>${pager}${ib('close', 'cross', 'Close')}`,
   )
 
   const root = document.querySelector('.deskBody').parentElement
   const $ = (selector) => root.querySelector(selector)
   const facts = () => kept.facts?.value
+  const notes = $('.deskNotes textarea')
 
   function tally() {
     const box = $('.tally')
@@ -1171,12 +1453,80 @@ export function openBatchDesk({
     box.innerHTML = done === all ? `${i('check', 15)}${all === 1 ? 'Verified' : `All ${all} verified`}` : `${done} of ${all} verified`
   }
 
+  function paintFoot() {
+    const box = $('.deskFoot')
+    box.classList.toggle('composing', !!composing)
+    root.classList.toggle('writing', !!composing)
+    if (composing === 'followup') {
+      const live = facts()
+      const linked = resolveLinked(live?.linked || [])
+      const draft = (kept.followup ||= draftFollowUp({
+        batch,
+        projectName: project,
+        notes: notes?.value ?? kept.notes,
+        linked,
+        facts: live,
+      }))
+      const payText = payout?.gold ? ` · +${payout.gold} gold` : ''
+      box.innerHTML = `<div class="deskFollowUp">
+        <div class="deskFollowUpGrid">
+          <label>Follow-up task<input type="text" data-followup="title" maxlength="320" value="${esc(draft.title)}"></label>
+          <label>Finish line · one check per line<textarea data-followup="checklist" rows="3" maxlength="8000"></textarea></label>
+          <label>Notes for the agent<textarea data-followup="notes" rows="3" maxlength="16000"></textarea></label>
+        </div>
+        <div class="sendLine">
+          <span role="status">Records “Found a problem”${esc(payText)} and drafts this follow-up in ${esc(project)}.</span>
+          <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
+          <button type="button" class="${canSendFollowUp ? 'secondary' : 'gold'}" data-desk="save-followup">Save follow-up</button>
+          ${canSendFollowUp ? '<button type="button" class="gold" data-desk="send-followup" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Save &amp; draft for agent</button>' : ''}
+        </div>
+      </div>`
+      const checksEl = box.querySelector('[data-followup="checklist"]')
+      const notesEl = box.querySelector('[data-followup="notes"]')
+      checksEl.value = (draft.checklist || []).join('\n')
+      notesEl.value = draft.notes || ''
+      if (!touch) box.querySelector('[data-followup="title"]')?.focus()
+      return
+    }
+    if (composing === 'private-note') {
+      const live = facts()
+      const linked = resolveLinked(live?.linked || [])
+      const noteText =
+        kept.privateNote ??
+        draftPrivateNote({
+          batch,
+          projectName: project,
+          notes: notes?.value ?? kept.notes,
+          linked,
+          facts: live,
+        })
+      kept.privateNote = noteText
+      const payText = payout?.gold ? ` (+${payout.gold} gold)` : ''
+      box.innerHTML = `<label>Private note — stays on your computer, never shared or put in a play report<textarea data-private-note rows="6" maxlength="16000"></textarea></label>
+        <div class="sendLine">
+          <span role="status">Local only. Never sent to a host or scored against anyone.</span>
+          <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
+          <button type="button" class="secondary" data-desk="copy-note">${i('copy', 15)}Copy private note</button>
+          <button type="button" class="gold" data-desk="save-private-problem" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Record verdict${esc(payText)}</button>
+        </div>`
+      const area = box.querySelector('[data-private-note]')
+      area.value = noteText
+      if (!touch) {
+        area.focus()
+        area.setSelectionRange(area.value.length, area.value.length)
+      }
+      return
+    }
+    morphChildren(box, batchFoot(batch, swap, { payout, doneToday }))
+  }
+
   function paint() {
     const within = root.contains(document.activeElement)
     const live = facts()
     const error = kept.facts?.error
     const linked = resolveLinked(live?.linked || [])
-    const classHtml = renderClassification ? renderClassification(disputingId) : ''
+    const prompt = batch.status === 'open' ? preReportPrompt({ facts: live, batch }) : null
+    const classHtml = !batch.teammate && renderClassification ? renderClassification(disputingId) : ''
     morphChildren(
       $('.deskFinish'),
       classHtml +
@@ -1186,8 +1536,7 @@ export function openBatchDesk({
           loading: busy && !live,
           problems: live?.problems || (error ? { checks: error } : {}),
           checked: kept.checked,
-        }) +
-        (advisorBtn ? `<div class="row">${advisorBtn}</div>` : ''),
+        }),
     )
     tally()
     morphChildren(
@@ -1199,8 +1548,27 @@ export function openBatchDesk({
         host: batch.host === 'azure' ? 'Azure DevOps' : hostNameOf(live, batch.prs?.[0]?.url),
       }),
     )
-    morphChildren($('.deskChange'), batchChangeView({ batch, facts: live, error, opened: kept.opened }))
-    morphChildren($('.deskFoot'), batchFoot(batch, swap))
+    morphChildren(
+      $('.deskReport'),
+      batchReportView(batch, live, {
+        prompt,
+        answer: kept.promptAnswer || '',
+        advisorBtn: batch.teammate ? '' : advisorBtn,
+        error,
+      }),
+    )
+    morphChildren(
+      $('.deskChange'),
+      batchChangeView({
+        batch,
+        facts: live,
+        error,
+        opened: kept.opened,
+        notable: !!notes,
+        showBodies: false,
+      }),
+    )
+    if (!composing) paintFoot()
     if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
   }
 
@@ -1221,6 +1589,43 @@ export function openBatchDesk({
     busy = false
     kept.at = Date.now()
     paint()
+  }
+
+  function say(text, bad = false) {
+    const line = $('.deskFoot .sendLine span')
+    if (!line) return
+    line.textContent = text
+    line.classList.toggle('due', bad)
+  }
+
+  function submitFollowUp(sendNow) {
+    const titleEl = $('.deskFoot [data-followup="title"]')
+    const checksEl = $('.deskFoot [data-followup="checklist"]')
+    const notesEl = $('.deskFoot [data-followup="notes"]')
+    const titleText = (titleEl?.value || '').trim()
+    const checklist = (checksEl?.value || '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const notesText = (notesEl?.value || '').trim()
+    if (!titleText) {
+      say('Give the follow-up task a title first.', true)
+      titleEl?.focus()
+      return
+    }
+    if (!checklist.length) {
+      say('Add at least one finish-line check.', true)
+      checksEl?.focus()
+      return
+    }
+    batchShelf.delete(batch.id)
+    judge?.('problem', { title: titleText, notes: notesText, checklist, sendNow })
+  }
+
+  function setComposing(mode) {
+    composing = mode
+    paintFoot()
+    if (!mode) $('[data-desk="verdict-problem"]')?.focus()
   }
 
   root.onclick = (event) => {
@@ -1251,9 +1656,66 @@ export function openBatchDesk({
     if (!el || el.disabled) return
     const act = el.dataset.desk
     if (act === 'again') load()
-    else if (act === 'verdict-accept') judge?.('accept')
-    else if (act === 'verdict-problem') judge?.('problem')
-    else if (act === 'swap-batch') onSwap?.()
+    else if (act === 'prompt-choice' && el.dataset.id) {
+      kept.promptAnswer = el.dataset.id
+      paint()
+      const sec = $('.deskReport')
+      if (sec) {
+        sec.setAttribute('tabindex', '-1')
+        sec.focus({ preventScroll: true })
+      }
+    } else if (act === 'verdict-accept') {
+      batchShelf.delete(batch.id)
+      judge?.('accept')
+    } else if (act === 'verdict-problem') {
+      kept.followup = null
+      kept.privateNote = null
+      setComposing(batch.teammate ? 'private-note' : 'followup')
+    } else if (act === 'cancel-compose') {
+      setComposing('')
+    } else if (act === 'save-followup') {
+      submitFollowUp(false)
+    } else if (act === 'send-followup') {
+      submitFollowUp(true)
+    } else if (act === 'copy-note') {
+      const text = $('.deskFoot [data-private-note]')?.value || kept.privateNote || ''
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => say('Copied private note to your clipboard. Nothing was sent.'),
+          () => say('Select and copy the note above. Nothing was sent.'),
+        )
+      } else {
+        say('Select and copy the note above. Nothing was sent.')
+      }
+    } else if (act === 'save-private-problem') {
+      batchShelf.delete(batch.id)
+      judge?.('problem')
+    } else if (act === 'swap-batch') {
+      onSwap?.()
+    } else if (act === 'note' && notes) {
+      const f = facts()?.files?.[+el.closest('[data-file]')?.dataset.file]
+      if (!f) return
+      const before = notes.value.trimEnd()
+      notes.value = kept.notes = (before ? before + '\n' : '') + said(f.path) + ': '
+      notes.focus()
+      notes.setSelectionRange(notes.value.length, notes.value.length)
+      notes.scrollTop = notes.scrollHeight
+    }
+  }
+  root.oninput = (event) => {
+    if (event.target === notes) {
+      kept.notes = notes.value
+      kept.followup = null
+      kept.privateNote = null
+    } else if (event.target.matches('[data-followup="title"]') && kept.followup) {
+      kept.followup.title = event.target.value
+    } else if (event.target.matches('[data-followup="checklist"]') && kept.followup) {
+      kept.followup.checklist = event.target.value.split('\n')
+    } else if (event.target.matches('[data-followup="notes"]') && kept.followup) {
+      kept.followup.notes = event.target.value
+    } else if (event.target.matches('[data-private-note]')) {
+      kept.privateNote = event.target.value
+    }
   }
   root.onsubmit = (event) => {
     const form = event.target.closest('[data-daily-dispute-form]')
@@ -1267,6 +1729,11 @@ export function openBatchDesk({
     paint()
     root.querySelector(`[data-daily-restore="${CSS.escape(targetId)}"]`)?.focus()
   }
+  root.onchange = (event) => {
+    const key = event.target.dataset.batchCheck
+    if (key) kept.checked[event.target.checked ? 'add' : 'delete'](key)
+    if (key || event.target.dataset.task) tally()
+  }
   root.onkeydown = (event) => {
     if (event.key === 'Escape' && disputingId && event.target.closest('.dailyDisputeForm')) {
       event.preventDefault()
@@ -1275,12 +1742,21 @@ export function openBatchDesk({
       disputingId = ''
       paint()
       root.querySelector(`[data-daily-dispute="${CSS.escape(prev)}"]`)?.focus()
+      return
     }
-  }
-  root.onchange = (event) => {
-    const key = event.target.dataset.batchCheck
-    if (key) kept.checked[event.target.checked ? 'add' : 'delete'](key)
-    if (key || event.target.dataset.task) tally()
+    if (!composing || event.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      setComposing('')
+    } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.repeat) {
+      event.preventDefault()
+      if (composing === 'followup') submitFollowUp(canSendFollowUp)
+      else if (composing === 'private-note') {
+        batchShelf.delete(batch.id)
+        judge?.('problem')
+      }
+    }
   }
   const toggled = (event) => {
     const el = event.target
@@ -1289,7 +1765,7 @@ export function openBatchDesk({
     if (!key) return
     kept.opened[el.open ? 'add' : 'delete'](key)
     const box = f && el.querySelector('.patch')
-    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), false)
+    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), !!notes)
   }
   root.addEventListener('toggle', toggled, true)
   const returned = () => {
@@ -1297,6 +1773,7 @@ export function openBatchDesk({
   }
   window.addEventListener('focus', returned)
 
+  if (notes) notes.value = kept.notes || ''
   paint()
   $('.deskBody').scrollTop = kept.scroll || 0
   load()
@@ -1306,6 +1783,6 @@ export function openBatchDesk({
     stop.abort()
     window.removeEventListener('focus', returned)
     root.removeEventListener('toggle', toggled, true)
-    root.onclick = root.onsubmit = root.onkeydown = root.onchange = null
+    root.onclick = root.oninput = root.onsubmit = root.onchange = root.onkeydown = null
   }
 }

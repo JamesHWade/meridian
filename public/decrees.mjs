@@ -1,6 +1,7 @@
+import { COURT_MIN_BATCHES, teammateCourtBonus, verdictsOnDay } from './batches.mjs'
 import { counsels } from './dialogue.mjs'
 import { rules } from './rules.mjs'
-import { book } from './turns.mjs'
+import { book, slotFor, winsOf } from './turns.mjs'
 
 // One decree per turn. Each rewards a different way of spending your attention,
 // paired with a catch so every morning is a real trade.
@@ -77,6 +78,19 @@ export const decrees = {
     short: 'diplomacy +10',
     catchShort: 'no Observatory bonus',
   },
+  court: {
+    name: 'Hear the Court',
+    icon: 'scroll',
+    advisor: 'courier',
+    rule: 'Your third verdict pays double.',
+    catch: 'Morning dispatch suggests one fewer build.',
+    short: '3rd verdict ×2',
+    catchShort: '1 fewer build',
+  },
+}
+
+export function decreeEarnedCount(game, slot = slotFor(game)) {
+  return winsOf(game, slot).length + verdictsOnDay(game, slot.day).length
 }
 
 export function decree(game) {
@@ -152,6 +166,7 @@ export function forecastDecree(id, game = {}, signals = {}) {
     observatory = null,
     guildhall = null,
     risingWonders = null,
+    batches = 0,
   } = signals
 
   const obsBonus = observatory ?? wonderCount(game, 0) * rules.observatory
@@ -288,6 +303,22 @@ export function forecastDecree(id, game = {}, signals = {}) {
     return { net, gain, cost, summary: `Estimate: ${signedGold(net)}`, detail, affordable: true, stake: 0 }
   }
 
+  if (id === 'court') {
+    const ready = batches >= COURT_MIN_BATCHES
+    const gain = ready ? rules.verdict : 0
+    return {
+      net: gain,
+      gain,
+      cost: 0,
+      summary: `Estimate: ${signedGold(gain)}`,
+      detail: ready
+        ? 'third verdict pays double; 1 fewer build in Morning dispatch'
+        : 'waits until enough batches are on the desk',
+      affordable: true,
+      stake: 0,
+    }
+  }
+
   return { net: 0, gain: 0, cost: 0, summary: 'Estimate: ~0 gold', detail: '', affordable: true, stake: 0 }
 }
 
@@ -304,13 +335,16 @@ function scoredCounsel(game, signals = {}, { lastId = null } = {}) {
     alliedDuties = 0,
     envoyReplies = 0,
     foreignPorts = 0,
+    batches = 0,
   } = signals
   const roadCount = roads + supplyDrift + keystones
   const gateCount = publicCities + alliedDuties + envoyReplies + foreignPorts
+  const courtReady = batches >= COURT_MIN_BATCHES
   const last = lastId !== null ? lastId : game?.decree?.turn === (game?.turn || 0) - 1 ? game.decree.id : ''
 
   const entries = [
     ['bulwark', threats > 0, threats, threats ? 10 + threats * 4 : -100],
+    ['court', courtReady, batches, courtReady ? Math.min(28, 16 + batches * 3) : -100],
     ['lamps', misted > 0, misted, misted ? Math.min(12, misted * 2) : -100],
     ['harbor', errands > 0, errands, errands ? Math.min(12, errands * 2) : -100],
     ['roads', roadCount > 0, roadCount, roadCount ? Math.min(12, roadCount * 2) : -100],
@@ -340,13 +374,14 @@ function scoredCounsel(game, signals = {}, { lastId = null } = {}) {
 }
 
 function pickOffers(ranked, limit = 3) {
-  const active = ranked.filter((d) => d.active)
-  const pool = active.length >= limit ? active : ranked
+  const eligible = ranked.filter((d) => d.id !== 'court' || d.active)
+  const active = eligible.filter((d) => d.active)
+  const pool = active.length >= limit ? active : eligible
   const picked = pool.slice(0, limit)
   if (picked.length < limit) return picked
   // Guarantee the affordable decree with the best board forecast across all
-  // candidates is on the table, even if active board-fit picks forecast worse.
-  const affordable = ranked.filter((d) => d.forecast?.affordable !== false)
+  // eligible candidates is on the table, even if active board-fit picks forecast worse.
+  const affordable = eligible.filter((d) => d.forecast?.affordable !== false)
   const best = affordable.reduce((top, d) => (!top || d.forecast.net > top.forecast.net ? d : top), null)
   if (best && !picked.some((d) => d.id === best.id)) {
     picked[limit - 1] = best
@@ -371,7 +406,7 @@ export function counsel(game, signals = {}) {
 // Paper unlock (`fresh_decrees`): draw three decrees not currently on the table.
 export function freshCounsel(game, signals = {}, excluded = []) {
   const skip = new Set(excluded)
-  const ranked = scoredCounsel(game, signals)
+  const ranked = scoredCounsel(game, signals).filter((d) => d.id !== 'court' || d.active)
   const fresh = ranked.filter((d) => !skip.has(d.id))
   if (fresh.length >= 3) return pickOffers(fresh, 3)
   const rest = ranked.filter((d) => !fresh.some((f) => f.id === d.id))
@@ -390,15 +425,24 @@ export function decreeLocked(game, earned = 0) {
   if (!current) return false
   if (game.decree.earned !== earned) return true
   const at = Number.isFinite(game.decree.at) ? game.decree.at : 0
-  return (game.history || []).some(
-    (e) =>
-      e &&
-      e.turn === game.turn &&
-      Number.isFinite(e.decreeGain) &&
-      e.decreeGain > 0 &&
-      (!e.decree || e.decree === current.id) &&
-      (!at || !Number.isFinite(e.time) || e.time >= at),
-  )
+  if (
+    (game.history || []).some(
+      (e) =>
+        e &&
+        e.turn === game.turn &&
+        Number.isFinite(e.decreeGain) &&
+        e.decreeGain > 0 &&
+        (!e.decree || e.decree === current.id) &&
+        (!at || !Number.isFinite(e.time) || e.time >= at),
+    )
+  ) {
+    return true
+  }
+  if (current.id === 'court') {
+    const day = game.day || slotFor(game).day
+    if (teammateCourtBonus(game, day, at) > 0) return true
+  }
+  return false
 }
 
 export function canProclaim(game, id, earned = 0) {
@@ -490,6 +534,10 @@ export function describeDecreeSummary(summary, { open = false } = {}) {
     } else {
       gaveUpText = `Wonder building paused${open ? ' today' : ''}`
     }
+  } else if (summary.id === 'court') {
+    gaveUpText = open
+      ? 'Morning dispatch suggests one fewer build'
+      : 'Morning dispatch suggested one fewer build'
   } else if (summary.tributePending) {
     gaveUpText =
       summary.id === 'lamps'
@@ -501,7 +549,7 @@ export function describeDecreeSummary(summary, { open = false } = {}) {
     const why = catchReason[summary.id] || ''
     gaveUpText = `Gave up ${summary.gaveUp} gold${why ? ' ' + why : ''}`
   }
-  const showNet = summary.id !== 'bulwark' && !summary.tributePending && summary.tracked
+  const showNet = summary.id !== 'bulwark' && summary.id !== 'court' && !summary.tributePending && summary.tracked
   const netText = showNet
     ? `Net ${summary.net > 0 ? '+' + summary.net : summary.net < 0 ? '−' + Math.abs(summary.net) : '0'} gold`
     : ''

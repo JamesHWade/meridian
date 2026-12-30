@@ -1300,3 +1300,62 @@ def test_read_batch_accepts_more_than_200_prs_and_bounds_reading(
     assert len(res["pulls"]) == 250
     assert sum(1 for p in res["pulls"] if p.get("omitted")) == 250 - reviews.MAX_BATCH_PRS
     assert any("left out" in note for note in res["notes"])
+
+
+def test_read_batch_reads_teammate_prs_and_respects_include_teammates_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    teammate = {
+        "kind": "pr",
+        "project": "alpha",
+        "repo": "team/port",
+        "number": 12,
+        "title": "Teammate port change",
+        "url": "https://github.com/team/port/pull/12",
+        "at": "2026-03-09T11:00:00Z",
+        "personal": False,
+    }
+
+    class FakeWatch:
+        def status(self) -> dict[str, Any]:
+            return {"events": [], "teammates": [teammate]}
+
+    fetched: list[int] = []
+
+    def fake_facts(repo: str, num: int):
+        fetched.append(num)
+        return (
+            {"title": "Teammate port change", "state": "merged", "added": 5, "deleted": 1, "changed": 1},
+            {"state": "passed", "failed": [], "running": [], "counts": {"passed": 1, "failed": 0, "running": 0, "skipped": 0}, "more": False},
+        )
+
+    monkeypatch.setattr(github_pulls, "facts", fake_facts)
+    monkeypatch.setattr(
+        github_pulls,
+        "files_page",
+        lambda repo, num, page: [file("src/port.py", "@@ -1 +1 @@\n+x")] if page == 1 else [],
+    )
+    projects = [{"id": "alpha", "name": "Alpha", "repo": "team/port"}]
+
+    # Review desk can inspect a verified teammate PR from the local journal.
+    opened = reviews.read_batch(
+        {"kind": "batch", "project": "alpha", "pulls": [12]},
+        projects,
+        tmp_path,
+        FakeWatch(),
+    )
+    assert fetched == [12]
+    assert opened["files"][0]["path"] == "src/port.py"
+    assert opened["checks"]["state"] == "passed"
+
+    # Advisor passes exclude teammate PRs so they never leave the machine.
+    fetched.clear()
+    blocked = reviews.read_batch(
+        {"kind": "batch", "project": "alpha", "pulls": [12], "includeTeammates": False},
+        projects,
+        tmp_path,
+        FakeWatch(),
+    )
+    assert fetched == []
+    assert blocked["checks"]["state"] == "unknown"
+    assert blocked["checks"]["unreadPrs"] == [12]

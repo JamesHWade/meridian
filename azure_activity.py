@@ -101,6 +101,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
 
     viewer = azure_cli.account()
     events: dict[tuple[str, str, int], dict] = {}
+    teammates: dict[tuple[str, int], dict] = {}
     unresolved: dict[str, dict] = {}
     errors: list[str] = []
     missing: list[str] = []
@@ -176,8 +177,14 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                 )
                 for area_id, area_projects in by_area.items()
             ]
-            for key, number, pull in _mine(this, _listed(this, starts), starts, me):
-                events["pr", key, number] = _event(pull, number, key, by_key[key]["id"])
+            for key, number, pull, personal in _mine(
+                this, _listed(this, starts), starts, me
+            ):
+                record = _event(pull, number, key, by_key[key]["id"], personal=personal)
+                if personal:
+                    events["pr", key, number] = record
+                else:
+                    teammates[key, number] = record
             for keys, job in wi_jobs:
                 if (answer := this.answer(job, keys)) is None:
                     continue
@@ -208,6 +215,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
     return {
         "viewer": viewer,
         "events": sorted(events.values(), key=lambda e: e["at"], reverse=True),
+        "teammates": sorted(teammates.values(), key=lambda e: e["at"], reverse=True),
         "errors": [*dict.fromkeys(stopped), *errors],
         "unread": sorted(this.unread),
         "unresolved": sorted(unresolved.values(), key=lambda e: e["at"], reverse=True),
@@ -387,8 +395,8 @@ def _mine(
     listed: dict[Repository, list[Mapping[str, Any]]],
     starts: dict[Repository, dt.datetime],
     me: str,
-) -> Iterator[tuple[str, int, Mapping[str, Any]]]:
-    """The pull requests the player wrote or completed."""
+) -> Iterator[tuple[str, int, Mapping[str, Any], bool]]:
+    """Completed pull requests, marking whether the player wrote or completed each."""
 
     unsure: dict[tuple[str, int], tuple[str, Future]] = {}
     for repository, pulls in listed.items():
@@ -404,8 +412,10 @@ def _mine(
                 continue
             wrote, closed = _who(pull, "createdBy"), _who(pull, "closedBy")
             if me in (wrote, closed):
-                yield key, number, {**pull, "closedDate": _stamp(at)}
-            elif not closed and (key, number) not in unsure:
+                yield key, number, {**pull, "closedDate": _stamp(at)}, True
+            elif closed:
+                yield key, number, {**pull, "closedDate": _stamp(at)}, False
+            elif (key, number) not in unsure:
                 # Lists leave this out. The pull request itself says.
                 job = this.ask(
                     azure_cli.get, repository.org, f"{repository.path}/pullrequests/{number}"
@@ -415,8 +425,10 @@ def _mine(
         if (pull := this.answer(job, [key])) is None:
             continue
         if me in (_who(pull, "createdBy"), closed := _who(pull, "closedBy")):
-            yield key, number, {**pull, "closedDate": at}
-        elif not closed:
+            yield key, number, {**pull, "closedDate": at}, True
+        elif closed:
+            yield key, number, {**pull, "closedDate": at}, False
+        else:
             this.trouble([key], f"Azure DevOps did not say who completed pull request {number}. Meridian will try again.")
 
 
@@ -451,7 +463,14 @@ def _changed(repository: Repository, number: int) -> set[str]:
     raise HostError("This pull request changed too many files to read.")
 
 
-def _event(pull: Mapping[str, Any], number: int, key: str, project: str) -> dict:
+def _event(
+    pull: Mapping[str, Any],
+    number: int,
+    key: str,
+    project: str,
+    *,
+    personal: bool = True,
+) -> dict:
     org, area, name = key.split("/")[1:]
     title = pull.get("title")
     return {
@@ -462,7 +481,7 @@ def _event(pull: Mapping[str, Any], number: int, key: str, project: str) -> dict
         "title": title if isinstance(title, str) else "",
         "url": f"https://dev.azure.com/{org}/{area}/_git/{name}/pullrequest/{number}",
         "at": pull["closedDate"],
-        "personal": True,
+        "personal": personal,
     }
 
 

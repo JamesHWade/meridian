@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { send, envoys } from './public/handoff.mjs'
 import { dispatchable } from './public/sessions.mjs'
+import { proclaim } from './public/decrees.mjs'
 import { agentFor, approval, choose, createMorning, createRun, crowded, levelsFor, rank, retryTarget, room, startRequest, swap } from './public/dispatch.mjs'
 
 const checks = [
@@ -454,4 +455,26 @@ test('a start from another window shows here, and so does one nobody confirmed',
   await m.recover(true)
   assert.equal(m.sending(port.id), '')
   assert.equal(game.envoys[port.id].thread, 'one')
+})
+
+test('Hear the Court decree reduces Morning dispatch suggested builds by one', () => {
+  const tasks = ['port', 'cove', 'fjord', 'reef'].flatMap((p) => [issue(p, 1), issue(p, 2, scout)])
+  const { game, list } = setup(...tasks)
+
+  // Normal day: 3 builds and 2 scouts.
+  assert.equal(lane(list().rows, 'send').length, 3)
+  assert.equal(lane(list().rows, 'scout').length, 2)
+
+  // Proclaim Hear the Court: suggests 1 fewer build (2 builds, still 2 scouts), and explains why.
+  assert.ok(proclaim(game, 'court', 0))
+  const underCourt = list()
+  assert.equal(lane(underCourt.rows, 'send').length, 2)
+  assert.equal(lane(underCourt.rows, 'scout').length, 2)
+  assert.match(underCourt.note, /Hear the Court.*one fewer build/)
+
+  // With 1 session already out under Hear the Court, builds drop to 1; with 2 out, 0.
+  assert.equal(room(team('working'), 0, { buildReduction: 1 }).builds, 1)
+  assert.equal(room(team('working', 'working'), 0, { buildReduction: 1 }).builds, 0)
+  // Mechanical Clock extra build still adds +1 on top of the reduced cap (2 + 1 = 3).
+  assert.equal(room([], 1, { buildReduction: 1 }).builds, 3)
 })

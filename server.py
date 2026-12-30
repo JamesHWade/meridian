@@ -514,7 +514,8 @@ class MeridianServer(ThreadingHTTPServer):
         self.state = MeridianState(
             root=root, data=data, scanner=scanner, fetcher=fetcher
         )
-        self.watch = activity.Watch(self.state)
+        self.surveyor = survey.Surveyor(self.state.root)
+        self.watch = activity.Watch(self.state, surveyor=self.surveyor)
         self.signals = signals.SignalMonitor(self.state)
 
         def note_providers():
@@ -523,7 +524,6 @@ class MeridianServer(ThreadingHTTPServer):
             return [provider] if provider.vaults else []
 
         self.correspondents = correspondents.CorrespondentHub(self.state.data, note_providers)
-        self.surveyor = survey.Surveyor(self.state.root)
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         self.daily_agent_guard = daily_agent.RunGuard()
         configured_static = static_root or Path(__file__).resolve().parent / "public"
