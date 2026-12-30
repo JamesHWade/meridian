@@ -31,6 +31,13 @@ test('with two hosts, only the one that fails is blamed', () => {
   assert.equal(W.activityText(watch([github, azure], { running: true })), 'Checking GitHub and Azure DevOps…')
   const one = watch([github, { ...azure, failing: true }])
   assert.equal(W.activityText(one), 'Azure DevOps needs attention')
+  assert.equal(W.unavailable(one), 'Azure DevOps unavailable. Check the host connection and sign-in.')
+  const told = { ...azure, failing: true, problems: ['Run az login.'] }
+  assert.equal(W.unavailable(watch([github, told])), 'Azure DevOps: Run az login.')
+  assert.equal(
+    W.unavailable(watch([{ ...github, failing: true }, told])),
+    'GitHub unavailable. Check the host connection and sign-in. Azure DevOps: Run az login.',
+  )
   assert.match(W.silence(one), /^Azure DevOps isn’t answering\. It last did on Sunday/)
   const both = watch([github, azure].map((h) => ({ ...h, failing: true })))
   assert.equal(W.activityText(both), 'GitHub and Azure DevOps need attention')

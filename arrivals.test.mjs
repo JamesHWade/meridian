@@ -299,3 +299,72 @@ test('work from another host is never paid as the GitHub work it resembles', () 
   assert.equal(task(inventory, game, 'gh:Owner/Repo#41').status, 'todo')
   assert.equal(applyActivity(game, inventory, [event({ host: 'azure' }), event()]).length, 1)
 })
+
+const quayKey = 'dev.azure.com/fjord/tide%20pool/quay'
+function quayside() {
+  const quay = { id: 'quay', name: 'Quay', repo: '', host: { kind: 'azure', name: 'Azure DevOps', key: quayKey, reads: false, merges: true } }
+  const ticket = {
+    id: 'local:quay/tides/01', project: 'quay', source: 'local', ref: '.scratch/tides/issues/01-moor.md',
+    title: 'Moor the ferry', status: 'todo', blockedBy: [], requires: '', checklist: [{ text: 'Tie up', done: false }],
+  }
+  const inventory = { projects: [{ id: 'alpha', name: 'Alpha', repo }, quay], tasks: [ticket] }
+  const done = event({
+    host: 'azure', kind: 'pr', project: 'quay', repo: quayKey, number: 7, title: 'Moor the ferry',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7',
+  })
+  return { inventory, game: G.initial(inventory), quay, ticket, done }
+}
+
+test('a completed Azure DevOps pull request grows its city as a GitHub one does, once', () => {
+  const { inventory, game, quay, done } = quayside()
+  const github = quayside()
+  const [there] = applyActivity(github.game, github.inventory, [event({ kind: 'pr', number: 7 })])
+  const [here] = applyActivity(game, inventory, [done])
+  assert.equal(here.gold, there.gold)
+  assert.equal(here.origin, 'pr')
+  assert.equal(here.title, 'Completed #7 · Moor the ferry')
+  assert.equal(here.url, done.url)
+  assert.equal(G.earned(game).filter((e) => e.project === 'quay').length, 1)
+
+  // A saved game replays the journal every time it opens.
+  const reopened = G.migrate(JSON.parse(JSON.stringify(game)), inventory)
+  assert.deepEqual(applyActivity(reopened, inventory, [done]), [])
+  assert.equal(reopened.gold, game.gold)
+
+  // Azure DevOps keeps the number when a repository is renamed.
+  quay.host = { ...quay.host, key: 'dev.azure.com/fjord/tide%20pool/pier' }
+  assert.deepEqual(applyActivity(game, inventory, [{ ...done, repo: quay.host.key }]), [])
+  // Another organization can use the same number for other work.
+  quay.host = { ...quay.host, key: 'dev.azure.com/atoll/reef/quay' }
+  assert.equal(applyActivity(game, inventory, [{ ...done, repo: quay.host.key }]).length, 1)
+})
+
+test('Azure DevOps work is only paid where it belongs', () => {
+  const { inventory, game, done } = quayside()
+  const wrong = [
+    { ...done, project: 'alpha' },
+    { ...done, repo: 'dev.azure.com/fjord/tide%20pool/cove' },
+    { ...done, repo: 'tide/quay' },
+    { ...done, kind: 'issue' },
+    { ...done, personal: false },
+    { ...done, host: 'elsewhere' },
+    { ...done, host: undefined },
+  ]
+  assert.deepEqual(applyActivity(game, inventory, wrong), [])
+  assert.deepEqual(G.earned(game), [])
+})
+
+test('an Azure DevOps pull request finishes the ticket it changed without paying again', () => {
+  const { inventory, game, ticket, done } = quayside()
+  const seen = {
+    id: ticket.id, project: 'quay', repo: quayKey, ref: ticket.ref, pr: 7, at: done.at,
+    checklist: [{ text: 'Tie up', done: true }], done: true,
+  }
+  applyActivity(game, inventory, [done], [seen])
+  assert.equal(task(inventory, game, ticket.id).status, 'todo', 'a ticket without its host proves nothing here')
+  const gold = game.gold
+  applyActivity(game, inventory, [done], [{ ...seen, host: 'azure' }])
+  assert.equal(task(inventory, game, ticket.id).status, 'done')
+  assert.equal(game.gold, gold)
+  assert.deepEqual(G.earned(game)[0].links, [ticket.id])
+})

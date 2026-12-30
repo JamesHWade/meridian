@@ -78,6 +78,7 @@ def test_watch_retries_without_losing_partial_results_or_mixing_accounts(tmp_pat
     feed.update(viewer="someone", errors=[], events=[event(2)])
     w.check()
     assert "account" in w.status()["errors"][0]
+    assert "problems" not in w.status()["hosts"][0]
     assert w.status()["events"] == [event()]
     w.hosts[0].merged = lambda *_: 1 / 0
     w.check()

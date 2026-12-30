@@ -9,4 +9,6 @@ Players whose work lives in Azure DevOps need merged pull requests, checks and *
 
 ## Consequences
 
-Each player installs the Azure command-line tool. Azure DevOps Server isn't supported, because Microsoft's extension works only with the cloud service.
+Each player installs the Azure command-line tool. Azure DevOps Server isn't supported, because the tool's sign-in works only with the cloud service.
+
+Meridian uses the tool's own `az rest --method get` instead of Microsoft's Azure DevOps extension. The extension's general request command can't say who is signed in, and its pull request list can't be limited by completion time. Players have one less thing to install, but someone who signed in to the extension with a personal access token must also run `az login`.
