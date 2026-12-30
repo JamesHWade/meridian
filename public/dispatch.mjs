@@ -208,6 +208,10 @@ export function crowding(team, rows, extraBuilds = 0) {
     : `This makes ${total} sessions to review. ${word} is a day’s worth, so you could leave some out.`
 }
 
+export function usedExtraBuildCapacity(teamBefore, sentBuilds = 0) {
+  return sentBuilds > 0 && sentBuilds > room(teamBefore, 0).builds
+}
+
 const projectOf = (tasks) => (id) => tasks.get(id)?.project
 
 // What to send today. The same portfolio always gives the same list.
@@ -856,13 +860,15 @@ export function createMorning(app) {
       app.leave()
       return reset()
     }
+    const teamBefore = app.world().team
+    const beforeIds = new Set(teamBefore.map((e) => e.id))
     const group = grouping()
     if (group) hold(group)
     const went = await run.send(ids, again)
     if (group && !begun(group)) group.held = null
     if (!went) return
-    const buildCount = app.world().team.filter((e) => e.mode === 'build').length
-    if (buildCount > BUILDS) app.usedExtraBuild?.()
+    const sentBuilds = app.world().team.filter((e) => e.mode === 'build' && !beforeIds.has(e.id)).length
+    if (usedExtraBuildCapacity(teamBefore, sentBuilds)) app.usedExtraBuild?.()
     settle()
     draw()
     if (!root) {

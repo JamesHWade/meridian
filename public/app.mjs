@@ -2954,6 +2954,7 @@ function show() {
   if (key === 'world') {
     state.btMusic = ''
     state.btUnveiling = ''
+    state.btQuizAnswer = null
     if (location.hash === '#sessions' || location.hash === '#breakthroughs')
       history.replaceState(null, '', state.sea ? '#explore' : state.athenaeum ? '#athenaeum' : location.pathname + location.search)
     document.body.append($('#notice'), $('#save-error'))
@@ -5598,7 +5599,7 @@ async function handle(a, id, control) {
       const entry = btCatalog.byId(btId)
       const result = answerQuestion(game, btId, choiceIdx, { cat: btCatalog })
       if (!result) return
-      state.btQuizAnswer = { entry, result }
+      state.btQuizAnswer = { entry, result, day: G.slotFor(game).day }
       if (result.completed) sound.play('breakthrough')
       else sound.play(result.correct ? 'spark' : 'tick', { done: result.correct })
       save()

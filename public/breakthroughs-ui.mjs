@@ -150,11 +150,13 @@ export function morningBreakthroughInsert(game, { cat = catalog, day = '', answe
       </div>
     </section>`)
   }
-  if (answered?.entry) {
-    parts.push(quizCard(answered.entry, { answered: answered.result, compact: true }))
-  } else {
-    const q = day ? pendingQuestion(game, day, cat) : null
-    if (q) parts.push(quizCard(q.entry, { compact: true }))
+  const freshAnswer = answered?.entry && (!answered.day || !day || answered.day === day) ? answered : null
+  if (freshAnswer) {
+    parts.push(quizCard(freshAnswer.entry, { answered: freshAnswer.result, compact: true }))
+  }
+  const q = day ? pendingQuestion(game, day, cat) : null
+  if (q && q.entry.id !== freshAnswer?.entry?.id) {
+    parts.push(quizCard(q.entry, { compact: true }))
   }
   return parts.join('')
 }
@@ -277,12 +279,12 @@ export function hallPanel({
         .join('')}</div>`
     : ''
 
-  const quizHtml = answeredQuiz?.entry
-    ? quizCard(answeredQuiz.entry, { answered: answeredQuiz.result })
-    : (() => {
-        const q = day ? pendingQuestion(game, day, cat) : null
-        return q ? quizCard(q.entry) : ''
-      })()
+  const freshQuizAnswer = answeredQuiz?.entry && (!answeredQuiz.day || !day || answeredQuiz.day === day) ? answeredQuiz : null
+  const nextPending = day ? pendingQuestion(game, day, cat) : null
+  const quizHtml = [
+    freshQuizAnswer ? quizCard(freshQuizAnswer.entry, { answered: freshQuizAnswer.result }) : '',
+    nextPending && nextPending.entry.id !== freshQuizAnswer?.entry?.id ? quizCard(nextPending.entry) : '',
+  ].join('')
 
   const tabs = [
     ['starter', `First six (${starterDone}/6)`],

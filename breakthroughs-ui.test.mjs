@@ -18,7 +18,7 @@ import * as P from './public/panels.mjs'
 import * as E from './public/evening.mjs'
 import * as M from './public/morning.mjs'
 import { batchFoot } from './public/desk.mjs'
-import { crowding, room } from './public/dispatch.mjs'
+import { crowding, room, usedExtraBuildCapacity } from './public/dispatch.mjs'
 import { counsel, tomorrowCounsel } from './public/decrees.mjs'
 
 const inv = () => ({ projects: [{ id: 'alpha', name: 'Alpha' }], tasks: [] })
@@ -175,4 +175,31 @@ test('Mechanical Clock extra build slot raises dispatch capacity and crowding ca
   const atLimit = [{ phase: 'back' }, { phase: 'back' }, { phase: 'back' }]
   assert.equal(room(atLimit, 1).builds, 0)
   assert.match(crowding(atLimit, [{ id: 'a' }], 1), /waiting for you/i)
+
+  // Capacity accounting matches room(): with 1 scout out, sending 3 builds uses the extra build slot.
+  const oneScoutOut = [{ id: 's1', mode: 'scout', phase: 'working' }]
+  assert.equal(usedExtraBuildCapacity(oneScoutOut, 2), false)
+  assert.equal(usedExtraBuildCapacity(oneScoutOut, 3), true)
+  assert.equal(usedExtraBuildCapacity([], 3), false)
+  assert.equal(usedExtraBuildCapacity([], 4), true)
+})
+
+test('answered quiz feedback expires across days and never hides another eligible morning check', () => {
+  const game = G.migrate(G.initial(inv()), inv())
+  game.breakthroughs.completed.paper = { day: '2026-03-09', turn: 1, time: 1, seen: true, unlock: 'fresh_decrees', set: 'golden' }
+  game.breakthroughs.completed.printing = { day: '2026-03-09', turn: 1, time: 2, seen: true, unlock: 'fourth_plan_slot', set: 'golden' }
+  const paper = catalog.byId('paper')
+  const res = answerQuestion(game, 'paper', paper.question.answer, { cat: catalog, day: '2026-03-10' })
+  const answered = { entry: paper, result: res, day: '2026-03-10' }
+
+  // Same day: both the answered Paper feedback AND the next eligible Printing question appear.
+  const morningSameDay = morningBreakthroughInsert(game, { cat: catalog, day: '2026-03-10', answered })
+  assert.match(morningSameDay, /Correct!/)
+  assert.match(morningSameDay, /Printing/)
+  assert.match(morningSameDay, /bt-answer/)
+
+  // Next morning: stale feedback from 2026-03-10 expires and Printing appears cleanly alone.
+  const [, hallNextDay] = hallPanel({ game, cat: catalog, day: '2026-03-11', answeredQuiz: answered })
+  assert.doesNotMatch(hallNextDay, /Correct!/)
+  assert.match(hallNextDay, /Printing/)
 })

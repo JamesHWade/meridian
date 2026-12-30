@@ -499,13 +499,17 @@
   background: #0a151f;
   box-shadow: 0 10px 30px #030a10aa;
 }
-.btHeroPlate img {
+.btHeroPlate > img {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
 }
-.btHeroPlate figcaption {
+.btHeroPlate .breakthroughFilm {
+  border-radius: 0;
+  box-shadow: none;
+}
+.btHeroPlate > figcaption {
   display: flex;
   align-items: center;
   justify-content: space-between;
