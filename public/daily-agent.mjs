@@ -455,10 +455,21 @@ export async function dailyAgentRequest(body, signal) {
   return result
 }
 
+function jobAlreadyRecorded(game, job) {
+  if (!game || !job) return false
+  if (job.trigger === 'daily') return dailyRanToday(game, job.day)
+  if (job.trigger === 'milestone') {
+    return completedMilestone(game, job.project) >= (job.milestone || 0)
+  }
+  return false
+}
+
 // Flush current in-memory batches/settings to save.json before asking the server
-// to run /api/daily-agent (which reads batches from disk), then apply or record error.
+// to run /api/daily-agent (which reads batches from disk), then apply or record
+// error onto the current live game object (reconciling if adopt() replaced game).
 export async function runDailyJob({
   game,
+  getGame = () => game,
   job,
   backendId = 'practice',
   backendName = '',
@@ -468,14 +479,15 @@ export async function runDailyJob({
   request = dailyAgentRequest,
   now = () => Date.now(),
 }) {
-  if (!job || !dailyAgentEnabled(game)) return { ok: false, skipped: true }
-  const cfg = tidyDailyAgent(game.dailyAgent)
+  const initial = getGame()
+  if (!job || !initial || !dailyAgentEnabled(initial)) return { ok: false, skipped: true }
+  const cfg = tidyDailyAgent(initial.dailyAgent)
   const chosenId = cfg.backend || backendId || 'practice'
   if (cfg.backend !== chosenId) {
-    game.dailyAgent = { ...cfg, backend: chosenId }
+    initial.dailyAgent = { ...cfg, backend: chosenId }
   }
-  const flushed = await persist(automatic)
-  if (!flushed) {
+  const flushed = await persist(automatic, initial)
+  if (!flushed || getGame() !== initial) {
     return {
       ok: false,
       saveFailed: true,
@@ -490,29 +502,59 @@ export async function runDailyJob({
       automatic,
       ...(job.trigger === 'milestone' ? { project: job.project, milestone: job.milestone } : {}),
     })
-    const applied = applyDailyRun(game, res, now())
-    if (!applied) throw new Error('The daily agent reply could not be applied.')
-    await persist(automatic)
-    return { ok: true, applied }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const target = getGame()
+      if (!target || !dailyAgentEnabled(target)) {
+        return { ok: false, skipped: true }
+      }
+      if (jobAlreadyRecorded(target, job)) {
+        return { ok: false, superseded: true }
+      }
+      const applied = applyDailyRun(target, res, now())
+      if (!applied) throw new Error('The daily agent reply could not be applied.')
+      const savedOk = await persist(automatic, target)
+      if (savedOk && getGame() === target) {
+        return { ok: true, applied }
+      }
+      const next = getGame()
+      if (!next || next === target) {
+        return {
+          ok: false,
+          saveFailed: true,
+          error: 'Could not save the daily agent results.',
+        }
+      }
+      // Another window's save was adopted during persist; reconcile once onto
+      // the newly adopted live game so classifications and run history survive.
+    }
+    return {
+      ok: false,
+      saveFailed: true,
+      error: 'Could not save the daily agent results.',
+    }
   } catch (err) {
     const message = err?.message || 'Could not run the daily agent.'
-    recordDailyRunError(
-      game,
-      {
-        trigger: job.trigger,
-        day: job.day,
-        agent: chosenId,
-        agentName:
-          backendName ||
-          (chosenId === 'practice' ? 'Practice daily agent (offline)' : chosenId),
-        model: model || cfg.model,
-        project: job.project || '',
-        milestone: job.milestone || 0,
-        error: message,
-      },
-      now(),
-    )
-    await persist(automatic)
+    const errPayload = {
+      trigger: job.trigger,
+      day: job.day,
+      agent: chosenId,
+      agentName:
+        backendName ||
+        (chosenId === 'practice' ? 'Practice daily agent (offline)' : chosenId),
+      model: model || cfg.model,
+      project: job.project || '',
+      milestone: job.milestone || 0,
+      error: message,
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const target = getGame()
+      if (!target || !dailyAgentEnabled(target) || jobAlreadyRecorded(target, job)) break
+      recordDailyRunError(target, errPayload, now())
+      const savedOk = await persist(automatic, target)
+      if (savedOk && getGame() === target) break
+      const next = getGame()
+      if (!next || next === target) break
+    }
     return { ok: false, error: message }
   }
 }

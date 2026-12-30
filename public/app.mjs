@@ -5045,15 +5045,15 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
   const cfg = tidyDailyAgent(game.dailyAgent)
   const chosenId = cfg.backend || chosenDailyBackend(game, dailyAgentBackends)
   const chosenInfo = dailyAgentBackends.find((b) => b.id === chosenId)
-  const persist = async (yields) => {
-    const before = game
+  const persist = async (yields, expected) => {
+    if (!expected || game !== expected) return false
     store(yields)
     const ok = await saved()
-    return ok && game === before
+    return ok && game === expected
   }
   try {
     const outcome = await runDailyJob({
-      game,
+      getGame: () => game,
       job,
       backendId: chosenId,
       backendName: chosenInfo?.name || '',

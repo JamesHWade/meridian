@@ -593,6 +593,194 @@ test('runDailyJob flushes newly collected batches to disk before calling /api/da
   assert.equal(game2.dailyAgent.runs.length, 0, 'save abort must not burn today’s automatic attempt')
 })
 
+test('runDailyJob preserves classifications and run history when adopt() swaps game mid-request', async () => {
+  const { inv, game: initialGame } = makeWorld()
+  initialGame.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  let liveGame = initialGame
+  let diskGame = structuredClone(initialGame)
+
+  const persist = async (yields, expected) => {
+    if (!expected || liveGame !== expected) return false
+    diskGame = structuredClone(liveGame)
+    return true
+  }
+
+  const job = nextDailyJob(liveGame, { day: '2026-03-10', projects: inv.projects, deeds: () => 2, automatic: true })
+  const b41Id = 'github:harbor/tidepool#41'
+  const b42Id = 'github:harbor/tidepool#42'
+
+  // 1. Mid-request adopt() replaces liveGame (simulating catchUp() from another window).
+  const outcome = await runDailyJob({
+    getGame: () => liveGame,
+    job,
+    backendId: 'practice',
+    automatic: true,
+    persist,
+    request: async () => {
+      // Another window advances gold and saves; catchUp() adopts the replacement game.
+      const adopted = structuredClone(diskGame)
+      adopted.gold = (adopted.gold || 0) + 25
+      liveGame = adopted
+      return {
+        trigger: 'daily',
+        day: '2026-03-10',
+        backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+        classifications: [
+          { batchId: b41Id, kind: 'feature', repairOf: null, prs: [41] },
+          {
+            batchId: b42Id,
+            kind: 'repair',
+            repairOf: { batchId: b41Id, reason: 'Fixes calibration reader regression.' },
+            prs: [42],
+          },
+        ],
+      }
+    },
+    now: () => 1741600000000,
+  })
+
+  assert.equal(outcome.ok, true)
+  assert.notEqual(liveGame, initialGame)
+  assert.equal(initialGame.dailyAgent.runs.length, 0, 'stale game reference must not be mutated')
+  assert.equal(liveGame.gold, (initialGame.gold || 0) + 25, 'adopted progress survives')
+  assert.equal(liveGame.batches.find((b) => b.id === b41Id).kind, 'feature')
+  assert.equal(liveGame.batches.find((b) => b.id === b42Id).kind, 'repair')
+  assert.equal(liveGame.dailyAgent.lastDailyDay, '2026-03-10')
+  assert.equal(liveGame.dailyAgent.runs.length, 1)
+  assert.equal(diskGame.dailyAgent.lastDailyDay, '2026-03-10', 'persisted save carries classifications and run log')
+  assert.equal(
+    nextDailyJob(liveGame, { day: '2026-03-10', projects: inv.projects, deeds: () => 2, automatic: true }),
+    null,
+    'today’s daily run must not fire a second time after mid-request adopt()',
+  )
+
+  // 2. Post-run persist hits a 409 conflict and adopts yet another game -> reconciles once and saves.
+  const { inv: inv2, game: g2 } = makeWorld()
+  g2.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  let live2 = g2
+  let disk2 = structuredClone(g2)
+  let postPersistCalls = 0
+  let requestFinished = false
+  const outcome2 = await runDailyJob({
+    getGame: () => live2,
+    job: nextDailyJob(live2, { day: '2026-03-10', projects: inv2.projects, deeds: () => 2, automatic: true }),
+    backendId: 'practice',
+    automatic: true,
+    persist: async (yields, expected) => {
+      if (!expected || live2 !== expected) return false
+      if (requestFinished) {
+        postPersistCalls++
+        if (postPersistCalls === 1) {
+          // Simulate store(true) 409 conflict adopting another window's newer save.
+          const newer = structuredClone(disk2)
+          newer.gold = (newer.gold || 0) + 40
+          live2 = newer
+          return false
+        }
+      }
+      disk2 = structuredClone(live2)
+      return true
+    },
+    request: async () => {
+      requestFinished = true
+      return {
+        trigger: 'daily',
+        day: '2026-03-10',
+        backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+        classifications: [
+          { batchId: b41Id, kind: 'feature', repairOf: null, prs: [41] },
+          { batchId: b42Id, kind: 'repair', repairOf: null, prs: [42] },
+        ],
+      }
+    },
+    now: () => 1741600001000,
+  })
+  assert.equal(outcome2.ok, true)
+  assert.equal(postPersistCalls, 2)
+  assert.equal(disk2.gold, (g2.gold || 0) + 40)
+  assert.equal(disk2.dailyAgent.lastDailyDay, '2026-03-10')
+  assert.equal(disk2.batches.find((b) => b.id === b42Id).kind, 'repair')
+
+  // 3. If the adopted game already recorded today's run from the other window, skip without overwriting.
+  const { inv: inv3, game: g3 } = makeWorld()
+  g3.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  let live3 = g3
+  let disk3 = structuredClone(g3)
+  let savesAfterRequest = 0
+  let reqDone3 = false
+  const outcome3 = await runDailyJob({
+    getGame: () => live3,
+    job: nextDailyJob(live3, { day: '2026-03-10', projects: inv3.projects, deeds: () => 2, automatic: true }),
+    backendId: 'practice',
+    automatic: true,
+    persist: async (yields, expected) => {
+      if (!expected || live3 !== expected) return false
+      if (reqDone3) savesAfterRequest++
+      disk3 = structuredClone(live3)
+      return true
+    },
+    request: async () => {
+      reqDone3 = true
+      const alreadyDone = structuredClone(disk3)
+      alreadyDone.batches.find((b) => b.id === b41Id).kind = 'writing'
+      alreadyDone.dailyAgent.lastDailyDay = '2026-03-10'
+      alreadyDone.dailyAgent.runs = [
+        {
+          id: 'daily:2026-03-10@1741599999000',
+          trigger: 'daily',
+          day: '2026-03-10',
+          at: 1741599999000,
+          agent: 'practice',
+          agentName: 'Practice daily agent (offline)',
+          status: 'ok',
+          sorted: 2,
+          linked: 0,
+        },
+      ]
+      live3 = alreadyDone
+      return {
+        trigger: 'daily',
+        day: '2026-03-10',
+        backend: { id: 'practice', name: 'Practice daily agent (offline)', model: '' },
+        classifications: [{ batchId: b41Id, kind: 'feature', repairOf: null, prs: [41] }],
+      }
+    },
+    now: () => 1741600002000,
+  })
+  assert.equal(outcome3.ok, false)
+  assert.equal(outcome3.superseded, true)
+  assert.equal(savesAfterRequest, 0)
+  assert.equal(live3.batches.find((b) => b.id === b41Id).kind, 'writing', 'other window’s run stays intact')
+  assert.equal(live3.dailyAgent.runs.length, 1)
+
+  // 4. Error while adopt() swapped liveGame records the failed attempt on the live game, not the stale one.
+  const { inv: inv4, game: g4 } = makeWorld()
+  g4.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
+  let live4 = g4
+  let disk4 = structuredClone(g4)
+  const outcome4 = await runDailyJob({
+    getGame: () => live4,
+    job: nextDailyJob(live4, { day: '2026-03-10', projects: inv4.projects, deeds: () => 2, automatic: true }),
+    backendId: 'practice',
+    automatic: true,
+    persist: async (yields, expected) => {
+      if (!expected || live4 !== expected) return false
+      disk4 = structuredClone(live4)
+      return true
+    },
+    request: async () => {
+      live4 = structuredClone(disk4)
+      throw new Error('Daily agent timed out.')
+    },
+    now: () => 1741600003000,
+  })
+  assert.equal(outcome4.ok, false)
+  assert.equal(g4.dailyAgent.runs.length, 0)
+  assert.equal(live4.dailyAgent.runs.length, 1)
+  assert.equal(live4.dailyAgent.runs[0].status, 'error')
+  assert.equal(disk4.dailyAgent.runs.length, 1)
+})
+
 test('budget-trimmed partial runs accumulate sortedPrs monotonically and converge in two runs', () => {
   const { inv, game } = makeWorld()
   game.dailyAgent = { ...tidyDailyAgent(null), enabled: true, backend: 'practice' }
