@@ -2,6 +2,8 @@
 
 A single-player strategy game for managing a real portfolio of projects. Your projects are cities. Each day you work is a turn.
 
+Pointing Meridian at work code? Send [Using Meridian at work](docs/using-meridian-at-work.md) to your security or IT team for a one-page summary of what it reads, saves, and contacts.
+
 ## Play on Windows, Linux or macOS
 
 You need Python 3.12+ and a modern browser. Download or clone the whole repository into a folder you can write to. Meridian serves the game and its artwork, fonts and audio from that folder. There is no package installation or build step.
@@ -641,6 +643,8 @@ All other keys are optional:
 If you edit the file by hand, use **Rescan local** for projects and watchports or **Rescan notes** for vaults.
 
 ## Sources and privacy
+
+For a one-page summary you can forward to a company security or IT team, see [Using Meridian at work](docs/using-meridian-at-work.md). It lists every external service Meridian can contact, how to run fully offline, and how to delete all saved data.
 
 - Meridian reads local Git metadata in immediate checkouts under `~/Projects`, and in any folders of projects you name in [your portfolio file](#your-portfolio). When several checkouts share an origin, it prefers one in a named folder. Open work comes from `.scratch` tickets, GitHub issues and Azure DevOps work items, as described in [Where the backlog comes from](#where-the-backlog-comes-from).
 - The survey runs read-only Git commands in the same checkouts when the game opens, when you return to its window and every two minutes while it is in view. It never fetches, so "behind" and "unpushed" reflect your last fetch, pull or push. It collects commit dates and authors, branch names, the subject of each old branch's last commit and the names of changed files, but not their contents. The exception is the project’s roadmap, or its README when there is no roadmap file, which the survey reads for headings, short quotes and links. Copied briefs and prompts you send to agents can include those names and quotes. The save keeps your verdict, its date and a fingerprint of the headings.
