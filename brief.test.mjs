@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { brief, turnBrief } from './public/brief.mjs'
+import { brief, scoutBrief, turnBrief } from './public/brief.mjs'
+import { cleanupSteps } from './public/cleanup.mjs'
 import { DAY, errandTask } from './public/errands.mjs'
 
 function catalog() {
@@ -249,4 +250,45 @@ test('brief and turnBrief branch on diplomatic stance while keeping non-sovereig
 
   const turn = turnBrief({ plan: [prerequisite.id] }, projects, tasks, null, () => 'foreign')
   assert.match(turn, /do not push or open a pull request/)
+})
+
+test('your own repositories get the whole job, and other people’s get a contained change', () => {
+  const { projects, tasks, prerequisite } = catalog()
+  const ask = (stance) => brief(prerequisite, projects, tasks, null, { stance })
+  assert.match(ask('sovereign'), /Scope: do the whole job/)
+  assert.match(ask('sovereign'), /Redesign, replace or delete/)
+  assert.match(ask('allied'), /Scope: do the whole job/)
+  assert.doesNotMatch(ask('allied'), /Redesign, replace or delete/)
+  assert.match(ask('foreign'), /Scope: keep the change to what the task needs/)
+  assert.doesNotMatch(ask('foreign'), /whole job/)
+  // An unknown owner arrives as a guest, so it gets the contained change.
+  assert.doesNotMatch(brief(prerequisite, projects, tasks, null, { guest: true }), /whole job/)
+
+  // Azure DevOps doesn't say who owns a repository, so Meridian calls them all yours.
+  projects.get(prerequisite.project).host = { kind: 'azure' }
+  assert.match(ask('sovereign'), /Scope: do the whole job/)
+  assert.doesNotMatch(ask('sovereign'), /Redesign, replace or delete/)
+  projects.get(prerequisite.project).host = { kind: 'github' }
+  assert.match(ask('sovereign'), /Redesign, replace or delete/)
+
+  // Fixing what is related is welcome everywhere. Unrelated work still waits.
+  assert.doesNotMatch(ask('sovereign'), /stay within this task/)
+  assert.match(ask('sovereign'), /List unrelated problems/)
+
+  const scout = (stance) => scoutBrief(prerequisite, projects, tasks, null, { stance })
+  assert.match(scout('sovereign'), /What it would take to do this well/)
+  assert.doesNotMatch(scout('sovereign'), /smallest change/)
+  assert.match(scout('foreign'), /The smallest change that would finish it/)
+})
+
+test('scope is only set for work that can start and has no scope of its own', () => {
+  const { projects, tasks, task, prerequisite } = catalog()
+  assert.doesNotMatch(brief(task, projects, tasks), /Scope:/, 'blocked')
+  const now = Date.now()
+  const chore = errandTask('errand:inkwell/loose', { kind: 'loose', project: 'inkwell', at: now, n: 2, left: 2 }, now)
+  assert.doesNotMatch(brief(chore, projects, tasks), /Scope:/, 'errand')
+  const cleanup = { ...prerequisite, checklist: cleanupSteps.map((text) => ({ text, done: false })) }
+  assert.doesNotMatch(brief(cleanup, projects, tasks), /Scope:/, 'cleanup')
+  assert.doesNotMatch(brief({ ...prerequisite, project: 'nowhere' }, projects, tasks), /Scope:/, 'no checkout')
+  assert.match(brief(prerequisite, projects, tasks), /what the result does for the people who use it/)
 })

@@ -54,9 +54,25 @@ function resolveStance(stanceOrGuest) {
   return stanceOrGuest ? 'foreign' : 'sovereign'
 }
 
+// Repo cleanup arrives with its own scope and its own way back.
+const cleanup = (t) => t.checklist?.some((c) => cleanupSteps.includes(c.text))
+
+// Agents read a careful brief as a request for a small change, so say how far
+// this one may go. Only GitHub tells Meridian who owns a repository. One on
+// another host may belong to a team, so it never gets leave to redesign.
+function scope(t, project, stanceOrGuest) {
+  if (t.source === 'errand' || cleanup(t) || !project?.path) return ''
+  const stance = resolveStance(stanceOrGuest)
+  if (stance === 'foreign')
+    return 'Scope: keep the change to what the task needs and follow this repository’s conventions, because its maintainers have to review it.'
+  const whole = 'Scope: do the whole job, not the smallest edit that would close the task. '
+  if (stance === 'allied' || (project.host && project.host.kind !== 'github'))
+    return whole + 'Restructure the code this task touches where that gives a better result. Other people work here too, so propose wider changes instead of making them.'
+  return whole + 'Redesign, replace or delete existing code where that gives a better result, and fix related problems you find in the same change. I would rather review one finished change than a cautious part of one.'
+}
+
 function delivery(t, project, stanceOrGuest) {
-  const own = t.checklist?.some((c) => cleanupSteps.includes(c.text))
-  if (t.source === 'errand' ? t.kind !== 'quiet' : own || !project?.path) return ''
+  if (t.source === 'errand' ? t.kind !== 'quiet' : cleanup(t) || !project?.path) return ''
   const stance = resolveStance(stanceOrGuest)
   if (stance === 'foreign')
     return 'Deliver: if you change files, commit them to your own branch. This repository belongs to someone else, so do not push or open a pull request.'
@@ -183,8 +199,9 @@ function assignment(t, projects, stanceOrGuest) {
   const open = t.source !== 'errand' && !t.checklist?.length
   return [
     reading(t, project),
+    scope(t, project, stanceOrGuest),
     open &&
-      'Finish line: none was written down. State the checks you will hold this to before you edit, then meet them.',
+      'Finish line: none was written down. State the checks you will hold this to before you edit, then meet them. Cover what the result does for the people who use it, as well as the code.',
     delivery(t, project, stanceOrGuest),
   ]
     .filter(Boolean)
@@ -204,7 +221,7 @@ export function brief(t, projects, tasks, survey, { stance, guest = false, kept 
 
 // Settle what the work is before paying for it. A fresh session builds from
 // the answer, so it starts with a clean context and a finish line.
-export function scoutBrief(t, projects, tasks, survey, { kept = null, signals = null } = {}) {
+export function scoutBrief(t, projects, tasks, survey, { stance, kept = null, signals = null } = {}) {
   return join(
     'Scout report',
     `Find out what finishing this task would take. Do not change files or post anything. I will read your report, settle the open decisions and start a fresh session to build it.`,
@@ -213,7 +230,9 @@ export function scoutBrief(t, projects, tasks, survey, { kept = null, signals = 
     [
       'Cover:',
       '- What is really being asked and whether it is still worth doing. Point to the files and lines that decide it.',
-      '- The smallest change that would finish it, and its size: a small fix, one pull request or several.',
+      stance === 'foreign'
+        ? '- The smallest change that would finish it, and its size: a small fix, one pull request or several.'
+        : '- What it would take to do this well, including anything worth redesigning, replacing or removing, and its size: a small fix, one pull request or several.',
       '- Decisions only I can make, each with your recommendation.',
     ].join('\n'),
     'End with the heading "Finish line" and a list of "- [ ]" items. Write each so that a command or a quick look can settle it.',
