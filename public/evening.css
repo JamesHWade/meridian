@@ -102,3 +102,28 @@
 #reckoning .purse {
   margin: 14px 0 0;
 }
+.decreeReport {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 10px 13px;
+  border-radius: 8px;
+  border: 1px solid #d6ae6844;
+  background: #142b3c88;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.decreeReport svg {
+  flex: none;
+  margin-top: 2px;
+  color: #e9c67c;
+}
+.decreeReport strong {
+  color: var(--bright);
+}
+.decreeReport small {
+  display: block;
+  color: #c5dae0;
+  font-size: 14px;
+}

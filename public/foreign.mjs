@@ -149,6 +149,7 @@ export function applyTreaties(game, projects, lights, now = Date.now()) {
       project: projectId,
       ...(repo ? { repo } : {}),
       gold,
+      ...(gatesBonus ? { decree: 'gates', decreeGain: gatesBonus } : {}),
       milestone: key,
       diplomacy: true,
       treaty: true,

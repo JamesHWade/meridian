@@ -5,6 +5,7 @@
 import { DAWN, weekday } from './calendar.mjs'
 import { planLimit } from './breakthrough-rules.mjs'
 import { face } from './cast.mjs'
+import { describeDecreeSummary } from './decrees.mjs'
 import { dusk } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
 import * as G from './game.mjs'
@@ -49,6 +50,11 @@ export function reckoning({ game, standing, crest, projectName }) {
   const bonus = rec ? rec.bonus : gold
   const finished = `${wins.length || 'Nothing'} finished`
   const [head, rest] = plan.length ? [`${done.length} of ${plan.length} planned`, finished + ' · '] : [finished, '']
+  const summary = G.decreeSummary(game, slot, standing || {})
+  const copy = describeDecreeSummary(summary, { open: !rec })
+  const decreeHtml = copy
+    ? `<div class="decreeReport">${i(summary.icon, 20)}<div><strong>${esc(summary.name)}</strong><small>${esc(copy.line)}${copy.netText ? ' · ' + esc(copy.netText) : ''}</small></div></div>`
+    : ''
   return `<p class="dayTotal"><strong>${head}</strong> ${rest}+${wins.reduce((sum, e) => sum + e.gold, 0)} gold${rec ? '' : ' so far'}</p>
       ${
         !wins.length
@@ -57,7 +63,7 @@ export function reckoning({ game, standing, crest, projectName }) {
             ? caravans(sent, crest, projectName, esc)
             : '<p>Tribute arrives once Meridian has looked at your projects.</p>'
       }
-      ${bonus ? paid(bonus, 'for finishing the whole plan') : ''}`
+      ${bonus ? paid(bonus, 'for finishing the whole plan') : ''}${decreeHtml}`
 }
 
 export function closePage({ game, standing, text, ghost, carry = [], crest, projectName, advisorBtn = '', tomorrowHtml = '', hour = new Date().getHours() }) {

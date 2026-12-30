@@ -328,7 +328,7 @@ test('each decree rewards the work it names, and is fixed once it has paid', () 
     return G.reward(r.game, { id: 't', project: 'a', ...t })
   }
   assert.equal(pay('tour', {}), 25)
-  assert.equal(pay('tour', {}, ['a']), 10)
+  assert.equal(pay('tour', {}, ['a']), 2)
   assert.equal(pay('focus', {}, ['a']), 15)
   assert.equal(pay('focus', {}, ['b']), 10)
   // The bonus is spent, and so is the city's full wage for the day.

@@ -9,7 +9,7 @@ import { projectsSetup, issueStatus } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, ib } from './dom.mjs'
 import { count, kinds } from './errands.mjs'
-import { decree, decrees } from './decrees.mjs'
+import { decree, decreeLocked, decrees, describeDecreeSummary } from './decrees.mjs'
 import { activeDayRule, ageName, horizon } from './ages.mjs'
 import { FRESH_DAYS } from './roadmap.mjs'
 import { thumbnail } from './cities.mjs'
@@ -28,10 +28,14 @@ const field = (label, input) => `<label>${label}${input}</label>`
 const form = (type, content, id = '') =>
   `<form data-form="${type}" data-id="${esc(id)}">${content}</form>`
 
-export function councilPanel({ game, offers, freshDecreeHtml = '' }) {
+export function councilPanel({ game, offers, freshDecreeHtml = '', standing = null }) {
   const current = decree(game)
-  const cards = R.decreeCards(offers, current?.id, button, esc)
-  const locked = current && game.decree.earned !== G.winsOf(game, G.slotFor(game)).length
+  const cards = R.decreeCards(offers, current?.id, button, esc, {
+    gold: game.gold,
+    currentStake: current?.stake || 0,
+  })
+  const locked = decreeLocked(game, G.winsOf(game, G.slotFor(game)).length)
+  const summary = locked ? describeDecreeSummary(G.decreeSummary(game, G.slotFor(game), standing || {}), { open: true }) : null
   const settle = row(button('undecided', current ? 'Back to map' : 'Decide later', 'text'))
   const talk = game.chatter !== false && game.talk?.turn === game.turn && game.talk.lines
   const banner = talk
@@ -42,11 +46,11 @@ export function councilPanel({ game, offers, freshDecreeHtml = '' }) {
     `${banner}
     ${
       locked
-        ? `<p>${esc(current.name)} stands until the day ends. ${esc(current.rule)}</p>${row(button('close', 'Back to map', 'gold'))}`
+        ? `<p>${esc(current.name)} stands until the day ends. ${esc(current.rule)} <strong>Catch:</strong> ${esc(current.catch)}</p>${summary ? `<p class="subtle">${esc(summary.line)}${summary.netText ? ' · ' + esc(summary.netText) : ''}</p>` : ''}${row(button('close', 'Back to map', 'gold'))}`
         : `<p>${
             current
-              ? `${esc(current.name)} is in force. You can change it until you finish something.`
-              : 'A decree lasts one day and changes what your work is worth from the moment you choose it.'
+              ? `${esc(current.name)} is in force.${current.stake ? ` ${current.stake} gold staked — switching before finishing anything refunds it.` : ' You can change it until you finish something.'}`
+              : 'A decree lasts one day and changes what your work is worth from the moment you choose it. Every decree pairs a bonus with a catch.'
           }</p>${cards}${freshDecreeHtml}${settle}`
     }`,
     'wide',
@@ -187,6 +191,7 @@ export function buildPanel({ game }) {
       ready: () => button('site', `${rank ? next : 'Choose ground'} · ${price} ${coin}`, 'gold', idx),
       saving: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, view.short + ' gold to go', 'disabled'),
       waiting: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, '', 'disabled'),
+      paused: () => button('site', `${next} · ${price} ${coin}`, 'secondary', idx, 'Wonder building pauses under Hold the Walls', 'disabled'),
       rising: () => W.courses(view.left),
       done: () => '',
     }[state]()
@@ -194,7 +199,8 @@ export function buildPanel({ game }) {
       ready: () => (rank ? 'It rises where it stands' : 'Ready to build'),
       saving: () => view.short + ' gold to go',
       waiting: () => 'After the ' + view.after,
-      rising: () => left(view),
+      paused: () => 'Paused today under Hold the Walls',
+      rising: () => (view.paused ? left(view) + ' · paused under Hold the Walls' : left(view)),
       done: () => 'Rises again in the ' + road.next,
     }[state]()
     const row = state === 'rising' ? G.COURSES - view.left : 0
@@ -211,17 +217,20 @@ export function buildPanel({ game }) {
     const all = G.wonders.map((_, n) => W.prospect(game, r * kinds + n))
     const risingList = all.map((v, n) => ({ v, n })).filter(({ v }) => v.state === 'rising')
     const open = all.some((v) => v.state === 'ready')
+    const paused = all.some((v) => v.state === 'paused')
     const saving = all.filter((v) => v.state === 'saving').map((v) => v.short)
     const news =
       risingList.length > 1
-        ? `${risingList.length} rising`
+        ? `${risingList.length} rising${risingList[0].v.paused ? ' · paused' : ''}`
         : risingList.length === 1
-          ? G.wonders[risingList[0].n].name + ' · ' + count(risingList[0].v.left, 'task') + ' to go'
+          ? G.wonders[risingList[0].n].name + ' · ' + count(risingList[0].v.left, 'task') + ' to go' + (risingList[0].v.paused ? ' · paused' : '')
           : open
             ? 'Ready to build'
-            : saving.length
-              ? Math.min(...saving) + ' gold to go'
-              : 'All standing'
+            : paused
+              ? 'Paused today'
+              : saving.length
+                ? Math.min(...saving) + ' gold to go'
+                : 'All standing'
     return button('table', `<strong>${esc(m.name)}</strong><small>${news}</small>`, open || risingList.length ? 'live' : '', r, '', `aria-pressed="${r === game.region}"`)
   })
   return [
@@ -268,7 +277,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Run errands</h3><p>The round badges beside a city are chores Meridian found in its checkout: old uncommitted changes, unpushed commits, stale branches, forgotten stashes, repo detritus, merge conflicts, a missing remote or a branch that has fallen behind. There is nothing to tick. Do the work, come back to this window, and the errand pays when Git shows it is done. Draft for agent or Copy brief hands an errand to an agent with the evidence attached. Use Keep on branches, files or advisories you mean to leave alone, or Leave it be to put an errand aside. Restore kept items from Left alone in the city’s panel.</p>
     <h3>Defend your cities</h3><p>Unaddressed problems put real pressure on a settlement—without ever erasing levels or wonders you earned. Tracked junk, oversized blobs, lockfile drift and old stashes clutter the quay. Failing CI, failing CRAN checks, stale pull requests and unanswered bugs strain the walls and halve daily tribute. Dependency CVEs (from GitHub Dependabot and local OSV.dev lockfile checks) launch raids or full crimson sieges—and exposed secrets leave the treasury gate open. Besieged cities pause tribute until you patch them (or switch Peril to Cozy in Settings), and breaking a siege pays a hefty defense bounty.</p>
     <h3>Play well with others</h3><p>Sharing work with the wider world is encouraged and never required. Public repositories surface GitHub stars, external contributors, releases, community health and CRAN, PyPI, npm or crates.io downloads inside each city’s Harbor &amp; world standing card. Opt-in RSS feeds, Bluesky, Mastodon, Hacker News mentions and OpenAlex citations (configured in .private/portfolio.json) plus manual Log a dispatch entries celebrate milestones in the Chronicle.</p>
-    <h3>Issue a decree</h3><p>Each day the council offers three decrees. Yours changes what pays best from the moment you choose it until the day ends. You can swap it until you finish something.</p>
+    <h3>Issue a decree</h3><p>Each day the council offers three decrees suited to today’s board, including the one with the best estimated return. Every decree pairs a bonus with a catch and shows an estimate on its card. Yours counts from the moment you choose it until the day ends. You can swap it until you finish something (switching off The Fox’s Wager before earning anything refunds its 20-gold stake), and both Close the day and the morning report show what it earned and what it gave up.</p>
     <h3>Close the day</h3><p>When your plan is done, or after 5 p.m. once you have finished something, the gold button offers to close the day. The caravans arrive, Hartley writes the entry and the season turns. It’s optional. A day left open settles itself at 4 a.m. for the same gold, and anything you finish after closing still counts for that day.</p>
     <h3>Meet the council</h3><p>Six advisors keep the realm running while you work. Select a portrait to talk to one. Turn chatter off in Settings and they only speak when spoken to.</p>
     ${gallery()}
