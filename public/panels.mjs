@@ -16,6 +16,7 @@ import { thumbnail } from './cities.mjs'
 import { snapshot } from './visits.mjs'
 import * as D from './dialogue.mjs'
 import { advisorBar, aside, gallery, hall } from './cast.mjs'
+import { playReportEnabled, playReportSettingsView } from './play-report.mjs'
 import * as R from './realm.mjs'
 import { allRevealed } from './reveal.mjs'
 import * as W from './wonders.mjs'
@@ -159,7 +160,11 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         })
         .join('') || empty('Your chronicle begins when you finish a task or build a wonder.')
     }
-      ${row(G.closedDay(game) || G.closable(game) ? button('review', G.closedDay(game) ? 'Day closed' : 'Close the day', 'gold') : '', button('export', i('download', 16) + 'Download save', 'secondary'))}`,
+      ${row(
+        G.closedDay(game) || G.closable(game) ? button('review', G.closedDay(game) ? 'Day closed' : 'Close the day', 'gold') : '',
+        playReportEnabled(game) ? button('settings', i('scroll', 16) + 'Weekly play report', 'secondary', 'saves') : '',
+        button('export', i('download', 16) + 'Download save', 'secondary'),
+      )}`,
     'detail',
     G.date(game),
   ]
@@ -287,7 +292,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Review what comes back</h3><p>When an agent returns, open the review desk. Tick what you have seen work and look at the marked places first. Open the pull request, ask for a second opinion or send it back with notes—or mark local work without a pull request complete right on the desk. Errands check Git live so you can complete verified work, keep remaining items or leave them be. Detach session stops watching the thread while leaving the task open.</p>
     <h3>Follow a campaign</h3><p>Open Tasks, then Campaigns, to see efforts with an order and an end. Follow one and its next step stays on the map. New tickets join only if you add them. When it ends, a pennant flies by its city.</p>
     <h3>Know where a project is going</h3><p>Each city shows whether its roadmap answers five questions: where it is going, what comes next, how you will know it worked, what can wait and which open work leads there. Meridian quotes the answers it finds. Only you can say whether the plan is compelling. Your verdict lasts ${FRESH_DAYS} days or until the headings change. Draft roadmap asks an agent to propose a direction. In Projects, Needs a roadmap lists the mapped projects still without one.</p>
-    <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to an agent or update any source tracker.</p>
+    <h3>Keep work local</h3><p>Editing or completing a task in Meridian changes your game. It does not send work to an agent or update any source tracker. Turn on Weekly play report in Settings → Saves and exports if you want private local counts of days worked, mornings finished, decrees, verdicts and opened screens—nothing is ever sent anywhere, and turning it off deletes the counts.</p>
     <p class="subtle">N to add a task · / or ⌘/Ctrl+K to search · Enter to open a result · M for the morning dispatch · B to build · K for breakthroughs · Enter on the map to press the turn button · Esc to return</p>
     ${button('close', 'Explore the map', 'gold')}`,
       'detail',
@@ -380,7 +385,8 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     </section>
     ${section('saves')}
     <h3>Local save</h3><p>Progress saves automatically on this computer. The default save folder is .private in the Meridian checkout. Downloads can contain private task notes.</p>
-    ${row(button('export', i('download', 16) + 'Download save', 'gold'), button('csv', i('download', 16) + 'Export tasks CSV', 'secondary'))}</section>`,
+    ${row(button('export', i('download', 16) + 'Download save', 'gold'), button('csv', i('download', 16) + 'Export tasks CSV', 'secondary'))}
+    ${playReportSettingsView(game, { week: setup.playReportWeek, format: setup.playReportFormat, today: setup.playReportToday })}</section>`,
     'detail',
   ]
 }

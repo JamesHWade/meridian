@@ -9,6 +9,7 @@ import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
+import { recordWorkDay, tidyPlayReport } from './play-report.mjs'
 import { freshReveal, tidyReveal } from './reveal.mjs'
 import { tidySeen } from './upkeep.mjs'
 import { rules, estateStageFor } from './rules.mjs'
@@ -299,6 +300,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
+  const playReport = tidyPlayReport(game.playReport)
+  if (playReport) game.playReport = playReport
+  else delete game.playReport
   const planDay = game.day || slotFor(game).day
   game.plan = Array.isArray(game.plan) ? game.plan.slice(0, Math.max(3, planLimit(game, planDay))) : []
   game.built = Array.isArray(game.built)
@@ -497,6 +501,7 @@ export function record(game, kind, title, details = {}) {
   const entry = { kind, title, time, turn, ...(before && turn ? {} : { day }), ...details }
   game.history.unshift(entry)
   strike(game, slot, entry)
+  if (details.errand !== 'behind' && day) recordWorkDay(game, day)
 }
 
 // Voyages count each city once a day. Ages count the whole realm once.

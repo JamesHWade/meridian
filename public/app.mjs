@@ -133,6 +133,18 @@ import * as E from './evening.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle } from './delight.mjs'
+import {
+  createMorningClock,
+  disablePlayReport,
+  enablePlayReport,
+  exportWeeklyReport,
+  partForScreen,
+  playReportEnabled,
+  recordDecree,
+  recordMorningFinished,
+  recordPartOpened,
+  recordVerdict,
+} from './play-report.mjs'
 import { admireWonderFX, bindWorldToys, goldArc, seasonDrift, sendCaravans, siegeLiftFX, unlockSparks } from './world-toys.mjs'
 
 const $ = (s) => document.querySelector(s)
@@ -191,7 +203,35 @@ const state = {
   btMusic: '',
   btUnveiling: '',
   btQuizAnswer: null,
+  playReportWeek: '',
+  playReportFormat: 'markdown',
   folded: matchMedia('(max-width:680px), (max-height:560px)').matches,
+}
+const morningClock = createMorningClock()
+let lastRecordedPart = ''
+const inMorningFlow = () =>
+  ['report', 'council', 'day'].includes(state.page) ||
+  state.stack.some((frame) => ['report', 'council', 'day'].includes(frame.page))
+function syncMorningClock() {
+  if (!game || !playReportEnabled(game) || document.hidden) {
+    morningClock.pause()
+    return
+  }
+  const day = G.slotFor(game).day
+  const finished = game.rise?.day === day && game.rise?.planned === true
+  if (!finished && inMorningFlow()) morningClock.enter(day)
+  else morningClock.pause()
+}
+function trackPartOpened(screenKey) {
+  const part = partForScreen(screenKey)
+  if (!part) {
+    lastRecordedPart = ''
+    return
+  }
+  if (part === lastRecordedPart) return
+  lastRecordedPart = part
+  if (!game || !playReportEnabled(game)) return
+  if (recordPartOpened(game, part, G.slotFor(game).day)) store(true)
 }
 let btCatalog = baseBreakthroughs
 let btPackProblems = []
@@ -1323,6 +1363,7 @@ function deskPage() {
       judge: (verdict) => {
         const next = nextOnDesk(chosen.id)
         if (!judgeBatch(game, batch.id, verdict)) return
+        recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', G.slotFor(game).day)
         const btRes = advanceBreakthroughs({
           sparkKinds: verdict === 'problem' ? ['find_problem'] : [],
           announce: false,
@@ -1760,6 +1801,7 @@ function switchSea(show) {
   state.routes = false
   if (changed && show) sound.play('sea')
   go('world')
+  if (changed && show) trackPartOpened('explore')
   renderWorld()
 }
 
@@ -1773,6 +1815,7 @@ function switchAthenaeum(show = true) {
   state.routes = false
   if (changed && show) sound.play('travel')
   go('world')
+  if (changed && show) trackPartOpened('athenaeum')
   renderWorld()
 }
 
@@ -2293,6 +2336,7 @@ function stepPage(step, { title, body, foot }) {
 }
 function openReport() {
   if (M.stepOf(game) === 'report') {
+    if (playReportEnabled(game)) morningClock.enter(G.slotFor(game).day)
     G.roll(game)
     settleNights()
     M.read(game)
@@ -2950,6 +2994,8 @@ function go(key, id = '', reset = false) {
     project: key === 'tasks' ? id : '',
     scope: 'all',
   })
+  if (key !== 'athenaeum') trackPartOpened(key)
+  syncMorningClock()
   show()
   if (key === 'world') return restoreMapFocus(from, previousId)
   if (['projects', 'tasks', 'pick', 'choose'].includes(key) && window.innerWidth > 700)
@@ -2983,6 +3029,8 @@ function restorePanel(leaving) {
   if (!prior) return go('world')
   const { page: from, id } = state
   Object.assign(state, prior)
+  lastRecordedPart = partForScreen(state.page)
+  syncMorningClock()
   show()
   if ($('.content')) $('.content').scrollTop = prior.scroll || 0
   if (leaving) dialog.querySelector(`[data-act="${leaving}"]`)?.focus({ preventScroll: true })
@@ -5047,7 +5095,10 @@ async function editConnection(el, fields) {
 }
 
 function settings(key) {
-  const focus = dialog.contains(document.activeElement) ? document.activeElement.dataset.act : ''
+  const activeEl = dialog.contains(document.activeElement) ? document.activeElement : null
+  const focus = activeEl?.dataset?.act || ''
+  const focusId = activeEl?.dataset?.id || ''
+  const focusWeek = !!activeEl?.hasAttribute?.('data-play-report-week')
   page(...P.settingsPanel({
       key,
       game,
@@ -5066,6 +5117,9 @@ function settings(key) {
         section: state.id, feed: correspondents, failed: scanFailed,
         ports: foreignPorts(projects, light, inventory.portfolio, survey, signals, game),
         suggestions: suggestLeagues(game, inventory, projects, tasks).length,
+        playReportWeek: state.playReportWeek,
+        playReportFormat: state.playReportFormat,
+        playReportToday: G.slotFor(game).day,
       },
     }))
   if (key !== 'settings') return
@@ -5074,7 +5128,12 @@ function settings(key) {
     loadDestinations()
   }
   if (focus === 'settings-section') $('.setupNav [aria-current]')?.focus()
-  else if (focus) dialog.querySelector(`[data-act="${focus}"]`)?.focus({ preventScroll: true })
+  else if (focusWeek) dialog.querySelector('[data-play-report-week]')?.focus({ preventScroll: true })
+  else if (focus)
+    (
+      (focusId && dialog.querySelector(`[data-act="${focus}"][data-id="${CSS.escape(focusId)}"]`)) ||
+      dialog.querySelector(`[data-act="${focus}"]`)
+    )?.focus({ preventScroll: true })
 }
 
 function update(what = 'show') {
@@ -5726,6 +5785,56 @@ async function handle(a, id, control) {
           : 'Advisor passes turned off.',
       )
     }
+    case 'play-report-toggle': {
+      const turningOn = !playReportEnabled(game)
+      if (turningOn) enablePlayReport(game)
+      else {
+        disablePlayReport(game)
+        morningClock.reset()
+      }
+      state.playReportWeek = ''
+      save()
+      renderWorld()
+      show()
+      return notify(
+        turningOn
+          ? 'Weekly play report turned on. Counts stay on this computer only.'
+          : 'Weekly play report turned off and stored counts deleted.',
+      )
+    }
+    case 'play-report-format':
+      state.playReportFormat = id === 'json' ? 'json' : 'markdown'
+      return show()
+    case 'play-report-copy': {
+      if (!playReportEnabled(game)) return
+      const exported = exportWeeklyReport(game, {
+        week: state.playReportWeek,
+        format: state.playReportFormat,
+        today: G.slotFor(game).day,
+      })
+      try {
+        await navigator.clipboard.writeText(exported.text)
+        notify('Weekly play report copied')
+      } catch {
+        state.copyFallback = { name: 'Weekly play report', content: exported.text }
+        go('copy')
+      }
+      return
+    }
+    case 'play-report-save': {
+      if (!playReportEnabled(game)) return
+      const exported = exportWeeklyReport(game, {
+        week: state.playReportWeek,
+        format: state.playReportFormat,
+        today: G.slotFor(game).day,
+      })
+      const a = document.createElement('a')
+      a.download = exported.filename
+      a.href = URL.createObjectURL(new Blob([exported.text], { type: exported.mime }))
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+      return notify('Weekly play report saved as ' + exported.filename)
+    }
     case 'athenaeum':
       return switchAthenaeum(true)
     case 'seat-estate': {
@@ -5832,14 +5941,17 @@ async function handle(a, id, control) {
       return go('council', '', state.page === 'report')
     case 'undecided':
       return pastCouncil()
-    case 'proclaim':
+    case 'proclaim': {
+      const prevDecree = decree(game)?.id || ''
       if (!proclaim(game, id, G.winsOf(game, G.slotFor(game)).length)) return
+      recordDecree(game, id, G.slotFor(game).day, prevDecree)
       markUnlockUsed(game, 'fresh_decrees')
       sound.play('decree')
       if (M.stepOf(game) === 'plan' && !state.stack.length) return pastCouncil(remark('decree:' + id, true))
       update(state.stack.length ? 'back' : 'map')
       fx.cheerFox()
       return notify(decrees[id].name + ' · ' + decrees[id].rule, '', null, remark('decree:' + id, true))
+    }
     case 'breakthroughs':
       return go('breakthroughs')
     case 'breakthrough-story':
@@ -6022,11 +6134,15 @@ async function handle(a, id, control) {
       return openEvening()
     case 'close-day':
       return closeDay()
-    case 'begin-day':
+    case 'begin-day': {
+      const day = G.slotFor(game).day
+      const alreadyPlanned = game.rise?.day === day && game.rise?.planned === true
       M.finish(game, 'planned')
+      if (!alreadyPlanned) recordMorningFinished(game, morningClock.finish(day), day)
       sound.play('plan')
       update('map')
       return fx.cheerFox()
+    }
     case 'grew':
     case 'growth':
     case 'history-growth':
@@ -6257,7 +6373,11 @@ async function handle(a, id, control) {
       return update(state.page === 'task' ? 'back' : 'show')
     case 'verdict': {
       const [vote, project] = id.split('|')
-      if (!judge(game, project, vote === 'yes', roads.get(project))) return
+      const yes = vote === 'yes'
+      const view = roads.get(project)
+      const prevYes = view?.verdict?.yes
+      if (!judge(game, project, yes, view)) return
+      if (prevYes !== yes) recordVerdict(game, yes ? 'roadmap_compelling' : 'roadmap_not_yet', G.slotFor(game).day)
       state.road = project
       sound.play('plan')
       return update()
@@ -6417,6 +6537,10 @@ dialog.addEventListener('change', (e) => {
     game.advisor = clean
     save()
     return notify(clean.model ? 'Advisor model override saved.' : 'Using default advisor model.')
+  }
+  if (el.hasAttribute('data-play-report-week')) {
+    state.playReportWeek = el.value
+    return show()
   }
   if (el.matches('.layoutConsent input')) {
     $('[data-act="layout-apply"]').disabled = !el.checked
@@ -6629,6 +6753,7 @@ async function playPrologue(first = false) {
   if (opening) return
   if (dialog.open) go('world')
   if (state.sea || state.athenaeum) switchSea(false)
+  if (!first) trackPartOpened('prologue')
   hush()
   hideIntro()
   dismissNotice()
@@ -6823,9 +6948,11 @@ async function start() {
     let away = null
     const leave = () => {
       away ??= Date.now()
+      morningClock.pause()
     }
     const returnToGame = () => {
       if (document.hidden) return
+      syncMorningClock()
       if (away && Date.now() - away > 60000) {
         visits.begin()
         renderWorld()
