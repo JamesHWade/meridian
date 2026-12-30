@@ -253,6 +253,7 @@ export function visitTown({
   stage = () => '',
   posture = () => null,
   standing = () => null,
+  calling = () => null,
   gossip = () => [],
   errands = () => [],
   work = () => [],
@@ -505,6 +506,7 @@ export function visitTown({
     $('.townName small').textContent =
       (projects.get(id)?.offline ? 'Saved copy · ' : '') +
       currentStage +
+      (calling() ? ' · ' + calling().name : '') +
       ' · Level ' +
       (1 + Math.floor(model.n / 3)) +
       ' · ' +
@@ -1155,6 +1157,7 @@ export function visitTown({
         next: model.next[1],
         left: model.next[0] - model.n,
         city: projectName(id),
+        calling: calling()?.id,
       })
       return say(line, person.x, person.y - person.height, speaker, () => answer(reply, person))
     }

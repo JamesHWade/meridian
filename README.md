@@ -171,8 +171,19 @@ Turn on the **Daily agent** in **Settings → Agents** if you want a read-only p
 
 - **Cadence:** Runs at most once per turn day (4 a.m. to 4 a.m.), plus once when a city reaches 12, 24, or 36 completions. Settings records each run’s trigger, date/time, chosen agent, and status.
 - **Kinds of work:** Assigns one kind per batch: `release`, `feature`, `repair`, `test or security`, `writing`, `research and data`, or `not sure`.
+- **Callings:** At 12 completions, those kinds suggest what the city is known for. See [callings](#callings).
 - **Repair links and disputes:** When a batch is classified as a `repair` of an earlier batch in the same project, the daily agent attaches a one-line reason. You can read the reason and choose **Dispute link** (with an optional note) on the repair batch’s review desk, on the earlier batch’s review desk, or in **Settings → Agents**. Your dispute persists in your save and is never overwritten by later runs; you can also undo it there.
 - **Read-only boundary and privacy:** The Settings section names what the daily agent reads (merged PR titles, linked task titles, bounded changed file paths and diffs for batches being sorted, and earlier batch titles in the same project), which agent runs it, that external CLIs may cost money, and how to turn it off immediately. Claude Code, Codex, and GitHub Copilot run in an empty temporary folder with tools disabled (read-only mode) and cannot edit files, run project code, or write to GitHub or Azure DevOps. **Practice daily agent (offline)** runs locally with zero tokens and no network calls. Private task memos, Obsidian notes, and local checkout paths stay out, and diffs, prompts, and raw transcripts are never saved to `save.json` or `activity.json`. Replies outside the expected JSON schema are rejected without changing your save.
+
+### Callings
+
+A calling is what a city is known for: a **Shipyard** (releases), **Workshop** (features), **Forge** (repairs), **Bastion** (tests and security), **Library** (writing) or **Academy** (research and data). It shows beside the city’s level on the map, in its panel and in its town square. A calling pays nothing and changes no level, wonder, age or tribute.
+
+- **With the daily agent on,** a city gets its calling at 12 completions, from the most common kind of work among its sorted batches. The daily agent looks again at 24 and 36, and the calling stays put in between. A city already past 12 gets one when you turn the agent on, or after its next run if there are batches left to sort.
+- **It needs three sorted batches of the same kind.** A city past 12 with fewer waits, and gets its calling as soon as a sort brings it to three. `not sure` never counts, and a tie keeps the calling the city already has.
+- **See why in the city’s panel.** It lists up to three of the batches behind the suggestion, as they were on the day it was made.
+- **You have the last word.** Choose a different calling in the panel and it stays until you change it. Later looks only update the suggestion, and one click goes back to it.
+- **With the daily agent off,** pick a calling yourself once the city has its first completion. Turning the agent off keeps the callings you have.
 
 ### Optional advisor passes
 

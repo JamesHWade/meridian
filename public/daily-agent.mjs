@@ -29,7 +29,7 @@ const MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/
 const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 const reveal = (text) =>
   String(text ?? '').replace(UNSEEN, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`)
-const safeText = (text) => esc(reveal(text))
+export const safeText = (text) => esc(reveal(text))
 
 const batchPrNumbers = (batch) =>
   [...new Set((batch?.prs || []).map((p) => p?.number).filter((n) => Number.isSafeInteger(n) && n >= 1))].sort(
@@ -431,7 +431,7 @@ export function activeRepairsOfBatch(game, targetBatchId) {
   return repairsOfBatch(game, targetBatchId).filter((b) => b.repairOf?.disputed !== true)
 }
 
-// Downstream #101 helper: aggregate named kinds of work for a city (excluding "not_sure").
+// The evidence for a city's calling: its named kinds of work, leaving out "not_sure".
 export function cityKindCounts(game, projectId) {
   const counts = {}
   for (const b of game?.batches || []) {
@@ -477,6 +477,8 @@ export async function runDailyJob({
   automatic = false,
   persist,
   request = dailyAgentRequest,
+  // Runs on the game that is about to be saved, so its changes land in the same save.
+  afterApply = () => {},
   now = () => Date.now(),
 }) {
   const initial = getGame()
@@ -512,6 +514,7 @@ export async function runDailyJob({
       }
       const applied = applyDailyRun(target, res, now())
       if (!applied) throw new Error('The daily agent reply could not be applied.')
+      afterApply(target)
       const savedOk = await persist(automatic, target)
       if (savedOk && getGame() === target) {
         return { ok: true, applied }
@@ -812,9 +815,9 @@ export function dailyAgentSettingsView(
 
   return `<div class="dailySetup">
     <h3>Daily agent</h3>
-    <p>Names each merged batch’s kind of work (release, feature, repair, test or security, writing, research and data, or not sure) and links a repair batch to the earlier batch it fixed with a one-line reason you can dispute.</p>
+    <p>Names each merged batch’s kind of work (release, feature, repair, test or security, writing, research and data, or not sure) and links a repair batch to the earlier batch it fixed with a one-line reason you can dispute. At 12, 24 and 36 completions, those kinds also suggest the city’s calling, which you can change in the city’s panel.</p>
     <dl class="dailyDisclosures">
-      <div><dt>What it reads</dt><dd>Merged pull request titles, linked issue or task titles, and bounded changed file paths and diffs for batches being sorted, plus earlier batch titles in the same project. Private task memos, Obsidian notes, and local checkout paths stay out. Diffs, prompts, and transcripts are never saved to <code>save.json</code> or <code>activity.json</code>.</dd></div>
+      <div><dt>What it reads</dt><dd>Merged pull request titles, linked issue or task titles, and bounded changed file paths and diffs for batches being sorted, plus earlier batch titles in the same project. Private task memos, Obsidian notes, and local checkout paths stay out. Diffs, prompts, and transcripts are never saved to <code>save.json</code> or <code>activity.json</code>. A suggested calling saves up to three pull request titles as its examples.</dd></div>
       <div><dt>Which agent runs it</dt><dd><strong>${safeText(current.name)}</strong>${cfg.model && current.supportsModel ? ` · <code>${esc(cfg.model)}</code>` : ''} — strict read-only mode in an empty temporary folder with tools disabled. It cannot edit files, run project code, or write to GitHub or Azure DevOps.</dd></div>
       <div><dt>Cadence &amp; cost</dt><dd>Runs at most once a day, plus once when a city reaches 12, 24 or 36 completions. ${esc(costLine)}</dd></div>
       <div><dt>How to stop it</dt><dd>Off by default. Turn it off below at any time to stop all future runs immediately. Meridian stays fully playable with the daily agent off, offline, or failing.</dd></div>

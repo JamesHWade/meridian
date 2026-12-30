@@ -63,6 +63,7 @@ import {
   runDailyJob,
   tidyDailyAgent,
 } from './daily-agent.mjs'
+import { aCalling, calling, callingNews, callingOf, callingView, pickCalling, settleCallings, takesCalling } from './calling.mjs'
 import { applyActivity } from './arrivals.mjs'
 import {
   COURT_MIN_BATCHES,
@@ -311,6 +312,7 @@ const deeds = (id) => G.earned(game).filter((e) => e.project === id).length
 const errandsOf = (id) =>
   sorted.filter((t) => isErrand(t) && t.project === id && t.status !== 'done')
 const openWork = (id) => sorted.filter((t) => t.project === id && active(t) && !isErrand(t))
+const callingFor = (id) => (takesCalling(game, projects.get(id), light) ? calling(callingOf(game, id)) : null)
 const projectName = (id) => projects.get(id)?.name || id
 const projectLabel = (id) => labels.get(id) || projectName(id)
 const taskList = () => game.plan.map((id) => tasks.get(id)).filter(Boolean)
@@ -2938,12 +2940,13 @@ function renderWorld(remember = true) {
           const added = gains.find((r) => r.project === id)?.events.length || 0
           const available = open.filter((t) => t.status !== 'blocked' && !t.missing)
           const bare = p && !deeds(id)
+          const known = callingFor(id)
           const label = p
-            ? `${projectLabel(id)} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
+            ? `${projectLabel(id)} · ${open.length} open tasks · ${bare ? 'Open land' : 'Level ' + lvl}${known ? ' · ' + known.name : ''}${added ? ' · ' + added + ' new' : ''}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${postureLabel ? ' · ' + postureLabel : ''}${mood ? ' · ' + mood : ''}${road ? ' · ' + road.name : ''}`
             : 'Choose a project'
           const lead = next?.project === id
           const peek = p
-            ? `<span class="peek"><b>${bare ? 'Open land' : 'Level ' + lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${bare ? '<span>One finished task pitches a camp</span>' : ''}${postureLabel ? '<span>' + esc(postureLabel) + '</span>' : ''}${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
+            ? `<span class="peek"><b>${bare ? 'Open land' : 'Level ' + lvl} · ${available.length} ready · ${open.filter((t) => t.status === 'blocked').length} blocked</b>${bare ? '<span>One finished task pitches a camp</span>' : ''}${known ? '<span>' + known.name + '</span>' : ''}${postureLabel ? '<span>' + esc(postureLabel) + '</span>' : ''}${mood ? '<span>' + mood + '</span>' : ''}${roadTag(road)}${available.length ? '<span>' + esc(short(available[0])) + '</span>' : ''}</span>`
             : ''
           const n = deeds(id)
           const cityEnvoys = p ? team().filter((e) => e.project === id) : []
@@ -2961,7 +2964,7 @@ function renderWorld(remember = true) {
         p ? 'city' : 'choose',
         `${peek}${p ? '' : '<span class="hit"></span>'}<span class="plate">${p ? crest(id, 22) : i('plus')}
       <strong>${p ? esc(p.name) : 'Settle'}</strong>${p && light.get(id)?.stance === 'allied' ? `<span class="alliedCrest" title="Allied city">${i('globe', 14)}</span>` : ''}${p ? `<span class="count">${open.length}</span>${road?.state === 'compelling' ? `<span class="charted">${i('scroll', 16)}</span>` : ''}` : ''}</span>
-      ${lvl > 1 || added ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
+      ${lvl > 1 || added || known ? `<span class="cityLevel">${i('crown', 13)} ${lvl}${known ? `<span class="callingMark ${known.id}" title="${known.name}">${i(known.icon, 14)}</span>` : ''}${added ? `<b title="New completions">+${added}</b>` : ''}</span>` : ''}`,
         'city',
         p ? id : s,
         '',
@@ -3422,6 +3425,7 @@ function show() {
       stage: () => (survey ? light.get(id)?.stage : ''),
       posture: () => posture.get(id),
       standing: () => cityStanding(id, survey, signals, game),
+      calling: () => callingFor(id),
       gossip: () => {
         const s = cityStanding(id, survey, signals, game)
         const extra = []
@@ -4464,6 +4468,7 @@ function listPage(key, id) {
     <span>${3 - (G.earned(game).filter((e) => e.project === id).length % 3)} to next level · ${queued.length} open · ${queued.filter((t) => t.status === 'blocked').length} blocked</span></div>
     ${ib('pin', 'pin', 'Place on map', id)}</div>
     ${p.goal ? `<p>${esc(p.goal)}</p>` : ''}
+    ${callingPanel(id)}
     ${p.offline ? `<p class="warning">${offlineNotice}</p>` : ''}
     ${upkeep(p)}
     ${R.harborStanding(cityStanding(id, survey, signals, game), p, button, esc)}
@@ -4485,6 +4490,22 @@ function listPage(key, id) {
   )
   if (work && curator) drawThemes()
   results()
+}
+const callingPanel = (id) => (takesCalling(game, projects.get(id), light) ? callingView(game, projects.get(id)) : '')
+// Redraw only this part of an open city, so the page doesn't move.
+function renderCalling({ focus = false } = {}) {
+  const box = state.page === 'city' && $('#cityCalling')
+  if (!box || (!focus && box.contains(document.activeElement))) return
+  box.outerHTML = callingPanel(state.id)
+  if (focus) $('#cityCalling select')?.focus({ preventScroll: true })
+}
+function chooseCalling(id, picked) {
+  if (!pickCalling(game, id, picked)) return
+  save()
+  renderWorld()
+  renderCalling({ focus: true })
+  const now = callingOf(game, id)
+  notify(now ? `${projectName(id)} is now known as ${aCalling(now)}` : `${projectName(id)} has no calling`)
 }
 // What this city needs from you today, before the backlog.
 function notesDrawer(id) {
@@ -5293,8 +5314,12 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
     const ok = await saved()
     return ok && game === expected
   }
+  let looks = []
   try {
     const outcome = await runDailyJob({
+      afterApply: (target) => {
+        looks = settleCallings(target, projects.values(), light)
+      },
       getGame: () => game,
       job,
       backendId: chosenId,
@@ -5309,13 +5334,16 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
       renderWorld()
       renderDailyAgentSettings()
       if (dialog.open && state.page === 'chronicle') show()
-      if (!automatic) {
+      renderCalling()
+      const news = callingNews(looks, projectName)
+      if (automatic) announceCalling(news)
+      else {
         const label =
           job.trigger === 'milestone'
             ? `${projectName(job.project)} (${job.milestone} completions)`
             : 'Daily sort'
         notify(
-          `${label} complete · sorted ${count(outcome.applied.sorted, 'batch', 'batches')}${outcome.applied.linked ? ` · ${count(outcome.applied.linked, 'repair link')}` : ''}`,
+          `${label} complete · sorted ${count(outcome.applied.sorted, 'batch', 'batches')}${outcome.applied.linked ? ` · ${count(outcome.applied.linked, 'repair link')}` : ''}${news ? ' · ' + news.text : ''}`,
         )
       }
       return true
@@ -5332,10 +5360,25 @@ async function runDailyAgentJob(job, { automatic = false } = {}) {
   }
 }
 
+// Never take away an Undo to share this. The panel and the map still show it.
+function announceCalling(news) {
+  if (!news || undoGame) return
+  notify(news.text, news.project ? button('city', 'See why', 'small', news.project) : '', null,
+    news.calling ? remark('calling:' + news.calling) : null)
+}
+
 function maybeRunDailyAgent() {
   if (dailyAgentBusy || !game || !dailyAgentEnabled(game)) return
   if (dialog.open && state.page === 'settings' && state.id === 'agents') return
   if (!settled()) return
+  // A save from before callings may have its sorting done already.
+  const looks = settleCallings(game, projects.values(), light)
+  if (looks.length) {
+    store(true)
+    renderWorld()
+    renderCalling()
+    announceCalling(callingNews(looks, projectName))
+  }
   const job = nextDailyJob(game, {
     day: G.slotFor(game).day,
     projects: [...projects.values()],
@@ -6166,16 +6209,19 @@ async function handle(a, id, control) {
         backend: cfg.backend || chosenDailyBackend(game, dailyAgentBackends),
       }
       dailyAgentError = ''
+      const news = callingNews(settleCallings(game, projects.values(), light), projectName)
       save()
       renderWorld()
       renderDailyAgentSettings()
       $('#dailyAgentOptions [data-act="daily-agent-toggle"]')?.focus({ preventScroll: true })
       return notify(
         nextOn
-          ? 'Daily agent turned on. It runs at most once a day plus city 12/24/36 milestones.'
+          ? `Daily agent turned on. It runs at most once a day plus city 12/24/36 milestones.${news ? ` ${news.text}.` : ''}`
           : 'Daily agent turned off. Future runs stopped.',
       )
     }
+    case 'calling-follow':
+      return chooseCalling(id, '')
     case 'daily-agent-run': {
       if (!dailyAgentEnabled(game) || dailyAgentBusy) return
       const job = nextDailyJob(game, {
@@ -7019,6 +7065,7 @@ dialog.addEventListener('change', (e) => {
     }
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
   }
+  if (el.hasAttribute('data-calling')) return chooseCalling(el.dataset.calling, el.value)
   if (el.hasAttribute('data-daily-backend')) {
     const cfg = tidyDailyAgent(game.dailyAgent)
     game.dailyAgent = { ...cfg, backend: el.value }
