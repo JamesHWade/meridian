@@ -6442,14 +6442,12 @@ async function start() {
     G.roll(game)
     const startupSparkKinds = startupStudies
       .filter((e) => e.kind === 'complete')
-      .flatMap((e) => sparkKindsForTask({ title: e.title, source: 'notes', kind: e.errand }))
+      .flatMap((e) => ['writing', ...sparkKindsForTask(null, e)])
     if (advanceBreakthroughs({ sparkKinds: startupSparkKinds, announce: false }).changed) store(true)
     recalculate()
     if (correspondents && !correspondents.errors?.length) {
       const { cleared, changed } = applyKnowledgeErrands(game, correspondents, Date.now(), tasks)
-      const errandSparks = (cleared || []).flatMap((e) =>
-        sparkKindsForTask({ errand: true, kind: e.errand, title: e.title }),
-      )
+      const errandSparks = (cleared || []).flatMap((e) => ['writing', ...sparkKindsForTask(null, e)])
       const btErrand = errandSparks.length
         ? advanceBreakthroughs({ sparkKinds: errandSparks, announce: false }).changed
         : false
