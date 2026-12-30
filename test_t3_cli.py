@@ -372,6 +372,25 @@ def test_a_session_links_its_newest_open_pull_request(tmp_path: Path):
         "url": "https://github.com/owner/repo/pull/5",
     }
     assert found(pull(3, "closed"), pull(9, "merged"))["number"] == 9
-    # Only plain GitHub pull request links reach the page.
-    for url in ("javascript:alert(1)", "https://evil.example/o/r/pull/1"):
+    # Azure DevOps cloud and legacy pull request URLs also link cleanly.
+    az_url = "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/12"
+    assert found(pull(12, "open", az_url)) == {
+        "number": 12,
+        "state": "open",
+        "url": az_url,
+    }
+    legacy_url = "https://fjord.visualstudio.com/tide%20pool/_git/quay/pullrequest/14"
+    assert found(pull(14, "open", legacy_url)) == {
+        "number": 14,
+        "state": "open",
+        "url": legacy_url,
+    }
+    # Mismatched PR numbers and non-host URLs are never passed through.
+    assert found(pull(99, "open", az_url)) is None
+    for url in (
+        "javascript:alert(1)",
+        "https://evil.example/o/r/pull/1",
+        "https://dev.azure.com.evil.example/fjord/p/_git/r/pullrequest/1",
+        "http://dev.azure.com/fjord/p/_git/r/pullrequest/1",
+    ):
         assert found(pull(1, "open", url), "nonsense", pull("2", "open")) is None

@@ -40,7 +40,7 @@ const unreadable = (p) => p.host?.reads === false
 function unread(p) {
   if (!unreadable(p)) return ''
   if (p.host.merges)
-    return `Meridian reads completed pull requests from ${p.host.name}. The ones you wrote or completed earn gold and finish matching .scratch tickets. It can’t read work items or checks there yet, so mark other tasks done yourself.`
+    return `Meridian reads pull requests from ${p.host.name}, including checks and changes on the review desk. Completed pull requests you wrote or completed earn gold and finish matching .scratch tickets. It can’t read work items there yet, so mark other tasks done yourself.`
   if (p.host.name === 'Azure DevOps Server')
     return 'This project looks like it’s on Azure DevOps Server, your organization’s own copy. The Azure command-line tool reads only the cloud service, so Meridian can’t follow pull requests here. Local commits, .scratch tickets and sessions still work, and you can mark tasks done yourself.'
   return `${p.host.name} hosts this project, and Meridian can’t read it yet. Pull requests, issues and checks from there are missing, and merges there don’t finish tasks or earn gold. Local commits, .scratch tickets and sessions still work, and you can mark tasks done yourself.`

@@ -16,6 +16,7 @@ from typing import Any, Protocol
 if __package__:
     from . import (
         azure_activity,
+        azure_pulls,
         github_activity,
         github_issues,
         github_pulls,
@@ -25,6 +26,7 @@ if __package__:
     from .identity import AZURE, GITHUB, on_github
 else:
     import azure_activity
+    import azure_pulls
     import github_activity
     import github_issues
     import github_pulls
@@ -65,12 +67,27 @@ class MergeHost(Protocol):
         """Local tickets those merges finished."""
 
 
-class CodeHost(MergeHost, Protocol):
+class ReviewHost(Protocol):
+    """Enough to show a pull request's checks and changes on the review desk."""
+
+    kind: str
+    name: str
     page: int  # How many changed files one page holds.
+
+    def owns(self, project: Mapping[str, Any]) -> bool:
+        """Whether this host can be asked about a project."""
 
     def pull(self, url: str) -> Pull | None:
         """The pull request an address on this host names."""
 
+    def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What a pull request says about itself, and what its checks say."""
+
+    def changes(self, pull: Pull, page: int) -> list[dict[str, Any]]:
+        """One page of the files a pull request changes."""
+
+
+class CodeHost(MergeHost, ReviewHost, Protocol):
     def open_work(self, projects: list[dict]) -> dict[str, Any]:
         """Open issues or work items, as tasks."""
 
@@ -87,12 +104,6 @@ class CodeHost(MergeHost, Protocol):
         read is ``None``, or keeps its last answer and is named in ``unread``.
         Missing data must never look like good news.
         """
-
-    def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
-        """What a pull request says about itself, and what its checks say."""
-
-    def changes(self, pull: Pull, page: int) -> list[dict[str, Any]]:
-        """One page of the files a pull request changes."""
 
 
 class GitHub:
@@ -145,10 +156,15 @@ class GitHub:
 class AzureDevOps:
     kind = AZURE
     name = "Azure DevOps"
+    page = azure_pulls.PAGE
 
     def owns(self, project: Mapping[str, Any]) -> bool:
         host = project.get("host")
         return isinstance(host, Mapping) and host.get("kind") == AZURE
+
+    def pull(self, url: str) -> Pull | None:
+        found = azure_pulls.parse_pull_url(url)
+        return Pull(*found) if found else None
 
     def merged(self, projects: list[dict], since: str) -> dict[str, Any]:
         return azure_activity.fetch(projects, since)
@@ -158,14 +174,35 @@ class AzureDevOps:
     ) -> tuple[list[dict], list[str]]:
         return azure_activity.tickets(projects, tasks, merges)
 
+    def checks(self, pull: Pull) -> tuple[dict[str, Any], dict[str, Any]]:
+        return azure_pulls.facts(pull.key, pull.number)
 
+    def changes(self, pull: Pull, page: int) -> list[dict[str, Any]]:
+        return azure_pulls.files_page(pull.key, pull.number, page)
+
+    def scope(self):
+        return azure_pulls.scope()
+
+
+_AZURE = AzureDevOps()
 HOSTS: tuple[CodeHost, ...] = (GitHub(),)
-FOLLOWED: tuple[MergeHost, ...] = (*HOSTS, AzureDevOps())
+FOLLOWED: tuple[MergeHost, ...] = (*HOSTS, _AZURE)
+REVIEWED: tuple[ReviewHost, ...] = (_AZURE,)
+
+
+def _review_hosts() -> tuple[ReviewHost, ...]:
+    kinds = {host.kind for host in HOSTS}
+    return (*HOSTS, *(host for host in REVIEWED if host.kind not in kinds))
 
 
 def reader(project: Mapping[str, Any]) -> CodeHost | None:
     """The host that can be read for this project, if Meridian supports it."""
     return next((host for host in HOSTS if host.owns(project)), None)
+
+
+def reviewer(project: Mapping[str, Any]) -> ReviewHost | None:
+    """The host that can read pull requests for this project on the review desk."""
+    return next((host for host in _review_hosts() if host.owns(project)), None)
 
 
 def follows(project: Mapping[str, Any]) -> bool:
@@ -182,8 +219,8 @@ def key_of(project: Mapping[str, Any]) -> str:
     return f"github.com/{repo}" if repo else ""
 
 
-def find_pull(url: str) -> tuple[CodeHost | None, Pull | None]:
-    for host in HOSTS:
+def find_pull(url: str) -> tuple[ReviewHost | None, Pull | None]:
+    for host in _review_hosts():
         if pull := host.pull(url):
             return host, pull
     return None, None

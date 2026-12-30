@@ -1164,12 +1164,15 @@ def test_batch_works_identically_for_second_host_and_verifies_activity_journal(
 def test_batch_route_on_unsupported_host_reports_unreadable_without_calling_github(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import azure_cli
+
     monkeypatch.setattr(github_issues, "_run_gh", pytest.fail)
+    monkeypatch.setattr(azure_cli, "get", pytest.fail)
     unsupported = {
         "id": "quay",
         "name": "Quay",
         "repo": "",
-        "host": {"kind": "azure", "name": "Azure DevOps", "key": "dev.azure.com/fjord/p/quay"},
+        "host": {"kind": "other", "name": "GitLab", "key": "gitlab.com/fjord/quay"},
     }
     result = reviews.read_batch(
         {"kind": "batch", "project": "quay", "pulls": [7]},
@@ -1178,8 +1181,8 @@ def test_batch_route_on_unsupported_host_reports_unreadable_without_calling_gith
         None,
     )
     assert result["checks"]["state"] == "unknown"
-    assert "Azure DevOps pull requests can’t be read yet." in result["problems"]["checks"]
-    assert "Azure DevOps pull requests can’t be read yet." in result["problems"]["files"]
+    assert "GitLab pull requests can’t be read yet." in result["problems"]["checks"]
+    assert "GitLab pull requests can’t be read yet." in result["problems"]["files"]
 
 
 def test_api_review_routes_batch_requests_and_keeps_diffs_out_of_journal(

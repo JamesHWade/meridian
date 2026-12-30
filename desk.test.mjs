@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, checksView, changeView,
+  waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, reviewersView, checksView, changeView,
   finishView, clearDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchChangeView, batchFoot,
 } from './public/desk.mjs'
 
@@ -31,7 +31,7 @@ const hostile = [
 ]
 // Walk every tag the page would make. Only these may appear, with only these
 // attributes, and a link may only lead to GitHub.
-const TAGS = 'a b bdi button code details div h2 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
+const TAGS = 'a b bdi button code details div h2 h3 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
 const ATTRS =
   'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-n data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
 function safe(html, message, allowedHost = /^https:\/\/(github\.com|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)\//) {
@@ -489,5 +489,164 @@ test('merged batch views render linked finish lines, host links, omissions, and 
     safe(batchPullsView(badBatch, badFacts, new Set(['/about', '/pulls'])), 'batch pulls')
     safe(batchChangeView({ batch: badBatch, facts: badFacts, opened: new Set([bad]) }), 'batch change')
     safe(checksView({ facts: badFacts, error: bad }), 'batch checks')
+  }
+})
+
+test('Azure DevOps open and completed pull requests show checks, reviewers votes, unavailable diffs, and safe links', () => {
+  const azPrUrl = 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/42'
+  const azBuildUrl = 'https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=900'
+  const azFileUrl = `${azPrUrl}?_a=files&path=%2Fsrc%2Fauth%2Flogin.ts`
+  const reviewers = [
+    { name: 'Grace Hopper', vote: 'rejected', word: 'Rejected', required: true },
+    { name: 'Ada Lovelace', vote: 'waiting', word: 'Waiting for author', required: true },
+    { name: 'Alan Turing', vote: 'suggestions', word: 'Approved with suggestions', required: false },
+    { name: 'Katherine Johnson', vote: 'approved', word: 'Approved', required: true },
+    { name: 'Hedy Lamarr', vote: 'none', word: 'No vote', required: false },
+  ]
+  const azFacts = {
+    source: 'pull',
+    host: { kind: 'azure', name: 'Azure DevOps' },
+    pull: {
+      number: 42,
+      url: azPrUrl,
+      title: 'Rotate tide-gauge tokens',
+      body: 'See https://dev.azure.com/fjord/tide%20pool/_build/results?buildId=900 and https://fjord.visualstudio.com/tide/_git/quay/pullrequest/41.',
+      state: 'open',
+      draft: false,
+      mergeable: 'yes',
+      decision: 'changes',
+      base: 'main',
+      branch: 'feature/tokens',
+      reviewers,
+    },
+    checks: {
+      state: 'failed',
+      failed: [{ name: 'CI-Build-Validation', url: azBuildUrl, word: 'Failed' }],
+      running: [
+        { name: 'Lint', url: '', word: 'Running' },
+        { name: 'Minimum number of reviewers', url: '', word: 'Waiting' },
+      ],
+      counts: { failed: 1, running: 2, passed: 1, skipped: 0 },
+      more: false,
+    },
+    files: [
+      file('src/auth/login.ts', 'first', {
+        added: 0,
+        deleted: 0,
+        patch: '',
+        shown: 'unavailable',
+        anchor: '',
+        url: azFileUrl,
+        reasons: ['Handles sign-in'],
+      }),
+    ],
+    notes: ['Inline diffs appear once these commits are fetched locally, or open any file on Azure DevOps.'],
+    problems: {},
+  }
+
+  // Loading state names Azure DevOps instead of GitHub.
+  assert.match(checksView({ host: 'Azure DevOps' }), /Asking Azure DevOps/)
+
+  // Checks use the exact same verdict wording as GitHub and surface all five reviewer vote states.
+  const checksHtml = checksView({ facts: azFacts })
+  safe(checksHtml, 'azure open checks')
+  assert.match(checksHtml, /1 check failed/)
+  assert.match(checksHtml, /2 not finished · 1 passed/)
+  assert.match(checksHtml, /href="https:\/\/dev\.azure\.com\/fjord\/tide%20pool\/_build\/results\?buildId=900"[^>]*>CI-Build-Validation/)
+  assert.match(checksHtml, /Minimum number of reviewers[\s\S]*Waiting/)
+  assert.doesNotMatch(checksHtml, />Lint</)
+  assert.match(checksHtml, /Changes requested on Azure DevOps/)
+  assert.match(checksHtml, /<h3>Reviewers<\/h3>/)
+  assert.match(checksHtml, /<li class="bad"><span class="reviewerName">Grace Hopper<\/span><small>Rejected · Required<\/small><\/li>/)
+  assert.match(checksHtml, /<li class="bad"><span class="reviewerName">Ada Lovelace<\/span><small>Waiting for author · Required<\/small><\/li>/)
+  assert.match(checksHtml, /<li class="good"><span class="reviewerName">Alan Turing<\/span><small>Approved with suggestions<\/small><\/li>/)
+  assert.match(checksHtml, /<li class="good"><span class="reviewerName">Katherine Johnson<\/span><small>Approved · Required<\/small><\/li>/)
+  assert.match(checksHtml, /<li class=""><span class="reviewerName">Hedy Lamarr<\/span><small>No vote<\/small><\/li>/)
+
+  // Completed and abandoned Azure PRs use Azure DevOps terms while staying read-only.
+  const completedHtml = checksView({
+    facts: { ...azFacts, pull: { ...azFacts.pull, state: 'merged' }, checks: { state: 'passed', failed: [], running: [], counts: { passed: 2 } } },
+  })
+  assert.match(completedHtml, /All 2 checks passed/)
+  assert.match(completedHtml, /Completed\. The task finishes here once its ticket closes\./)
+  const abandonedHtml = checksView({
+    facts: { ...azFacts, pull: { ...azFacts.pull, state: 'closed' }, checks: { state: 'none', failed: [], running: [], counts: {} } },
+  })
+  assert.match(abandonedHtml, /No checks ran/)
+  assert.match(abandonedHtml, /Abandoned without completing/)
+
+  // Reviewing, voting and completing stay in Azure DevOps.
+  assert.deepEqual(choices({ mode: 'build', phase: 'back' }, azFacts), ['aside', 'second', 'back', 'pull'])
+  assert.deepEqual(
+    choices({ mode: 'build', phase: 'back' }, { ...azFacts, pull: { ...azFacts.pull, state: 'merged' } }),
+    ['aside', 'pull'],
+  )
+
+  // Unavailable local diff says so clearly and links directly to the file on Azure DevOps.
+  const patchHtml = patchView(azFacts.files[0], azFacts, true)
+  safe(patchHtml, 'azure unavailable patch')
+  assert.match(patchHtml, /Diff is not in your local checkout yet\. Open on Azure DevOps to view it\./)
+  assert.doesNotMatch(patchHtml, /No lines changed/)
+  assert.match(patchHtml, /href="https:\/\/dev\.azure\.com\/fjord\/tide%20pool\/_git\/quay\/pullrequest\/42\?_a=files&amp;path=%2Fsrc%2Fauth%2Flogin\.ts"/)
+  assert.match(patchHtml, /Open on Azure DevOps/)
+
+  // Bare Azure DevOps links in descriptions become safe links; hostile links stay plain text.
+  const descHtml = prose(azFacts.pull.body + ' and https://dev.azure.com/fjord/p"onclick="alert(1)')
+  safe(descHtml, 'azure prose')
+  assert.equal(descHtml.match(/<a /g).length, 3)
+
+  // Unreadable Azure checks show the exact read-only error message and never pretend to pass.
+  const unknownHtml = checksView({
+    facts: {
+      ...azFacts,
+      checks: { state: 'unknown' },
+      problems: { checks: 'Your Azure sign-in is missing or has expired. Run az login in a terminal, then check again.' },
+    },
+  })
+  assert.match(unknownHtml, /class="verdict unknown"/)
+  assert.match(unknownHtml, /Checks can’t be read/)
+  assert.match(unknownHtml, /Run az login/)
+  assert.doesNotMatch(unknownHtml, /class="verdict passed"/)
+
+  // Completed Azure batches render reviewers' votes for single and multi-PR batches.
+  const batchHtml = checksView({
+    facts: {
+      source: 'batch',
+      host: { kind: 'azure', name: 'Azure DevOps' },
+      pulls: [
+        { number: 42, url: azPrUrl, reviewers: [{ name: 'Katherine Johnson', vote: 'approved', word: 'Approved', required: true }] },
+        { number: 43, url: azPrUrl.replace('42', '43'), reviewers: [{ name: 'Alan Turing', vote: 'suggestions', word: 'Approved with suggestions', required: false }] },
+      ],
+      checks: { state: 'passed', failed: [], running: [], counts: { passed: 3, failed: 0, running: 0, skipped: 0 } },
+      problems: {},
+    },
+  })
+  safe(batchHtml, 'azure batch checks')
+  assert.match(batchHtml, /#42 · Katherine Johnson/)
+  assert.match(batchHtml, /#43 · Alan Turing/)
+
+  // Hostile strings in Azure reviewer names, votes, check names and file URLs stay escaped text.
+  for (const bad of hostile) {
+    safe(
+      reviewersView([{ name: bad, vote: bad, word: bad, required: true, pr: 42 }]),
+      'hostile reviewer',
+    )
+    safe(
+      checksView({
+        facts: {
+          ...azFacts,
+          pull: { ...azFacts.pull, title: bad, body: bad, base: bad, url: bad, reviewers: [{ name: bad, vote: bad, word: bad, required: true }] },
+          checks: {
+            state: 'failed',
+            failed: [{ name: bad, url: bad, word: bad }],
+            running: [{ name: bad, url: bad, word: bad }],
+            counts: { failed: 1, running: 1, passed: 0, skipped: 0 },
+          },
+          problems: { checks: bad },
+        },
+        error: bad,
+      }),
+      'hostile azure checks',
+    )
   }
 })

@@ -72,7 +72,8 @@ const link = (url, label, cls = 'link') => {
 }
 
 // Agents write Markdown. Show its shape without letting it make a page.
-const span = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^()\s]+)\)|(https:\/\/github\.com\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:])/g
+const span =
+  /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^()\s]+)\)|(https:\/\/(?:github\.com|dev\.azure\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.visualstudio\.com)\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:])/g
 function inline(text) {
   let html = '',
     at = 0
@@ -319,6 +320,7 @@ export function patchView(f, facts, notable) {
   const none = {
     binary: 'This file has no text to compare.',
     large: 'This diff is too large to show here.',
+    unavailable: `Diff is not in your local checkout yet. Open on ${hostName} to view it.`,
   }[f.shown]
   return `<div class="patchBar">${f.was ? `<span>Was ${name(f.was)}</span>` : ''}${
     notable ? `<button type="button" class="text" data-desk="note">${i('edit', 14)} Add a note</button>` : ''
@@ -369,7 +371,25 @@ const itemCount = (n, kind) => {
   return count(n, one, many)
 }
 
-export function checksView({ facts, error, busy, errand = false, check = null }) {
+const reviewerMood = {
+  approved: 'good',
+  suggestions: 'good',
+  waiting: 'bad',
+  rejected: 'bad',
+}
+
+export function reviewersView(rows = []) {
+  const list = Array.isArray(rows) ? rows.filter((r) => r && r.name) : []
+  if (!list.length) return ''
+  const items = list.map((r) => {
+    const who = (r.pr ? `#${r.pr} · ` : '') + name(r.name)
+    const detail = [r.word || 'No vote', r.required && 'Required'].filter(Boolean).join(' · ')
+    return `<li class="${reviewerMood[r.vote] || ''}"><span class="reviewerName">${who}</span><small>${plain(detail)}</small></li>`
+  })
+  return `<div class="deskReviewers"><h3>Reviewers</h3><ul class="reviewers">${items.join('')}</ul></div>`
+}
+
+export function checksView({ facts, error, busy, errand = false, check = null, host = '' }) {
   const again = `<button type="button" class="bare" data-desk="again" aria-label="Check again" title="Check again" ${busy ? 'aria-busy="true"' : ''}>${i('repeat', 16)}</button>`
   const repoCheck = errand && !facts?.pull
   const vaultCheck = !!(repoCheck && check?.estate)
@@ -411,7 +431,7 @@ export function checksView({ facts, error, busy, errand = false, check = null })
         : 'Nothing has changed on disk yet. Leave it be if no change is needed.'
     return card('none', 'minus', vaultCheck ? 'Still open in vault' : 'Still open in Git', note)
   }
-  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', `Asking ${hostNameOf(facts)}…`)
+  if (!facts) return error ? card('unknown', 'help', 'Not read yet', error) : card('wait', 'clock', `Asking ${host || hostNameOf(facts)}…`)
   if (facts.source === 'batch') {
     const hostName = hostNameOf(facts)
     if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
@@ -429,11 +449,18 @@ export function checksView({ facts, error, busy, errand = false, check = null })
       !allUnread && facts.problems?.checks && ['bad', plain(facts.problems.checks)],
       noCheckPrs.length && state === 'passed' && ['', 'No checks ran on ' + formatPrRefs(noCheckPrs)],
     ].filter(Boolean)
+    const multi = (facts.pulls || []).length > 1
+    const reviewers = (facts.pulls || []).flatMap((p) =>
+      Array.isArray(p?.reviewers)
+        ? p.reviewers.map((r) => (multi ? { ...r, pr: p.number } : r))
+        : [],
+    )
     const icon = { failed: 'cross', running: 'clock', passed: 'check', none: 'minus' }[state] || 'help'
     return card(
       state, icon, title, note,
       `${named.length ? `<ul class="named">${named.map(line).join('')}</ul>` : ''}
       ${signs.length ? `<ul class="signs">${signs.map(([mood, text]) => `<li class="${mood}">${text}</li>`).join('')}</ul>` : ''}
+      ${reviewersView(reviewers)}
       ${error ? `<p class="hush">Could not check again. ${esc(error)}</p>` : ''}`,
     )
   }
@@ -442,8 +469,10 @@ export function checksView({ facts, error, busy, errand = false, check = null })
     return card('none', 'minus', 'No pull request', 'Local work only. Review the report and change, then mark complete when done.')
   if (!facts.checks) return card('unknown', 'help', 'Checks can’t be read', facts.problems?.checks)
   const hostName = hostNameOf(facts)
-  const [title, note] = verdict(facts.checks, hostName)
+  const isAzure = facts.host?.kind === 'azure' || hostName === 'Azure DevOps'
+  const [title, rawNote] = verdict(facts.checks, hostName)
   const { state, failed = [], running = [] } = facts.checks
+  const note = state === 'unknown' && facts.problems?.checks ? facts.problems.checks : rawNote
   const page = githubLink(pull.url)
   const fallback = page ? page + '/checks' : hostLink(pull.url)
   const line = (c) => `<li>${link(hostLink(c.url) || fallback, name(c.name))}${c.word === 'Failed' ? '' : `<small>${esc(c.word)}</small>`}</li>`
@@ -451,8 +480,14 @@ export function checksView({ facts, error, busy, errand = false, check = null })
   const named = [...failed, ...running.filter((c) => c.word !== 'Running')]
   const base = name(pull.base) || 'its base'
   const signs = [
-    pull.state === 'merged' && ['good', 'Merged. The task finishes here once its issue or ticket closes.'],
-    pull.state === 'closed' && ['bad', 'Closed without merging'],
+    state !== 'unknown' && facts.problems?.checks && ['bad', plain(facts.problems.checks)],
+    pull.state === 'merged' && [
+      'good',
+      isAzure
+        ? 'Completed. The task finishes here once its ticket closes.'
+        : 'Merged. The task finishes here once its issue or ticket closes.',
+    ],
+    pull.state === 'closed' && ['bad', isAzure ? 'Abandoned without completing' : 'Closed without merging'],
     pull.state === 'open' && pull.mergeable === 'no' && ['bad', 'Conflicts with ' + base],
     pull.state === 'open' && pull.draft && ['', 'Still a draft'],
     pull.decision === 'approved' && ['good', `Approved on ${hostName}`],
@@ -463,6 +498,7 @@ export function checksView({ facts, error, busy, errand = false, check = null })
     state, icon, title, note,
     `${named.length ? `<ul class="named">${named.map(line).join('')}</ul>` : ''}
     ${signs.length ? `<ul class="signs">${signs.map(([mood, text]) => `<li class="${mood}">${text}</li>`).join('')}</ul>` : ''}
+    ${reviewersView(pull.reviewers)}
     ${error ? `<p class="hush">Could not check again. ${esc(error)}</p>` : ''}`,
   )
 }
@@ -686,7 +722,17 @@ export function openDesk({
   function paintChange() {
     if (scout && !errand) return
     const { error } = kept.facts || {}
-    morphChildren($('.deskChecks'), checksView({ facts: facts(), error, busy, errand, check: stateCheck() }))
+    morphChildren(
+      $('.deskChecks'),
+      checksView({
+        facts: facts(),
+        error,
+        busy,
+        errand,
+        check: stateCheck(),
+        host: hostNameOf(facts(), e.pull?.url),
+      }),
+    )
     if (knowledge) {
       morphChildren(
         $('.deskChange'),
@@ -1135,7 +1181,15 @@ export function openBatchDesk({
       }) + (advisorBtn ? `<div class="row">${advisorBtn}</div>` : ''),
     )
     tally()
-    morphChildren($('.deskChecks'), checksView({ facts: live, error, busy }))
+    morphChildren(
+      $('.deskChecks'),
+      checksView({
+        facts: live,
+        error,
+        busy,
+        host: batch.host === 'azure' ? 'Azure DevOps' : hostNameOf(live, batch.prs?.[0]?.url),
+      }),
+    )
     morphChildren($('.deskChange'), batchChangeView({ batch, facts: live, error, opened: kept.opened }))
     morphChildren($('.deskFoot'), batchFoot(batch, swap))
     if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
