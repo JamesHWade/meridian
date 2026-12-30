@@ -40,6 +40,7 @@ export function turnOf(game, turn, name = (id) => id) {
     back: back && name(back.project),
     age: of('age')?.title.replace(/^The | began$/g, ''),
     wonder: of('build')?.title.split(' · ')[0],
+    breakthrough: of('breakthrough')?.title,
     campaign: of('campaign')?.title,
     island: of('discovery')?.title.replace(/^(Discovered|Returned to) /, ''),
   }
@@ -81,6 +82,15 @@ const scenes = [
     ['maud', `I can see the ${t.wonder} from my window.`],
     ['ashlar', 'That’s what it’s for.'],
     ['maud', 'I can see it from my bed.'],
+  ]],
+  ['breakthrough-1', (t) => t.breakthrough, (t) => [
+    ['hartley', `${t.breakthrough} is in the ledger. I’ve underlined the interesting bit.`],
+    ['tolliver', 'Which bit is that?'],
+    ['hartley', 'The bit nobody expects at dinner.'],
+  ]],
+  ['breakthrough-2', (t) => t.breakthrough, (t) => [
+    ['ashlar', `We’ve learned ${t.breakthrough}. I suppose everyone wants a new drawer for it.`],
+    ['dabney', 'Already labeled one. Under B.'],
   ]],
   ['campaign', (t) => t.campaign, (t) => [
     ['hartley', `${quoted(t.campaign)} is finished. I gave it a whole chapter.`],
@@ -350,6 +360,18 @@ const remarks = {
   renown: ['hartley', ['Word of your harbor has traveled. I’ve inked a fresh margin.', 'Visitors at the gate! I’ll fetch the good ledger.']],
   dispatch: ['wren', ['Dispatched to the wider world. Let’s see who writes back.', 'Posted and flying.']],
   siege: ['ashlar', ['A city’s under siege. Give me mortar and a patch.']],
+  breakthrough: ['hartley', [
+    'A breakthrough! I’ve saved the good vellum for this.',
+    'Worth telling someone over tea. I’ve put the sources in the back.',
+  ]],
+  spark: ['tolliver', [
+    'That lit a spark! Cut a third right off the road.',
+    'Look at that—real work moving the whole study along.',
+  ]],
+  quizRight: ['hartley', [
+    'You were paying attention! I’ll credit the study.',
+    'Correct. I knew somebody read my footnotes.',
+  ]],
   'decree:lamps': ['maud', ['Good. I’ll trim the wicks.', 'Take a coat. Mist gets in everywhere.']],
   'decree:harbor': ['dabney', ['Right! Brooms out!', 'Clear the quay! Not you. You’re helping.']],
   'decree:roads': ['wren', ['Good. Point me at the first one.', 'I’m already packed.']],
@@ -586,6 +608,37 @@ export const pages = {
     n
       ? 'Linked cities travel better together. Open any league to see its shared queue and cross-repo blockers.'
       : 'Group related repositories and studies into a league to keep one joint backlog.',
+  breakthroughs: (done, activeName) =>
+    activeName
+      ? `Working through ${activeName}. Real working days and verdicts that hold up carry it home—no shortcut gold required.`
+      : done
+        ? `${Few(done)} ${plural(done, 'breakthrough')} in the hall already. Pick the next one whenever you’re ready.`
+        : 'Six true stories from the history of science, open from the start. Pick one to pursue; your working days carry it forward.',
+}
+
+const storyNotes = {
+  paper: ['hartley', 'Fabriano’s gelatin sizing kept iron-gall ink from feathering through the page. I owe my entire livelihood to those mills.'],
+  printing: ['hartley', 'Korea cast movable metal type in 1377, nearly eight decades before Mainz. Good ideas rarely wait for one workshop.'],
+  'mechanical-clock': ['dabney', 'Su Song’s tower kept time with thirty-six water buckets and an iron chain. Still more punctual than the morning ferry.'],
+  distillation: ['maud', 'Al-Razi distilled clear lamp naphtha in Baghdad centuries before our harbor lit a wick. Keep the glass cool and the flame steady.'],
+  'glass-lenses': ['tolliver', 'Ibn al-Haytham proved light enters the eye rather than shooting out of it. Explains why squinting at my charts never fixed a coastline.'],
+  'blast-furnace': ['ashlar', 'Han ironmasters poured molten cast iron a thousand years before Europe caught up, and Darby’s coke held taller burdens. Good masonry needs honest fuel.'],
+  'argand-lamp': ['maud', 'Air inside the wick as well as out—ten candles of clean light from one lamp, and every lighthouse keeper slept easier.'],
+  'submarine-telegraph': ['wren', 'Gutta-percha kept copper dry under the Atlantic. Fastest mail I’ve ever raced, and I didn’t even get my feathers wet.'],
+}
+const ageNotes = {
+  founding: ['ashlar', 'Before anyone called it chemistry, miners, smelters and soapmakers worked out the heat by hand.'],
+  golden: ['hartley', 'Every workshop borrowed from the last—from Luoyang and Baghdad to Venice and Shropshire.'],
+  lanterns: ['maud', 'Balances, chimneys and scrubbers: the age that learned to measure what it burned.'],
+  sails: ['dabney', 'Cables under water, steel in converters, color from coal tar—the harbor changed overnight.'],
+  stars: ['tolliver', 'Empty spaces on Mendeleev’s table, waiting for elements nobody had met yet. My favorite kind of map.'],
+  legends: ['wren', 'Cleanrooms, membranes and sunlight on silicon—small rooms reshaping the whole globe.'],
+}
+export function breakthroughAside(entry) {
+  if (!entry) return ['hartley', 'Every story here earned its place on the shelf.']
+  if (storyNotes[entry.id]) return storyNotes[entry.id]
+  if (entry.isPack) return ['hartley', `From ${entry.packTitle || 'your story pack'}. Kept right here on your own shelf.`]
+  return ageNotes[entry.ageId] || ['hartley', 'A true story, with both the triumph and the bill it came with.']
 }
 
 // ---------------------------------------------------------------------------
