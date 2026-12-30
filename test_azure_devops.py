@@ -567,6 +567,50 @@ def test_an_account_that_opens_nothing_does_not_take_the_journal(az: Az, tmp_pat
     assert watch.data["accounts"]["azure"]["viewer"] == "me@example.com"
 
 
+@pytest.mark.parametrize("shut", ["connectionData", "git/repositories"])
+@pytest.mark.parametrize("first", ["quay", "reef"])
+def test_one_organization_out_of_reach_leaves_the_others_readable(az: Az, tmp_path: Path, shut: str, first: str) -> None:
+    reef = {"id": "reef", "repo": "", "host": {"kind": "azure", "key": "dev.azure.com/atoll/reef/reef"}}
+    az.says(
+        **{
+            PULLS: {"value": [pull(1, closedDate=ago(hours=1))]},
+            "atoll/_apis/connectionData": {"authenticatedUser": {"id": ME}},
+            f"atoll/_apis/{shut}": {"fail": "ERROR: AADSTS50078: The sign-in has expired" + HINT},
+        }
+    )
+    az.write()
+    projects = [QUAY, reef] if first == "quay" else [reef, QUAY]
+    watch = Watch(MeridianState(data=tmp_path / "data", scanner=lambda _: {"projects": projects, "tasks": []}))
+    began = watch.fresh["since"]
+    watch.check()
+    status = watch.status()
+    assert [e["number"] for e in status["events"]] == [1]
+    assert any(e.startswith("atoll: ") and "Run az login" in e for e in status["errors"])
+    assert status["accounts"]["azure"]["held"] == {reef["host"]["key"]: began}
+
+
+def test_one_organization_out_of_reach_leaves_the_others_tickets_readable(az: Az) -> None:
+    reef = {"id": "reef", "repo": "", "host": {"kind": "azure", "key": "dev.azure.com/atoll/reef/reef"}}
+    az.says(
+        **{
+            "atoll/_apis/git/repositories": {"fail": "Max retries exceeded"},
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}]},
+            f"{ROOT}/pullRequests/7/iterations/1/changes": {"changeEntries": [{"item": {"path": "/" + TICKET}}]},
+            f"{ROOT}/items": {"content": "# Moor the ferry\n\n- [x] Tie the line\n"},
+        }
+    )
+    az.write()
+    tasks, events = [], []
+    for project in (reef, QUAY):
+        tasks.append({"id": project["id"], "source": "local", "project": project["id"], "ref": TICKET, "title": "Moor the ferry"})
+        events.append({"kind": "pr", "personal": True, "project": project["id"], "repo": project["host"]["key"],
+                       "number": 7, "at": "2026-03-09T10:00:00Z"})
+    found, errors = hosts.AzureDevOps().finished_tickets([reef, QUAY], tasks, events)
+    assert [(t["id"], t["done"]) for t in found] == [("quay", True)]
+    # It's still reported, so the watch looks again.
+    assert errors == ["Azure DevOps can’t be reached. Check your connection."]
+
+
 @pytest.mark.parametrize(
     ("url", "name"),
     [
