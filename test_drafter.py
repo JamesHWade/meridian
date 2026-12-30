@@ -27,12 +27,12 @@ GOOD = {
 
 # Stands in for the claude command. It writes down how it was called, then does
 # what answer.json says.
-FAKE = """#!{python}
+FAKE = """
 import json, os, pathlib, sys, time
 here = pathlib.Path(__file__).parent
 said = json.loads((here / "answer.json").read_text())
-call = {{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read(),
-        "memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}}
+call = {"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.buffer.read().decode(),
+        "memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}
 with (here / "calls.jsonl").open("a") as out:
     out.write(json.dumps(call) + "\\n")
 time.sleep(said.get("sleep", 0))
@@ -57,9 +57,12 @@ class World:
             folder.mkdir()
         for project in PROJECTS:
             (self.root / project["path"] / ".git").mkdir(parents=True)
-        self.claude = self.bin / "claude"
-        self.claude.write_text(FAKE.format(python=sys.executable))
-        self.claude.chmod(0o755)
+        # Windows can't run a script by its first line, so Python runs it.
+        script = self.bin / "claude.py"
+        script.write_text(FAKE)
+        self.claude = agent_commands.Command(
+            "Claude Code", Path(sys.executable), "claude", (str(script),)
+        )
         self.says(envelope(GOOD))
         self.issues: list[tuple[str, str]] = []
         self.issue: str | None = "Title: Import crew names\n\nThe whole story."
@@ -71,15 +74,15 @@ class World:
             self.issues.append((url, repo))
             return self.issue
 
-        commands = {
-            "claude": agent_commands.Command("Claude Code", self.claude, "claude"),
-            "codex": agent_commands.Command("Codex", self.claude, "codex"),
-            "inhouse": agent_commands.Command("In-house", self.claude, "text"),
-        }
+        python = Path(sys.executable)
         return drafter.Drafter(
             self.root,
             self.data,
-            commands=lambda: commands,
+            commands=lambda: {
+                "claude": self.claude,
+                "codex": agent_commands.Command("Codex", python, "codex"),
+                "inhouse": agent_commands.Command("In-house", python, "text"),
+            },
             issue=issue,
             day=lambda: self.day,
             **more,
@@ -116,6 +119,12 @@ class World:
                     return row
             time.sleep(0.02)
         raise AssertionError(self.drafter.rows())
+
+    def running(self, task: str = "gh:12") -> subprocess.Popen[bytes]:
+        self.wait(lambda _row: self.drafter._drafts[task].process, task)
+        process = self.drafter._drafts[task].process
+        assert process
+        return process
 
 
 @pytest.fixture
@@ -177,12 +186,23 @@ def test_only_agents_that_can_be_held_are_offered(world: World) -> None:
         {"record": ""},
         {"record": "x" * (drafter.MAX_RECORD + 1)},
         {"task": 7},
+        {"url": 42},
+        {"stance": ["sovereign"]},
     ],
 )
 def test_a_bad_request_starts_nothing(world: World, more: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
-        world.start(**more)
+        world.start(automatic=True, **more)
     assert not world.drafter.rows() and not world.calls()
+    assert world.drafter.left() == drafter.AUTOMATIC_A_DAY
+
+
+def test_a_bad_request_leaves_the_draft_it_would_replace(world: World) -> None:
+    world.start()
+    done = world.settled()
+    with pytest.raises(ValueError):
+        world.start(key="b2", url=42)
+    assert world.drafter.rows() == [done]
 
 
 @pytest.mark.parametrize(
@@ -214,9 +234,7 @@ def test_a_slow_draft_is_stopped(world: World) -> None:
 def test_stopping_kills_the_agent_and_forgets_the_draft(world: World) -> None:
     world.says(envelope(GOOD), sleep=30)
     world.start()
-    world.wait(lambda row: row["state"] == "reading")
-    while not (process := world.drafter._drafts["gh:12"].process):
-        time.sleep(0.01)
+    process = world.running()
     assert world.drafter.handle({"action": "stop", "task": "gh:12"}, PROJECTS)["drafts"] == []
     process.wait(timeout=5)
     assert world.drafter.rows() == []
@@ -225,8 +243,7 @@ def test_stopping_kills_the_agent_and_forgets_the_draft(world: World) -> None:
 def test_closing_the_server_stops_every_draft(world: World) -> None:
     world.says(envelope(GOOD), sleep=30)
     world.start()
-    while not (process := world.drafter._drafts["gh:12"].process):
-        time.sleep(0.01)
+    process = world.running()
     world.drafter.close()
     process.wait(timeout=5)
     with pytest.raises(drafter.DraftError):
@@ -390,7 +407,7 @@ def test_the_server_answers_only_its_own_page(world: World, tmp_path: Path) -> N
         (world.data / drafter.COUNT_NAME).write_text("broken")
         status, body = send({**ask, "key": "k2", "automatic": True}, **allowed)
         assert status == 409 and "enough by itself" in body["error"]
-        world.claude.unlink()
+        world.claude = agent_commands.Command("Claude Code", world.bin / "gone", "claude")
         status, body = send(ask, **allowed)
         assert status == 502 and "not installed" in body["error"]
     finally:

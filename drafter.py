@@ -438,6 +438,8 @@ class Drafter:
         if command.state != "ready":
             raise DraftError(command.unavailable_message())
         automatic = body.get("automatic") is True
+        # Read every field before anything is spent or replaced.
+        details = (record, _text(body, "url", 500), str(repo or ""), _text(body, "stance", 20))
         with self._lock:
             if self._closed:
                 raise DraftError("Meridian is closing.")
@@ -460,7 +462,6 @@ class Drafter:
                     break
                 del self._drafts[old.task]
             shown = draft.shown(now)
-        details = (record, _text(body, "url", 500), str(repo or ""), _text(body, "stance", 20))
         threading.Thread(
             target=self._work, args=(draft, command, path, details), daemon=True
         ).start()
