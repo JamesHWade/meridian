@@ -147,7 +147,7 @@ class LocalAgents:
         path, is_vault = self._workspace(project, projects, vault_roots)
         if is_vault and not command.enforces_read_only:
             raise ValueError(
-                "Vault sessions require Claude Code or Codex, which enforce read-only access."
+                "Vault sessions require Claude Code, Codex, or GitHub Copilot, which enforce read-only access."
             )
         key = body.get("thread")
         message = body.get("message")
@@ -280,6 +280,8 @@ class LocalAgents:
 
     def launch(self, command, row, message):
         key = row["id"]
+        if command.state != "ready":
+            raise ValueError(command.unavailable_message())
         args, payload = command.turn(
             message,
             row["mode"],
@@ -305,7 +307,7 @@ class LocalAgents:
                 cwd=row["path"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 start_new_session=True,
             )
         except (OSError, ValueError):
@@ -314,7 +316,9 @@ class LocalAgents:
                 self.rows[key] = prior
             self.save()
             raise ValueError(
-                "Could not start this agent. Check the executable and data folder."
+                command.unavailable_message()
+                if not command.available
+                else "Could not start this agent. Check the executable and data folder."
             ) from None
         self.running[key] = process
         self.messages.setdefault(key, deque(maxlen=20)).append(
@@ -342,11 +346,22 @@ class LocalAgents:
 
     def consume(self, command, row, process, payload):
         key = row["id"]
+        stderr_chunks = bytearray()
 
         def write():
             try:
                 with process.stdin:
                     process.stdin.write(payload)
+            except OSError:
+                pass
+
+        def drain_stderr():
+            try:
+                with process.stderr as err_stream:
+                    while chunk := err_stream.read(4096):
+                        remaining = 16_384 - len(stderr_chunks)
+                        if remaining > 0:
+                            stderr_chunks.extend(chunk[:remaining])
             except OSError:
                 pass
 
@@ -359,9 +374,12 @@ class LocalAgents:
         timer = threading.Timer(3600, expire)
         timer.start()
         threading.Thread(target=write, daemon=True).start()
+        stderr_reader = threading.Thread(target=drain_stderr, daemon=True)
+        stderr_reader.start()
         success = False
+        event_error = ""
         try:
-            failed = done = False
+            failed = done = saw_text = False
             with process.stdout as stream:
                 while raw := (
                     stream.read(1_048_577)
@@ -372,15 +390,24 @@ class LocalAgents:
                         raise ValueError()
                     if command.protocol == "text":
                         native, text, done, error = "", raw.decode(), True, False
+                        complete = True
                     else:
                         native, text, complete, error = command.event(raw)
                         done |= complete
+                        if error:
+                            detail = command.event_error(raw)
+                            if detail:
+                                event_error = detail
                     failed |= error
                     with self.lock:
                         if native and not row["native"]:
                             row["native"] = native
                             self.save()
                         if text and not (
+                            complete
+                            and command.protocol == "copilot"
+                            and saw_text
+                        ) and not (
                             done
                             and self.messages[key][-1]
                             == {"role": "assistant", "text": text}
@@ -388,6 +415,7 @@ class LocalAgents:
                             self.messages[key].append(
                                 {"role": "assistant", "text": text[:64000]}
                             )
+                            saw_text = True
                             row["updatedAt"] = now()
             success = process.wait() == 0 and done and not failed
         except (
@@ -402,12 +430,17 @@ class LocalAgents:
             process.wait()
         finally:
             timer.cancel()
+            stderr_reader.join(timeout=1)
             with self.lock:
                 self.running.pop(key)
                 self.workers.discard(threading.current_thread())
                 if not success and not row["error"]:
+                    hint = command.classify_failure(
+                        stderr_chunks.decode("utf-8", "replace"), event_error
+                    )
                     row["error"] = (
-                        "Agent stopped without a successful result. Check its login, permissions and version."
+                        hint
+                        or "Agent stopped without a successful result. Check its login, permissions and version."
                     )
                 row.update(
                     status="failed" if row["error"] else "completed", updatedAt=now()

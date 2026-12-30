@@ -185,7 +185,8 @@ def _fake_commands(tmp_path: Path) -> dict[str, agent_commands.Command]:
     bin_dir.mkdir(exist_ok=True)
     claude_bin = bin_dir / "claude"
     codex_bin = bin_dir / "codex"
-    for p in (claude_bin, codex_bin):
+    copilot_bin = bin_dir / "copilot"
+    for p in (claude_bin, codex_bin, copilot_bin):
         p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         p.chmod(0o755)
     return {
@@ -199,6 +200,11 @@ def _fake_commands(tmp_path: Path) -> dict[str, agent_commands.Command]:
             executable=codex_bin,
             protocol="codex",
         ),
+        "copilot": agent_commands.Command(
+            name="GitHub Copilot",
+            executable=copilot_bin,
+            protocol="copilot",
+        ),
         "custom-tool": agent_commands.Command(
             name="My Helper",
             executable=bin_dir / "missing-helper",
@@ -207,13 +213,20 @@ def _fake_commands(tmp_path: Path) -> dict[str, agent_commands.Command]:
     }
 
 
-def test_backends_includes_offline_practice_and_cli_metadata(tmp_path: Path) -> None:
+def test_backends_includes_offline_practice_and_cli_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "placeholder-token")
     rows = advisor.backends(_fake_commands(tmp_path))
     by_id = {row["id"]: row for row in rows}
     assert by_id["claude"]["supportsModel"] is True
     assert by_id["claude"]["readOnlyEnforced"] is True
     assert by_id["claude"]["offline"] is False
     assert by_id["codex"]["supportsModel"] is True
+    assert by_id["copilot"]["supportsModel"] is True
+    assert by_id["copilot"]["readOnlyEnforced"] is True
+    assert by_id["copilot"]["custom"] is False
+    assert by_id["copilot"]["state"] == "ready"
     assert by_id["custom-tool"]["custom"] is True
     assert by_id["custom-tool"]["state"] == "missing"
     assert by_id["practice"] == {
@@ -723,6 +736,64 @@ def test_cli_runner_enforces_read_only_flags_and_empty_temp_cwd(
     assert "--model" in codex_call["args"]
     assert codex_call["args"][-1] == "-"
     assert codex_call["cwd_entries"] == []
+
+    # GitHub Copilot enforces read-only + denies all tool categories in empty temp dir.
+    copilot_stream = (
+        json.dumps({"type": "session.start", "data": {"sessionId": "sess_adv_1"}})
+        + "\n"
+        + json.dumps({"type": "assistant.message", "data": {"content": '{"summary":"copilot ok"}'}})
+        + "\n"
+        + json.dumps({"type": "result", "sessionId": "sess_adv_1", "exitCode": 0})
+        + "\n"
+    ).encode()
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda args, cwd, **kw: FakeProc(args, cwd, copilot_stream),
+    )
+    out = advisor._run_command(cmds["copilot"], "PROMPT", "gpt-5-mini")
+    assert out == '{"summary":"copilot ok"}'
+    cop_call = recorded[-1]
+    assert "--output-format" in cop_call["args"] and "json" in cop_call["args"]
+    assert "--disable-builtin-mcps" in cop_call["args"]
+    assert "--no-custom-instructions" in cop_call["args"]
+    assert "--available-tools=view" in cop_call["args"]
+    for denied in ("read", "write", "shell", "url", "memory"):
+        assert f"--deny-tool={denied}" in cop_call["args"]
+    assert cop_call["args"][cop_call["args"].index("--model") + 1] == "gpt-5-mini"
+    assert cop_call["cwd_entries"] == []
+
+
+def test_signed_out_copilot_advisor_reports_login_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "no-copilot-auth"))
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "no-gh-auth"))
+    inv, save, watch, corr = _sample_world(tmp_path)
+    cmds = _fake_commands(tmp_path)
+    preview = advisor.handle(
+        {"action": "preview", "lens": "next", "backend": "copilot"},
+        inventory_data=inv,
+        save_data=save,
+        root=tmp_path,
+        watch=watch,
+        correspondents=corr,
+        commands=cmds,
+    )
+    assert preview["backend"]["state"] == "signed_out"
+    assert preview["backend"]["setup"]["loginCommand"] == "copilot login"
+    with pytest.raises(advisor.AdvisorError, match="copilot login"):
+        advisor.handle(
+            {"action": "run", "lens": "next", "backend": "copilot"},
+            inventory_data=inv,
+            save_data=save,
+            root=tmp_path,
+            watch=watch,
+            correspondents=corr,
+            commands=cmds,
+        )
 
 
 def test_validator_strips_hallucinated_ids_and_prevents_false_low_risk(

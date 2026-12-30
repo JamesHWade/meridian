@@ -382,6 +382,14 @@ test('uncertain retries reconnect to the recorded destination, including legacy 
   const requests = []
   const request = async (action, { backend }) => {
     requests.push([action, backend])
+    if (backend === 'copilot') {
+      return {
+        state: 'signed_out',
+        id: 'copilot',
+        name: 'GitHub Copilot',
+        setup: { loginCommand: 'copilot login' },
+      }
+    }
     return { state: backend === 'gone' ? 'missing' : 'ready', id: backend }
   }
   const direct = await retryTarget(request, { backend: 'claude', skills: [] }, [])
@@ -391,7 +399,8 @@ test('uncertain retries reconnect to the recorded destination, including legacy 
   assert.equal(legacy.backend, 't3')
   assert.deepEqual(legacy.skills, ['diagnosing-bugs'])
   await assert.rejects(retryTarget(request, { backend: 'gone' }, []), /original agent is unavailable/)
-  assert.deepEqual(requests, [['status', 'claude'], ['status', 't3'], ['status', 'gone']])
+  await assert.rejects(retryTarget(request, { backend: 'copilot' }, []), /copilot login/)
+  assert.deepEqual(requests, [['status', 'claude'], ['status', 't3'], ['status', 'gone'], ['status', 'copilot']])
 })
 
 function morning(...tasks) {

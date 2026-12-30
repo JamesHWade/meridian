@@ -68,12 +68,24 @@ test('connection changes only put paths in a same-origin JSON request and surfac
 })
 
 test('agent setup shows readiness and the browser preference without diagnostic details', () => {
-  const choices = [{ id: 't3', name: 'T3', state: 'stopped' },
-    { id: 'manual', name: 'Copy brief', state: 'ready', debug: 'SECRET' }]
+  const choices = [
+    { id: 't3', name: 'T3', state: 'stopped' },
+    {
+      id: 'copilot',
+      name: 'GitHub Copilot',
+      state: 'signed_out',
+      setup: { login: 'Sign in first.', loginCommand: 'copilot login' },
+    },
+    { id: 'manual', name: 'Copy brief', state: 'ready', debug: 'SECRET' },
+  ]
   const options = agentOptions(choices, 'manual')
   assert.match(options, /value="manual" selected/)
   assert.match(options, /Stopped/)
+  assert.match(options, /Sign in required/)
   assert.doesNotMatch(options, /SECRET/)
+  const signedOut = agentOptions(choices, 'copilot')
+  assert.match(signedOut, /Sign in to GitHub Copilot/)
+  assert.match(signedOut, /<code>copilot login<\/code>/)
   assert.match(agentOptions(choices, 'removed'), /saved destination is unavailable/)
   assert.match(agentOptions(null), /unavailable/)
 })

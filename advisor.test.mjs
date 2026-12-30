@@ -101,9 +101,18 @@ test('restoreApprovedScope preserves narrowed project selection and notes opt-in
   assert.equal(narrowed.includeNotes, true)
 })
 
-test('advisorSettingsView hides fields when off and hides model input for offline practice', () => {
+test('advisorSettingsView hides fields when off, shows sign-in hints, and hides model input for offline practice', () => {
   const backends = [
     { id: 'claude', name: 'Claude Code', state: 'ready', offline: false, supportsModel: true, custom: false },
+    {
+      id: 'copilot',
+      name: 'GitHub Copilot',
+      state: 'signed_out',
+      offline: false,
+      supportsModel: true,
+      custom: false,
+      setup: { loginCommand: 'copilot login' },
+    },
     { id: 'practice', name: 'Practice advisor (offline)', state: 'ready', offline: true, supportsModel: false, custom: false },
   ]
   const offHtml = advisorSettingsView({ advisor: { enabled: false } }, backends)
@@ -114,6 +123,27 @@ test('advisorSettingsView hides fields when off and hides model input for offlin
   assert.match(claudeHtml, /Advisor passes: On/)
   assert.match(claudeHtml, /data-advisor-backend/)
   assert.match(claudeHtml, /data-advisor-model/)
+
+  const copilotHtml = advisorSettingsView({ advisor: { enabled: true, backend: 'copilot', model: '' } }, backends)
+  assert.match(copilotHtml, /Sign in required/)
+  assert.match(copilotHtml, /<code>copilot login<\/code>/)
+
+  const previewHtml = previewView({
+    description: 'Check next steps',
+    backend: {
+      id: 'copilot',
+      name: 'GitHub Copilot',
+      state: 'signed_out',
+      offline: false,
+      setup: { loginCommand: 'copilot login' },
+    },
+    counts: { tasks: 1 },
+    fields: [],
+    excluded: [],
+  })
+  assert.match(previewHtml, /is not signed in/)
+  assert.match(previewHtml, /<code>copilot login<\/code>/)
+  assert.match(previewHtml, /data-adv="run"\s+disabled/)
 
   const practiceHtml = advisorSettingsView({ advisor: { enabled: true, backend: 'practice', model: '' } }, backends)
   assert.match(practiceHtml, /data-advisor-backend/)

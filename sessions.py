@@ -698,7 +698,7 @@ class AgentHub:
                 and body["project"].startswith("athenaeum:")
             ):
                 raise ValueError(
-                    "Vault sessions run read-only through Claude Code, Codex, or Copy brief."
+                    "Vault sessions run read-only through Claude Code, Codex, GitHub Copilot, or Copy brief."
                 )
             return self.t3.request(body, projects)
         if backend == "desktop":

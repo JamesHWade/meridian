@@ -141,11 +141,12 @@ def backends(commands: Mapping[str, agent_commands.Command] | None = None) -> li
             {
                 "id": key,
                 "name": cmd.name,
-                "state": "ready" if cmd.available else "missing",
+                "state": cmd.state,
                 "offline": False,
-                "custom": cmd.protocol not in ("claude", "codex"),
-                "supportsModel": cmd.protocol in ("claude", "codex"),
-                "readOnlyEnforced": cmd.protocol in ("claude", "codex"),
+                "custom": not cmd.builtin,
+                "supportsModel": cmd.supports_model,
+                "readOnlyEnforced": cmd.enforces_read_only,
+                "setup": cmd.setup_info(),
             }
         )
     rows.append(
@@ -204,10 +205,11 @@ def handle(
         "backend": {
             "id": backend_id,
             "name": PRACTICE_NAME if backend_id == PRACTICE_ID else cmd.name,
-            "state": "ready" if (backend_id == PRACTICE_ID or cmd.available) else "missing",
+            "state": "ready" if backend_id == PRACTICE_ID else cmd.state,
             "model": model,
             "offline": backend_id == PRACTICE_ID,
-            "custom": backend_id != PRACTICE_ID and cmd.protocol not in ("claude", "codex"),
+            "custom": backend_id != PRACTICE_ID and not cmd.builtin,
+            **({"setup": cmd.setup_info()} if backend_id != PRACTICE_ID else {}),
         },
         "projects": meta["projects"],
         "fields": list(LENSES[lens]["fields"]),
@@ -221,7 +223,7 @@ def handle(
             if backend_id == PRACTICE_ID
             else (
                 f"Runs {cmd.name} in read-only mode with tools disabled. May use provider tokens and incur charges."
-                if cmd.protocol in ("claude", "codex")
+                if cmd.enforces_read_only
                 else f"Runs custom command {cmd.name} in an empty temp folder. Inspect its permissions; usage may cost money."
             )
         ),
@@ -232,8 +234,8 @@ def handle(
     if backend_id == PRACTICE_ID:
         raw_result = _practice(lens, payload, allow)
     else:
-        if not cmd.available:
-            raise AdvisorError(f"{cmd.name} is not installed on this computer.")
+        if cmd.state != "ready":
+            raise AdvisorError(cmd.unavailable_message())
         execute = runner or _run_command
         text = execute(cmd, prompt, model)
         raw_result = _extract_json(text)
@@ -261,7 +263,7 @@ def _resolve_backend(
     if backend_id not in commands:
         raise ValueError("Choose an available read-only advisor agent.")
     cmd = commands[backend_id]
-    if model and cmd.protocol not in ("claude", "codex"):
+    if model and not cmd.supports_model:
         model = ""
     return backend_id, model, cmd
 
@@ -1121,6 +1123,24 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
             args += ["--model", model]
         args.append("-")
         payload = prompt.encode("utf-8")
+    elif cmd.protocol == "copilot":
+        args += [
+            "--output-format",
+            "json",
+            "--no-auto-update",
+            "--no-ask-user",
+            "--disable-builtin-mcps",
+            "--no-custom-instructions",
+            "--available-tools=view",
+            "--deny-tool=read",
+            "--deny-tool=write",
+            "--deny-tool=shell",
+            "--deny-tool=url",
+            "--deny-tool=memory",
+        ]
+        if model:
+            args += ["--model", model]
+        payload = prompt.encode("utf-8")
     elif cmd.protocol == "meridian-v1":
         payload = (
             json.dumps(
@@ -1138,22 +1158,26 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
                 cwd=empty_dir,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 start_new_session=True,
             )
         except OSError as exc:
             raise AdvisorError(f"Could not start {cmd.name}. Check its installation.") from exc
         try:
-            stdout, _ = proc.communicate(payload, timeout=TIMEOUT)
+            stdout, stderr = proc.communicate(payload, timeout=TIMEOUT)
         except subprocess.TimeoutExpired as exc:
             local_agents.stop(proc)
             proc.wait()
             raise AdvisorError(f"{cmd.name} took too long to answer.") from exc
 
+    stderr_text = (stderr or b"")[:16_384].decode("utf-8", "replace")
     if len(stdout) > MAX_STDOUT:
         raise AdvisorError(f"{cmd.name} returned more output than Meridian allows.")
     if proc.returncode != 0 and not stdout.strip():
-        raise AdvisorError(f"{cmd.name} did not finish cleanly. Check your sign-in and model.")
+        hint = cmd.classify_failure(stderr_text)
+        raise AdvisorError(
+            hint or f"{cmd.name} did not finish cleanly. Check your sign-in and model."
+        )
 
     raw = stdout.decode("utf-8", "replace")
     if cmd.protocol == "claude":
@@ -1161,23 +1185,33 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
             envelope = json.loads(raw)
             if isinstance(envelope, Mapping):
                 if envelope.get("is_error"):
-                    raise AdvisorError(f"{cmd.name} reported an error. Check your sign-in and model.")
+                    hint = cmd.classify_failure(
+                        stderr_text,
+                        str(envelope.get("result") or ""),
+                    )
+                    raise AdvisorError(
+                        hint or f"{cmd.name} reported an error. Check your sign-in and model."
+                    )
                 if isinstance(envelope.get("result"), str):
                     return envelope["result"]
         except ValueError:
             pass
-    elif cmd.protocol in ("codex", "meridian-v1"):
+    elif cmd.protocol in ("codex", "copilot", "meridian-v1"):
         parts: list[str] = []
         for line in raw.splitlines():
             if not line.strip():
                 continue
+            raw_line = line.encode("utf-8")
             try:
-                _, text, _, failed = cmd.event(line.encode("utf-8"))
+                _, text, complete, failed = cmd.event(raw_line)
             except (ValueError, KeyError, TypeError):
                 continue
             if failed:
-                raise AdvisorError(f"{cmd.name} stopped early. Check your sign-in and model.")
-            if text:
+                hint = cmd.classify_failure(stderr_text, cmd.event_error(raw_line))
+                raise AdvisorError(
+                    hint or f"{cmd.name} stopped early. Check your sign-in and model."
+                )
+            if text and not (complete and cmd.protocol == "copilot" and parts):
                 parts.append(text)
         if parts:
             return parts[-1]

@@ -1,4 +1,4 @@
-import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
+import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, rememberBackend, unavailableGuide, unavailableNote } from './backends.mjs'
 // The morning dispatch. Once a day, propose what to hand out, then send it all
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { button, esc, morphChildren } from './dom.mjs'
@@ -386,7 +386,11 @@ export function createRun({ start, healthy, changed }) {
 export async function retryTarget(request, { backend = 't3', skills = [] }, projects) {
   const host = await connect(request, backend, projects)
   if (backend === 'manual' || host.state !== 'ready')
-    throw new Error('The original agent is unavailable. Check its installation and try again.')
+    throw new Error(
+      backend === 'manual' || !host?.name
+        ? 'The original agent is unavailable. Check its installation and try again.'
+        : unavailableNote(host),
+    )
   return { backend, host, skills }
 }
 
@@ -1145,10 +1149,18 @@ export function createMorning(app) {
     if (backend === 'manual')
       return line('Read each brief first. Copying starts no sessions.', later + act('copy', 'Copy briefs', 'gold'))
     if (backend !== 't3') {
-      if (host.state !== 'ready') return line('Check the installation or choose another destination.', later + act('look', 'Refresh', 'gold'))
+      if (host.state !== 'ready') {
+        const guide = unavailableGuide(host)
+        const cmd = guide.command ? ` <code>${esc(guide.command)}</code>` : ''
+        return line(
+          `${esc(guide.title)}. ${esc(guide.text)}${cmd}`,
+          later + act('use-manual', 'Use Copy brief', 'secondary') + act('look', 'Refresh', 'gold'),
+        )
+      }
       if (new Set(rows.map((r) => task(r.id).project)).size < rows.length)
         return line('Direct agents share your checkout. Keep one task per project in this dispatch.', later)
-      return line(esc(directNotice(backend)), later + act('approve', approval(rows), 'gold'))
+      const allScouts = rows.length > 0 && rows.every((r) => r.lane === 'scout')
+      return line(esc(directNotice(backend, allScouts)), later + act('approve', approval(rows), 'gold'))
     }
     if (host.state === 'missing')
       return line(
@@ -1245,6 +1257,13 @@ export function createMorning(app) {
     if (name === 'use-t3') {
       // For this group only. The player's usual destination stays as it was.
       backend = 't3'
+      host = choice = null
+      picked.clear()
+      draw()
+      return look()
+    }
+    if (name === 'use-manual') {
+      backend = 'manual'
       host = choice = null
       picked.clear()
       draw()

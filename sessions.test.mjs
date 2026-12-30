@@ -215,12 +215,26 @@ test('dispatchable admits vault-backed knowledge tasks and errands while excludi
     { id: 't3', state: 'ready', capabilities: {} },
     { id: 'claude', state: 'ready', capabilities: { vaultReadOnly: true } },
     { id: 'codex', state: 'ready', capabilities: { vaultReadOnly: true } },
+    { id: 'copilot', state: 'ready', capabilities: { vaultReadOnly: true } },
     { id: 'custom-cli', state: 'ready', capabilities: { vaultReadOnly: false } },
     { id: 'manual', state: 'ready', capabilities: {} },
   ]
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'manual' }), 'manual')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'codex' }), 'codex')
+  assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'copilot' }), 'copilot')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 't3' }), 'claude')
   assert.equal(chooseSessionBackend(backends, { vault: true, preferred: 'custom-cli' }), 'claude')
   assert.equal(chooseSessionBackend(backends, { vault: false, preferred: 't3' }), 't3')
+  assert.equal(
+    chooseSessionBackend(
+      [
+        { id: 'claude', state: 'missing', capabilities: { vaultReadOnly: true } },
+        { id: 'codex', state: 'missing', capabilities: { vaultReadOnly: true } },
+        { id: 'copilot', state: 'ready', capabilities: { vaultReadOnly: true } },
+        { id: 'manual', state: 'ready', capabilities: {} },
+      ],
+      { vault: true, preferred: 't3' },
+    ),
+    'copilot',
+  )
 })

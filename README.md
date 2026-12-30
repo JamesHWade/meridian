@@ -97,13 +97,16 @@ You can also [bring the quest board into your desktop app](integrations/README.m
 | --- | --- |
 | Claude Code | Runs the signed-in `claude` CLI here. Builds use default permissions. Scouts and second opinions request plan mode with read tools. |
 | Codex | Runs `codex exec` with workspace-write for builds and read-only for scouts and second opinions. |
+| GitHub Copilot | Runs the signed-in `copilot` CLI with `--output-format json`. Builds allow file edits in the checkout (`--allow-tool=write`); shell and external access follow your Copilot permissions. Scouts, second opinions and vault sessions enforce read-only tools (`--available-tools=view,grep,glob`) with `write`, `shell`, `url`, `memory` and built-in MCPs denied. |
 | T3 Code | Select a provider, model, effort, skills and workspace through the local T3 host. |
-| [Your own command](integrations/README.md) | Send a brief on stdin or implement the conversation protocol. Try the included offline practice agent. |
+| [Your own command](integrations/README.md) | Send a brief on stdin or implement the `meridian-v1` conversation protocol. Includes an offline practice courier and an [in-house CLI wrapper](integrations/inhouse_agent.py). |
 | Copy brief | Edit and copy the instructions for any application. Starts no session and leaves the task open. |
 
-Direct agents run on the computer hosting Meridian, in the **current checkout**, including uncommitted changes. Sign in to the CLI first. Only use projects you trust. Local settings, hooks and tools may run, the agent can change files and provider usage may incur charges. Enter a model ID or leave it blank for the CLI default. Use one task per checkout per dispatch. **Stop agent** terminates the current run and leaves edits for review. Replies resume the original mode after a turn finishes. Start a new session to change mode. Direct reports stay in memory while Meridian runs. The private [agent index](integrations/README.md) lets you resume after a restart.
+Direct agents run on the computer hosting Meridian, in the **current checkout**, including uncommitted changes. Sign in to the CLI first (`claude auth login`, `codex login`, or `copilot login` / `gh auth login`). Only use projects you trust. Local settings, hooks and tools may run, the agent can change files and provider usage may incur charges. Enter a model ID or leave it blank for the CLI default. Use one task per checkout per dispatch. **Stop agent** terminates the current run and leaves edits for review. Replies resume the original mode after a turn finishes. Start a new session to change mode. Direct reports stay in memory while Meridian runs. The private [agent index](integrations/README.md) lets you resume after a restart.
 
-Windows uses native executables (`claude.exe`, `codex.exe`, `t3.exe`) for CLI sessions. The optional **Open project** handoff appears for detected Claude Desktop installs on macOS and Linux and Codex on macOS. On Windows, use **Copy brief** or the [desktop bridge](integrations/README.md#use-meridian-from-a-desktop-app) to work in another app.
+If a chosen CLI is missing or signed out, Meridian shows the install or sign-in command in plain language and keeps your draft intact so you can switch to **Copy brief** or fix the tool and refresh without losing edits. If a direct run stops with an error, **Edit draft again** puts your message back into the composer.
+
+Windows uses native executables (`claude.exe`, `codex.exe`, `copilot.exe`, `t3.exe`) for CLI sessions (install Copilot on Windows with `winget install GitHub.Copilot`, on macOS with `brew install --cask copilot-cli`, or with `npm install -g @github/copilot`). The optional **Open project** handoff appears for detected Claude Desktop installs on macOS and Linux and Codex on macOS. On Windows, use **Copy brief** or the [desktop bridge](integrations/README.md#use-meridian-from-a-desktop-app) to work in another app.
 
 **Open project** opens the checkout on the computer running Meridian. Write a draft and the same button becomes **Copy brief & open**. Paste it into the app and review it before sending. Neither action starts a turn or assigns the task.
 
@@ -169,7 +172,7 @@ When enabled, you can run a pass on demand from six places:
 - **Draft from recent work** in Close the day (and **Reflect on the week** in Chronicle) summarizes the last seven days of batches, verdicts and completions and drafts a Chronicle entry you can edit or insert.
 - **Spot connections** in Campaigns and The Athenaeum suggests candidate Campaigns from loose tasks and, when you opt in, links Athenaeum inquiry titles to coding cities.
 
-Every pass previews its selected projects, sent fields, excluded data, chosen agent and estimated size before anything runs. Claude Code and Codex run in an empty temporary folder with tools disabled and may use provider tokens; **Practice advisor (offline)** runs locally at zero cost. Advisor passes never run on background checks, edit files or hosts, change gold, or save diffs, private memos or results to `save.json` or `activity.json`.
+Every pass previews its selected projects, sent fields, excluded data, chosen agent and estimated size before anything runs. Claude Code, Codex and GitHub Copilot run in an empty temporary folder with tools disabled or denied and may use provider tokens; **Practice advisor (offline)** runs locally at zero cost. Advisor passes never run on background checks, edit files or hosts, change gold, or save diffs, private memos or results to `save.json` or `activity.json`.
 
 ### Draft one task
 

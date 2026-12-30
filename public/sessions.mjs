@@ -1,4 +1,4 @@
-import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend } from './backends.mjs'
+import { backendPicker, chooseBackend, connect, destination, directNotice, preferredBackend, rememberBackend, unavailableGuide } from './backends.mjs'
 import { icon, meridianIcon } from './icons.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
@@ -319,9 +319,11 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     const bottom = !detail || box.scrollHeight - box.clientHeight - box.scrollTop < 36
     const scroll = box.scrollTop
     detail = result
+    const lastPrompt = result.messages.findLast((m) => m.role === 'user')?.text || ''
     $('.threadHead').innerHTML = `<div><h3>${esc(t.title)}</h3>
       <div class="subtle">${stateOf(t)} · ${esc([providerNames.get(t.provider) || t.provider, modelName(t.model), t.mode, t.branch, t.worktree ? 'Worktree' : 'Current checkout'].filter(Boolean).join(' · '))}</div></div>${link(t.id)}
       ${host.capabilities?.cancel && t.status === 'running' ? button('cancel', 'Stop agent') : ''}
+      ${direct() && t.status === 'failed' && lastPrompt ? button('restore', 'Edit draft again') : ''}
       ${host.capabilities?.resumeDesktop && t.status !== 'running' && t.resumable ? button('resume', 'Continue in ' + esc(host.desktopName)) : ''}`
     box.innerHTML =
       result.messages
@@ -539,8 +541,22 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     }
     if (!host) return intro('Connecting', 'Looking for agents on this computer…')
     if (!connected()) {
-      if (direct()) return intro(esc(host.name || 'Unavailable agent'),
-        'Check the installation and restart Meridian, or choose Copy brief to use any app.')
+      if (direct()) {
+        const guide = unavailableGuide(host)
+        const hasDraft = !!drafts.get(current?.id || '', selected)?.message?.trim()
+        const cmd = guide.command ? `<pre class="setupCommand"><code>${esc(guide.command)}</code></pre>` : ''
+        const draftNote = hasDraft
+          ? '<p class="draftSaved">Your draft is still here. Switch to Copy brief or another destination, or fix this tool and check again without losing edits.</p>'
+          : ''
+        const docs = guide.docsUrl
+          ? `<a href="${esc(guide.docsUrl)}" target="_blank" rel="noreferrer">Setup guide ↗</a>`
+          : ''
+        return intro(
+          esc(guide.title),
+          esc(guide.text),
+          `${cmd}${draftNote}<div class="introActions">${button('use-manual', 'Use Copy brief', 'gold')}${button('refresh', 'Check again', 'secondary')}${docs}</div>`,
+        )
+      }
       if (host.state === 'unavailable') return intro('Agent unavailable', 'Check T3 or choose another destination.')
       if (host.state === 'missing')
         return intro(
@@ -564,7 +580,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       if (isVault())
         return intro(
           esc(current.name) + ' · Read-only vault',
-          'Vault sessions run read-only through Claude Code, Codex, or Copy brief so your notes stay untouched. Choose one under Destination.',
+          'Vault sessions run read-only through Claude Code, Codex, GitHub Copilot, or Copy brief so your notes stay untouched. Choose one under Destination.',
         )
       return intro(
         'Add ' + esc(current.name),
@@ -681,6 +697,22 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         return act('switch')
       }
       return change()
+    }
+    if (action === 'use-manual') {
+      backend = 'manual'
+      selected = lastThread = ''
+      host = undefined
+      return act('switch')
+    }
+    if (action === 'restore' && detail?.messages?.length) {
+      const lastPrompt = detail.messages.findLast((m) => m.role === 'user')?.text || ''
+      if (lastPrompt) {
+        drafts.save(current.id, '', { message: lastPrompt })
+        selected = ''
+        report('Draft restored. Review your message or choose another destination.')
+        return change()
+      }
+      return
     }
     if (action === 'new' || action === 'view') {
       selected = thread || ''
@@ -840,6 +872,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
   root.onchange = (event) => {
     event.stopPropagation()
     if (event.target.matches('[data-backend]')) {
+      if (current && $('textarea')) drafts.save(current.id, selected, fields())
       backend = event.target.value
       catalog = catalog.filter((b) => b.id !== 'desktop')
       rememberBackend(backend)

@@ -4,7 +4,7 @@ import { button, esc } from './dom.mjs'
 import { count } from './errands.mjs'
 import { allLeagues } from './leagues.mjs'
 import { estatesOf } from './athenaeum.mjs'
-import { backendPicker, chooseBackend } from './backends.mjs'
+import { backendPicker, chooseBackend, unavailableGuide } from './backends.mjs'
 
 export function lastRefresh(value, interval = Infinity) {
   if (!value) return ''
@@ -17,9 +17,17 @@ export function lastRefresh(value, interval = Infinity) {
 export function agentOptions(backends, preference) {
   if (!backends?.length) return '<p>Agent list unavailable. You can still copy a brief.</p>'
   const selected = chooseBackend(backends, preference)
+  const chosen = backends.find((b) => b.id === selected)
   const ready = backends.filter((b) => b.state === 'ready').map((b) => esc(b.name))
+  let notice = ''
+  if (chosen && (chosen.state === 'missing' || chosen.state === 'signed_out')) {
+    const guide = unavailableGuide(chosen)
+    const cmd = guide.command ? ` <code>${esc(guide.command)}</code>` : ''
+    notice = `<p class="subtle">${esc(guide.title)}. ${esc(guide.text)}${cmd}</p>`
+  }
   return backendPicker(backends, selected) +
     (preference && selected !== preference ? '<p>Your saved destination is unavailable. Showing the fallback.</p>' : '') +
+    notice +
     `<p class="subtle">Available now · ${ready.join(', ') || 'None'}</p>`
 }
 

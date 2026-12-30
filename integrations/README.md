@@ -1,8 +1,11 @@
 # Connect another coding agent
 
-Meridian looks for Claude Code and Codex on the server's PATH and in
-`~/.local/bin`. Sign in with the CLI in a terminal first. T3 Code has its
-own provider settings. No agent is required to use the map or copy a brief.
+Meridian looks for Claude Code, Codex and GitHub Copilot on the server's PATH
+and in `~/.local/bin` (plus `/opt/homebrew/bin` and `/usr/local/bin` on macOS,
+`/usr/local/bin` on Linux, and `%LOCALAPPDATA%\Microsoft\WinGet\Links` on
+Windows). Sign in with the CLI in a terminal first (`claude auth login`,
+`codex login`, or `copilot login` / `gh auth login`). T3 Code has its own
+provider settings. No agent is required to use the map or copy a brief.
 
 ## Add a command
 
@@ -52,11 +55,67 @@ each message for live updates. End with a done event and exit zero.
 {"type":"done","session":"local-42"}
 ```
 
+To report a plain-language failure (for example, a missing login or a mode
+your tool does not support), emit an `error` event and exit non-zero:
+
+```json
+{"type":"error","message":"Not signed in. Run inhouse-code login, then try again."}
+```
+
+Meridian clips `error` messages to 300 characters on one line and keeps stderr
+private, so stack traces, local paths and tokens never reach the browser.
+When a run fails, **Edit draft again** puts the player's prompt back into the
+composer without losing edits.
+
 Return a stable session ID (1–128 letters, digits or `._:-`) to receive
 follow-ups. Omit it to disable replies. The next turn includes that ID in
 `session`. Use a non-secret ID. Keep any needed conversation state in your
 own program. The [practice courier](example_agent.py) demonstrates both turns
 without sending anything to a model.
+
+## Connect an in-house coding tool
+
+Use [inhouse_agent.py](inhouse_agent.py) as a starting point for wrapping a
+company-internal CLI with `meridian-v1`. It shows four patterns that real
+internal tools need:
+
+- **Read-only vs build handling.** For `scout` and `review` turns, it passes
+  your tool's read-only flag (`--read-only` by default). If your internal tool
+  cannot genuinely enforce read-only access, pass `--no-read-only-support` so
+  the wrapper refuses read-only turns instead of pretending they are safe.
+- **Conversation replies.** It passes Meridian's `session` ID to your CLI with
+  `--session` and returns the tool's non-secret session ID in `done`, enabling
+  multi-turn replies in Sessions.
+- **Auth and error reporting.** It checks for a missing binary or missing
+  token (`--auth-env`) up front, keeps raw stderr out of the UI, and returns a
+  short `error` event with the exact sign-in command.
+- **Draft safety.** Prompts travel over stdin (never in command arguments),
+  and any failure leaves the prompt recoverable via **Edit draft again** or by
+  switching to **Copy brief**.
+
+Add an entry like this to `~/.config/meridian/agents.json` and restart
+Meridian:
+
+```json
+{
+  "inhouse": {
+    "name": "In-house agent",
+    "executable": "/usr/bin/python3",
+    "args": [
+      "/absolute/path/to/meridian/integrations/inhouse_agent.py",
+      "--command", "/opt/corp/bin/inhouse-code",
+      "--read-only-flag", "--read-only",
+      "--auth-env", "INHOUSE_AGENT_TOKEN",
+      "--login-command", "inhouse-code login"
+    ],
+    "protocol": "meridian-v1"
+  }
+}
+```
+
+To try the wrapper locally without an internal binary, replace `--command ...`
+with `--offline-demo`. On Windows, point `executable` to `python.exe` with
+forward slashes (for example `"C:/Tools/Python/python.exe"`).
 
 Keep stdout events (or a plain report) within 1 MiB each. Send diagnostics to
 stderr. Meridian discards stderr and keeps the latest 20 messages in memory,

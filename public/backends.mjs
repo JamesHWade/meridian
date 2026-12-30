@@ -30,14 +30,19 @@ export function preferredBackend() {
 export function chooseBackend(backends, preferred, thread) {
   if (thread) return destination(thread)
   if (backends.some((b) => b.id === preferred)) return preferred
-  return ['t3', 'claude', 'codex'].find((id) =>
+  return ['t3', 'claude', 'codex', 'copilot'].find((id) =>
     backends.some((b) => b.id === id && b.state === 'ready'),
   ) || (backends.some((b) => b.id === 't3' && b.state === 'stopped') ? 't3' : 'manual')
 }
 
 export function backendPicker(backends, selected, disabled = false) {
   const options = backends.map(({ id, state, name }) => {
-    const suffix = { missing: ' · Not installed', stopped: ' · Stopped', unavailable: ' · Unavailable' }[state]
+    const suffix = {
+      missing: ' · Not installed',
+      signed_out: ' · Sign in required',
+      stopped: ' · Stopped',
+      unavailable: ' · Unavailable',
+    }[state]
     return `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(name)}${suffix || ''}</option>`
   })
   if (!backends.some((b) => b.id === selected)) options.unshift('<option selected disabled>Unavailable agent</option>')
@@ -52,10 +57,46 @@ export async function connect(request, backend, projects, action = 'status') {
   return backend === 't3' ? { ...host, name: 'T3 Code', id: backend } : host
 }
 
+export function unavailableGuide(host) {
+  const name = host?.name || 'This agent'
+  const setup = host?.setup && typeof host.setup === 'object' ? host.setup : {}
+  const docsUrl = typeof setup.docsUrl === 'string' && setup.docsUrl.startsWith('https://') ? setup.docsUrl : ''
+  if (host?.state === 'signed_out') {
+    return {
+      title: `Sign in to ${name}`,
+      text: setup.login || `Sign in to ${name} in a terminal, then refresh.`,
+      command: setup.loginCommand || '',
+      docsUrl,
+    }
+  }
+  if (host?.state === 'missing') {
+    return {
+      title: `${name} is not installed`,
+      text: setup.install || `Install ${name} on this computer and restart Meridian, or choose Copy brief.`,
+      command: setup.installCommand || '',
+      docsUrl,
+    }
+  }
+  return {
+    title: `${name} is unavailable`,
+    text: 'Check its installation and sign-in, or choose Copy brief.',
+    command: '',
+    docsUrl,
+  }
+}
+
+export function unavailableNote(host) {
+  const guide = unavailableGuide(host)
+  return guide.command ? `${guide.title}. Run ${guide.command} in a terminal, then refresh.` : `${guide.title}. ${guide.text}`
+}
+
 export function directNotice(id, readOnly = false) {
   if (id === 'manual') return 'Copy and paste into any app. This keeps the task open and starts no session.'
   const policy = id === 'claude' ? (readOnly ? 'Plan mode with read tools.' : 'Default Claude permissions.')
     : id === 'codex' ? (readOnly ? 'Read-only sandbox.' : 'Workspace-write sandbox.')
+    : id === 'copilot' ? (readOnly
+        ? 'Read-only tools (view, grep, glob); writes, shell, URLs and built-in MCPs denied.'
+        : 'File edits allowed in this checkout; shell and external access follow your Copilot permissions.')
     : 'Your command controls permissions, including for scouts.'
   return `Current checkout · ${policy} Only use trusted projects. Usage may cost money.`
 }
