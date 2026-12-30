@@ -82,9 +82,7 @@ export function decreeBonus(id, t, wins) {
   return 0
 }
 
-// The fox reads the realm and puts its favorite first. The previous decree
-// drops down the list, so two turns rarely feel the same.
-export function counsel(
+function scoredCounsel(
   game,
   {
     misted = 0,
@@ -97,6 +95,7 @@ export function counsel(
     alliedDuties = 0,
     foreignPorts = 0,
   } = {},
+  { lastId = null } = {},
 ) {
   const roadCount = roads + supplyDrift
   const gateCount = publicCities + alliedDuties + foreignPorts
@@ -110,12 +109,39 @@ export function counsel(
     ['wager', 5],
     ['gates', gateCount ? Math.min(10, 4 + alliedDuties * 2 + (foreignPorts ? 1 : 0)) : 0, gateCount],
   ]
-  const last = game.decree?.turn === game.turn - 1 ? game.decree.id : ''
+  const last = lastId !== null ? lastId : game.decree?.turn === game.turn - 1 ? game.decree.id : ''
   return views
     .filter(([, score]) => score)
     .map(([id, score, about]) => ({ id, ...decrees[id], why: counsels[id](about), score: id === last ? score / 4 : score }))
     .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
+}
+
+// The fox reads the realm and puts its favorite first. The previous decree
+// drops down the list, so two turns rarely feel the same.
+export function counsel(game, signals = {}) {
+  return scoredCounsel(game, signals).slice(0, 3)
+}
+
+// Paper unlock (`fresh_decrees`): draw three decrees not currently on the table.
+export function freshCounsel(game, signals = {}, excluded = []) {
+  const skip = new Set(excluded)
+  const ranked = scoredCounsel(game, signals)
+  const fresh = ranked.filter((d) => !skip.has(d.id))
+  if (fresh.length >= 3) return fresh.slice(0, 3)
+  // Include other decrees (even if quieter today) before repeating current ones.
+  const rest = Object.keys(decrees)
+    .filter((id) => !skip.has(id) && !fresh.some((d) => d.id === id))
+    .map((id) => ({ id, ...decrees[id], why: counsels[id](0), score: 0 }))
+  const pool = [...fresh, ...rest]
+  if (pool.length >= 3) return pool.slice(0, 3)
+  return [...pool, ...ranked.filter((d) => !pool.some((p) => p.id === d.id))].slice(0, 3)
+}
+
+// Glass Lenses unlock (`preview_tomorrow_decrees`): preview tomorrow morning's
+// three offered decrees, accounting for today's decree stepping down tomorrow.
+export function tomorrowCounsel(game, signals = {}) {
+  const current = decree(game)?.id || ''
+  return scoredCounsel({ ...game, turn: game.turn + 1 }, signals, { lastId: current }).slice(0, 3)
 }
 
 // A decree can be swapped until something has been earned under it.

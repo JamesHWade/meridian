@@ -322,11 +322,11 @@ Meridian looks for a Markdown or Quarto file with *roadmap* in its name, up to t
 
 Coding agents can close dozens of tasks in an afternoon. If progress followed volume, the game would be over in a day. Its long goals follow your attention instead.
 
-- **City-days** are the measure. A city counts once a day when you finish something there, whether that is one task or twenty. Pulling commits doesn't count.
+- **Active days** count once across the realm. Finish work in one city or ten and you earn one active day. Pulling commits and studying in an Estate don't count. Quiet days cost nothing.
 - **Pay tapers within a day.** A city's first three tasks pay 10 gold each, the next three pay 5 and the rest pay 2. It resets overnight. Errand bounties, plan bonuses and decrees are never reduced.
 - **Wonders come first.** The price of each grows by half its base cost, from the moment you break its ground, until all nine stand.
-- **Each age asks for three things.** Bring every wonder up to the present age, gather city-days, and finish any three of five deeds: full turn plans, errands, tasks that unblock others, turns with every waking city lit, and quiet cities brought back. **Build wonders** shows your progress. Begin the new age when you are ready.
-- **A new age lets every wonder rise one rank.** Each rank adds its bonus again, and each price is 10% higher than the last. The Golden Age needs 40 city-days in total, then 120, 240 and 400. The ages never run out.
+- **Each age asks for three things.** Bring every wonder up to the present age, finish any three deeds and earn 20 more active days. The Golden Age takes 20 active days in all, the Age of Lanterns 40, then 60, 80 and so on. At five days a week, you can reach the Golden Age in four weeks and Lanterns in eight if your wonders and deeds are ready. **Build wonders** shows your progress. Begin the new age when you are ready.
+- **A new age lets every wonder rise one rank.** Each rank adds its bonus again, and each price is 10% higher than the last. The ages never run out.
 
 ### Build a wonder
 
@@ -336,7 +336,25 @@ Coding agents can close dozens of tasks in an afternoon. If progress followed vo
 
 The map waits to show each step until you are looking at it. Any click or **Escape** skips a ceremony, and with reduced motion you see the result without one. In a later age a wonder rises a rank where it stands, in the same three steps. Wonders you built before this version keep their bonuses and take the ground that suits them.
 
-Existing saves keep their gold, wonders, levels and discoveries. City-days and deeds are counted from the Chronicle, so earlier work already counts. Full plans from older turns count too.
+Existing saves keep their ages, gold, wonders, levels and discoveries. Meridian counts active days and deeds from the Chronicle, including full plans from older turns. If your old city-days put you farther along, **Build wonders** shows how many days carried over. Later voyages still count each city separately.
+
+## Learn through breakthroughs
+
+Select **Breakthroughs** in the top bar, press **K** on the map, or open `#breakthroughs` to enter the **Hall of Breakthroughs**. Choose one breakthrough from the history of science at a time. Switching keeps all saved progress.
+
+- **Steady pacing.** Each breakthrough takes about four working days, shown in days left rather than points. A day with finished work counts once regardless of how many projects you run, and each verdict that held up nudges it forward too. Missed days cost nothing, and gold can never buy breakthrough progress.
+- **Sparks.** Each breakthrough names one kind of real work—such as finishing a writing task, shipping a release, closing three days, finding a problem in a batch, finishing a scout or inquiry task, or clearing a repair errand—that moves it a third of the way once, without a daily agent.
+- **Stories, art and music.** Finishing a breakthrough unveils its original painting, a one-minute global story (tracing earlier chapters in China and the Islamic world before Europe, alongside harms and people left out), verified sources and a new choice in Meridian, accompanied by an unveiling fanfare and era chamber themes. Finished breakthroughs join the **Chronicle** and stay readable anytime. Finishing four of a set’s six counts as a deed toward the next age.
+- **Next-morning check.** The morning after a breakthrough completes, the Morning report and Hall offer one optional question about the story. A right answer adds a little extra progress; a wrong answer reveals the right one and its explanation at zero cost.
+- **Six new choices.** Before its breakthrough is complete, each choice stays absent from the interface:
+  - **Paper** lets you pay gold to draw three fresh council decrees before proclaiming one.
+  - **Printing** lets you pay gold to open a fourth plan slot for the day.
+  - **Mechanical Clock** lets you pay gold to open one extra build slot in Morning dispatch (never starting an agent automatically, and respecting review limits).
+  - **Distillation** lets you swap one offered merged batch on the review desk for another waiting batch (you cannot skip the riskiest batch two days in a row).
+  - **Glass Lenses** previews tomorrow morning’s council decrees inside **Close the day**.
+  - **Blast Furnace** lets you break ground on two wonders at once in the same region.
+  Prices for the three gold purchases scale with your recent daily income, rise with each purchase that day, reset overnight, and can be undone for a full refund until used.
+- **Private story packs.** Teams, classes and groups can place local JSON story packs and artwork inside `.private/story-packs/` (ignored by Git). Packs can reuse existing Meridian unlocks but cannot define rules or run code; broken packs report plain-English diagnostics under **Settings → Gameplay and sound** without stopping the game, and removing a pack preserves earned progress and unlocks while hiding its stories. See [the story pack guide](docs/story-packs/README.md) and the included *Harbor Crafts* sample pack.
 
 ### Design choices
 
@@ -344,7 +362,7 @@ Existing saves keep their gold, wonders, levels and discoveries. City-days and d
 - **Keep prompts short.** Current models plan and check their work without being told. Briefs state the outcome, the limits with their reasons, and how to hand the work back.
 - **Protect review time.** [Managing coding agents](https://addyosmani.com/blog/coding-agents-manager/) describes review as the bottleneck and suggests limiting work in progress. Returned work therefore comes before new work.
 - **Reward progress you can feel.** [Amabile and Kramer's diary study](https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity) links good work days to small steps forward. Every completion still changes a city, even when it pays 2 gold.
-- **Let long goals grow faster than output.** Incremental games use [similar curves](https://www.gamedeveloper.com/design/the-math-of-idle-games-part-iii) to keep late goals meaningful. City-days add a limit that more agents can't raise.
+- **Let long goals grow faster than output.** Incremental games use [similar curves](https://www.gamedeveloper.com/design/the-math-of-idle-games-part-iii) to keep late goals meaningful. More agents can help build wonders, but they can't earn a second active day today.
 
 ## Walk the streets
 
@@ -521,7 +539,7 @@ Meridian finds each project through its `origin`, and checks it every five minut
 Open **Knowledge** (the quill in the top bar), step past The Azure Coast with the region arrows, or visit `#athenaeum` to enter **The Athenaeum** as a fourth full-screen region on the world map. Up to five Estates sit on its garden pads without using any of the 18 coding city slots or changing your sea voyage.
 
 - **Estates and personal studies.** Connect an Obsidian vault (or start a personal study without a vault) to seat up to five Estates on the grounds. Click an Estate to open its desk, plan vault checkboxes or personal tasks into today's three turn slots, run Focus timers, or change its rhythm. Auto-discovered vault folders with no open tasks start at rest so inactive folders stay quiet.
-- **Proven rewards and errands.** First-time vault scans establish a zero-gold baseline for old checked boxes. After that, checking off a vault task in Obsidian and pressing **Rescan notes** (or returning to the window) pays tapered gold (`10 / 5 / 2` per Estate per day), `+5` if planned, and a study-day that grows the Estate from Study to Grand Archive. Pinned awake Estates also post playable knowledge errands (cooling drafts, aging follow-ups, loose inbox notes, and returning to a quiet Estate) with **Open note** links and **Keep** waivers, and send evening tribute (`2` plus Estate tier). Study-days stay separate from coding city-days for Ages.
+- **Proven rewards and errands.** First-time vault scans establish a zero-gold baseline for old checked boxes. After that, checking off a vault task in Obsidian and pressing **Rescan notes** (or returning to the window) pays tapered gold (`10 / 5 / 2` per Estate per day), `+5` if planned, and a study-day that grows the Estate from Study to Grand Archive. Pinned awake Estates also post playable knowledge errands (cooling drafts, aging follow-ups, loose inbox notes, and returning to a quiet Estate) with **Open note** links and **Keep** waivers, and send evening tribute (`2` plus Estate tier). Study-days don't count as active days toward the next age.
 - **Read-only vault agents and charters.** From an Estate desk or knowledge errand, run **Critique draft** or **Triage notes** in **Sessions**. Vault sessions lock to read-only mode so agents never edit your Obsidian files, and their reports return to the **Review desk**. Select **Charter** on a linked note or review report to open a coding city session with the charter brief ready to send.
 
 **Explore** and the **World atlas** also open **Foreign Shores** (`#foreign`) and **The Athenaeum** (`#athenaeum`). Search for “notes”, “study”, or an Estate name to jump straight there.

@@ -1,6 +1,7 @@
 import { errandTask } from './errands.mjs'
 import { tidyAdvisor } from './advisor.mjs'
 import { tidyBatches } from './batches.mjs'
+import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from './breakthrough-rules.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { tidyGroups } from './groups.mjs'
@@ -265,7 +266,9 @@ export function initial(inventory) {
     copies: {},
     plan: [],
     history: [],
+    ageDayCredit: 0,
     batches: [],
+    breakthroughs: tidyBreakthroughs(null),
     built: [],
     pins: maps.map((m) => m.slots.map(() => ids.shift() || null)),
     athenaeumPins: Array(ATHENAEUM_SLOTS).fill(null),
@@ -290,10 +293,12 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.custom = Array.isArray(game.custom) ? game.custom : []
   game.changes = game.changes && typeof game.changes === 'object' ? game.changes : {}
   game.copies = game.copies && typeof game.copies === 'object' ? game.copies : {}
-  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, 3) : []
+  game.breakthroughs = tidyBreakthroughs(game.breakthroughs)
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
+  const planDay = game.day || slotFor(game).day
+  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, Math.max(3, planLimit(game, planDay))) : []
   game.built = Array.isArray(game.built)
     ? [...new Set(game.built.filter((i) => Number.isInteger(i) && i >= 0 && i < maps.length * 3))]
     : []
@@ -388,6 +393,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
     delete game.dispatches
   }
   adoptDays(game)
+  if (!Number.isSafeInteger(game.ageDayCredit) || game.ageDayCredit < 0)
+    game.ageDayCredit = legacyAgeCredit(game)
   adoptMorning(game)
   const { day: written, text } = game.entry || {}
   if (isDay(written) && typeof text === 'string') game.entry = { day: written, text }
@@ -452,9 +459,10 @@ export function remember(game, t) {
   }
 }
 export function plan(game, t) {
+  const limit = planLimit(game)
   if (
     game.plan.includes(t.id) ||
-    game.plan.length >= 3 ||
+    game.plan.length >= limit ||
     ['done', 'blocked'].includes(t.status) ||
     t.archived
   )
@@ -462,6 +470,7 @@ export function plan(game, t) {
   remember(game, t)
   book(game)
   game.plan.push(t.id)
+  if (game.plan.length > 3) markUnlockUsed(game, 'fourth_plan_slot')
   return true
 }
 export function change(game, t, fields) {
@@ -487,9 +496,8 @@ export function record(game, kind, title, details = {}) {
   strike(game, slot, entry)
 }
 
-// A city counts once a day, however much was finished there. Agents can close
-// forty tasks in an afternoon, but only you can come back tomorrow.
-// Knowledge study-days stay separate from coding city-days for Ages.
+// Voyages count each city once a day. Ages count the whole realm once.
+// Both leave out study work and pulling other people's commits.
 const tended = (e) =>
   e.kind === 'complete' &&
   e.project &&
@@ -499,6 +507,23 @@ const tended = (e) =>
   !String(e.project).startsWith('athenaeum:')
 export const days = (game, test = () => true) =>
   new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => e.project + ' ' + dayFor(game, e))).size
+export const activeDays = (game, test = () => true) =>
+  new Set(game.history.filter((e) => tended(e) && test(e)).map((e) => dayFor(game, e))).size
+
+export const DAYS_PER_AGE = 20
+
+// Each old age took another 40, 80, 120, ... city-days. Convert each stretch
+// separately so even work beyond the next goal carries over. Save only the
+// difference once, so a busy day after the upgrade can never add extra credit.
+function legacyAgeCredit(game) {
+  let remaining = days(game)
+  let converted = 0
+  for (let span = 40; remaining > 0; span += 40) {
+    converted += Math.ceil((Math.min(remaining, span) * DAYS_PER_AGE) / span)
+    remaining -= span
+  }
+  return Math.max(0, converted - activeDays(game))
+}
 
 export const ageOf = (game) => 1 + game.history.filter((e) => e.kind === 'age').length
 export const rank = (game, index) => (game.built.includes(index) ? 1 + (game.raised?.[index] || 0) : 0)
@@ -590,8 +615,9 @@ export function countOn(game, type, day) {
   }
   return total
 }
-export const siteIn = (game, region) =>
-  works(game).find((s) => Math.floor(s.wonder / wonders.length) === region)
+export const sitesIn = (game, region) =>
+  works(game).filter((s) => Math.floor(s.wonder / wonders.length) === region)
+export const siteIn = (game, region) => sitesIn(game, region)[0]
 
 // Finished sites join the realm here and nowhere else.
 export function settle(game) {
@@ -617,10 +643,10 @@ export function standing(game, region) {
     const id = game.history.find((e) => siteRecord(e) && e.wonder === index)?.ground
     return maps[region].grounds.find((g) => g.id === id)
   }
-  const site = siteIn(game, region)?.wonder
+  const activeSites = new Set(sitesIn(game, region).map((s) => s.wonder))
   const here = wonders
     .map((_, n) => region * wonders.length + n)
-    .filter((index) => game.built.includes(index) || index === site)
+    .filter((index) => game.built.includes(index) || activeSites.has(index))
     .sort((a, b) => Number(!!chosen(b)) - Number(!!chosen(a)))
   for (const index of here) {
     const wish = chosen(index)
@@ -659,11 +685,14 @@ export function price(game, index) {
 }
 // Each age lets every wonder rise by one rank.
 export const raisable = (game, index) => rank(game, index) < ageOf(game)
-// Break ground. Each region keeps one site going, and the price is paid here.
+// Break ground. Each region keeps one site going (or two after Blast Furnace),
+// and the price is paid here.
 export function build(game, index, ground = '') {
   if (!Number.isInteger(index) || index < 0 || index >= totalWonders || !raisable(game, index))
     return false
-  if (siteIn(game, Math.floor(index / wonders.length))) return false
+  const active = sitesIn(game, Math.floor(index / wonders.length))
+  if (active.some((s) => s.wonder === index)) return false
+  if (active.length >= wonderSiteLimit(game)) return false
   const cost = price(game, index)
   if (game.gold < cost) return false
   const grounds = openGrounds(game, index)

@@ -1,0 +1,101 @@
+{
+  "id": "harbor-crafts",
+  "title": "Harbor Crafts",
+  "description": "A sample story pack of two coastal workshop breakthroughs: natural indigo fermentation vats and medieval tidal mills.",
+  "breakthroughs": [
+    {
+      "id": "indigo-vats",
+      "title": "Natural Indigo Vats",
+      "era": "c. 2000 BCE – 1800",
+      "place": "Indus Valley · West Africa · Bengal",
+      "hook": "Indigo cloth leaves the dye vat pale yellow-green and turns deep midnight blue only when oxygen in the air touches the wet fibers.",
+      "nugget": "Because natural indigotin does not dissolve in water, dyers used alkaline fermentation vats to reduce it into soluble leuco-indigo so cotton and linen could bind the pigment permanently.",
+      "story": "True indigo blue does not dissolve in water, which meant ancient dyers could not simply steep crushed leaves and expect color to stick. From Harappan workshops in the Indus Valley to Yoruba adire dye pits in West Africa and guilds across Bengal and Mesoamerica, artisans solved the puzzle through controlled reduction chemistry millennia before chemical formulas existed.\n\nDyers packed fermented leaves of Indigofera or woad into sunken clay or stone vats along with alkaline wood ash or slaked lime and organic matter. Anaerobic bacteria stripped oxygen from the blue indigotin molecule, transforming it into pale yellow-green leuco-indigo that dissolved cleanly in the alkaline bath. When weavers dipped cotton or linen and lifted it into the breeze, atmospheric oxygen reversed the reaction within minutes, locking insoluble blue crystals physically inside every fiber. Repeated dips built shades so dark they appeared almost black in sunlight.\n\nGlobal hunger for blue cloth carried brutal violence. Across eighteenth- and nineteenth-century colonial Bengal and the Americas, planters coerced peasants and enslaved laborers into indigo estates under punishing debt contracts and violent overseers—sparking Bengal’s 1859 Indigo Revolt—while vat workers suffered chronic caustic skin burns.",
+      "harm": "Colonial indigo plantations in Bengal and the Americas relied on enslaved labor and coercive debt peonage (triggering the 1859 Bengal Indigo Revolt), while alkaline vats burned dyers' hands and fouled waterways.",
+      "unlock": {
+        "id": "fresh_decrees",
+        "title": "Buy a fresh set of decrees",
+        "summary": "Pay gold to draw three new council decrees before proclaiming one."
+      },
+      "spark": {
+        "kind": "writing",
+        "text": "Finish a writing task"
+      },
+      "art": "art/indigo-vats.webp",
+      "question": {
+        "prompt": "Why does indigo-dyed cloth turn deep blue only after it is lifted out of the fermentation vat?",
+        "choices": [
+          "Oxygen in the air oxidizes soluble yellow-green leuco-indigo back into insoluble blue indigotin trapped inside the fibers.",
+          "Sunlight melts wax coatings on the cotton threads.",
+          "Evaporating sea salt shifts the pigment from green to blue.",
+          "Cold river water reacts with wood ash to create copper sulfate."
+        ],
+        "answer": 0,
+        "explanation": "Reduction inside the anaerobic alkaline vat makes indigo soluble and yellow-green; exposure to air oxidizes it back into permanent insoluble blue indigotin."
+      },
+      "sources": [
+        {
+          "title": "Indigo — Natural Dye and Chemistry",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/technology/indigo-dye",
+          "free": true,
+          "note": "Covers indigofera fermentation vats, leuco-indigo reduction, oxidation in air, and colonial Bengal plantations."
+        },
+        {
+          "title": "Adire: Indigo-Dyed Cloth of the Yoruba",
+          "publisher": "The Metropolitan Museum of Art",
+          "url": "https://www.metmuseum.org/essays/adire-cloth-of-the-yoruba",
+          "free": true,
+          "note": "Curatorial history of West African indigo dye pits, alkaline wood-ash lye, and women dyers' guilds."
+        }
+      ]
+    },
+    {
+      "id": "tidal-mills",
+      "title": "Medieval Tidal Mills",
+      "era": "c. 619 CE – 1800s",
+      "place": "Nendrum · Basra · Brittany · Suffolk",
+      "hook": "Centuries before modern ocean turbines, coastal millers trapped the rising sea behind causeway sluices and ground grain on every falling tide.",
+      "nugget": "Excavations at Nendrum Monastery in Northern Ireland uncovered oak tidal mill flumes felled in 619 CE, and tenth-century geographer al-Muqaddasi praised tidal flour mills lining the estuaries of Basra.",
+      "story": "Rivers freeze in winter and shrink to trickles during dry summers, leaving inland grain mills idle. Along rocky coasts with wide tidal ranges, medieval engineers turned directly to the Moon. By building a stone causeway with hinged one-way sluice gates across a shallow cove, millers let the incoming high tide push the gates open and flood a holding pond behind the dam. As the sea began to ebb, water pressure swung the gates shut, trapping thousands of tons of seawater behind the wall.\n\nOnce the outside channel dropped low enough, millers raised wooden hatches to send a steady torrent rushing past an undershot waterwheel, turning heavy millstones for four to six hours on every ebb tide. Tree-ring dating at Nendrum Monastery on Strangford Lough places its horizontal-wheel tide mill at 619 CE. By the tenth century, Arab geographer al-Muqaddasi recorded bustling tidal mills around Basra, and hundreds soon lined Brittany’s estuaries and England’s southern coasts, including Woodbridge’s surviving tide mill in Suffolk.\n\nTidal power demanded relentless, shifting hours. Because lunar tides arrive roughly fifty minutes later each day, millers worked around the clock through freezing midnight ebbs, while milldams silted coastal inlets and disrupted migratory fish runs.",
+      "harm": "Shifting lunar tides forced millers and apprentices into irregular night shifts advancing fifty minutes every day, while causeway dams silted estuaries and blocked tidal fish habitats.",
+      "unlock": {
+        "id": "preview_tomorrow_decrees",
+        "title": "See tomorrow's decrees tonight",
+        "summary": "Preview tomorrow morning's council decrees when closing the day."
+      },
+      "spark": {
+        "kind": "close_days",
+        "text": "Close three days"
+      },
+      "art": "art/tidal-mills.webp",
+      "question": {
+        "prompt": "Why did medieval tidal millers have to shift their working hours roughly fifty minutes later every day?",
+        "choices": [
+          "The grinding window followed the lunar tidal cycle rather than the solar day.",
+          "Oak sluice gates needed fifty minutes to swell shut in seawater.",
+          "Guild charters rotated coastal milling rights across parishes.",
+          "Wind speed peaked fifty minutes later along estuaries each afternoon."
+        ],
+        "answer": 0,
+        "explanation": "A lunar day lasts about 24 hours and 50 minutes, so high and ebb tides—and the four-to-six-hour grinding window—shifted later every day."
+      },
+      "sources": [
+        {
+          "title": "Tidal Power — Historical Tide Mills",
+          "publisher": "Encyclopædia Britannica",
+          "url": "https://www.britannica.com/science/tidal-power",
+          "free": true,
+          "note": "Explains single-basin tidal impounding ponds, ebb-tide sluice operation, and medieval European tide mills."
+        },
+        {
+          "title": "Woodbridge Tide Mill — History",
+          "publisher": "Woodbridge Tide Mill Trust",
+          "url": "https://woodbridgetidemill.org.uk/",
+          "free": true,
+          "note": "Working English tidal mill heritage documentation covering sluices, millponds, and tidal milling schedules."
+        }
+      ]
+    }
+  ]
+}

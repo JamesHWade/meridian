@@ -26,6 +26,15 @@ const NON_EMPTY = (v) => typeof v === 'string' && v.trim().length > 0
 const wordCount = (text) =>
   typeof text === 'string' && text.trim() ? text.trim().split(/\s+/).length : 0
 
+export const LIVE_UNLOCKS = new Set([
+  'fresh_decrees',
+  'fourth_plan_slot',
+  'extra_dispatch_build',
+  'swap_batch',
+  'preview_tomorrow_decrees',
+  'two_wonders_region',
+])
+
 export function readingMinutes(text, wpm = 220) {
   const words = wordCount(text)
   return words ? Math.max(0.5, Math.round((words / wpm) * 10) / 10) : 0
@@ -238,3 +247,94 @@ export function compileBreakthroughs(data) {
 export const catalog = compileBreakthroughs(catalogData)
 export const KNOWN_UNLOCKS = new Set(catalog.breakthroughs.map((b) => b.unlock.id))
 export const { ages, breakthroughs, starter: starterBreakthroughs, byAge, byId, fanfare } = catalog
+
+// Deterministically shuffle quiz choices by breakthrough ID so the correct
+// option is spread across A–D without mutating the catalog or requiring pack
+// authors to hand-shuffle their JSON.
+export function shuffledChoices(entry) {
+  const choices = entry?.question?.choices || []
+  const answer = entry?.question?.answer ?? 0
+  const items = choices.map((text, index) => ({ text, index }))
+  let seed = 2166136261
+  const key = String(entry?.id || '') + '|' + String(entry?.question?.prompt || '')
+  for (let i = 0; i < key.length; i++) {
+    seed ^= key.charCodeAt(i)
+    seed = Math.imul(seed, 16777619) >>> 0
+  }
+  for (let i = items.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const j = seed % (i + 1)
+    ;[items[i], items[j]] = [items[j], items[i]]
+  }
+  const correctDisplayIndex = items.findIndex((item) => item.index === answer)
+  return { items, correctDisplayIndex }
+}
+
+function encodeRelPath(rel) {
+  return String(rel)
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/')
+}
+
+// Merge validated private story packs (#99) with the built-in catalog. Pack
+// entries are namespaced (`pack:<packId>:<id>`) so they can never collide with
+// built-in breakthroughs and can be cleanly hidden if the pack is removed.
+export function mergeStoryPacks(packs = [], baseCatalog = catalog) {
+  const extra = []
+  const loadedPacks = []
+  const rejectedPacks = []
+  const seenPackIds = new Set()
+
+  for (const pack of Array.isArray(packs) ? packs : []) {
+    const errors = validateStoryPack(pack, KNOWN_UNLOCKS)
+    if (errors.length) {
+      rejectedPacks.push({ id: pack?.id || '', title: pack?.title || 'Untitled pack', errors })
+      continue
+    }
+    if (seenPackIds.has(pack.id)) {
+      rejectedPacks.push({ id: pack.id, title: pack.title, errors: [`Duplicate story pack id: ${pack.id}.`] })
+      continue
+    }
+    seenPackIds.add(pack.id)
+    const packEntries = pack.breakthroughs.map((entry, idx) => {
+      const fullId = `pack:${pack.id}:${entry.id}`
+      const liveUnlock = LIVE_UNLOCKS.has(entry.unlock.id)
+      const builtInUnlock = baseCatalog.breakthroughs.find((b) => b.unlock.id === entry.unlock.id)?.unlock
+      return {
+        ...entry,
+        id: fullId,
+        localId: entry.id,
+        packId: pack.id,
+        packTitle: pack.title,
+        isPack: true,
+        starter: true,
+        age: 0,
+        ageId: 'pack:' + pack.id,
+        ageName: pack.title,
+        order: idx + 1,
+        unlock: {
+          ...entry.unlock,
+          status: liveUnlock ? 'planned' : builtInUnlock?.status || 'proposed',
+        },
+        art: `api/story-packs/${encodeURIComponent(pack.id)}/${encodeRelPath(entry.art)}`,
+        music: baseCatalog.ages[1]?.music || 'audio/breakthroughs/golden.mp3',
+        words: wordCount(entry.story),
+        minutes: readingMinutes(entry.story),
+      }
+    })
+    extra.push(...packEntries)
+    loadedPacks.push({ id: pack.id, title: pack.title, description: pack.description || '', count: packEntries.length })
+  }
+
+  const all = [...baseCatalog.breakthroughs, ...extra]
+  const index = new Map(all.map((b) => [b.id, b]))
+  return {
+    ...baseCatalog,
+    breakthroughs: all,
+    starter: [...baseCatalog.starter, ...extra],
+    packs: loadedPacks,
+    rejectedPacks,
+    byId: (id) => index.get(id) || null,
+  }
+}

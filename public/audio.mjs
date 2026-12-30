@@ -4,7 +4,7 @@
 import { createMusic } from './music.mjs'
 
 const PENTATONIC = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66] // D major pentatonic
-const FANFARES = new Set(['levelUp', 'milestone', 'wonder', 'mistLift', 'siegeLift', 'landfall', 'turnEnd', 'focusDone'])
+const FANFARES = new Set(['levelUp', 'milestone', 'wonder', 'mistLift', 'siegeLift', 'landfall', 'turnEnd', 'focusDone', 'breakthrough'])
 
 function createNoiseBuffer(ctx, seconds = 2.5) {
   const rate = ctx.sampleRate || 44100
@@ -967,6 +967,38 @@ export function createAudio({
         )
         return true
       }
+      case 'spark': {
+        ;[587.33, 739.99, 880, 1174.66].forEach((hz, k) =>
+          pluck(hz, { delay: k * 0.06, duration: 0.34, gain: 0.062, pan: -0.22 + k * 0.15, wet: 0.3 }),
+        )
+        bell(1174.66, { delay: 0.24, duration: 0.9, gain: 0.055, pan: 0.18, wet: 0.4 })
+        return true
+      }
+      case 'breakthrough': {
+        const buffer = recordings.get('breakthrough')
+        if (buffer) {
+          stopEffect()
+          music.duck(Math.min(9.5, buffer.duration + 0.5), 0.22)
+          const src = ctx.createBufferSource()
+          const level = ctx.createGain()
+          level.gain.value = 0.78
+          src.buffer = buffer
+          src.connect(level)
+          level.connect(master)
+          src.onended = () => { if (activeEffect === src) activeEffect = null }
+          src.start()
+          activeEffect = src
+          return true
+        }
+        // Warm D-major harp sweep & bell fallback when the recording is still loading.
+        ;[293.66, 369.99, 440, 587.33, 739.99, 880, 1174.66].forEach((hz, k) =>
+          pluck(hz, { delay: k * 0.065, duration: 0.46, gain: 0.056, pan: -0.36 + k * 0.12, wet: 0.36 }),
+        )
+        ;[587.33, 739.99, 880, 1174.66].forEach((hz, k) =>
+          bell(hz, { delay: 0.48 + k * 0.08, duration: 1.65, gain: 0.064, pan: -0.24 + k * 0.16, wet: 0.45 }),
+        )
+        return true
+      }
       default:
         return chime()
     }
@@ -974,12 +1006,13 @@ export function createAudio({
 
   // A recording played to picture. The scene reads its clock, so what is seen
   // stays with what is heard. It answers to the sound switch and nothing else.
-  function reel(url, { gain: loud = 0.66 } = {}) {
+  function reel(url, { gain: loud = 0.66, duck = false } = {}) {
     if (!url || !enabled || !ensureContext() || typeof ctx.decodeAudioData !== 'function' || !fetcher) return null
     let buffer = null
     let live = null
     let held = null
     let level = 1
+    let ducked = false
     const filter = ctx.createBiquadFilter()
     const out = ctx.createGain()
     filter.type = 'lowpass'
@@ -995,12 +1028,26 @@ export function createAudio({
       return !!buffer
     })()
     const time = () => (live ? live.at + (ctx.currentTime - live.began) : null)
+    const holdDuck = (seconds) => {
+      if (!duck) return
+      ducked = true
+      music.duck(seconds, 0.22)
+    }
+    const releaseDuck = () => {
+      if (!ducked) return
+      ducked = false
+      music.duck(0.45, 1)
+    }
     function stop(fade = 0.5) {
       held = null
-      if (!live) return
+      if (!live) {
+        releaseDuck()
+        return
+      }
       const { source, gain } = live
       const now = ctx.currentTime
       live = null
+      releaseDuck()
       gain.gain.cancelScheduledValues(now)
       gain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, fade / 4))
       source.stop(now + fade + 0.05)
@@ -1021,6 +1068,7 @@ export function createAudio({
       gain.connect(filter)
       source.start(now, at)
       live = { source, gain, began: now, at, loop }
+      if (duck && level > 0) holdDuck(loop ? 3600 : Math.max(0.6, buffer.duration - at + 0.4))
       return true
     }
     return {
@@ -1036,6 +1084,13 @@ export function createAudio({
         if (to === level) return
         level = to
         out.gain.setTargetAtTime(loud * to, ctx.currentTime, seconds / 3)
+        if (duck && live) {
+          if (to <= 0) releaseDuck()
+          else {
+            const left = live.loop ? 3600 : Math.max(0.6, (buffer?.duration || 30) - (time() || 0) + 0.4)
+            holdDuck(left)
+          }
+        }
       },
       pause() {
         if (!live) return
@@ -1064,9 +1119,15 @@ export function createAudio({
   let activeEffect
   function prepareEffects() {
     if (!fetcher || !ctx.decodeAudioData || recordings.size) return
-    for (const name of ['study', 'seal', 'landfall']) {
+    const files = [
+      ['study', 'audio/effects/study.mp3'],
+      ['seal', 'audio/effects/seal.mp3'],
+      ['landfall', 'audio/effects/landfall.mp3'],
+      ['breakthrough', 'audio/breakthroughs/breakthrough-fanfare.mp3'],
+    ]
+    for (const [name, url] of files) {
       recordings.set(name, null)
-      Promise.resolve().then(() => fetcher('audio/effects/' + name + '.mp3')).then(async (response) => {
+      Promise.resolve().then(() => fetcher(url)).then(async (response) => {
         if (response.ok) recordings.set(name, await ctx.decodeAudioData(await response.arrayBuffer()))
       }).catch(() => {})
     }

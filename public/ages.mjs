@@ -1,7 +1,9 @@
-import { record, earned, days, dayFor, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+import { record, earned, activeDays, DAYS_PER_AGE, dayFor, ageOf, numeral, rank, stones, maps, wonders } from './game.mjs'
+import { breakthroughSetProgress, DEED_SET_NEED } from './breakthrough-rules.mjs'
 
 // An age asks for attention over time, which no burst of agent work can buy.
-// Everything here is read from the chronicle, so older saves start with credit.
+export const activeDayRule = 'Finish work in one city or ten and the day counts once toward the next age.'
+
 const names = [
   'Age of Founding',
   'Golden Age',
@@ -75,12 +77,27 @@ export const deeds = [
         (e) => e.diplomacy || e.kind === 'renown' || e.kind === 'dispatch',
       ).length,
   },
+  {
+    id: 'breakthroughs',
+    icon: 'flask',
+    step: DEED_SET_NEED,
+    fixed: true,
+    rule: (n) =>
+      n <= DEED_SET_NEED
+        ? `Finish ${DEED_SET_NEED} breakthroughs in one set`
+        : `Finish ${DEED_SET_NEED} breakthroughs in ${Math.round(n / DEED_SET_NEED)} sets`,
+    count: (game) => {
+      const { setsMet, bestCount } = breakthroughSetProgress(game)
+      return setsMet > 0 ? setsMet * DEED_SET_NEED : bestCount
+    },
+  },
 ]
 export const DEEDS_NEEDED = 3
 
 // What stands between the realm and its next age.
 export function horizon(game) {
   const age = ageOf(game)
+  const worked = activeDays(game)
   const total = maps.length * wonders.length
   const goal = (count, need) => ({ count: Math.min(count, need), need, met: count >= need })
   const raised = Array.from({ length: total }, (_, n) => rank(game, n)).filter((r) => r >= age).length
@@ -88,12 +105,13 @@ export function horizon(game) {
     age,
     next: ageName(age + 1),
     wonders: goal(raised, total),
-    days: goal(days(game), 20 * age * (age + 1)),
+    days: goal(worked + (game.ageDayCredit ?? 0), DAYS_PER_AGE * age),
     deeds: deeds.map((d) => {
-      const need = (d.step * age * (age + 1)) / 2
+      const need = d.fixed ? d.step * age : (d.step * age * (age + 1)) / 2
       return { ...d, text: d.rule(need), ...goal(d.count(game), need) }
     }),
   }
+  result.carriedDays = Math.max(0, result.days.count - worked)
   const done = result.deeds.filter((d) => d.met).length
   result.ready = result.wonders.met && result.days.met && done >= DEEDS_NEEDED
   return result
@@ -102,7 +120,7 @@ export function horizon(game) {
 // The one thing worth saying about the next age where there is little room.
 export function nearest({ ready, days, wonders, deeds }) {
   if (ready) return 'Ready to begin'
-  if (!days.met) return `${days.count} / ${days.need} city-days`
+  if (!days.met) return `${days.count} / ${days.need} active days`
   if (!wonders.met) return `${wonders.count} / ${wonders.need} wonders`
   return `${deeds.filter((d) => d.met).length} / ${DEEDS_NEEDED} deeds`
 }

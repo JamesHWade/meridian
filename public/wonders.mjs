@@ -2,6 +2,7 @@
 // ceremonies along the way. The rules live in game.mjs.
 
 import * as G from './game.mjs'
+import { wonderSiteLimit } from './breakthrough-rules.mjs'
 import { icon as i, coin } from './icons.mjs'
 import { button, esc } from './dom.mjs'
 import { laurel } from './realm.mjs'
@@ -121,20 +122,24 @@ export function landmarks(game, region) {
 
 // Where one wonder stands in the player's plans, for every place that says so.
 export function prospect(game, index) {
-  const site = G.siteIn(game, regionOf(index))
+  const sites = G.sitesIn(game, regionOf(index))
+  const own = sites.find((s) => s.wonder === index)
   const rank = G.rank(game, index)
-  if (site?.wonder === index) return { state: 'rising', rank, left: G.COURSES - site.done }
+  if (own) return { state: 'rising', rank, left: G.COURSES - own.done }
   if (!G.raisable(game, index)) return { state: 'done', rank }
   const price = G.price(game, index)
-  if (site) return { state: 'waiting', rank, price, after: G.wonders[typeOf(site.wonder)].name }
+  if (sites.length >= wonderSiteLimit(game)) {
+    return { state: 'waiting', rank, price, after: G.wonders[typeOf(sites[0].wonder)].name }
+  }
   return { state: game.gold < price ? 'saving' : 'ready', rank, price, short: price - game.gold }
 }
 
 // The wonder button in the top bar. A click on a wonder you can afford goes
 // straight to the map to choose its ground.
 export function craft(game, region) {
+  const sites = G.sitesIn(game, region)
   const index =
-    G.siteIn(game, region)?.wonder ??
+    sites[0]?.wonder ??
     G.wonders.map((_, n) => region * kinds + n).find((n) => G.raisable(game, n))
   if (index === undefined) {
     const road = horizon(game)
@@ -150,7 +155,7 @@ export function craft(game, region) {
   const view = prospect(game, index)
   const { name } = G.wonders[typeOf(index)]
   const hint = {
-    rising: tasks(view.left).replace('finished ', '') + ' to go',
+    rising: (sites.length > 1 ? sites.length + ' rising · ' : '') + tasks(view.left).replace('finished ', '') + ' to go',
     ready: view.rank ? 'Ready for rank ' + G.numeral(view.rank + 1) : 'Ready to build',
     saving: view.short + ' gold to go',
   }[view.state]

@@ -1038,9 +1038,16 @@ export function batchChangeView({ batch, facts, error, opened = new Set() }) {
     ${facts.files?.length ? filesView(facts, opened, false) : problem ? '' : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}`
 }
 
-export function batchFoot(batch) {
+export function batchFoot(batch, swap = null) {
   if (batch.status === 'open') {
-    return `<span class="batchHint">Unjudged batches settle overnight as light accepts.</span><button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
+    const swapBtn = swap
+      ? swap.ok
+        ? `<button type="button" class="text" data-desk="swap-batch" title="Trade this batch for another waiting batch">${i('repeat', 15)}Swap batch</button>`
+        : swap.showReason
+          ? `<button type="button" class="text" disabled title="${esc(swap.reason)}">${i('repeat', 15)}Swap unavailable</button>`
+          : ''
+      : ''
+    return `<span class="batchHint">${swap && !swap.ok && swap.showReason ? esc(swap.reason) : 'Unjudged batches settle overnight as light accepts.'}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
   }
   const status =
     batch.status === 'light_accept'
@@ -1059,6 +1066,8 @@ export function openBatchDesk({
   advisorBtn = '',
   resolveLinked,
   judge,
+  swap = null,
+  onSwap = null,
 }) {
   const kept = batchShelf.get(batch.id) || { opened: new Set(), checked: new Set() }
   batchShelf.set(batch.id, kept)
@@ -1128,7 +1137,7 @@ export function openBatchDesk({
     tally()
     morphChildren($('.deskChecks'), checksView({ facts: live, error, busy }))
     morphChildren($('.deskChange'), batchChangeView({ batch, facts: live, error, opened: kept.opened }))
-    morphChildren($('.deskFoot'), batchFoot(batch))
+    morphChildren($('.deskFoot'), batchFoot(batch, swap))
     if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
   }
 
@@ -1158,6 +1167,7 @@ export function openBatchDesk({
     if (act === 'again') load()
     else if (act === 'verdict-accept') judge?.('accept')
     else if (act === 'verdict-problem') judge?.('problem')
+    else if (act === 'swap-batch') onSwap?.()
   }
   root.onchange = (event) => {
     const key = event.target.dataset.batchCheck

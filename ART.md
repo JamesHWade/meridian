@@ -491,6 +491,20 @@ Inside a sunlit, warm modern electrochemistry and materials workshop with tall m
 
 A radiant golden-hour solar engineering terrace overlooking rolling emerald hills, turquoise coastal water, and neat shimmering arrays of deep cobalt-blue silicon photovoltaic panels catching brilliant afternoon sunbeams. On a sunlit limestone drafting table on the terrace sit an iridescent sapphire-blue crystalline silicon wafer crisscrossed with delicate fine silver collector gridlines, a cutaway layered PERC solar cell resting on a warm copper heat-sink plate showing its gleaming reflective rear mirror coating, a tiny vintage brass-and-glass experimental miniature Ferris wheel powered by thin copper wires from a small solar cell, and a golden-lit glass prism splitting sunlight across the stone.
 
+### Hall of Breakthroughs & sample story pack
+
+#### `public/art/breakthroughs-hall.webp` — Hall of Breakthroughs
+
+A luminous royal Hall of Breakthroughs and natural-philosophy gallery inside a sunlit sandstone-and-timber academy overlooking emerald hills and a sparkling turquoise bay. Through tall arched stone colonnade windows, golden morning shafts pour across a broad carved oak study table arranged with scientific instruments from across the ages: a blown-glass alembic, ground crystal lenses and a prism casting a subtle rainbow, a gleaming brass armillary sphere, folded handmade ivory paper sheets, brass clockwork gears, and a dark iron casting model. Along the arched limestone walls stand tall walnut display cabinets filled with mineral specimens, coiled glass vessels, and rolled charts, with terracotta roofs and olive trees visible beyond the loggia. Tools, apparatus, and architecture only; no people, portraits, text, borders, or UI.
+
+#### `docs/story-packs/sample-pack/art/indigo-vats.webp` — Natural Indigo Vats (sample story pack)
+
+A sunlit open-air courtyard dyeworks framed by warm limestone arches, clay tiles, and tropical green indigofera foliage. Sunken circular stone-and-clay fermentation vats brim with pale golden-green reduced dye liquor beside carved wooden stirring paddles, clay pots of slaked lime and wood ash, and baskets of freshly harvested dark green indigo leaves. Above the courtyard on tall cedar drying racks hang luminous lengths of hand-woven cotton and linen cloth transforming in the open air from pale chartreuse-yellow at the damp hem to rich midnight indigo blue as oxygen meets the fabric. Tools, apparatus, and places only; no people, text, or borders.
+
+#### `docs/story-packs/sample-pack/art/tidal-mills.webp` — Medieval Tidal Mills (sample story pack)
+
+A sunlit coastal estuary at golden ebb tide where a stout stone-and-timber tidal millhouse straddles a curved masonry causeway dam enclosing a calm sunlit turquoise millpond on the left and a sparkling lower sea channel on the right. Heavy oak sluice gates stand raised, sending a glistening white-and-teal rush of falling seawater across an iron-banded timber undershot waterwheel mounted along the millhouse wall. Through an open arched doorway, carved stone millstones, wooden grain hoppers, woven sacks of pale flour, and wooden cog gearing are visible beside a stone quay with mooring bollards, coastal grasses, and distant chalk cliffs. Tools, architecture, and places only; no people, text, or borders.
+
 ## Home Screen compass
 
 Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Keep the supplied square PNGs intact. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
