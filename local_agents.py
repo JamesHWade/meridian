@@ -17,12 +17,12 @@ from uuid import uuid4
 if __package__:
     from . import notes
     from .agent_commands import Command, launch_desktop
-    from .t3_cli import fingerprint
+    from .t3_cli import first_message
     from .t3_projects import checkout
 else:
     import notes
     from agent_commands import Command, launch_desktop
-    from t3_cli import fingerprint
+    from t3_cli import first_message
     from t3_projects import checkout
 
 
@@ -174,7 +174,7 @@ class LocalAgents:
                 raise ValueError("Invalid agent options.")
             if is_vault and mode == "build":
                 raise ValueError("Vault sessions are read-only. Choose Critique or Triage.")
-            brief = fingerprint(message)
+            brief = first_message(body)
 
             def find(since):
                 with self.lock:

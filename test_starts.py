@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from starts import Starts
-from t3_cli import T3CLI, T3Error, T3Timeout, fingerprint
+from t3_cli import T3CLI, T3Error, T3Timeout, fingerprint, first_message
 from test_sessions import PROJECTS, FakeCLI, fake_session
 
 
@@ -339,3 +339,13 @@ def test_sessions_check_an_unknown_start_and_begin_again_only_on_request(
     # T3 is searched for a fingerprint. The record never holds the brief.
     assert {brief for _, brief in asked} == {fingerprint("Private brief")}
     assert "Private brief" not in repr(app.starts._rows)
+
+
+def test_a_check_looks_for_the_brief_that_went_out() -> None:
+    sent = fingerprint("What an agent drafted")
+    check = {"action": "check", "message": "The standard brief", "brief": sent}
+    assert first_message(check) == sent
+    # Anything else falls back to the message, and a start always uses its own.
+    for kept in (None, 7, "", sent[:-1], sent.upper(), sent + "\n"):
+        assert first_message({**check, "brief": kept}) == fingerprint("The standard brief")
+    assert first_message({**check, "action": "start"}) == fingerprint("The standard brief")

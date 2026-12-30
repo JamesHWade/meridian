@@ -41,6 +41,7 @@ _EXPECTED_SUBPROCESS_MODULES = {
     "advisor.py": {"claude", "codex", "copilot"},
     "agent_commands.py": {"claude", "codex", "copilot"},
     "azure_cli.py": {"az"},
+    "drafter.py": {"claude", "gh"},
     "github_issues.py": {"gh"},
     "github_pulls.py": {"gh"},
     "github_signals.py": {"gh"},
