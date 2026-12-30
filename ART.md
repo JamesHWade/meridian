@@ -507,11 +507,11 @@ A sunlit coastal estuary at golden ebb tide where a stout stone-and-timber tidal
 
 ## Home Screen compass
 
-Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Keep the supplied square PNGs intact. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
+Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Browser tabs get the compass alone, so it fills the tab and leaves no ivory box on dark ones. Keep the other supplied PNGs square and opaque, because iPhones fill transparent areas with black. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
 
 | Export | Where it appears |
 | --- | --- |
-| [32 px](public/favicon-32.png) | Browser tabs and desktop clients that show the server icon |
+| [32 px](public/favicon.png) | Browser tabs and desktop clients that show the server icon. Cut from the 1024 px export along the compass outline, then scaled to fill the square. |
 | [180 px](public/apple-touch-icon.png) | Apple Home Screen |
 | [192 px](public/art/compass-192.png) and [512 px](public/art/compass-512.png) | Launcher icons with room for a circular mask. The game and quest board also use the 192 px copy. |
 | [1024 px](public/art/compass-1024.png) | Large previews and launchers that use the full square |

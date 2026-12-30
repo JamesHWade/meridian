@@ -153,7 +153,7 @@ export function bridge(api, { claims = false, port = '7842' } = {}) {
       const protocolVersion = versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0]
       const serverInfo = { name: 'meridian', version: '1.0.0' }
       if (protocolVersion === '2025-11-25') {
-        const src = await inlinePng('../public/favicon-32.png')
+        const src = await inlinePng('../public/favicon.png')
         if (src) serverInfo.icons = [{ src, mimeType: 'image/png', sizes: ['32x32'] }]
       }
       result = {

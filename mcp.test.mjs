@@ -102,7 +102,7 @@ test('the bridge advertises the compass to compatible clients and embeds it in t
   const png = (file) => 'data:image/png;base64,' + readFileSync(file, 'base64')
   const { icons } = await initialize('2025-11-25')
   assert.ok(icons)
-  assert.deepEqual(icons, [{ src: png('public/favicon-32.png'), mimeType: 'image/png', sizes: ['32x32'] }])
+  assert.deepEqual(icons, [{ src: png('public/favicon.png'), mimeType: 'image/png', sizes: ['32x32'] }])
   assert.equal((await initialize('2025-06-18')).icons, undefined)
   const { resources: [board] } = (await handle(rpc('resources/list'))).result
   const { contents } = (await handle(rpc('resources/read', { uri: board.uri }))).result

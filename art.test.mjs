@@ -220,7 +220,7 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
   }
 })
 
-test('browser and launcher icons are opaque PNGs at their advertised sizes', () => {
+test('launcher icons are opaque, the tab icon is transparent and all match their advertised sizes', () => {
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8')
   function link(rel, size) {
     const tag = html.match(new RegExp('<link [^>]*rel="' + rel + '"[^>]*>'))?.[0]
@@ -228,14 +228,19 @@ test('browser and launcher icons are opaque PNGs at their advertised sizes', () 
     if (size) assert.ok(tag.includes(`sizes="${size}x${size}"`))
     return path.join(publicDir, tag.match(/href="([^"]+)"/)[1])
   }
-  for (const [rel, size] of [['icon', 32], ['apple-touch-icon', 180]]) checkPng(link(rel, size), size)
+  assert.equal(checkSize(link('icon', 32), 32)[25], 6, 'The tab icon needs an alpha channel')
+  checkPng(link('apple-touch-icon', 180), 180)
   const file = link('manifest')
   const { icons } = JSON.parse(fs.readFileSync(file, 'utf8'))
-  function checkPng(file, size) {
+  function checkSize(file, size) {
     const data = fs.readFileSync(file)
     assert.equal(data.toString('hex', 0, 8), '89504e470d0a1a0a')
     assert.equal(data.readUInt32BE(16), size)
     assert.equal(data.readUInt32BE(20), size)
+    return data
+  }
+  function checkPng(file, size) {
+    const data = checkSize(file, size)
     assert.ok([2, 3].includes(data[25]), 'RGB or indexed color without an alpha channel')
     for (let start = 8; start < data.length; start += 12 + data.readUInt32BE(start))
       assert.notEqual(data.toString('ascii', start + 4, start + 8), 'tRNS', 'Keep the ivory field opaque')
