@@ -332,6 +332,10 @@ export function tidyVerdicts(raw) {
           teammate: !!item.teammate,
         }
         if (prs.length) entry.prs = prs
+        if (item.decree === 'court') entry.decree = 'court'
+        if (Number.isFinite(item.decreeGain) && item.decreeGain > 0) {
+          entry.decreeGain = Math.round(item.decreeGain)
+        }
         clean.push(entry)
       }
       if (clean.length) days[day] = clean
@@ -533,6 +537,7 @@ export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now
     at: now,
     teammate: true,
     ...(prs.length ? { prs } : {}),
+    ...(doubled ? { decree: 'court', decreeGain: rules.verdict } : {}),
   })
   game.gold = (game.gold || 0) + gold
   return {

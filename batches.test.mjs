@@ -927,6 +927,32 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
   const summary = describeDecreeSummary(G.decreeSummary(game, G.slotFor(game)), { open: true })
   assert.equal(summary.earnedText, `Earned +${rules.verdict} gold`)
   assert.match(summary.gaveUpText, /one fewer build/)
+
+  // Three teammate verdicts under Hear the Court also report the +5 decree
+  // bonus in Close the day and Morning report without entering game.history.
+  const { game: teamGame, inventory: teamInv } = realm()
+  assert.ok(proclaim(teamGame, 'court', decreeEarnedCount(teamGame)))
+  for (let n = 1; n <= 3; n++) {
+    const res = judgeTeammateBatch(
+      teamGame,
+      {
+        id: `teammate:github:team/tidepool#${n}`,
+        project: 'tidepool',
+        host: 'github',
+        repo: 'team/tidepool',
+        teammate: true,
+        prs: [{ number: n, title: `Teammate #${n}`, url: '', at: iso(10, 9, n) }],
+      },
+      'accept',
+      { day: '2026-03-10' },
+    )
+    assert.equal(res.verdictGold, n === 3 ? rules.verdict * 2 : rules.verdict)
+  }
+  assert.equal(teamGame.history.length, 0, 'teammate verdicts never enter history')
+  const migratedTeam = G.migrate(JSON.parse(JSON.stringify(teamGame)), teamInv)
+  const teamSummary = describeDecreeSummary(G.decreeSummary(migratedTeam, G.slotFor(migratedTeam)), { open: true })
+  assert.equal(teamSummary.earnedText, `Earned +${rules.verdict} gold`)
+  assert.match(teamSummary.gaveUpText, /one fewer build/)
 })
 
 test('older saves without game.verdicts migrate cleanly and recognize legacy judged batches', () => {
