@@ -472,6 +472,19 @@ test('an older save brings recent verdicts along and leaves old ones unknown', (
   assert.equal(heldVerdicts(r.game).length, 1)
 })
 
+test('the day an older save begins to follow verdicts is saved, so a week away loses none', () => {
+  const r = realm()
+  r.merge(1, MONDAY)
+  judgeBatch(r.game, id(1), 'accept')
+  delete r.game.verdicts.since
+  // Nothing is ready to settle, but the save has something new to keep.
+  assert.equal(r.go(MONDAY + 1).changed, true)
+  assert.equal(r.settle().changed, false, 'only once')
+  r.reload()
+  r.go(MONDAY + 8)
+  assert.equal(r.verdict(1).outcome.result, 'held')
+})
+
 test('a verdict on a teammate’s change is the player’s to settle and stays in the ledger', () => {
   const r = realm()
   const change = {

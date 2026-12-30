@@ -110,9 +110,11 @@ function write(game, v, given, day, result, { by, why } = {}) {
 // their week. `heard` says when a host last answered in full. An outcome is
 // final, except that "wrong" rests on a repair link and falls with it.
 export function settleVerdicts(game, { day = slotFor(game).day, heard } = {}) {
-  ensureVerdicts(game).since ||= day
+  const ledger = ensureVerdicts(game)
+  // The day it began is worth saving too, or a later load would begin again.
+  let changed = !ledger.since
+  ledger.since ||= day
   const settled = []
-  let changed = false
   for (const given of daysOf(game, day))
     for (const v of followedOn(game, given)) {
       const was = v.outcome
