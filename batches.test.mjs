@@ -11,6 +11,7 @@ import {
   groupPulls,
   isDayJudged,
   isJudgingDone,
+  isTeammateBatchJudged,
   judgeBatch,
   judgeTeammateBatch,
   linkedTasks,
@@ -818,6 +819,121 @@ test('teammate verdict remembers judged PRs when the bounded journal trims the f
     teammateList: [manualRegroup],
   })
   assert.equal(slateManual.offered.length, 0)
+})
+
+test('Azure teammate verdicts survive repository rename and recognize legacy saved keys', () => {
+  mock.timers.setTime(at(10, 12, 0))
+  const makeInventory = (repoKey) => ({
+    projects: [
+      {
+        id: 'harbor',
+        name: 'Harbor',
+        host: { kind: 'azure', key: repoKey },
+      },
+      {
+        id: 'other-org',
+        name: 'Other Org',
+        host: { kind: 'azure', key: 'dev.azure.com/fabrikam/web/app' },
+      },
+    ],
+    tasks: [],
+    portfolio: { stances: { harbor: 'allied', 'other-org': 'allied' } },
+  })
+
+  const oldRepo = 'dev.azure.com/contoso/web/old-repo'
+  const newRepo = 'dev.azure.com/contoso/web/new-repo'
+  const oldInv = makeInventory(oldRepo)
+  const newInv = makeInventory(newRepo)
+  const game = G.initial(oldInv)
+
+  const oldEvent = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'harbor',
+    repo: oldRepo,
+    number: 7,
+    title: 'Fix harbor lock',
+    url: 'https://dev.azure.com/contoso/web/_git/old-repo/pullrequest/7',
+    at: iso(10, 9, 0),
+    personal: false,
+  }
+  const initial = teammateBatches([oldEvent], oldInv, game)
+  assert.equal(initial.length, 1)
+
+  const goldBefore = game.gold
+  const judged = judgeTeammateBatch(game, initial[0], 'accept', { day: '2026-03-10' })
+  assert.ok(judged)
+  assert.equal(game.gold, goldBefore + rules.verdict)
+  assert.deepEqual(game.verdicts.days['2026-03-10'][0].prs, ['azure:dev.azure.com/contoso#7'])
+
+  // After renaming the Azure repo while PR #7 remains in the polling window,
+  // it must not be offered again or earn a second verdict payment.
+  const renamedEvent = {
+    ...oldEvent,
+    repo: newRepo,
+    url: 'https://dev.azure.com/contoso/web/_git/new-repo/pullrequest/7',
+  }
+  const reloaded = G.migrate(JSON.parse(JSON.stringify(game)), newInv)
+  assert.equal(teammateBatches([renamedEvent], newInv, reloaded).length, 0)
+  const renamedCandidate = {
+    ...initial[0],
+    id: `teammate:azure:${newRepo}#7`,
+    repo: newRepo,
+  }
+  assert.equal(isTeammateBatchJudged(reloaded, renamedCandidate), true)
+  assert.equal(isTeammateBatchJudged(reloaded, `teammate:azure:${newRepo}#7`), true)
+  assert.equal(judgeTeammateBatch(reloaded, renamedCandidate, 'accept', { day: '2026-03-10' }), null)
+  assert.equal(reloaded.gold, goldBefore + rules.verdict)
+
+  // Same PR number in a different Azure organization is distinct and still offered.
+  const otherOrgEvent = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'other-org',
+    repo: 'dev.azure.com/fabrikam/web/app',
+    number: 7,
+    title: 'Other org PR #7',
+    url: 'https://dev.azure.com/fabrikam/web/_git/app/pullrequest/7',
+    at: iso(10, 9, 30),
+    personal: false,
+  }
+  assert.equal(teammateBatches([otherOrgEvent], newInv, reloaded).length, 1)
+
+  // Legacy saves that stored full repo-qualified keys (in `prs` or only `id`)
+  // still recognize PR #7 after rename, both before and after G.migrate.
+  for (const legacyEntry of [
+    {
+      id: `teammate:azure:${oldRepo}#7`,
+      project: 'harbor',
+      verdict: 'accept',
+      gold: rules.verdict,
+      at: at(10, 10, 0),
+      teammate: true,
+      prs: [`azure:${oldRepo}#7`],
+    },
+    {
+      id: `teammate:azure:${oldRepo}#7`,
+      project: 'harbor',
+      verdict: 'accept',
+      gold: rules.verdict,
+      at: at(10, 10, 0),
+      teammate: true,
+    },
+  ]) {
+    const legacy = G.initial(newInv)
+    legacy.verdicts = { days: { '2026-03-10': [legacyEntry] } }
+    assert.equal(teammateBatches([renamedEvent], newInv, legacy).length, 0)
+    assert.equal(judgeTeammateBatch(legacy, renamedCandidate, 'accept', { day: '2026-03-10' }), null)
+
+    const migratedLegacy = G.migrate(JSON.parse(JSON.stringify(legacy)), newInv)
+    assert.equal(teammateBatches([renamedEvent], newInv, migratedLegacy).length, 0)
+    assert.equal(judgeTeammateBatch(migratedLegacy, renamedCandidate, 'accept', { day: '2026-03-10' }), null)
+    if (legacyEntry.prs) {
+      assert.deepEqual(migratedLegacy.verdicts.days['2026-03-10'][0].prs, [
+        'azure:dev.azure.com/contoso#7',
+      ])
+    }
+  }
 })
 
 test('both verdicts pay the same small amount, and accepting everything never earns more than careful judging', () => {

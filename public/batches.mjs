@@ -317,7 +317,7 @@ export function tidyVerdicts(raw) {
         const seenPrs = new Set()
         for (const k of Array.isArray(item.prs) ? item.prs : []) {
           if (typeof k !== 'string') continue
-          const norm = k.trim().toLowerCase().slice(0, 240)
+          const norm = normalizeTeammatePrKey(k).slice(0, 240)
           if (!norm || seenPrs.has(norm)) continue
           seenPrs.add(norm)
           prs.push(norm)
@@ -384,7 +384,31 @@ export const isDayJudged = (game, day = slotFor(game).day) => verdictsOnDay(game
 export const isJudgingDone = (game, day = slotFor(game).day) =>
   verdictsOnDay(game, day).length >= DAILY_VERDICT_CAP
 
-const teammatePrKey = (host, repo, number) => `${host || 'github'}:${lower(repo)}#${number}`
+// Azure DevOps numbers pull requests across a whole organization, so key Azure
+// teammate PRs by org + PR number (`azure:dev.azure.com/{org}#{number}`),
+// matching public/arrivals.mjs so renaming a repository can't offer or pay twice.
+const teammatePrRef = (host, repo) =>
+  host === 'azure' ? lower(repo).split('/').slice(0, 2).join('/') : lower(repo)
+
+const teammatePrKey = (host, repo, number) => {
+  const h = lower(host) || 'github'
+  return `${h}:${teammatePrRef(h, repo)}#${number}`
+}
+
+function normalizeTeammatePrKey(raw) {
+  if (typeof raw !== 'string') return ''
+  let s = raw.trim().toLowerCase()
+  if (!s) return ''
+  if (s.startsWith('teammate:')) s = s.slice('teammate:'.length)
+  const colon = s.indexOf(':')
+  const hash = s.lastIndexOf('#')
+  if (colon <= 0 || hash <= colon + 1) return s
+  const host = s.slice(0, colon)
+  const repo = s.slice(colon + 1, hash)
+  const num = s.slice(hash + 1)
+  if (!num) return s
+  return `${host}:${teammatePrRef(host, repo)}#${num}`
+}
 
 function teammateBatchPrKeys(batch) {
   if (!batch || typeof batch !== 'object') return []
@@ -397,7 +421,8 @@ function teammateBatchPrKeys(batch) {
     }
   }
   if (!keys.size && typeof batch.id === 'string' && batch.id.startsWith('teammate:')) {
-    keys.add(batch.id.slice('teammate:'.length).toLowerCase())
+    const norm = normalizeTeammatePrKey(batch.id)
+    if (norm) keys.add(norm)
   }
   return [...keys].sort()
 }
@@ -411,10 +436,12 @@ function judgedTeammatePrs(game) {
       if (!v?.teammate) continue
       if (Array.isArray(v.prs) && v.prs.length) {
         for (const k of v.prs) {
-          if (typeof k === 'string' && k) judged.add(k.toLowerCase())
+          const norm = normalizeTeammatePrKey(k)
+          if (norm) judged.add(norm)
         }
       } else if (typeof v.id === 'string' && v.id.startsWith('teammate:')) {
-        judged.add(v.id.slice('teammate:'.length).toLowerCase())
+        const norm = normalizeTeammatePrKey(v.id)
+        if (norm) judged.add(norm)
       }
     }
   }
@@ -436,7 +463,7 @@ export function isTeammateBatchJudged(game, batchOrId) {
     return keys.length > 0 && keys.every((k) => judgedPrs.has(k))
   }
   return typeof id === 'string' && id.startsWith('teammate:')
-    ? judgedPrs.has(id.slice('teammate:'.length).toLowerCase())
+    ? judgedPrs.has(normalizeTeammatePrKey(id))
     : false
 }
 
