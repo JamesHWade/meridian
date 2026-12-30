@@ -296,7 +296,8 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
-  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, Math.max(3, planLimit(game))) : []
+  const planDay = game.day || slotFor(game).day
+  game.plan = Array.isArray(game.plan) ? game.plan.slice(0, Math.max(3, planLimit(game, planDay))) : []
   game.built = Array.isArray(game.built)
     ? [...new Set(game.built.filter((i) => Number.isInteger(i) && i >= 0 && i < maps.length * 3))]
     : []

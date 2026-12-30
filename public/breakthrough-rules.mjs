@@ -337,7 +337,7 @@ export function syncBreakthroughs(game, { cat = catalog, day = slotFor(game).day
   const bt = ensureBreakthroughs(game)
   const completed = []
   let advanced = 0
-  if (!bt.active || bt.completed[bt.active]) return { advanced, completed }
+  if (!bt.active || bt.completed[bt.active] || !activeEntry(game, cat)) return { advanced, completed }
   if (!bt.startedDay) bt.startedDay = day
 
   const creditedDays = new Set(bt.creditedDays)
@@ -351,7 +351,7 @@ export function syncBreakthroughs(game, { cat = catalog, day = slotFor(game).day
   ].sort()
 
   for (const workDay of workDays) {
-    if (!bt.active || bt.completed[bt.active]) break
+    if (!bt.active || bt.completed[bt.active] || !activeEntry(game, cat)) break
     creditedDays.add(workDay)
     bt.creditedDays.push(workDay)
     advanced += DAY_STEP
@@ -372,7 +372,7 @@ export function syncBreakthroughs(game, { cat = catalog, day = slotFor(game).day
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.id.localeCompare(b.id)))
 
   for (const batch of heldBatches) {
-    if (!bt.active || bt.completed[bt.active]) break
+    if (!bt.active || bt.completed[bt.active] || !activeEntry(game, cat)) break
     creditedVerdicts.add(batch.id)
     bt.creditedVerdicts.push(batch.id)
     advanced += VERDICT_STEP

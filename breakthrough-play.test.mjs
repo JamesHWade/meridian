@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import * as W from './public/wonders.mjs'
+import * as P from './public/panels.mjs'
 import { horizon } from './public/ages.mjs'
 import { catalog, mergeStoryPacks, shuffledChoices } from './public/breakthroughs.mjs'
 import {
@@ -414,4 +416,129 @@ test('replay shows >= 2 breakthroughs per month and sensible unlock spending sha
     result.breakthroughs.unlockShare >= 0.2 && result.breakthroughs.unlockShare <= 0.5,
     `Expected unlock spend share near one-third, got ${result.breakthroughs.unlockShare}`,
   )
+})
+
+test('migrate preserves yesterday’s fourth plan slot through overnight turn settlement', () => {
+  const data = inv()
+  const game = G.migrate(G.initial(data), data)
+  game.gold = 200
+  game.day = '2026-03-10'
+  game.breakthroughs.completed.printing = {
+    day: '2026-03-09',
+    turn: 1,
+    time: 1,
+    seen: true,
+    unlock: 'fourth_plan_slot',
+    set: 'golden',
+  }
+  buyUnlock(game, 'fourth_plan_slot', { day: '2026-03-10' })
+  game.plan = ['t1', 't2', 't3', 't4']
+  // Player completed tasks 1, 2, and 4 on yesterday's open turn.
+  for (const id of ['t1', 't2', 't4']) {
+    game.history.unshift({
+      kind: 'complete',
+      task: id,
+      title: id,
+      project: 'alpha',
+      turn: game.turn,
+      day: '2026-03-10',
+      time: Date.parse('2026-03-10T15:00:00Z'),
+      gold: 10,
+    })
+  }
+  // Reload the next morning: migrate runs before roll() settles yesterday.
+  const reloaded = G.migrate(structuredClone(game), data)
+  assert.deepEqual(reloaded.plan, ['t1', 't2', 't3', 't4'])
+  // roll() settles yesterday's turn preserving all 4 tasks so tasks 1, 2, 4 earn full-plan bonus!
+  const rec = G.roll(reloaded)
+  assert.ok(rec)
+  assert.deepEqual(rec.plan, ['t1', 't2', 't3', 't4'])
+  assert.equal(G.due(reloaded, { turn: rec.turn, day: rec.day, rec }).full, true)
+  assert.deepEqual(reloaded.plan, ['t3'])
+})
+
+test('wonders.prospect and panels.buildPanel expose two concurrent sites once Blast Furnace is earned', () => {
+  const data = inv()
+  const game = G.migrate(G.initial(data), data)
+  game.gold = 500
+  assert.equal(G.build(game, 0), true)
+  assert.equal(W.prospect(game, 0).state, 'rising')
+  assert.equal(W.prospect(game, 1).state, 'waiting')
+
+  // Unlock Blast Furnace: wonder 1 becomes ready while wonder 0 is still rising.
+  game.breakthroughs.completed['blast-furnace'] = {
+    day: '2026-03-10',
+    turn: 1,
+    time: 1,
+    seen: true,
+    unlock: 'two_wonders_region',
+    set: 'golden',
+  }
+  assert.equal(W.prospect(game, 1).state, 'ready')
+  assert.equal(G.build(game, 1), true)
+  assert.equal(W.prospect(game, 0).state, 'rising')
+  assert.equal(W.prospect(game, 1).state, 'rising')
+  assert.equal(W.prospect(game, 2).state, 'waiting')
+  const [, html] = P.buildPanel({ game })
+  assert.match(html, /2 rising/)
+  assert.match(W.craft(game, 0), /2 rising/)
+})
+
+test('removing an unfinished private pack never consumes working-day or verdict credits', () => {
+  const data = inv()
+  const game = G.migrate(G.initial(data), data)
+  const merged = mergeStoryPacks([
+    {
+      id: 'guild-notes',
+      title: 'Guild Notes',
+      breakthroughs: [
+        {
+          id: 'tidal',
+          title: 'Tidal Mills',
+          era: 'Medieval',
+          place: 'Estuary',
+          hook: 'Tides turn stone wheels.',
+          nugget: 'Sluices trap high tide.',
+          story: 'Millers ground grain on every ebb.',
+          unlock: { id: 'preview_tomorrow_decrees', title: 'Preview', summary: 'Preview tomorrow.' },
+          spark: { kind: 'close_days', text: 'Close three days' },
+          art: 'art/tidal.webp',
+          question: { prompt: 'Power?', choices: ['Tide', 'Wind'], answer: 0, explanation: 'Ebb tide.' },
+          sources: [
+            { title: 'A', publisher: 'B', url: 'https://example.org/a', free: true },
+            { title: 'C', publisher: 'D', url: 'https://example.org/c', free: true },
+          ],
+        },
+      ],
+    },
+  ])
+  const packId = 'pack:guild-notes:tidal'
+  selectBreakthrough(game, packId, { cat: merged, day: '2026-03-10' })
+
+  // Pack is temporarily removed while player works on 2026-03-10 and a verdict holds up.
+  completeOn(game, '2026-03-10', 'alpha', 'Work while pack removed')
+  game.batches = [
+    {
+      id: 'b-held',
+      project: 'alpha',
+      host: 'github',
+      repo: 'org/alpha',
+      day: '2026-03-10',
+      firstAt: 1,
+      lastAt: 2,
+      status: 'judged',
+      verdict: 'accept',
+      heldUp: true,
+      prs: [{ number: 1, title: 'Fix', url: 'https://github.com/org/alpha/pull/1', at: '2026-03-10T10:00:00Z' }],
+    },
+  ]
+  const resMissing = syncBreakthroughs(game, { cat: catalog, day: '2026-03-12' })
+  assert.equal(resMissing.advanced, 0)
+  assert.deepEqual(game.breakthroughs.creditedDays, [])
+  assert.deepEqual(game.breakthroughs.creditedVerdicts, [])
+
+  // When the pack returns (or player switches), those credits are still available!
+  const resRestored = syncBreakthroughs(game, { cat: merged, day: '2026-03-12' })
+  assert.equal(resRestored.advanced, 4) // 3 (day) + 1 (verdict)
+  assert.equal(progressOf(game, packId), 4)
 })
