@@ -313,14 +313,26 @@ export function tidyVerdicts(raw) {
           item.verdict === 'problem' ? 'problem' : item.verdict === 'accept' ? 'accept' : ''
         if (!verdict) continue
         seen.add(id)
-        clean.push({
+        const prs = []
+        const seenPrs = new Set()
+        for (const k of Array.isArray(item.prs) ? item.prs : []) {
+          if (typeof k !== 'string') continue
+          const norm = k.trim().toLowerCase().slice(0, 240)
+          if (!norm || seenPrs.has(norm)) continue
+          seenPrs.add(norm)
+          prs.push(norm)
+          if (prs.length >= 50) break
+        }
+        const entry = {
           id,
           project: typeof item.project === 'string' ? item.project.slice(0, 160) : '',
           verdict,
           gold: Number.isFinite(item.gold) && item.gold >= 0 ? Math.round(item.gold) : 0,
           at: Number.isFinite(item.at) && item.at > 0 ? item.at : 0,
           teammate: !!item.teammate,
-        })
+        }
+        if (prs.length) entry.prs = prs
+        clean.push(entry)
       }
       if (clean.length) days[day] = clean
     }
@@ -368,12 +380,60 @@ export const isDayJudged = (game, day = slotFor(game).day) => verdictsOnDay(game
 export const isJudgingDone = (game, day = slotFor(game).day) =>
   verdictsOnDay(game, day).length >= DAILY_VERDICT_CAP
 
-export function isTeammateBatchJudged(game, id) {
-  if (!id || !game?.verdicts?.days) return false
-  for (const list of Object.values(game.verdicts.days)) {
-    if (Array.isArray(list) && list.some((v) => v.id === id)) return true
+const teammatePrKey = (host, repo, number) => `${host || 'github'}:${lower(repo)}#${number}`
+
+function teammateBatchPrKeys(batch) {
+  if (!batch || typeof batch !== 'object') return []
+  const host = batch.host || 'github'
+  const repo = batch.repo || ''
+  const keys = new Set()
+  for (const pr of Array.isArray(batch.prs) ? batch.prs : []) {
+    if (Number.isSafeInteger(pr?.number) && pr.number >= 1 && repo) {
+      keys.add(teammatePrKey(host, repo, pr.number))
+    }
   }
-  return false
+  if (!keys.size && typeof batch.id === 'string' && batch.id.startsWith('teammate:')) {
+    keys.add(batch.id.slice('teammate:'.length).toLowerCase())
+  }
+  return [...keys].sort()
+}
+
+function judgedTeammatePrs(game) {
+  const judged = new Set()
+  if (!game?.verdicts?.days) return judged
+  for (const list of Object.values(game.verdicts.days)) {
+    if (!Array.isArray(list)) continue
+    for (const v of list) {
+      if (!v?.teammate) continue
+      if (Array.isArray(v.prs) && v.prs.length) {
+        for (const k of v.prs) {
+          if (typeof k === 'string' && k) judged.add(k.toLowerCase())
+        }
+      } else if (typeof v.id === 'string' && v.id.startsWith('teammate:')) {
+        judged.add(v.id.slice('teammate:'.length).toLowerCase())
+      }
+    }
+  }
+  return judged
+}
+
+export function isTeammateBatchJudged(game, batchOrId) {
+  if (!batchOrId || !game?.verdicts?.days) return false
+  const id = typeof batchOrId === 'string' ? batchOrId : batchOrId.id
+  if (id) {
+    for (const list of Object.values(game.verdicts.days)) {
+      if (Array.isArray(list) && list.some((v) => v.id === id)) return true
+    }
+  }
+  const judgedPrs = judgedTeammatePrs(game)
+  if (!judgedPrs.size) return false
+  if (typeof batchOrId === 'object') {
+    const keys = teammateBatchPrKeys(batchOrId)
+    return keys.length > 0 && keys.every((k) => judgedPrs.has(k))
+  }
+  return typeof id === 'string' && id.startsWith('teammate:')
+    ? judgedPrs.has(id.slice('teammate:'.length).toLowerCase())
+    : false
 }
 
 function resolveVerdictContext(game, optionsOrNow) {
@@ -460,9 +520,10 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
 export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now()) {
   if (!['accept', 'problem'].includes(verdict)) return null
   if (!batch || typeof batch.id !== 'string' || !batch.id || !batch.teammate) return null
-  if (isTeammateBatchJudged(game, batch.id)) return null
+  if (isTeammateBatchJudged(game, batch)) return null
   const { now, day } = resolveVerdictContext(game, optionsOrNow)
   const { gold, doubled, nth } = verdictPayout(game, { now, day })
+  const prs = teammateBatchPrKeys(batch)
   const ledger = ensureVerdicts(game)
   ;(ledger.days[day] ||= []).push({
     id: batch.id,
@@ -471,6 +532,7 @@ export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now
     gold,
     at: now,
     teammate: true,
+    ...(prs.length ? { prs } : {}),
   })
   game.gold = (game.gold || 0) + gold
   return {
@@ -499,6 +561,7 @@ export function teammateBatches(
   const projects = projectIndex(inventory, game)
   const portfolioStances = inventory?.portfolio?.stances || {}
   const gameStances = game?.stances || {}
+  const judgedPrs = judgedTeammatePrs(game)
 
   const isSharedProject = (project) => {
     if (!project || project.watchport || project.estate) return false
@@ -519,19 +582,22 @@ export function teammateBatches(
     if (!validPull(e) || e.personal !== false) return false
     const proj = projects.get(e.project)
     if (!isSharedProject(proj)) return false
-    return matchesProject(e, proj)
+    if (!matchesProject(e, proj)) return false
+    return !judgedPrs.has(teammatePrKey(eventHost(e), e.repo, e.number))
   })
   if (!eligible.length) return []
 
   return groupPulls(eligible, { dayOf: toDay, personalOnly: false })
     .map((g) => {
-      const id = `teammate:${g.id}`
-      return {
+      const candidate = {
         ...g,
-        id,
+        id: `teammate:${g.id}`,
         teammate: true,
         personal: false,
-        status: isTeammateBatchJudged(game, id) ? 'judged' : 'open',
+      }
+      return {
+        ...candidate,
+        status: isTeammateBatchJudged(game, candidate) ? 'judged' : 'open',
       }
     })
     .filter((b) => b.status === 'open')
@@ -558,7 +624,7 @@ export function dailyBatches(
     : []
   const teamOpen = Array.isArray(teammateList)
     ? teammateList.filter(
-        (b) => b && b.status === 'open' && !isTeammateBatchJudged(game, b.id),
+        (b) => b && b.status === 'open' && !isTeammateBatchJudged(game, b),
       )
     : []
   const source = personalOpen.length ? 'personal' : teamOpen.length ? 'teammate' : 'none'

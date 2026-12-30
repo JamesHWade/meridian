@@ -738,6 +738,81 @@ test('teammate merged change fallback counts as day verdict and stays strictly p
   assert.equal(personalFirst.offered[0].batch.prs[0].number, 50)
 })
 
+test('teammate verdict remembers judged PRs when the bounded journal trims the first PR', () => {
+  mock.timers.setTime(at(10, 14, 0))
+  const inventory = {
+    projects: [{ id: 'app', name: 'App', repo: 'team/app' }],
+    tasks: [],
+    portfolio: { stances: { 'team/app': 'allied' } },
+  }
+  const game = G.initial(inventory)
+
+  // PRs #1-#5 merge two minutes apart and form one teammate batch.
+  const firstFive = [1, 2, 3, 4, 5].map((n) => ({
+    kind: 'pr',
+    project: 'app',
+    repo: 'team/app',
+    number: n,
+    title: `Shared PR #${n}`,
+    url: `https://github.com/team/app/pull/${n}`,
+    at: iso(10, 10, n * 2),
+    personal: false,
+  }))
+  const initialBatches = teammateBatches(firstFive, inventory, game)
+  assert.equal(initialBatches.length, 1)
+  assert.equal(initialBatches[0].id, 'teammate:github:team/app#1')
+  assert.deepEqual(
+    initialBatches[0].prs.map((p) => p.number),
+    [1, 2, 3, 4, 5],
+  )
+
+  // Player judges the 5-PR batch and saves/reloads.
+  const goldBefore = game.gold
+  const judged = judgeTeammateBatch(game, initialBatches[0], 'accept', { day: '2026-03-10' })
+  assert.ok(judged)
+  assert.equal(game.gold, goldBefore + rules.verdict)
+  const reloaded = G.migrate(JSON.parse(JSON.stringify(game)), inventory)
+
+  // Later, an unrelated PR #6 arrives and _bound_teammates trims PR #1,
+  // leaving #2-#6 in the journal.
+  const trimmedWithNew = [
+    ...firstFive.slice(1),
+    {
+      kind: 'pr',
+      project: 'app',
+      repo: 'team/app',
+      number: 6,
+      title: 'Later unrelated PR #6',
+      url: 'https://github.com/team/app/pull/6',
+      at: iso(10, 12, 0),
+      personal: false,
+    },
+  ]
+  const afterTrim = teammateBatches(trimmedWithNew, inventory, reloaded)
+  assert.equal(afterTrim.length, 1, 'already-judged #2-#5 are not re-offered under #2')
+  assert.equal(afterTrim[0].id, 'teammate:github:team/app#6')
+  assert.deepEqual(
+    afterTrim[0].prs.map((p) => p.number),
+    [6],
+  )
+
+  // Even if only trimmed PRs #2-#5 are present or regrouped manually, they are
+  // treated as already judged and never earn another verdict payment.
+  assert.equal(teammateBatches(firstFive.slice(1), inventory, reloaded).length, 0)
+  const manualRegroup = {
+    ...initialBatches[0],
+    id: 'teammate:github:team/app#2',
+    prs: initialBatches[0].prs.slice(1),
+  }
+  assert.equal(judgeTeammateBatch(reloaded, manualRegroup, 'accept', { day: '2026-03-10' }), null)
+  assert.equal(reloaded.gold, goldBefore + rules.verdict)
+  const slateManual = dailyBatches(reloaded, [], {
+    day: '2026-03-10',
+    teammateList: [manualRegroup],
+  })
+  assert.equal(slateManual.offered.length, 0)
+})
+
 test('both verdicts pay the same small amount, and accepting everything never earns more than careful judging', () => {
   mock.timers.setTime(at(10, 10, 0))
   const makeWorld = (useCourt = false) => {

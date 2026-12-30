@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
+import { DAILY_VERDICT_CAP } from './public/batches.mjs'
 import { starterBreakthroughs } from './public/breakthroughs.mjs'
 import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, unlockPrice } from './public/breakthrough-rules.mjs'
 import { dayEnd } from './public/calendar.mjs'
@@ -22,7 +23,7 @@ import { sample } from './replay-sample.mjs'
 
 const CAVEAT =
   'A replay keeps the play exactly as it was. New rules would change what a player does, and this can’t predict that.'
-const none = () => ({ tasks: 0, errands: 0, wonders: 0, plan: 0, tribute: 0, milestones: 0 })
+const none = () => ({ tasks: 0, errands: 0, wonders: 0, plan: 0, tribute: 0, milestones: 0, verdicts: 0 })
 const add = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + b[k]]))
 const total = (parts) => Object.values(parts).reduce((sum, n) => sum + n, 0)
 
@@ -112,7 +113,9 @@ function playDay(before, work, news, verdicts, id, { planned, day, projects }) {
   })
   for (const e of news) paid.milestones += newsPay(e)
   if (id === 'gates') extra += news.length * rules.gates
-  if (id === 'court' && verdicts.length >= 3) extra += rules.verdict
+  const paidVerdicts = Math.min(verdicts.length, DAILY_VERDICT_CAP)
+  paid.verdicts += paidVerdicts * rules.verdict
+  if (id === 'court' && verdicts.length >= DAILY_VERDICT_CAP) extra += rules.verdict
   if (game.plan.length === 3) {
     paid.plan += rules.fullPlan
     paid.wonders += G.count(game, 2) * rules.treasury
@@ -171,7 +174,7 @@ export function replay(save, { proposed = {}, planned = true } = {}) {
       }
       // Study notes keep the date they were written, which can be long before
       // the game began. A day without work or gold has nothing to show.
-      if (work.length || list.some((e) => e.gold)) days.push(row)
+      if (work.length || verdicts.length || list.some((e) => e.gold)) days.push(row)
     }
     const best = Object.fromEntries(Object.keys(decrees).map((id) => [id, days.filter((d) => d.best.includes(id)).length]))
     const workingDays = days.filter((d) => d.done > 0).length
@@ -221,7 +224,7 @@ const sum = (rows, of) => rows.reduce((n, row) => n + of(row), 0)
 function earnings({ days, paid }) {
   const cells = (p) => [...Object.values(p), total(p)]
   return table(
-    ['Day', 'Tasks', 'Errands', 'Wonders', 'Plan', 'Tribute', 'Milestones', 'Total'],
+    ['Day', 'Tasks', 'Errands', 'Wonders', 'Plan', 'Tribute', 'Milestones', 'Verdicts', 'Total'],
     [...days.map((d) => [label(d.day), ...cells(d.paid)]), ['All days', ...cells(paid)]],
   )
 }

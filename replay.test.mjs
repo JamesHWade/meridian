@@ -23,7 +23,7 @@ test('a replay pays each day as one turn under the game’s own rules', () => {
   const monday = on(result, '2026-03-02')
   assert.deepEqual([monday.done, monday.cities], [6, 2])
   // Tribute is the base and a level: 2 + 2 for four finished tasks, 2 + 1 for two.
-  assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0 })
+  assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0, verdicts: 0 })
   // Decree totals are net of catches (Wager 60 - 20 stake; Tour 30 - 27 repeat cut; Focus 20 - 3 other tribute).
   assert.deepEqual(monday.decrees, { lamps: -3, harbor: -15, roads: 0, tour: 3, focus: 17, wager: 40, bulwark: 0, gates: 0, court: 0 })
   assert.deepEqual(monday.best, ['wager'])
@@ -252,21 +252,58 @@ test('no decree pays best on more than 40% of days in the sample and diverse mul
   assert.ok(noPlan.best.focus >= 1, 'One Great Work wins deep single-city days without a full plan')
 })
 
-test('replay credits Hear the Court on days with three or more verdicts', () => {
+test('replay includes capped base verdict pay in income separately from Hear the Court', () => {
+  const base = replay(sample())
   const save = sample()
-  const noon = +new Date(2026, 2, 2, 13)
-  for (let n = 0; n < 3; n++) {
+  const mondayNoon = +new Date(2026, 2, 2, 13)
+  // Four verdicts on Monday: base pay caps at 3 * verdict; Court adds 1 * verdict on top.
+  for (let n = 0; n < 4; n++) {
     save.history.unshift({
       kind: 'verdict',
       title: `Verdict #${n + 1}`,
       project: 'tidepool',
       verdict: n === 1 ? 'problem' : 'accept',
-      gold: rules.verdict,
-      time: noon + n * 1000,
+      gold: n < 3 ? rules.verdict : 0,
+      time: mondayNoon + n * 1000,
       turn: 1,
       day: '2026-03-02',
     })
   }
-  const monday = on(replay(save), '2026-03-02')
+  // A verdict-only day on Saturday with one +5 verdict (no tasks finished).
+  const satNoon = +new Date(2026, 2, 7, 13)
+  save.history.unshift({
+    kind: 'verdict',
+    title: 'Verdict #5',
+    project: 'tidepool',
+    verdict: 'accept',
+    gold: rules.verdict,
+    time: satNoon,
+    turn: 6,
+    day: '2026-03-07',
+  })
+
+  const withVerdicts = replay(save)
+  const monday = on(withVerdicts, '2026-03-02')
+  const saturday = on(withVerdicts, '2026-03-07')
+  assert.equal(monday.paid.verdicts, 3 * rules.verdict)
   assert.equal(monday.decrees.court, rules.verdict)
+  assert.equal(saturday.paid.verdicts, rules.verdict)
+  assert.equal(saturday.decrees.court, 0)
+  assert.equal(withVerdicts.paid.verdicts, 4 * rules.verdict)
+
+  // Baseline income used by unlock spending includes the verdict payouts.
+  const baseMonIncome = base.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income
+  const nextMonIncome = withVerdicts.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income
+  const satIncome = withVerdicts.breakthroughs.spendDays.find((d) => d.day === '2026-03-07').income
+  assert.equal(nextMonIncome, baseMonIncome + 3 * rules.verdict)
+  assert.equal(satIncome, rules.verdict)
+
+  // Proposed rules.verdict updates both capped base pay and the Court decree bonus.
+  const usual = rules.verdict
+  const raised = replay(save, { proposed: { verdict: 8 } })
+  assert.equal(on(raised, '2026-03-02').paid.verdicts, 24)
+  assert.equal(on(raised, '2026-03-02').decrees.court, 8)
+  assert.equal(on(raised, '2026-03-07').paid.verdicts, 8)
+  assert.equal(on(raised, '2026-03-07').decrees.court, 0)
+  assert.equal(rules.verdict, usual)
 })
