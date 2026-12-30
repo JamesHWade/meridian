@@ -1,7 +1,7 @@
 // Pure HTML modal panels extracted from app.mjs so view templates stay easy to
 // read, test, and evolve without bloating the application controller.
 
-import { batchDeskId } from './batches.mjs'
+import { batchDeskId, kindLabel } from './batches.mjs'
 import * as G from './game.mjs'
 import { canUndoLayout } from './layout.mjs'
 import { destinations } from './destinations.mjs'
@@ -139,14 +139,23 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
         batchByPr.set(`azure:${b.repo.toLowerCase().split('/').slice(0, 2).join('/')}#${pr.number}`, b)
     }
   }
-  const batchStatus = (b) =>
-    b.status === 'light_accept'
-      ? 'Light accept'
-      : b.status === 'judged'
-        ? b.verdict === 'problem'
-          ? 'Found a problem'
-          : 'Accepted'
-        : 'Waiting on review desk'
+  const batchStatus = (b) => {
+    const status =
+      b.status === 'light_accept'
+        ? 'Light accept'
+        : b.status === 'judged'
+          ? b.verdict === 'problem'
+            ? 'Found a problem'
+            : 'Accepted'
+          : 'Waiting on review desk'
+    const kind = kindLabel(b.kind)
+    const repair = b.repairOf
+      ? b.repairOf.disputed
+        ? 'Repair link disputed'
+        : 'Linked repair'
+      : ''
+    return [status, kind, repair].filter(Boolean).join(' · ')
+  }
   return [
     'Chronicle',
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), `<div class="stats">${coin} ${game.gold} gold ${gem} ${G.earned(game).length} renown ${i('cities', 19)} ${game.built.length}/${G.totalWonders} wonders ${i('crown', 19)} ${ageName(G.ageOf(game))}</div>`)}
@@ -378,6 +387,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <p>Choose the default for new Sessions and Morning dispatch in this browser. Changing it leaves existing assignments alone and starts no session.</p>
     <div id="agentOptions" aria-live="polite">Checking destinations…</div>
     ${button('check-agents', 'Check destinations', 'secondary')}
+    <div id="dailyAgentOptions" aria-live="polite"></div>
     <div id="advisorOptions" aria-live="polite"></div>
     </section>
     ${section('refresh')}

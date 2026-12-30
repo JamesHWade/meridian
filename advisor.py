@@ -1101,7 +1101,17 @@ def _prompt(lens: str, payload: Mapping[str, Any]) -> str:
     )
 
 
-def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
+def run_readonly(
+    cmd: agent_commands.Command,
+    prompt: str,
+    model: str,
+    *,
+    timeout: int = TIMEOUT,
+    temp_prefix: str = "meridian-advisor-",
+    error_cls: type[Exception] = AdvisorError,
+) -> str:
+    """Run a CLI agent in an empty temporary folder with read-only / no-tools flags."""
+
     args = [str(cmd.executable), *cmd.args]
     payload: bytes
     if cmd.protocol == "claude":
@@ -1151,7 +1161,7 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
     else:
         payload = prompt.encode("utf-8")
 
-    with tempfile.TemporaryDirectory(prefix="meridian-advisor-") as empty_dir:
+    with tempfile.TemporaryDirectory(prefix=temp_prefix) as empty_dir:
         try:
             proc = subprocess.Popen(
                 args,
@@ -1162,20 +1172,20 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
                 start_new_session=True,
             )
         except OSError as exc:
-            raise AdvisorError(f"Could not start {cmd.name}. Check its installation.") from exc
+            raise error_cls(f"Could not start {cmd.name}. Check its installation.") from exc
         try:
-            stdout, stderr = proc.communicate(payload, timeout=TIMEOUT)
+            stdout, stderr = proc.communicate(payload, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             local_agents.stop(proc)
             proc.wait()
-            raise AdvisorError(f"{cmd.name} took too long to answer.") from exc
+            raise error_cls(f"{cmd.name} took too long to answer.") from exc
 
     stderr_text = (stderr or b"")[:16_384].decode("utf-8", "replace")
     if len(stdout) > MAX_STDOUT:
-        raise AdvisorError(f"{cmd.name} returned more output than Meridian allows.")
+        raise error_cls(f"{cmd.name} returned more output than Meridian allows.")
     if proc.returncode != 0 and not stdout.strip():
         hint = cmd.classify_failure(stderr_text)
-        raise AdvisorError(
+        raise error_cls(
             hint or f"{cmd.name} did not finish cleanly. Check your sign-in and model."
         )
 
@@ -1189,7 +1199,7 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
                         stderr_text,
                         str(envelope.get("result") or ""),
                     )
-                    raise AdvisorError(
+                    raise error_cls(
                         hint or f"{cmd.name} reported an error. Check your sign-in and model."
                     )
                 if isinstance(envelope.get("result"), str):
@@ -1208,7 +1218,7 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
                 continue
             if failed:
                 hint = cmd.classify_failure(stderr_text, cmd.event_error(raw_line))
-                raise AdvisorError(
+                raise error_cls(
                     hint or f"{cmd.name} stopped early. Check your sign-in and model."
                 )
             if text and not (complete and cmd.protocol == "copilot" and parts):
@@ -1216,6 +1226,10 @@ def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
         if parts:
             return parts[-1]
     return raw
+
+
+def _run_command(cmd: agent_commands.Command, prompt: str, model: str) -> str:
+    return run_readonly(cmd, prompt, model)
 
 
 def _extract_json(text: str) -> Mapping[str, Any]:

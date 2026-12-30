@@ -1,6 +1,7 @@
 import { errandTask } from './errands.mjs'
 import { tidyAdvisor } from './advisor.mjs'
 import { tidyBatches } from './batches.mjs'
+import { tidyDailyAgent } from './daily-agent.mjs'
 import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from './breakthrough-rules.mjs'
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
@@ -369,6 +370,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.history = Array.isArray(game.history) ? game.history : []
   game.batches = tidyBatches(game.batches)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
+  if (game.dailyAgent !== undefined) game.dailyAgent = tidyDailyAgent(game.dailyAgent)
   const playReport = tidyPlayReport(game.playReport)
   if (playReport) game.playReport = playReport
   else delete game.playReport

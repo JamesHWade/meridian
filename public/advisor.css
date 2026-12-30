@@ -116,3 +116,163 @@
   .advSplit { grid-template-columns: 1fr; }
   .advCardTop > [data-adv-dismiss] { margin-left: 0; }
 }
+
+/* Opt-in read-only Daily agent (Settings + Review desk). */
+.dailySetup {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+.dailySetup h3,
+.dailySetup p { margin: 0; }
+.dailyDisclosures {
+  margin: 2px 0 0;
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c328;
+}
+.dailyDisclosures > div { display: grid; gap: 2px; }
+.dailyDisclosures dt {
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #ffdf9c;
+}
+.dailyDisclosures dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #d0dbdf;
+  overflow-wrap: anywhere;
+}
+.dailyDisclosures code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #06141f;
+  font: 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  color: #ffebbf;
+}
+.dailyActions { align-items: center; flex-wrap: wrap; }
+.dailySection { display: grid; gap: 8px; margin-top: 6px; }
+.dailySection h4 { margin: 0; font-size: 14.5px; color: #ffebbf; }
+.dailyRuns,
+.dailySorted {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dailyRuns li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c328;
+}
+.dailyRuns li > div { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.dailyRuns strong { font-size: 14.5px; color: #f3f1e8; overflow-wrap: anywhere; }
+.dailyRuns small { font-size: 13px; color: var(--muted); }
+.dailyRunNote { font-size: 13.5px; color: #d0dbdf; overflow-wrap: anywhere; }
+.dailySorted li {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c328;
+}
+.dailySortedTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.dailySortedTop > div:first-child { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.dailySortedTop strong { font-size: 14.5px; color: #f3f1e8; overflow-wrap: anywhere; }
+.dailySortedTop small { font-size: 13px; color: var(--muted); }
+.dailySortedRight { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dailyLinkInline {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border-left: 3px solid #ffb95e;
+  background: #6b512628;
+  display: grid;
+  gap: 6px;
+}
+.dailyLinkInline.disputed {
+  border-left-color: #7fd6c6;
+  background: #1d6b4328;
+}
+.dailyReason { margin: 0; font-size: 14px; line-height: 1.4; color: #e2eaed; overflow-wrap: anywhere; }
+.dailyDisputeState { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dailyDisputeNote { font-size: 13.5px; color: #cfdbe2; overflow-wrap: anywhere; }
+.dailyDisputeActs { display: flex; flex-wrap: wrap; gap: 8px; }
+.dailyDisputeForm { display: grid; gap: 8px; margin-top: 2px; }
+.dailyDisputeForm label { display: grid; gap: 5px; font-size: 13.5px; color: var(--muted); }
+.dailyDisputeForm input { width: 100%; }
+
+/* Daily agent card inside the merged batch Review desk. */
+.dailyBatchCard {
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: #07182499;
+  border: 1px solid #95b3c32e;
+  display: grid;
+  gap: 9px;
+}
+.dailyBatchHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.dailyBatchTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffebbf;
+}
+.dailyLinkBox {
+  padding: 9px 11px;
+  border-radius: 7px;
+  border-left: 3px solid #ffb95e;
+  background: #6b512630;
+  display: grid;
+  gap: 6px;
+}
+.dailyLinkBox.disputed {
+  border-left-color: #7fd6c6;
+  background: #1d6b432a;
+}
+.dailyLinkHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 14px;
+  color: #d9e1e4;
+}
+.dailyLinkHead strong { color: #ffdf9c; }
+.dailyLinkBox.disputed .dailyLinkHead strong { color: #9fe0d6; }
+.dailyLinkHead > [data-act='desk'] { margin-left: auto; font-size: 13.5px; }
+.dailyIncoming { display: grid; gap: 8px; }
+
+@media (max-width: 800px) {
+  .dailyLinkHead > [data-act='desk'] { margin-left: 0; }
+  .dailyActions > button { width: 100%; justify-content: center; }
+}

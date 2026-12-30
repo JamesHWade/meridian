@@ -7,6 +7,28 @@ import { dayOf, isDay, midnightDay } from './calendar.mjs'
 export const BATCH_GAP = 10 * 60 * 1000
 export const BATCH_PREFIX = 'batch:'
 
+export const BATCH_KINDS = [
+  { id: 'release', label: 'Release' },
+  { id: 'feature', label: 'Feature' },
+  { id: 'repair', label: 'Repair' },
+  { id: 'test_or_security', label: 'Test or security' },
+  { id: 'writing', label: 'Writing' },
+  { id: 'research_and_data', label: 'Research and data' },
+  { id: 'not_sure', label: 'Not sure' },
+]
+export const VALID_BATCH_KINDS = new Set(BATCH_KINDS.map((k) => k.id))
+const KIND_LABELS = Object.fromEntries(BATCH_KINDS.map((k) => [k.id, k.label]))
+export const kindLabel = (kind) => KIND_LABELS[kind] || ''
+
+const UNSEEN_TEXT = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+export function cleanOneLine(text, limit = 240) {
+  if (typeof text !== 'string') return ''
+  const cleaned = text.replace(UNSEEN_TEXT, '').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return ''
+  return cleaned.length <= limit ? cleaned : cleaned.slice(0, limit - 1).trimEnd() + '…'
+}
+const BACKEND_ID_RE = /^[a-z][a-z0-9-]{0,39}$/
+
 const lower = (s) => (typeof s === 'string' ? s.toLowerCase() : '')
 
 export const batchDeskId = (id) => BATCH_PREFIX + id
@@ -280,6 +302,45 @@ export function tidyBatches(raw) {
       if (Number.isFinite(item.judgedAt)) entry.judgedAt = item.judgedAt
     } else if (status === 'light_accept') {
       if (Number.isFinite(item.settledAt)) entry.settledAt = item.settledAt
+    }
+    if (typeof item.kind === 'string' && VALID_BATCH_KINDS.has(item.kind)) {
+      entry.kind = item.kind
+      if (Number.isFinite(item.sortedAt)) entry.sortedAt = item.sortedAt
+      if (typeof item.sortedBy === 'string' && BACKEND_ID_RE.test(item.sortedBy)) {
+        entry.sortedBy = item.sortedBy
+      }
+      if (Array.isArray(item.sortedPrs)) {
+        const sortedPrs = [...new Set(item.sortedPrs.filter((n) => Number.isSafeInteger(n) && n >= 1))].sort(
+          (a, b) => a - b,
+        )
+        if (sortedPrs.length) entry.sortedPrs = sortedPrs
+      }
+      const rawRepair = item.repairOf
+      if (
+        entry.kind === 'repair' &&
+        rawRepair &&
+        typeof rawRepair === 'object' &&
+        !Array.isArray(rawRepair)
+      ) {
+        const targetId = typeof rawRepair.batchId === 'string' ? rawRepair.batchId.trim() : ''
+        const reason = cleanOneLine(rawRepair.reason, 240)
+        if (targetId && targetId !== id && reason) {
+          const disputed = rawRepair.disputed === true
+          const repairOf = {
+            batchId: targetId,
+            reason,
+            ...(Number.isFinite(rawRepair.at) ? { at: rawRepair.at } : {}),
+            ...(typeof rawRepair.by === 'string' && BACKEND_ID_RE.test(rawRepair.by) ? { by: rawRepair.by } : {}),
+            disputed,
+          }
+          if (disputed) {
+            if (Number.isFinite(rawRepair.disputedAt)) repairOf.disputedAt = rawRepair.disputedAt
+            const note = cleanOneLine(rawRepair.disputeNote, 240)
+            if (note) repairOf.disputeNote = note
+          }
+          entry.repairOf = repairOf
+        }
+      }
     }
     seen.add(id)
     clean.push(entry)
