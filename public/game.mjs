@@ -1,5 +1,6 @@
 import { errandTask } from './errands.mjs'
 import { tidyAdvisor } from './advisor.mjs'
+import { tidyDrafter } from './drafts.mjs'
 import { tidyBatches, tidyVerdicts } from './batches.mjs'
 import { tidyCallings } from './calling.mjs'
 import { tidyDailyAgent } from './daily-agent.mjs'
@@ -374,6 +375,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   game.verdicts = tidyVerdicts(game.verdicts)
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
   if (game.dailyAgent !== undefined) game.dailyAgent = tidyDailyAgent(game.dailyAgent)
+  if (game.drafter !== undefined) game.drafter = tidyDrafter(game.drafter)
   const playReport = tidyPlayReport(game.playReport)
   if (playReport) game.playReport = playReport
   else delete game.playReport

@@ -123,6 +123,7 @@ Every open task shows who should take it next, with the reason on its page. Use 
 | Needs you | It is labeled `ready-for-human` or waits for information | A build brief, if you want one |
 
 - **Build** hands over the task, its acceptance checks and a pointer to the full issue or ticket. It asks for the whole job, not the smallest edit that would close the task. In a repository you own, the agent may redesign, replace or delete code to get there. In an allied repository or one outside GitHub, it proposes wider changes instead of making them. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a contained change on a local branch and no PR.
+- **Draft this brief** has Claude read the project first and write the brief for you. See [Drafted briefs](#drafted-briefs).
 - **Scout** asks a session to size up the work without changing anything and to end with a finish line. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
 - **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
 - **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Detach session** first. **Build from this** takes over from its own scout.
@@ -139,6 +140,28 @@ Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. Wh
 - The dispatch skips roadmaps, parent issues, parked work, tasks that wait for something and tickets already closed on an unmerged branch. Releases, decisions and work in progress stay with you.
 - **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
 - Dispatch and turn suggestions skip covered issues and parents with open children. A failed issue refresh keeps the old links marked stale. If the last PR closes without merging, refresh issues to make the task eligible again. A PR link alone earns nothing and leaves dependent tasks waiting.
+
+### Drafted briefs
+
+The standard brief can copy a task, but it can't say how the code works today or what the agent is free to replace. Claude can read the project and write that part. Choose **Draft this brief** on a build in Sessions, or **Draft briefs** in Morning dispatch. The first time, Meridian says what Claude will read and asks which model to use.
+
+**To have them waiting for you,** set **Settings → Agents → Drafted briefs** to **Ahead of Morning dispatch**. Meridian then drafts the day's builds when you open it, up to six a day. Sending never waits. If a draft isn't ready, the standard brief goes out instead.
+
+- **You see it before it goes.** A draft lists what it decided for you and asks what only you can answer. Your answers go into the brief. If you leave a question blank, the agent stops there to ask. You can go back to the standard brief, draft again with another model, or edit the text in Sessions.
+- **Meridian still adds the parts that matter most:** the link to the task, how to deliver the work, how far a change may go in a project you share, and the repository's checks.
+- **It only reads.** Claude Code runs in the project's folder with no shell, web access, hooks or personal settings. It can't open files outside the folder, `.git`, `.env` files or keys. What it reads goes to your Claude account, including the task and its GitHub issue with comments. *My notes* stay out.
+- **Drafts stay in memory** until you send them or Meridian closes. If the task changes, its brief goes back to the standard one.
+- **It needs Claude Code,** installed and signed in. The agent that does the work can be any destination.
+
+Every model reads the same instructions. In a small trial on three Meridian issues, each draft took about a minute:
+
+| Model | Typical time | Average cost | What we saw |
+| --- | --- | --- | --- |
+| Claude Opus | 71 seconds | $1.13 | The most detail, and the most problems found before work began |
+| Claude Sonnet | 47 to 52 seconds | $0.29 to $0.38 | Most of the same findings in a shorter brief |
+| Claude Haiku | 47 seconds | $0.02 | Accurate on what we checked, with weaker suggestions and fewer questions |
+
+We compared the briefs, not the work agents did from them. Bigger projects cost more. You can also enter another Claude model ID in Settings.
 
 ### Send related work together
 
@@ -404,7 +427,7 @@ Select **Breakthroughs** in the top bar, press **K** on the map, or open `#break
 ### Design choices
 
 - **Give work a finish line.** [Anthropic's guide to Claude Code](https://code.claude.com/docs/en/best-practices) recommends giving an agent a check it can run, settling the plan before building and reviewing in a fresh session. Build, Scout and Second opinion follow those steps.
-- **Keep prompts short.** Current models plan and check their work without being told. Briefs state the outcome, the limits with their reasons, and how to hand the work back.
+- **Keep prompts short.** Current models plan and check their work without being told. Briefs state the outcome, the limits with their reasons, and how to hand the work back. A model that drafts one is told what usually helps, then left to choose its length and shape.
 - **Protect review time.** [Managing coding agents](https://addyosmani.com/blog/coding-agents-manager/) describes review as the bottleneck and suggests limiting work in progress. Returned work therefore comes before new work.
 - **Reward progress you can feel.** [Amabile and Kramer's diary study](https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity) links good work days to small steps forward. Every completion still changes a city, even when it pays 2 gold.
 - **Let long goals grow faster than output.** Incremental games use [similar curves](https://www.gamedeveloper.com/design/the-math-of-idle-games-part-iii) to keep late goals meaningful. More agents can help build wonders, but they can't earn a second active day today.

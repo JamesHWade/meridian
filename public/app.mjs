@@ -13,7 +13,8 @@ import { suggestLayout, applyLayout, undoLayout } from './layout.mjs'
 import { layoutPanel } from './layout-panel.mjs'
 import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
-import { brief, reviewBrief, scoutBrief, turnBrief } from './brief.mjs'
+import { brief, draftable, draftedBrief, draftKey, reach, reviewBrief, scoutBrief, taskRecord, turnBrief } from './brief.mjs'
+import { createDrafts, draftConsent, draftNote, draftOffer, draftPanel, draftRequest, draftSettings, fitted, MODELS, modelName, tidyDrafter, validModel } from './drafts.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import {
   ambiguousBanner,
@@ -1241,6 +1242,98 @@ function sessionProjects() {
   return [...inventory.projects, ...vaultEstates]
 }
 
+// Briefs that an agent writes. The store tracks them. This ties each to its task,
+// and both pages that send work use it.
+const drafts = createDrafts({ ask: draftRequest, changed: () => showDrafts() })
+// The first request explains itself. This holds what the player has picked so far.
+let draftAsk = null
+let draftWatcher = null
+const drafting = {
+  job(id) {
+    const t = tasks.get(id)
+    const project = t && projects.get(t.project)
+    if (!draftable(t, project) || isKnowledgeTask(t)) return null
+    const stance = reach(project, light.get(t.project)?.stance)
+    return {
+      task: id, key: draftKey(t, stance), project: t.project, url: t.url || '', stance,
+      record: taskRecord(t, projects, tasks, survey), model: drafting.model(),
+    }
+  },
+  model: () => game.drafter?.model || MODELS[0][0],
+  can: (id) => !!drafting.job(id),
+  of(id) {
+    const job = drafting.job(id)
+    return job ? drafts.get(id, job.key) : { state: 'none' }
+  },
+  note: (id) => draftNote(drafting.of(id)),
+  offer: (n) => draftOffer(n, drafting.model()),
+  consent: (ids) =>
+    draftAsk?.task === '*' && ids.length
+      ? draftConsent({ ...draftAsk, many: ids.length, place: ids.length === 1 ? projectName(tasks.get(ids[0]).project) : 'each project' })
+      : '',
+  panel(id, clash = '') {
+    if (!drafting.can(id)) return ''
+    const t = tasks.get(id)
+    const place = projectName(t.project)
+    if (draftAsk?.task === id) return draftConsent({ ...draftAsk, place })
+    return draftPanel(drafting.of(id), { task: id, place, model: drafting.model(), excerpt: t.source === 'azure', clash })
+  },
+  begin: (ids) => Promise.all(ids.map((id) => drafting.job(id)).filter(Boolean).map((job) => drafts.start(job))),
+  stop: (id) => drafts.stop(id),
+  // `list` is what a button for the whole page covers.
+  press(el, list) {
+    const { draft: name, for: task } = el.dataset
+    const ids = task === '*' ? list : [task]
+    if (name === 'start' && !game.drafter) draftAsk = { task, model: drafting.model(), daily: false }
+    else if (name === 'start') drafting.begin(ids)
+    else if (name === 'stop') drafts.stop(task)
+    else if (name === 'plain' || name === 'use') drafts.plain(task, drafting.job(task)?.key, name === 'plain')
+    else if (name === 'no') draftAsk = null
+    else if (name === 'agree' && draftAsk) {
+      game.drafter = tidyDrafter({ when: draftAsk.daily ? 'morning' : 'asked', model: draftAsk.model })
+      draftAsk = null
+      save()
+      drafting.begin(ids)
+    }
+    showDrafts()
+  },
+  // Answers go into the brief as they are typed. True means it was ours.
+  typed(el) {
+    if (el.dataset.draftAnswer === undefined) return false
+    const { draftAnswer: n, for: task } = el.dataset
+    drafts.answer(task, drafting.job(task)?.key, Number(n), el.value)
+    return true
+  },
+  chosen(el) {
+    const { draftAnswer, draftModel, draftDaily } = el.dataset
+    if (draftAnswer !== undefined) drafting.typed(el)
+    else if (draftDaily !== undefined) draftAsk = { ...draftAsk, daily: el.checked }
+    else if (draftModel === undefined) return false
+    else if (draftAsk) draftAsk.model = el.value
+    else if (game.drafter) {
+      game.drafter = tidyDrafter({ ...game.drafter, model: el.value })
+      save()
+    }
+    // A box that is being removed reports its last change on the way out, so
+    // let that drawing finish first.
+    setTimeout(showDrafts)
+    return true
+  },
+  // Not while Settings is open: the player may be about to pick a cheaper model.
+  early: () => game?.drafter?.when === 'morning' && !$('dialog[open] #draftOptions'),
+  ahead() {
+    if (drafting.early()) drafts.prepare(() => (drafting.early() ? morning.wanted().map(drafting.job).filter(Boolean) : null))
+  },
+  watch(fn) {
+    draftWatcher = fn
+    return () => { if (draftWatcher === fn) draftWatcher = null }
+  },
+}
+function showDrafts() {
+  draftWatcher?.()
+  if ($('#morning')) morning.draw()
+}
+
 // The tie between an agent session and the task it was given.
 function handoffFor(task) {
   const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
@@ -1252,6 +1345,12 @@ function handoffFor(task) {
     // Conflict markers and a half-done merge exist only in the surveyed checkout.
     const worktree = !isErrand(t) || t.kind === 'quiet' || (t.defense && t.kind !== 'conflicts')
     return { id: t.id, task: t, project: t.project, lane, why, mode, briefs, worktree }
+  }
+  // Let the page rebuild a brief when its draft arrives or an answer changes.
+  const drafted = (job, build) => {
+    if (!drafting.can(job.id)) return job
+    const rebuild = () => fitted(build(), drafting.of(job.id))
+    return { ...job, rebuild, fit: rebuild() }
   }
   const knowledgeDraft = (t) => {
     const est = estatesOf(game, correspondents).find((e) => e.id === t.project)
@@ -1266,7 +1365,12 @@ function handoffFor(task) {
     }
     return critiqueBrief(t, est)
   }
-  const build = (t) => sessionBrief(t, projects, tasks, survey, options(t))
+  const build = (t) => {
+    const draft = drafting.of(t.id)
+    return draft.state === 'ready'
+      ? draftedBrief(t, draft, projects, light.get(t.project)?.stance)
+      : sessionBrief(t, projects, tasks, survey, options(t))
+  }
   // A session that takes over from a grouped one goes into the same group.
   const following = (job) => {
     const group = groupOf(game, job.id)
@@ -1274,8 +1378,10 @@ function handoffFor(task) {
     const others = mates(game, group, job.id, tasks).filter((m) => m.task)
       .map((m) => ({ title: m.task.title, project: projectName(m.task.project), done: m.done }))
     const note = '\n\n' + sharedNote(group, others)
+    const noted = (fit) => ({ ...fit, text: fit.text + note })
     return {
       ...job,
+      ...(job.rebuild && { rebuild: () => noted(job.rebuild()), fit: noted(job.fit) }),
       title: group.name + ' · ' + job.task.title,
       briefs: Object.fromEntries(Object.entries(job.briefs).map(([mode, text]) => [mode, text + note])),
     }
@@ -1285,12 +1391,16 @@ function handoffFor(task) {
       ? knowledgeDraft(t)
       : scoutBrief({ ...t, memo: '' }, projects, tasks, survey, options(t))
   return {
+    drafting,
     job:
       task &&
-      jobOf(
-        task,
-        isKnowledgeTask(task) || handoff(task).lane === 'scout' ? 'scout' : 'build',
-        isKnowledgeTask(task) ? { scout: scoutable(task) } : { build: build(task), scout: scoutable(task) },
+      drafted(
+        jobOf(
+          task,
+          isKnowledgeTask(task) || handoff(task).lane === 'scout' ? 'scout' : 'build',
+          isKnowledgeTask(task) ? { scout: scoutable(task) } : { build: build(task), scout: scoutable(task) },
+        ),
+        () => build(tasks.get(task.id) || task),
       ),
     last: (id) => game.envoys?.[id]?.thread,
     // Say why this task can't go out now, or nothing.
@@ -1325,6 +1435,7 @@ function handoffFor(task) {
       const t = tasks.get(id) || (critiqueDraft?.id === id ? critiqueDraft.task : null)
       if (!t) return
       G.remember(game, t)
+      drafts.stop(id)
       checkedReturns.delete(id)
       const into = destination(thread) === 't3' ? group || groupOf(game, id) : null
       send(game, t, { thread, mode, group: into?.id })
@@ -1353,7 +1464,8 @@ function handoffFor(task) {
       const t = tasks.get(id)
       // The build takes over from its scout, and from nothing else.
       const replaces = game.envoys?.[id]?.thread
-      return { ...following(jobOf(t, 'build', { build: buildFrom(build(t), report), scout: scoutable(t) })), replaces }
+      const text = () => buildFrom(build(tasks.get(id)), report)
+      return { ...following(drafted(jobOf(t, 'build', { build: text(), scout: scoutable(t) }), text)), replaces }
     },
     review(id, thread) {
       const t = tasks.get(id)
@@ -1781,6 +1893,7 @@ const morning = createMorning({
     if (markUnlockUsed(game, 'extra_dispatch_build')) save()
   },
   job: (id) => handoffFor(tasks.get(id)).job,
+  drafting,
   sent: (id, thread, mode, group) => handoffFor().sent(id, thread, mode, group),
   request,
   short,
@@ -1909,6 +2022,7 @@ async function patrol() {
     morning.recover(true)
     freshen()
     maybeRunDailyAgent()
+    drafts.pull().then(drafting.ahead)
   }
   nextScout = setTimeout(patrol, 120000)
 }
@@ -5305,6 +5419,11 @@ function renderAdvisorSettings() {
   const box = $('#advisorOptions')
   if (box?.isConnected) box.innerHTML = advisorSettingsView(game, advisorBackends)
 }
+let draftBackends = null
+function renderDraftSettings() {
+  const box = $('#draftOptions')
+  if (box?.isConnected) box.innerHTML = draftSettings(game.drafter, draftBackends)
+}
 function renderDailyAgentSettings() {
   const box = $('#dailyAgentOptions')
   if (!box?.isConnected) return
@@ -5323,11 +5442,14 @@ async function loadDestinations() {
   const advisorBox = $('#advisorOptions')
   const dailyBox = $('#dailyAgentOptions')
   if (!target && !advisorBox && !dailyBox) return
-  const [response, adv, daily] = await Promise.all([
+  const [response, adv, daily, writers] = await Promise.all([
     target ? request('backends').catch(() => null) : null,
     advisorBox ? advisorRequest({ action: 'backends' }).catch(() => null) : null,
     dailyBox ? dailyAgentRequest({ action: 'backends' }).catch(() => null) : null,
+    $('#draftOptions') ? draftRequest('backends').catch(() => null) : null,
   ])
+  if (writers?.backends) draftBackends = writers.backends
+  renderDraftSettings()
   sessionBackends = response?.backends || null
   if (target?.isConnected) target.innerHTML = agentOptions(sessionBackends, preferredBackend())
   if (adv?.backends) advisorBackends = adv.backends
@@ -5592,6 +5714,7 @@ function settings(key) {
     }))
   if (key !== 'settings') return
   if (state.id === 'agents') {
+    renderDraftSettings()
     renderDailyAgentSettings()
     renderAdvisorSettings()
     loadDestinations()
@@ -7120,6 +7243,25 @@ dialog.addEventListener('change', (e) => {
     return notify(preferredBackend() === el.value ? 'Default destination saved in this browser.' : 'Browser storage unavailable.')
   }
   if (el.hasAttribute('data-calling')) return chooseCalling(el.dataset.calling, el.value)
+  if (['drafterWhen', 'drafterModel', 'draftModel'].some((name) => name in el.dataset)) {
+    const now = tidyDrafter(game.drafter) || { when: 'asked', model: MODELS[0][0] }
+    const model = el.value.trim()
+    if ('drafterWhen' in el.dataset) now.when = el.value
+    else if (!model) now.model = MODELS.some(([id]) => id === now.model) ? now.model : MODELS[0][0]
+    else if (validModel(model)) now.model = model
+    else {
+      renderDraftSettings()
+      return notify('Model IDs may use letters, digits, ., _, :, /, and -.')
+    }
+    game.drafter = tidyDrafter(now)
+    save()
+    renderDraftSettings()
+    const again = Object.keys(el.dataset)[0].replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
+    $(`#draftOptions [data-${again}]`)?.focus({ preventScroll: true })
+    return notify('drafterWhen' in el.dataset
+      ? now.when === 'morning' ? 'Meridian drafts the day’s builds when you open it.' : 'Meridian drafts a brief only when you ask.'
+      : modelName(now.model) + ' writes your briefs.')
+  }
   if (el.hasAttribute('data-daily-backend')) {
     const cfg = tidyDailyAgent(game.dailyAgent)
     game.dailyAgent = { ...cfg, backend: el.value }
