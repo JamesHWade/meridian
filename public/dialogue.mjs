@@ -382,8 +382,19 @@ const remarks = {
   'decree:bulwark': ['ashlar', ['Good. Shields up, trowels out.', 'Patch the weak stones first. Everything else waits.']],
   'decree:gates': ['wren', ['Gates wide! I’ll carry word down the coast.', 'Share what you built. Travelers love a lighthouse.']],
   'decree:court': ['wren', ['Court is in session. Three proper verdicts, fewer new fires.', 'Give three a fair hearing. The rest can wait.']],
+  'calling:shipyard': ['dabney', ['A shipyard! I’ll need more rope. And a bell.', 'Another hull down the slip. I wave at every one.']],
+  'calling:workshop': ['tolliver', ['They keep adding streets. I’ve started drawing in pencil.', 'A new wing since Tuesday. I’d only just inked the old one.']],
+  'calling:forge': ['ashlar', ['They mend things here. Properly. I approve.', 'Bring it in broken. It goes out square.']],
+  'calling:bastion': ['maud', ['Every gate checked, every night. I sleep very well here.', 'They tried the lock twice before they let me in. Good.']],
+  'calling:library': ['hartley', ['A whole city that writes things down. I may move here.', 'They lent me a book. I have corrected only the margins.']],
+  'calling:academy': ['wren', ['I brought them an answer. They asked how I knew.', 'They measured my wingspan. Twice, to be sure.']],
 }
 export const occasions = Object.keys(remarks)
+// What a city's panel says about its calling: who speaks, and the line.
+export const callingLine = (id) => {
+  const [who, lines] = remarks['calling:' + id]
+  return [who, lines[0]]
+}
 
 // ---------------------------------------------------------------------------
 // First meetings with newly revealed parts of Meridian. Each line stays true
@@ -721,7 +732,15 @@ export function entry(date, turn, n = 0) {
 // ---------------------------------------------------------------------------
 // In the square. Say something to one resident and another may answer.
 
-export function chatter(n, person, { goods, latest, next, left, city }) {
+const trades = {
+  shipyard: ['There’s a launch at noon.', 'There’s always a launch at noon.'],
+  workshop: ['What are they building in there?', 'They said we’ll know when it’s done.'],
+  forge: ['I had my kettle mended here.', 'I know. You’ve told the whole street.'],
+  bastion: ['Halt! Who goes there?', 'Me. It was me yesterday, too.'],
+  library: ['Shh.', 'We’re outdoors.'],
+  academy: ['I have a theory about the fountain.', 'Does it need more coins again?'],
+}
+export function chatter(n, person, { goods, latest, next, left, city, calling }) {
   if (person.walking && person.destination === 'home')
     return ['Last one home trims the lamps.', 'Then why are we walking so slowly?']
   if (person.walking && person.friend != null && person.destination === 'fountain')
@@ -739,6 +758,7 @@ export function chatter(n, person, { goods, latest, next, left, city }) {
   if (shout && n % 2 === 0) return shout
   const talk = [
     ['The badger measured my front door.', 'She does that when she likes you.'],
+    trades[calling],
     latest && [`Have you heard? ${quoted(latest)} is finished.`, 'So that’s what the cheering was.'],
     ['The owl knew my name.', 'She knows everyone’s name. It’s the windows.'],
     ['The stag read me my own story.', 'Were you taller in it?'],

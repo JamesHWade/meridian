@@ -826,6 +826,93 @@ dialog.film {
   }
 }
 
+/* What a city is known for: in its panel, and as a mark beside its level. */
+.shipyard { --calling: #8fd0f5; }
+.workshop { --calling: #f3cb74; }
+.forge { --calling: #ffab84; }
+.bastion { --calling: #c9d4e6; }
+.library { --calling: #a9dcae; }
+.academy { --calling: #cfb8f8; }
+.callingMark {
+  display: inline-flex;
+  color: var(--calling, var(--muted));
+}
+.cityLevel .callingMark {
+  border-left: 1px solid #bba97678;
+  padding-left: 6px;
+  margin-left: 2px;
+}
+.calling {
+  display: grid;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  border: 1px solid #95b3c32e;
+  border-left: 3px solid var(--calling, #95b3c36e);
+  background: #07182499;
+}
+.calling p {
+  margin: 0;
+}
+.calling p button.text {
+  padding-inline: 0;
+}
+.callingHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.callingHead > div {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.callingHead strong {
+  display: block;
+  color: #ffebbf;
+}
+.callingHead small,
+.callingWork small {
+  display: block;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.calling .castFace {
+  width: 38px;
+  height: 38px;
+}
+.callingHead select {
+  min-width: 0;
+  max-width: 100%;
+}
+.callingWork {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.callingWork li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14.5px;
+}
+.callingWork li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.callingWork button {
+  flex: none;
+}
+@media (max-width: 800px) {
+  .callingHead > .rhythm,
+  .callingHead select {
+    flex: 1 1 100%;
+  }
+}
+
 .lamplight {
   position: absolute;
   z-index: 149;
