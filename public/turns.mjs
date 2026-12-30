@@ -90,7 +90,7 @@ export function turnOver(game) {
     ...(entry?.day === day && entry.text ? { note: entry.text } : {}),
   })
   const wins = winsOf(game, rec)
-  game.plan = plan.filter((id) => !wins.some((e) => finishes(e, id)))
+  game.plan = plan.filter((id) => !wins.some((e) => finishes(e, id))).slice(0, 3)
   for (const [id, e] of Object.entries(game.errands || {})) if (e.done) delete game.errands[id]
   delete game.entry
   game.turn++
@@ -201,7 +201,7 @@ export function due(game, slot = slotFor(game), { lights = null, postures = null
   const wins = winsOf(game, slot)
   const plan = planOf(game, slot)
   const done = plan.filter((id) => wins.some((e) => finishes(e, id)))
-  const full = plan.length === 3 && done.length === 3
+  const full = plan.length >= 3 && done.length >= 3
   const wager = full && decreeOn(game, slot) === 'wager' ? rules.wager : 0
   return {
     done,

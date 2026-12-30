@@ -37,6 +37,7 @@ if __package__:
         reviews,
         sessions,
         signals,
+        story_packs,
         survey,
         tailnet,
         themes,
@@ -55,6 +56,7 @@ else:
     import reviews
     import sessions
     import signals
+    import story_packs
     import survey
     import tailnet
     import themes
@@ -638,6 +640,34 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(
                     HTTPStatus.OK, self.app.state.load_save(), head_only=head_only
                 )
+            elif path == "/api/story-packs":
+                self._json(
+                    HTTPStatus.OK,
+                    story_packs.load_story_packs(
+                        self.app.state.data, static_root=self.app.static_root
+                    ),
+                    head_only=head_only,
+                )
+            elif path.startswith("/api/story-packs/"):
+                rest = path[len("/api/story-packs/") :]
+                pack_id, sep, rel_path = rest.partition("/")
+                asset = (
+                    story_packs.read_pack_asset(
+                        self.app.state.data,
+                        pack_id,
+                        rel_path,
+                        static_root=self.app.static_root,
+                    )
+                    if sep and pack_id and rel_path
+                    else None
+                )
+                if asset is None:
+                    self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
+                else:
+                    body, content_type = asset
+                    self._send_bytes(
+                        HTTPStatus.OK, body, content_type, head_only=head_only
+                    )
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
         except Exception as exc:

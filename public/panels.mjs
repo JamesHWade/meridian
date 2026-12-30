@@ -202,18 +202,20 @@ export function buildPanel({ game }) {
   // One line for each region, so work far away is never out of sight.
   const ledger = G.maps.map((m, r) => {
     const all = G.wonders.map((_, n) => W.prospect(game, r * kinds + n))
-    const rising = all.findIndex((v) => v.state === 'rising')
+    const risingList = all.map((v, n) => ({ v, n })).filter(({ v }) => v.state === 'rising')
     const open = all.some((v) => v.state === 'ready')
     const saving = all.filter((v) => v.state === 'saving').map((v) => v.short)
     const news =
-      rising >= 0
-        ? G.wonders[rising].name + ' · ' + count(all[rising].left, 'task') + ' to go'
-        : open
-          ? 'Ready to build'
-          : saving.length
-            ? Math.min(...saving) + ' gold to go'
-            : 'All standing'
-    return button('table', `<strong>${esc(m.name)}</strong><small>${news}</small>`, open || rising >= 0 ? 'live' : '', r, '', `aria-pressed="${r === game.region}"`)
+      risingList.length > 1
+        ? `${risingList.length} rising`
+        : risingList.length === 1
+          ? G.wonders[risingList[0].n].name + ' · ' + count(risingList[0].v.left, 'task') + ' to go'
+          : open
+            ? 'Ready to build'
+            : saving.length
+              ? Math.min(...saving) + ' gold to go'
+              : 'All standing'
+    return button('table', `<strong>${esc(m.name)}</strong><small>${news}</small>`, open || risingList.length ? 'live' : '', r, '', `aria-pressed="${r === game.region}"`)
   })
   return [
     'Build wonders',
