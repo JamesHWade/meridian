@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meridian · Breakthrough films</title>
+    <style>
+      @font-face {
+        font-family: Source;
+        src: url(../fonts/SourceSans3-Regular.ttf);
+      }
+      body {
+        margin: 0;
+        font:
+          1rem Source,
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 52rem;
+        margin: 12px auto;
+      }
+      select {
+        font:
+          600 1.1rem Source,
+          system-ui,
+          sans-serif;
+        color: inherit;
+        background: transparent;
+        max-width: 100%;
+        min-height: 44px;
+        padding: 0 1.5rem 0 0.5rem;
+        border: 1px solid currentColor;
+        border-radius: 6px;
+        text-overflow: ellipsis;
+        margin-bottom: 12px;
+      }
+      optgroup,
+      option {
+        background: #102331;
+        color: #fff1bf;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <select aria-label="Choose a breakthrough"></select>
+      <div id="film"></div>
+    </main>
+    <script type="module" src="./reel.mjs"></script>
+  </body>
+</html>

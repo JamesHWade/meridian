@@ -10,7 +10,7 @@ Everybody was recorded in ElevenLabs with Eleven v4 (`eleven_v4`) and its defaul
 | Ashlar in the trailer | Scottish Paisley | `YIn3yKpQSeXNJMF5CIuj` |
 | Hartley, the stag | Elder Rowan | `N8jsIhEtPnj3PWFmH8hZ` |
 
-Hartley is only in the opening. Of the four voices tried for him, Elder Rowan has the darkest tone, uses the widest range of pitch and is the hardest to mistake for George. The other three were Eldrin (`LvmvHEBEmMJBJw9UuhwO`), Daniel (`htZQqY7WtacRNV7s62Iy`) and Alistair Fox (`8JCUMl9Ev0c6NwL19LvI`).
+Hartley narrates the opening and some of the breakthrough films. Of the four voices tried for him, Elder Rowan has the darkest tone, uses the widest range of pitch and is the hardest to mistake for George. The other three were Eldrin (`LvmvHEBEmMJBJw9UuhwO`), Daniel (`htZQqY7WtacRNV7s62Iy`) and Alistair Fox (`8JCUMl9Ev0c6NwL19LvI`).
 
 The game calls Ashlar “she”, so in the opening she is a woman. The trailer was finished first, and its badger has a man’s voice. Use Lynda for anything new. She is Scottish, like the trailer’s badger, and well below Maud in pitch. The other women tried were Iona (`r3jX8PdCqoCV8ddsyMEg`), also Scottish but higher and smoother, Wilshi Eckerslyke (`LOE6OtKY65AfLLoge1Eb`) and Miri (`ZR8ruiC9tbg7bV9RmBmC`).
 
@@ -19,6 +19,23 @@ The recording sessions are in ElevenLabs Flows: [the trailer](https://elevenlabs
 ## Directions
 
 Each line starts with a short direction in square brackets, such as `[flat, exhausted, deadpan] …Once.` The model acts it and doesn't read it out. A second direction can turn the line halfway through. An ellipsis adds a pause, and capitals lean on a word. What was sent for every line of the opening is in [script.json](prologue/voices/script.json), with the take that was kept. The kept takes are beside it, and the trailer's are in [its own folder](trailer/mostly-grass/voice/).
+
+## Breakthrough films
+
+Tolliver, Maud, Ashlar and Hartley each narrate nine [breakthroughs](docs/history-of-science.md). They use the voices from the opening. Ashlar tells the stories of machines and materials. Maud gets the Argand lamp, of course.
+
+The [recording session](https://elevenlabs.io/app/flows/9augTUNYZrDQM32Nh3wz) has two takes per film. We sent the five [captions](public/films/captions.mjs) as a single reading, with a blank line between them. These directions went before the first line.
+
+| Character | Direction |
+| --- | --- |
+| Tolliver | [warmly curious, with a light touch] |
+| Maud | [gentle, quietly fascinated] |
+| Ashlar | [confident, measured, enjoying the details] |
+| Hartley | [thoughtful, telling a story by the fireside] |
+
+[The take list](public/films/takes.json) gives the narrator, the four caption changes in seconds and the ElevenLabs generation ID for each film. Its key is the name of the MP3 in [the narration folder](public/audio/narration/).
+
+For a new reading, find the four pauses using the word times and check them against the sound. Leave a little room around each pause and adjust the tempo without shifting pitch to fit 30 seconds. These recordings are mono, 44.1 kHz, 96 kbps, mastered to a target of −18 LUFS. Update the four times after mastering. The drawings follow those times even with the sound off.
 
 ## Change a line in the opening
 

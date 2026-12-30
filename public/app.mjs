@@ -2685,6 +2685,17 @@ function page(title, body, cls = '', eyebrow = 'Meridian', heading = '') {
     ${ib('close', 'cross', 'Close')}`
   dialog.innerHTML = `<div class="inner"><div class="heading">${banner}</div><section class="content">${body}</section></div>`
   dialog.querySelector('.inner').prepend($('#save-error'))
+  // Keep the story readable while the optional film loads. A newer panel
+  // replaces the picture, and show() stops the previous film on navigation.
+  if (state.page === 'breakthrough-story') {
+    const poster = dialog.querySelector('.btHeroPlate > img')
+    const id = state.id
+    if (poster && !id.startsWith('pack:')) {
+      import('./breakthrough-films.mjs').then(({ mountStoryFilm }) => {
+        if (poster.isConnected && dialog.open) stopFilm = mountStoryFilm(poster, id, sound)
+      }).catch(() => {}) // Offline or missing film module: leave the original illustration.
+    }
+  }
   if (!dialog.open) dialog.showModal()
   moments.restore()
 }

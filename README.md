@@ -433,6 +433,14 @@ It takes about two minutes. Click, or press **Space**, to move along to the next
 
 The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others. Each one is [voiced and lip-synced](VOICES.md), so changing the words means recording them again. The music has [a brief of its own](MUSIC.md#the-opening).
 
+## Watch a breakthrough
+
+How do you turn a fishing net into a page? Open the [film reel](http://127.0.0.1:7842/films/reel.html#paper) while Meridian is running and press **Play** to hear Tolliver tell the story. The list has all 36 built-in breakthroughs. Each lasts 30 seconds. The reel runs on its own and never opens your save.
+
+In a breakthrough story, the film takes the place of the still painting. The full story and its sources stay below it. Watching is optional. Private stories keep their own illustrations.
+
+Use **Space** on the play button to pause or resume. Tab to the slider and use the arrow keys to move through the film. **Mute** leaves the captions on. The story follows the game's sound switch. With reduced motion on, you see one still per caption.
+
 ## Your first turn
 
 1. **See what matters.** Hover over a city to preview its ready and blocked work. The number on its nameplate counts open tasks, and the badges beside it are errands. Select it for the backlog, level, checkout and repository. Drag or zoom to explore and use the arrows for the other regions.
