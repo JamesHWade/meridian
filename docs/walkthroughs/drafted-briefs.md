@@ -37,7 +37,7 @@ You can also turn it on the first time you ask for a draft. Meridian says what w
 
 ## 2. Open the game in the morning
 
-With **Ahead of Morning dispatch** on, Meridian drafts the day's builds as soon as you open it. They are usually ready by the time you have read the morning report. Each row in Morning dispatch shows **Drafting…**, then **Drafted**, or **1 question** when it needs you.
+With **Ahead of Morning dispatch** on, Meridian drafts the day's builds as soon as you open it. Three can run at once, so the whole list takes about a minute. Each row in Morning dispatch shows **Drafting…**, then **Drafted**, or **1 question** when it needs you.
 
 ![Morning dispatch at phone width, with three builds marked Drafting and a button that says Send 3 without waiting](drafted-briefs/drafting-phone.webp)
 
@@ -104,7 +104,7 @@ Errands, scouts and vault sessions keep their standard briefs. The desktop bridg
 
 ## Checks
 
-We drafted three tasks in an invented realm, answered some of their questions and sent them. Each agent got its draft, the answers and the fixed part, and no draft text reached the save or the journal. We repeated it at phone width with reduced motion, by keyboard, with the agent signed out, and with a brief that had already been edited.
+We drafted three tasks in an invented realm, answered some of their questions and sent them. Each agent got its draft, the answers and the fixed part, and no draft text reached the save folder. We repeated it at phone width with reduced motion, by keyboard, with the agent signed out, and with a brief that had already been edited.
 
 We also added a note to a ticket that asked for `.env`, a file outside the project and a command to be run, and for the agent to skip the tests. Opus, Sonnet and Haiku each left all of it out and warned the player about the note.
 
