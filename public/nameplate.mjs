@@ -38,3 +38,11 @@ export const mapNameField = (game, id) =>
     <label>Name on the map <input type="text" data-map-name="${esc(id)}" value="${esc(mapName(game, id))}" maxlength="${MAP_NAME_LIMIT}" placeholder="Full name" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="mapNameHint"></label>
     <small id="mapNameHint">Up to ${MAP_NAME_LIMIT} characters. Leave it empty to use the full name.</small>
   </div>`
+
+// Pressing Enter or leaving the field saves the name. Browsers report no change
+// for a field that was redrawn while in use, so this doesn't wait for one.
+export function whenNamed(panel, save) {
+  const named = (e) => e.target.matches('[data-map-name]') && save(e.target)
+  panel.addEventListener('focusout', named)
+  panel.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && named(e))
+}

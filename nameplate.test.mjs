@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MAP_NAME_LIMIT, buyCommission, customizeCity, tidyMapName } from './public/delight.mjs'
 import * as G from './public/game.mjs'
-import { mapName, mapNameField, plateLabel, plateName } from './public/nameplate.mjs'
+import { mapName, mapNameField, plateLabel, plateName, whenNamed } from './public/nameplate.mjs'
 import { saves } from './screens/saves.mjs'
 
 const LONG = 'The Very Long Lighthouse Keeper’s Almanac and Tide Tables'
@@ -59,6 +59,22 @@ test('a short name is only ever text', () => {
     assert.ok(!html.includes('<i>'), html)
   }
   assert.ok(mapNameField(game, '"><b>').includes('data-map-name="&quot;&gt;&lt;b&gt;"'))
+})
+
+test('Enter and leaving the field both save the name, even if the browser reports no change', () => {
+  // A browser sends no change for a field that was redrawn while it was in use.
+  const saved = []
+  const send = (type, field, more = {}) => {
+    const panel = Object.assign(new EventTarget(), { matches: (css) => field && css === '[data-map-name]' })
+    whenNamed(panel, (el) => saved.push(el === panel && type))
+    panel.dispatchEvent(Object.assign(new Event(type), more))
+    return saved.splice(0)
+  }
+  assert.deepEqual(send('keydown', true, { key: 'Enter' }), ['keydown'])
+  assert.deepEqual(send('focusout', true), ['focusout'])
+  assert.deepEqual(send('keydown', true, { key: 'a' }), [])
+  assert.deepEqual(send('keydown', true, { key: 'Enter', isComposing: true }), [], 'that Enter only picks a character')
+  assert.deepEqual(send('keydown', false, { key: 'Enter' }), [], 'another field')
 })
 
 test('two cities may share a short name, and each stays itself', () => {

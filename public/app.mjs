@@ -178,7 +178,7 @@ import * as E from './evening.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle, tidyMapName } from './delight.mjs'
-import { mapName, mapNameField, plateLabel, plateName } from './nameplate.mjs'
+import { mapName, mapNameField, plateLabel, plateName, whenNamed } from './nameplate.mjs'
 import {
   createMorningClock,
   disablePlayReport,
@@ -7266,10 +7266,7 @@ dialog.addEventListener('input', (e) => {
     results()
   }
 })
-// A field that was redrawn while in use sends no change when the player leaves it.
-dialog.addEventListener('focusout', (e) => {
-  if (e.target.matches('[data-map-name]')) nameOnMap(e.target)
-})
+whenNamed(dialog, nameOnMap)
 dialog.addEventListener('change', (e) => {
   const el = e.target
   if (el.closest('#themes')) {
