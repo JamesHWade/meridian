@@ -689,13 +689,13 @@ def pr_status(
     *,
     genre: str = "ci",
     target_url: str = "",
-    iteration_id: int = 1,
+    iteration_id: int | None = None,
     row_id: int = 1,
     updated: str = "2026-03-09T10:00:00Z",
 ) -> dict:
     return {
         "id": row_id,
-        "iterationId": iteration_id,
+        **({"iterationId": iteration_id} if iteration_id is not None else {}),
         "state": state,
         "updatedDate": updated,
         "targetUrl": target_url,
@@ -769,6 +769,10 @@ def test_parse_azure_pull_request_urls_accepts_cloud_and_legacy_and_rejects_unsa
         "http://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7",
         "https://user@dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7",
         "https://dev.azure.com:8443/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:bad/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:99999/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://dev.azure.com:/fjord/tide%20pool/_git/quay/pullrequest/7",
+        "https://fjord.visualstudio.com:bad/tide%20pool/_git/quay/pullrequest/7",
         "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7?x=1",
         "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/7#frag",
         "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/0",
@@ -779,6 +783,15 @@ def test_parse_azure_pull_request_urls_accepts_cloud_and_legacy_and_rejects_unsa
         "javascript:alert(1)",
     ):
         assert azure_pulls.parse_pull_url(bad) is None, bad
+    for bad_link in (
+        "https://dev.azure.com:bad/fjord/tide%20pool/_build/results?buildId=1",
+        "https://dev.azure.com:99999/fjord/tide%20pool/_build/results?buildId=1",
+        "https://dev.azure.com:/fjord/tide%20pool/_build/results?buildId=1",
+        "https://fjord.visualstudio.com:bad/tide/_build/results?buildId=1",
+        "https://evil.example/fjord",
+        "javascript:alert(1)",
+    ):
+        assert azure_pulls.azure_url(bad_link) == "", bad_link
 
 
 def test_azure_checks_match_github_states_words_and_deduplicate_retries_and_policies() -> None:
@@ -808,12 +821,13 @@ def test_azure_checks_match_github_states_words_and_deduplicate_retries_and_poli
             # Older failed iteration superseded by later succeeded iteration.
             pr_status("failed", "lint", genre="ci", iteration_id=1, row_id=3),
             pr_status("succeeded", "lint", genre="ci", iteration_id=2, row_id=4),
-            # External untrusted targetUrl is stripped, check name stays plain text.
-            pr_status("failed", "<b>scan</b>", genre="sec", target_url="https://evil.example/x", row_id=5),
+            # External or malformed-port targetUrl is stripped without raising; check name stays plain text.
+            pr_status("failed", "<b>scan</b>", genre="sec", target_url="https://dev.azure.com:bad/x", row_id=5),
             pr_status("pending", "docs", genre="ci", target_url="javascript:alert(1)", row_id=6),
             pr_status("notApplicable", "skip-me", genre="ci", row_id=7),
         ],
         key=KEY,
+        current_iteration=2,
     )
     assert combined["state"] == "failed"
     assert combined["counts"] == {"failed": 5, "running": 4, "passed": 3, "skipped": 2}
@@ -840,6 +854,92 @@ def test_azure_checks_match_github_states_words_and_deduplicate_retries_and_poli
     assert azure_pulls.checks([policy("approved", "A")], [pr_status("succeeded", "B")])["state"] == "passed"
     # Unknown future status never passes.
     assert azure_pulls.checks([policy("mystery", "Future")], [])["state"] == "running"
+
+
+def test_obsolete_iteration_statuses_never_pass_for_newer_push_while_pr_wide_statuses_stay(
+    az: Az,
+) -> None:
+    # Direct checks(): iteration-1 success is excluded on iteration 2; PR-wide status stays.
+    stale_only = azure_pulls.checks(
+        [],
+        [pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1)],
+        key=KEY,
+        current_iteration=2,
+    )
+    assert stale_only["state"] == "none"
+    assert stale_only["counts"]["passed"] == 0
+
+    with_pr_wide = azure_pulls.checks(
+        [],
+        [
+            pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+            pr_status("succeeded", "cla", genre="legal", iteration_id=None, row_id=2),
+            pr_status("pending", "build", genre="ci", iteration_id=2, row_id=3),
+        ],
+        key=KEY,
+        current_iteration=2,
+    )
+    assert with_pr_wide["state"] == "running"
+    assert with_pr_wide["counts"] == {"failed": 0, "running": 1, "passed": 1, "skipped": 0}
+
+    # End-to-end pull_request(): after a push creates iteration 2, an iteration-1 success alone is NOT "passed".
+    az.says(
+        **{
+            f"{PULLS}/7": {"pullRequestId": 7, "status": "active", "title": "Pushed fix"},
+            POLICIES_URL: {"value": []},
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [
+                    pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+                ]
+            },
+            f"{ROOT}/pullRequests/7/iterations": {"value": [{"id": 1}, {"id": 2}]},
+            f"{ROOT}/pullRequests/7/iterations/2/changes+0": {
+                "changeEntries": [change_entry("src/app.py", "edit")],
+                "nextSkip": 0,
+            },
+        }
+    )
+    az.write()
+    res = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert res["checks"]["state"] == "none"
+    assert res["checks"]["counts"]["passed"] == 0
+    # Shared scope cache means /iterations was only fetched once for both facts() and files_page().
+    iter_calls = [
+        a
+        for a in az.asked()
+        if a[4:5] == [f"https://dev.azure.com/{ROOT}/pullRequests/7/iterations"]
+    ]
+    assert len(iter_calls) == 1
+
+    # When a PR-wide status is also present, it stays active on iteration 2.
+    az.says(
+        **{
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [
+                    pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1),
+                    pr_status("succeeded", "cla", genre="legal", row_id=2),
+                ]
+            },
+        }
+    )
+    az.write()
+    with_wide = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert with_wide["checks"]["state"] == "passed"
+    assert with_wide["checks"]["counts"]["passed"] == 1
+
+    # When /iterations fails while an iteration-scoped status exists, never fake a pass.
+    az.says(
+        **{
+            f"{ROOT}/pullRequests/7/statuses": {
+                "value": [pr_status("succeeded", "unit", genre="ci", iteration_id=1, row_id=1)]
+            },
+            f"{ROOT}/pullRequests/7/iterations": {"fail": "ERROR: Forbidden(no)"},
+        }
+    )
+    az.write()
+    unknown = reviews.pull_request({"number": 7, "url": PR_URL}, {KEY})
+    assert unknown["checks"]["state"] == "unknown"
+    assert "isn’t allowed to read this" in unknown["problems"]["checks"]
 
 
 def test_open_azure_pr_shows_description_checks_votes_ranked_files_and_only_gets(az: Az) -> None:

@@ -186,18 +186,20 @@ def parse_pull_url(url: str) -> tuple[str, int] | None:
         return None
     try:
         parsed = urlsplit(url)
+        port = parsed.port
+        host = (parsed.hostname or "").lower()
     except ValueError:
         return None
     if (
         parsed.scheme != "https"
         or parsed.username
         or parsed.password
-        or parsed.port is not None
+        or port is not None
+        or parsed.netloc.lower() != host
         or parsed.query
         or parsed.fragment
     ):
         return None
-    host = (parsed.hostname or "").lower()
     if host != "dev.azure.com" and not _LEGACY_HOST.fullmatch(host):
         return None
     parts = [part for part in parsed.path.split("/") if part]
@@ -228,18 +230,20 @@ def azure_url(value: Any) -> str:
         return ""
     try:
         parsed = urlsplit(text)
+        port = parsed.port
+        host = (parsed.hostname or "").lower()
     except ValueError:
         return ""
     if (
         parsed.scheme != "https"
         or parsed.username
         or parsed.password
-        or parsed.port is not None
+        or port is not None
+        or parsed.netloc.lower() != host
         or not parsed.path
         or not parsed.path.startswith("/")
     ):
         return ""
-    host = (parsed.hostname or "").lower()
     if host == "dev.azure.com" or _LEGACY_HOST.fullmatch(host):
         return text
     return ""
@@ -331,15 +335,42 @@ def facts(key: str, number: int) -> tuple[dict[str, Any], dict[str, Any]]:
     except HostError as exc:
         errors.append(str(exc))
 
+    current_iteration: int | None = None
+    if statuses is not None and any(
+        (_iteration_id(row) or 0) > 0 for row in statuses if isinstance(row, Mapping)
+    ):
+        cache = _current_cache()
+        try:
+            latest = (
+                cache.latest_iteration(repo, number)
+                if cache is not None
+                else _fetch_latest_iteration(repo, number)
+            )
+            current_iteration = latest["id"] if latest is not None else 0
+        except HostError as exc:
+            errors.append(str(exc))
+            # Never trust iteration-scoped statuses when the current iteration is unknown.
+            current_iteration = 0
+
     if errors:
         error_text = " ".join(dict.fromkeys(errors))
         if policies is not None or statuses is not None:
-            partial = checks(policies or [], statuses or [], key=key)
+            partial = checks(
+                policies or [],
+                statuses or [],
+                key=key,
+                current_iteration=current_iteration,
+            )
             if partial["state"] == "failed":
                 return about, {**partial, "error": error_text}
         return about, {"state": "unknown", "error": error_text}
 
-    return about, checks(policies or [], statuses or [], key=key)
+    return about, checks(
+        policies or [],
+        statuses or [],
+        key=key,
+        current_iteration=current_iteration,
+    )
 
 
 def checks(
@@ -347,10 +378,11 @@ def checks(
     statuses: list[Mapping[str, Any]],
     *,
     key: str = "",
+    current_iteration: int | None = None,
 ) -> dict[str, Any]:
     """Combine policy evaluations and PR statuses using GitHub's exact states and words."""
 
-    latest_statuses = _latest_statuses(statuses)
+    latest_statuses = _latest_statuses(statuses, current_iteration=current_iteration)
     status_by_ctx: dict[tuple[str, str], Mapping[str, Any]] = {}
     for row in latest_statuses:
         ctx = _status_context_key(row)
@@ -650,17 +682,49 @@ def _policy_fail_word(raw_status: str, context: Mapping[str, Any]) -> str:
     return "Failed"
 
 
-def _latest_statuses(statuses: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """Keep the newest status per context so retries and later pushes supersede older ones."""
+def _iteration_id(row: Mapping[str, Any]) -> int | None:
+    """An iteration-scoped status's iteration, ``None`` for PR-wide, or ``-1`` if malformed."""
+
+    value = row.get("iterationId")
+    if value is None or (type(value) is int and value == 0):
+        return None
+    if type(value) is int and value >= 1:
+        return value
+    return -1
+
+
+def _latest_statuses(
+    statuses: list[Mapping[str, Any]],
+    *,
+    current_iteration: int | None = None,
+) -> list[Mapping[str, Any]]:
+    """Keep PR-wide statuses and statuses from the current PR iteration only.
+
+    Azure DevOps iteration statuses apply only to the iteration they evaluated,
+    so a green result from an older push must never carry forward onto a newer
+    iteration.
+    """
+
+    target = current_iteration
+    if target is None:
+        present = [
+            iter_id
+            for row in statuses
+            if isinstance(row, Mapping) and (iter_id := _iteration_id(row)) is not None and iter_id >= 1
+        ]
+        target = max(present) if present else None
 
     latest: dict[tuple[str, str], tuple[tuple[int, str, int], Mapping[str, Any]]] = {}
     for index, row in enumerate(statuses):
         if not isinstance(row, Mapping):
             continue
+        iter_id = _iteration_id(row)
+        if iter_id is not None:
+            if iter_id < 1 or target is None or iter_id != target:
+                continue
         ctx = _status_context_key(row)
         key = ctx if ctx is not None else ("", f"__anon:{index}")
-        iteration = row.get("iterationId")
-        iter_num = iteration if type(iteration) is int and iteration >= 0 else 0
+        iter_num = iter_id or 0
         stamp = _text(row.get("updatedDate")) or _text(row.get("creationDate"))
         row_id = row.get("id")
         num_id = row_id if type(row_id) is int else index

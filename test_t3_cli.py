@@ -385,12 +385,19 @@ def test_a_session_links_its_newest_open_pull_request(tmp_path: Path):
         "state": "open",
         "url": legacy_url,
     }
-    # Mismatched PR numbers and non-host URLs are never passed through.
+    # Mismatched PR numbers and non-host or malformed-port URLs are ignored cleanly.
     assert found(pull(99, "open", az_url)) is None
+    assert found(
+        pull(1, "open", "https://dev.azure.com:bad/fjord/p/_git/r/pullrequest/1"),
+        pull(12, "open", az_url),
+    ) == {"number": 12, "state": "open", "url": az_url}
     for url in (
         "javascript:alert(1)",
         "https://evil.example/o/r/pull/1",
         "https://dev.azure.com.evil.example/fjord/p/_git/r/pullrequest/1",
         "http://dev.azure.com/fjord/p/_git/r/pullrequest/1",
+        "https://dev.azure.com:bad/fjord/p/_git/r/pullrequest/1",
+        "https://dev.azure.com:99999/fjord/p/_git/r/pullrequest/1",
+        "https://fjord.visualstudio.com:bad/p/_git/r/pullrequest/1",
     ):
         assert found(pull(1, "open", url), "nonsense", pull("2", "open")) is None
