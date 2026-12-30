@@ -8,30 +8,27 @@ Help players judge the work that comes back to them, and choose where to spend t
 
 Each part below links to an issue that holds its tasks. A task can start as soon as the ones it waits for are done. Nothing waits for outside testers.
 
-## Now · Finish the daily turn and Azure DevOps
+## Now · Judge what comes back
 
-[A turn is now one real day.](https://github.com/JamesHWade/meridian/issues/73) Morning reports, evening closing, and rule replays are built ([walkthrough](walkthroughs/daily-turn.md)). Still ahead: giving every decree a catch, revealing the interface one part at a time for new players, and adding an opt-in private weekly play report.
+[Judging merged work is the heart of the game.](https://github.com/JamesHWade/meridian/issues/75) Batches reach the review desk wherever they started, and three verdicts a day is enough. A verdict should pay most when the work holds up, on the third morning. The work nobody judged should show whether it was safe to accept.
 
-At the same time, Meridian now reads Azure DevOps pull requests and finishes [full Azure DevOps support](https://github.com/JamesHWade/meridian/issues/74): bringing work items into the day, showing checks and changes on the review desk, and adding a one-page guide for using Meridian at work.
-
-### How we’ll know
-
-Over two weeks of play in a sandbox, every day with work settles once and pays its tribute. A normal morning takes three minutes or less. Merged work and work items in a real Azure DevOps organization drive a full day of play.
-
-## Next · Judge what comes back
-
-[Merged work already reaches the review desk](https://github.com/JamesHWade/meridian/issues/75) in batches, wherever it started. Next: one careful verdict makes the day count and three is enough, an opt-in daily agent sorts each batch and links repairs, verdicts that hold up pay the larger share on the third morning, and Meridian learns to start Copilot and in-house agents.
-
-The first six breakthroughs from the history of science (paper through the blast furnace, plus private story packs) shipped in the Hall of Breakthroughs.
+[Azure DevOps support](https://github.com/JamesHWade/meridian/issues/74) is built. It still needs one full day played with work items from a real organization, because those have only been tested with made-up answers. A free organization with sample work is enough.
 
 ### How we’ll know
 
-On the busiest day, the desk still asks for no more than three verdicts, and there’s something worth judging without agents. A random daily pick shows whether the work nobody judged was safe to accept.
+On the busiest day, the desk still asks for no more than three verdicts, and there’s something worth judging without agents. A random daily pick shows whether the work nobody judged was safe to accept. Merged work and work items in a real Azure DevOps organization drive a full day of play.
+
+## Next · Give gold something to do
+
+[Finished cities need somewhere to grow, and gold needs larger goals.](https://github.com/JamesHWade/meridian/issues/77) Callings come first, taken from the kind of work done in each city. Then come grand decorations for the map, a district for each calling and the council’s projects. A person approves the new paintings, and districts can’t be built until theirs are ready.
+
+### How we’ll know
+
+In the replay, a busy player and a quiet player both have something they want and can’t quite afford. Cities past 36 completions still change in ways players notice.
 
 ## Later
 
-1. **[Give gold something to do.](https://github.com/JamesHWade/meridian/issues/77)** Decorate the map, build districts that suit a city’s calling and fund the council’s projects.
-2. **[Change the map with every age.](https://github.com/JamesHWade/meridian/issues/78)** Ages now pace by active days across the realm. Next: count held-up verdicts toward the next age, then build the Age of Lanterns and the Age of Sails and decide whether to continue.
+**[Change the map with every age.](https://github.com/JamesHWade/meridian/issues/78)** Ages pace by active days across the realm, and the breakthroughs for the next two ages are written and painted. The order is held-up verdicts that count toward the next age, the Age of Lanterns, then the Age of Sails. After that, decide whether to continue.
 
 ## What can wait
 
