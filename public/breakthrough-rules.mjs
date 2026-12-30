@@ -541,9 +541,10 @@ export function answerQuestion(
     skipped: false,
     bonus: correct ? QUIZ_STEP : 0,
   }
+  const hasActiveStory = !!(bt.active && !bt.completed[bt.active] && activeEntry(game, cat))
   let completed = null
   if (correct) {
-    if (bt.active && !bt.completed[bt.active]) {
+    if (hasActiveStory) {
       completed = addProgress(game, bt.active, QUIZ_STEP, { cat, day, time })
     } else {
       bt.banked = Math.min(GOAL - 1, (bt.banked || 0) + QUIZ_STEP)
@@ -555,7 +556,7 @@ export function answerQuestion(
     rightText: entry.question.choices[rightIndex],
     explanation: entry.question.explanation,
     bonus: correct ? QUIZ_STEP : 0,
-    banked: correct && !bt.active,
+    banked: correct && !hasActiveStory,
     completed,
   }
 }

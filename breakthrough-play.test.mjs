@@ -537,8 +537,19 @@ test('removing an unfinished private pack never consumes working-day or verdict 
   assert.deepEqual(game.breakthroughs.creditedDays, [])
   assert.deepEqual(game.breakthroughs.creditedVerdicts, [])
 
-  // When the pack returns (or player switches), those credits are still available!
+  // Answering a built-in quiz while the active private pack is missing banks the bonus instead of losing it.
+  game.breakthroughs.completed.paper = { day: '2026-03-09', turn: 1, time: 1, seen: true, unlock: 'fresh_decrees', set: 'golden' }
+  const paper = catalog.byId('paper')
+  const qRes = answerQuestion(game, 'paper', paper.question.answer, { cat: catalog, day: '2026-03-12' })
+  assert.equal(qRes.correct, true)
+  assert.equal(qRes.banked, true)
+  assert.equal(game.breakthroughs.banked, 1)
+
+  // When the pack returns (or player switches), banked quiz credit + day/verdict credits all apply!
   const resRestored = syncBreakthroughs(game, { cat: merged, day: '2026-03-12' })
   assert.equal(resRestored.advanced, 4) // 3 (day) + 1 (verdict)
   assert.equal(progressOf(game, packId), 4)
+  selectBreakthrough(game, 'printing', { cat: catalog, day: '2026-03-12' })
+  assert.equal(progressOf(game, 'printing'), 1)
+  assert.equal(game.breakthroughs.banked, 0)
 })
