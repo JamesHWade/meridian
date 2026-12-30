@@ -44,7 +44,11 @@ replies = json.loads((home / "replies.json").read_text(encoding="utf-8"))
 if args[0] == "rest":
     where = args[args.index("--url") + 1].removeprefix("https://dev.azure.com/")
     skip = next((a[6:] for a in args if a.startswith("$skip=")), "0")
-    reply = replies.get(where + "+" + skip, replies.get(where))
+    reply = replies.get(where + "+" + skip)
+    if reply is None:
+        reply = replies.get(where)
+        if skip != "0" and reply and "value" in reply:
+            reply = {"value": []}  # Nothing lies past the last page.
 else:
     reply = replies.get(" ".join(args[:2]))
 if reply is None:
@@ -156,7 +160,7 @@ def test_counts_what_the_player_wrote_or_completed_and_nothing_else(az: Az) -> N
 def test_only_reads_and_never_puts_a_chosen_name_on_the_command_line(az: Az) -> None:
     az.says(**{PULLS: {"value": [pull(1)]}})
     az.merged()
-    assert len(az.asked()) == 4
+    assert len(az.asked()) == 5  # The list takes two: its page, then the empty one.
     for args in az.asked():
         if args[:2] == ["account", "show"]:
             continue
@@ -199,6 +203,22 @@ def test_reads_every_page(az: Az) -> None:
     )
     result = az.merged()
     assert len(result["events"]) == 101 and not result["errors"]
+
+
+def test_a_short_page_is_not_the_end_of_a_list(az: Az) -> None:
+    """Azure DevOps can send 99 when asked for 100, with hundreds more behind."""
+    others = also(az, "cove")
+    az.says(
+        **{
+            f"{SHARED}+{page * 100}": {
+                "value": [in_repo(REPO, pull(page * 100 + n)) for n in range(1, 100)]
+            }
+            for page in range(10)
+        }
+    )
+    result = az.merged([QUAY, *others])
+    assert len(result["events"]) == 990 and not result["errors"]
+    assert lists(az) == [SHARED] * 11
 
 
 NOBODY = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
@@ -496,7 +516,7 @@ def test_repositories_in_one_project_share_a_list(az: Az) -> None:
     result = az.merged([QUAY, *others])
     assert not result["errors"] and not result["unread"]
     assert {(e["project"], e["number"]) for e in result["events"]} == {("quay", 1), ("cove-0", 2)}
-    assert lists(az) == [SHARED]
+    assert lists(az) == [SHARED] * 2  # Its page, then the empty one.
     # Nothing is asked about a repository the player doesn't follow.
     assert not any(stranger in " ".join(a) for a in az.asked())
 
@@ -505,9 +525,10 @@ def test_repositories_in_one_project_share_a_list(az: Az) -> None:
 def test_a_shared_list_that_will_not_do_is_read_apart(az: Az, why: str) -> None:
     others = also(az, "cove")
     full = {"value": [in_repo(REPO, pull(n)) for n in range(1, 101)]}
+    endless = {f"{SHARED}+{page * 100}": full for page in range(11)}
     az.says(
+        **(endless if why == "long" else {SHARED: {"fail": "ERROR: Forbidden(no)"}}),
         **{
-            SHARED: full if why == "long" else {"fail": "ERROR: Forbidden(no)"},
             PULLS: {"value": [pull(1)]},
             pulls_of("00000001-2222-4222-8222-222222222222"): {"value": [pull(2)]},
         }

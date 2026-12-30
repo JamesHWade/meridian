@@ -298,7 +298,9 @@ def _completed(
 
     pulls: list[Mapping[str, Any]] = []
     try:
-        for page in range(MAX_PAGES):
+        # A page can come back short with more behind it, so only an empty
+        # one ends the list. That takes one request past the last full page.
+        for page in range(MAX_PAGES + 1):
             answer = azure_cli.get(
                 org,
                 path + "/pullrequests",
@@ -311,9 +313,9 @@ def _completed(
                 },
             )
             rows = azure_cli.rows(answer)
-            pulls += rows
-            if len(rows) < PAGE:
+            if not rows:
                 return pulls, None
+            pulls += rows
         return pulls, TooMany("too many completed pull requests to read at once. Some may be missing.")
     except Unavailable:
         raise  # It would be the same for every repository.
