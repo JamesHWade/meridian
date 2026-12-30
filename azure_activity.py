@@ -101,12 +101,14 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
 
     viewer = azure_cli.account()
     events: dict[tuple[str, str, int], dict] = {}
+    unresolved: dict[str, dict] = {}
     errors: list[str] = []
     missing: list[str] = []
     outages: dict[str, str] = {}  # What stopped each organization's reads.
     answered = False
     saved_cities, _ = azure_work_items._extract_config(projects, None, None)
     watched_by_org: dict[str, set[int]] = {}
+    pending_by_org: dict[str, set[int]] = {}
     for project in projects:
         host_info = project.get("host")
         if not isinstance(host_info, Mapping):
@@ -118,6 +120,9 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
         for num in project.get("azureWatched") or []:
             if type(num) is int and num > 0:
                 watched_by_org.setdefault(org_part, set()).add(num)
+        for num in project.get("azurePending") or []:
+            if type(num) is int and num > 0:
+                pending_by_org.setdefault(org_part, set()).add(num)
     wanted = _by_org(projects)
     with ThreadPoolExecutor(WORKERS) as pool:
         this = _Round(pool)
@@ -150,6 +155,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                     this.unread.add(key)
                     missing.append(_name(key))
             org_watched = sorted(watched_by_org.get(org.lower(), ()))
+            org_pending = sorted(pending_by_org.get(org.lower(), ()))
             wi_jobs = [
                 (
                     [r.key for r, _ in area_projects],
@@ -165,6 +171,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
                         viewer,
                         saved_cities,
                         org_watched,
+                        org_pending,
                     ),
                 )
                 for area_id, area_projects in by_area.items()
@@ -174,11 +181,15 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
             for keys, job in wi_jobs:
                 if (answer := this.answer(job, keys)) is None:
                     continue
-                wi_events, wi_errors = answer
+                wi_events, wi_errors, wi_unresolved = answer
                 for problem in wi_errors:
                     this.trouble(keys, problem)
                 for ev in wi_events:
                     events["workitem", ev["repo"], ev["number"]] = ev
+                for item in wi_unresolved:
+                    uid = str(item.get("id") or "").lower()
+                    if uid:
+                        unresolved[uid] = item
             if this.outage:
                 outages[org] = this.outage
     if outages and not answered:
@@ -199,6 +210,7 @@ def fetch(projects: list[dict], since: str) -> dict[str, Any]:
         "events": sorted(events.values(), key=lambda e: e["at"], reverse=True),
         "errors": [*dict.fromkeys(stopped), *errors],
         "unread": sorted(this.unread),
+        "unresolved": sorted(unresolved.values(), key=lambda e: e["at"], reverse=True),
     }
 
 

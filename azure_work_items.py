@@ -1156,31 +1156,37 @@ def completed_events(
     viewer: str,
     saved_cities: Mapping[str, str],
     watched_ids: Iterable[int] = (),
-) -> tuple[list[dict[str, Any]], list[str]]:
+    pending_ids: Iterable[int] = (),
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
     """Completed work items in one Azure DevOps project since the earliest window.
 
     Queries the player's own completions with keyset pagination by work item ID
-    so teammates' updates cannot crowd them out, and checks tracked/watched work
-    items directly for teammate completions. If the completion window exceeds
-    the page cap, returns an error so the watch holds the cursor instead of
-    advancing past unobserved work.
+    so teammates' updates cannot crowd them out, and checks tracked/watched/pending
+    work items directly. Returns ``(events, errors, unresolved)`` where:
+    - ``unresolved`` retains multi-repository completions that have no city yet
+      so advancing the watch cursor never drops them;
+    - previously completed items whose ``ChangedDate`` falls inside the window
+      and that carry linked PRs emit ``linkOnly`` events so PR deduplication can
+      reconcile late PR links without treating old completions as newly earned.
     """
     try:
         categories, _, completed_states = state_categories(org, area_id)
     except Missing:
         # Azure Boards may be disabled on a Repos-only project.
-        return [], []
+        return [], [], []
     except Unavailable:
         raise
     except HostError as exc:
-        return [], [str(exc)]
+        return [], [str(exc)], []
 
     if not completed_states:
-        return [], []
+        return [], [], []
 
     min_start = min(starts.values())
     since_day = (min_start - dt.timedelta(days=1)).date().isoformat()
     state_clause = _in_clause(completed_states)
+    watched_set = {num for num in watched_ids if type(num) is int and num > 0}
+    pending_set = {num for num in pending_ids if type(num) is int and num > 0}
     ids: list[int] = []
     seen_ids: set[int] = set()
     last_id = 0
@@ -1221,26 +1227,27 @@ def completed_events(
             if not page_truncated:
                 break
         items = _fetch_work_items(org, area_id, ids) if ids else {}
-        extra_watched = [
+        extra_direct = [
             num
-            for num in dict.fromkeys(watched_ids)
+            for num in dict.fromkeys([*watched_ids, *pending_ids])
             if type(num) is int and num > 0 and num not in seen_ids
         ]
-        if extra_watched:
-            watched_items = _fetch_work_items(
-                org, area_id, extra_watched, omit_missing=True
+        if extra_direct:
+            direct_items = _fetch_work_items(
+                org, area_id, extra_direct, omit_missing=True
             )
-            for num in extra_watched:
-                if num in watched_items:
-                    items[num] = watched_items[num]
+            for num in extra_direct:
+                if num in direct_items:
+                    items[num] = direct_items[num]
                     ids.append(num)
     except Unavailable:
         raise
     except HostError as exc:
-        return [], [str(exc)]
+        return [], [str(exc)], []
 
     repo_by_project = {project["id"]: repo for repo, project in area_projects}
     events: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
     for num in ids:
         row = items.get(num)
         if not row or not isinstance(row.get("fields"), Mapping):
@@ -1258,38 +1265,85 @@ def completed_events(
         state = clean_inline(fields.get("System.State"), 80)
         if classify_state(categories, wi_type, state) != "Completed":
             continue
-        closed_at = _time(fields.get("Microsoft.VSTS.Common.ClosedDate")) or _time(
-            fields.get("System.ChangedDate")
-        )
+        changed_at = _time(fields.get("System.ChangedDate"))
+        closed_at = _time(fields.get("Microsoft.VSTS.Common.ClosedDate")) or changed_at
         if closed_at is None:
             continue
         rels = parse_relations(row.get("relations"))
         wi_id = work_item_id(org, num)
-        city, _ = resolve_city(wi_id, rels["repo_ids"], area_projects, saved_cities)
-        if not city or city not in repo_by_project:
-            continue
-        repo = repo_by_project[city]
-        if closed_at < starts[repo]:
-            continue
         personal = _identity_matches(
             fields.get("Microsoft.VSTS.Common.ClosedBy"), me, viewer
         ) or _identity_matches(fields.get("System.AssignedTo"), me, viewer)
         linked_prs = sorted({pr_num for _, pr_num in rels["pr_refs"] if pr_num > 0})
-        events.append(
-            {
-                "kind": "workitem",
-                "project": city,
-                "repo": repo.key,
-                "number": num,
-                "title": clean_inline(fields.get("System.Title"), 320)
-                or f"Work item #{num}",
-                "url": work_item_url(org, area_name, num),
-                "at": _stamp(closed_at),
-                "personal": personal,
-                **({"linkedPrs": linked_prs} if linked_prs else {}),
-            }
+        title = clean_inline(fields.get("System.Title"), 320) or f"Work item #{num}"
+        url = work_item_url(org, area_name, num)
+        city, candidates = resolve_city(
+            wi_id, rels["repo_ids"], area_projects, saved_cities
         )
-    return events, errors
+        if not city or city not in repo_by_project:
+            in_window = (
+                closed_at >= min_start
+                or num in pending_set
+                or (changed_at is not None and changed_at >= min_start and bool(linked_prs))
+            )
+            if (
+                len(candidates) > 1
+                and in_window
+                and (personal or num in watched_set or num in pending_set)
+            ):
+                unresolved.append(
+                    {
+                        "id": wi_id,
+                        "org": org,
+                        "areaId": area_id,
+                        "areaName": area_name,
+                        "number": num,
+                        "ref": f"#{num}",
+                        "source": "azure",
+                        "title": title,
+                        "url": url,
+                        "at": _stamp(closed_at),
+                        "personal": personal,
+                        "candidates": candidates,
+                        "completed": True,
+                        "sourceState": state,
+                        "stateCategory": "Completed",
+                        "workItemType": wi_type,
+                        **({"linkedPrs": linked_prs} if linked_prs else {}),
+                    }
+                )
+            continue
+        repo = repo_by_project[city]
+        if closed_at >= starts[repo] or num in pending_set:
+            events.append(
+                {
+                    "kind": "workitem",
+                    "project": city,
+                    "repo": repo.key,
+                    "number": num,
+                    "title": title,
+                    "url": url,
+                    "at": _stamp(closed_at),
+                    "personal": personal,
+                    **({"linkedPrs": linked_prs} if linked_prs else {}),
+                }
+            )
+        elif changed_at is not None and changed_at >= starts[repo] and linked_prs:
+            events.append(
+                {
+                    "kind": "workitem",
+                    "project": city,
+                    "repo": repo.key,
+                    "number": num,
+                    "title": title,
+                    "url": url,
+                    "at": _stamp(closed_at),
+                    "personal": False,
+                    "linkOnly": True,
+                    "linkedPrs": linked_prs,
+                }
+            )
+    return events, errors, unresolved
 
 
 __all__ = [

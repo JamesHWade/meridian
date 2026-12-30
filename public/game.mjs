@@ -115,7 +115,7 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
     }
   }
   for (const item of inventory.azure?.ambiguous || []) {
-    if (!item?.id || source.has(item.id)) continue
+    if (!item?.id || item.completed || source.has(item.id)) continue
     const chosen = savedAzureCities[item.id]
     if (chosen && projects.has(chosen)) {
       const resolved = { ...item, project: chosen }

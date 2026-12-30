@@ -311,12 +311,37 @@ class MeridianState:
                     cands = [pid for pid in item.get("candidates", []) if pid in project_ids]
                     if cands:
                         ambiguous_out.append({**item, "candidates": cands})
+            seen_ambiguous = {
+                str(item.get("id") or "").lower()
+                for item in ambiguous_out
+                if isinstance(item, Mapping)
+            }
+            for item in self._pending_azure_completions():
+                uid = str(item.get("id") or "").lower()
+                if not uid or uid in seen_ambiguous:
+                    continue
+                cands = [pid for pid in item.get("candidates", []) if pid in project_ids]
+                if cands:
+                    seen_ambiguous.add(uid)
+                    ambiguous_out.append({**item, "candidates": cands})
             payload["azure"] = {
                 "teams": teams_out,
                 "unassigned": unassigned_out,
                 "ambiguous": ambiguous_out,
             }
         return payload
+
+    def _pending_azure_completions(self) -> list[dict[str, Any]]:
+        try:
+            raw = json.loads((self.data / "activity.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(raw, Mapping):
+            return []
+        accounts = raw.get("accounts")
+        azure = accounts.get("azure") if isinstance(accounts, Mapping) else None
+        pending = azure.get("pending") if isinstance(azure, Mapping) else None
+        return [dict(item) for item in pending if isinstance(item, Mapping)] if isinstance(pending, list) else []
 
     def inventory_response(self) -> dict[str, Any]:
         with self._lock:
@@ -997,6 +1022,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                     self._error(HTTPStatus.BAD_REQUEST, "version and game are required")
                     return
                 success, result = self.app.state.save(body["version"], body["game"])
+                if success and getattr(self.app, "watch", None):
+                    self.app.watch.resolve_pending()
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")

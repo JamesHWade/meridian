@@ -654,3 +654,114 @@ test('UI helpers escape hostile strings, validate URLs, and keep Work item wordi
   assert.match(settingsHtml, /1 open Azure DevOps work item/)
   assert.match(settingsHtml, /Team work items/)
 })
+
+test('linkOnly work item update reconciles late PR link without paying old work or double-paying PR', () => {
+  const t80 = wiTask(80, { status: 'todo' })
+  const t81 = wiTask(81, { status: 'todo' })
+  const inventory = { projects: [quay], tasks: [t80, t81] }
+  const game = G.initial(inventory)
+  const startGold = game.gold
+
+  // Poll 1: #80 completes and is paid with no PR link yet.
+  const wi80 = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 80,
+    title: 'Repair east beacon',
+    url: t80.url,
+    at: '2026-03-09T08:00:00Z',
+    personal: true,
+  }
+  assert.equal(applyActivity(game, inventory, [wi80]).length, 1)
+  assert.equal(game.gold, startGold + 10)
+
+  // Poll 2 (after overlap window): #80 arrives as a linkOnly update carrying PR #88
+  // alongside merged PR #88, while unpaid old #81 arrives as linkOnly carrying PR #89.
+  const wi80Link = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 80,
+    title: 'Repair east beacon',
+    url: t80.url,
+    at: '2026-03-09T08:00:00Z',
+    personal: false,
+    linkOnly: true,
+    linkedPrs: [88],
+  }
+  const pr88 = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 88,
+    title: 'East beacon fix',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/88',
+    at: '2026-03-09T12:00:00Z',
+    personal: true,
+  }
+  const wi81Link = {
+    host: 'azure',
+    kind: 'workitem',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 81,
+    title: 'Ancient unpaid work item',
+    url: t81.url,
+    at: '2026-03-09T08:00:00Z',
+    personal: false,
+    linkOnly: true,
+    linkedPrs: [89],
+  }
+  const pr89 = {
+    host: 'azure',
+    kind: 'pr',
+    project: 'quay',
+    repo: QUAY_KEY,
+    number: 89,
+    title: 'New work linked to ancient item',
+    url: 'https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/89',
+    at: '2026-03-09T12:05:00Z',
+    personal: true,
+  }
+
+  const awarded2 = applyActivity(game, inventory, [wi80Link, pr88, wi81Link, pr89])
+  // PR #88 is deduplicated against already-paid #80 (0 gold); PR #89 pays once
+  // because #81 was never paid; linkOnly #81 neither pays nor marks #81 done.
+  assert.deepEqual(
+    awarded2.map((e) => e.task),
+    ['azure:dev.azure.com/fjord#89'],
+  )
+  assert.equal(game.gold, startGold + 20)
+  assert.equal(G.catalog(inventory, game).tasks.get('ado:fjord#81').status, 'todo')
+  const receipt80 = G.earned(game).find((e) => e.task === 'ado:fjord#80')
+  assert.deepEqual(receipt80.linkedPrs, [88])
+  assert.deepEqual(receipt80.mergedPrs, [88])
+})
+
+test('completed unresolved work item in ambiguous banner stays out of open catalog once chosen', () => {
+  const completedPending = wiTask(50, {
+    project: '',
+    title: 'Completed without links',
+    sourceState: 'Shipped',
+    completed: true,
+    candidates: ['cove', 'quay'],
+  })
+  const inventory = {
+    projects: [quay, cove],
+    tasks: [],
+    azure: { teams: [], unassigned: [], ambiguous: [completedPending] },
+  }
+  const game = G.initial(inventory)
+  const projects = new Map([[quay.id, quay], [cove.id, cove]])
+  const banner = ambiguousBanner(unresolvedAmbiguous(inventory, game, projects), projects, (id) => id)
+  assert.match(banner, /Completed · User Story · Shipped/)
+
+  chooseCity(game, 'ado:fjord#50', 'cove')
+  assert.deepEqual(unresolvedAmbiguous(inventory, game, projects), [])
+  // Completed pending items must NOT appear as open todo tasks in catalog().
+  assert.equal(G.catalog(inventory, game).tasks.has('ado:fjord#50'), false)
+})

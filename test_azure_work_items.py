@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import shlex
@@ -33,6 +34,7 @@ QUAY = {"id": "quay", "name": "Quay", "repo": "", "host": {"kind": "azure", "key
 COVE = {"id": "cove", "name": "Cove", "repo": "", "host": {"kind": "azure", "key": COVE_KEY}}
 
 FAKE_WIT = r"""
+import datetime as dt
 import json, sys, uuid
 from pathlib import Path
 
@@ -908,6 +910,270 @@ def test_completed_work_items_hold_watch_cursor_when_window_exceeds_page_cap(
     held = watch.data["accounts"]["azure"].get("held", {})
     assert held.get(QUAY_KEY) == initial_since
     assert held.get(COVE_KEY) == initial_since
+
+
+def test_unresolved_multi_repo_completion_survives_cursor_advance_and_recovers_on_city_choice(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    now = dt.datetime.now(dt.UTC)
+    # Completed 4 hours ago: inside Poll 1's 24h lookback, but strictly older than
+    # the cursor Watch advances to (now - 30 min) after Poll 1 succeeds.
+    closed_at = (
+        (now - dt.timedelta(hours=4))
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+    az.add_items(
+        wi(
+            50,
+            "Completed without repo links",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=closed_at,
+            changed_date=closed_at,
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": 50}]
+    }
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    watch = Watch(state)
+    watch.check()
+    status1 = watch.status()
+    assert not status1["errors"]
+    assert status1["events"] == []
+    # Persisted as a pending unresolved completion in activity.json and surfaced
+    # in inventory.azure.ambiguous so the player can choose its city once.
+    pending = watch.data["accounts"]["azure"].get("pending", [])
+    assert [p["id"] for p in pending] == ["ado:fjord#50"]
+    assert pending[0]["candidates"] == ["cove", "quay"]
+    assert watch.data["accounts"]["azure"]["since"] > closed_at
+    inv = state.inventory_response()
+    assert [a["id"] for a in inv["azure"]["ambiguous"]] == ["ado:fjord#50"]
+    assert inv["azure"]["ambiguous"][0]["completed"] is True
+
+    # Simulate restart + player choosing "cove" after the cursor has moved past
+    # closed_at, and even if Azure DevOps returns no new WIQL rows in Poll 2.
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {"workItems": []}
+    az.write()
+    state.save(0, {"azure": {"cities": {"ado:fjord#50": "cove"}}})
+
+    watch2 = Watch(state)
+    watch2.check()
+    status2 = watch2.status()
+    assert not status2["errors"]
+    assert watch2.data["accounts"]["azure"].get("pending") == []
+    wi_events = [e for e in status2["events"] if e["kind"] == "workitem"]
+    assert len(wi_events) == 1
+    assert wi_events[0]["number"] == 50
+    assert wi_events[0]["project"] == "cove"
+    assert wi_events[0]["repo"] == COVE_KEY
+    assert wi_events[0]["at"] == closed_at
+    assert wi_events[0]["personal"] is True
+
+    # Also verify immediate local promotion via resolve_pending() without a poll.
+    az.add_items(
+        wi(
+            52,
+            "Second unresolved completion",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=closed_at,
+            changed_date=closed_at,
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {"workItems": [{"id": 52}]}
+    az.write()
+    # Force an earlier cursor so Poll 3 observes #52 fresh as pending.
+    watch2.data["accounts"]["azure"]["since"] = (
+        (now - dt.timedelta(hours=12))
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+    watch2.check()
+    assert [p["id"] for p in watch2.data["accounts"]["azure"].get("pending", [])] == [
+        "ado:fjord#52"
+    ]
+    saved = state.load_save()
+    state.save(
+        saved["version"],
+        {"azure": {"cities": {"ado:fjord#50": "cove", "ado:fjord#52": "quay"}}},
+    )
+    assert watch2.resolve_pending() is True
+    assert watch2.data["accounts"]["azure"].get("pending") == []
+    promoted = {
+        e["number"]: e for e in watch2.status()["events"] if e["kind"] == "workitem"
+    }
+    assert promoted[52]["project"] == "quay"
+    assert promoted[52]["repo"] == QUAY_KEY
+    assert promoted[52]["personal"] is True
+
+
+def test_late_pr_link_on_previously_paid_completion_reaches_journal_after_overlap_window(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    now = dt.datetime.now(dt.UTC)
+    closed_at = (
+        (now - dt.timedelta(hours=4))
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+    linked_at = (
+        (now - dt.timedelta(minutes=5))
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+    # Poll 1: #80 completes 4 hours ago with no PR link yet (city resolved via branch).
+    az.add_items(
+        wi(
+            80,
+            "Repair east beacon",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=closed_at,
+            changed_date=closed_at,
+            relations=[branch_rel(REPO_QUAY)],
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": 80}]
+    }
+    az.write()
+
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    watch = Watch(state)
+    watch.check()
+    # Cursor is now at now - 30 min (strictly newer than closed_at).
+    assert watch.data["accounts"]["azure"]["since"] > closed_at
+    first_wi = next(e for e in watch.status()["events"] if e["kind"] == "workitem")
+    assert first_wi["number"] == 80
+    assert "linkedPrs" not in first_wi
+
+    # After the 30-minute overlap window passes, PR #88 is linked to #80
+    # (updating ChangedDate while preserving original ClosedDate) and PR #88
+    # merges. Meanwhile, an unrelated old work item #81 (never paid/observed)
+    # also gains a PR link to #89.
+    az.add_items(
+        wi(
+            80,
+            "Repair east beacon",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=closed_at,
+            changed_date=linked_at,
+            relations=[branch_rel(REPO_QUAY), pr_rel(REPO_QUAY, 88)],
+        ),
+        wi(
+            81,
+            "Ancient unpaid work item",
+            state="Shipped",
+            assigned={"id": ME},
+            closed_by={"id": ME},
+            closed_date=closed_at,
+            changed_date=linked_at,
+            relations=[pr_rel(REPO_QUAY, 89)],
+        ),
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::completed"] = {
+        "workItems": [{"id": 80}, {"id": 81}]
+    }
+    az.replies[f"fjord/{AREA}/_apis/git/pullrequests"] = {
+        "value": [
+            {
+                "pullRequestId": 88,
+                "status": "completed",
+                "title": "East beacon fix",
+                "createdBy": {"id": ME},
+                "closedBy": {"id": ME},
+                "closedDate": linked_at,
+                "repository": {"id": REPO_QUAY},
+            },
+            {
+                "pullRequestId": 89,
+                "status": "completed",
+                "title": "New work linked to ancient item",
+                "createdBy": {"id": ME},
+                "closedBy": {"id": ME},
+                "closedDate": linked_at,
+                "repository": {"id": REPO_QUAY},
+            },
+        ]
+    }
+    az.replies[f"fjord/{AREA}/_apis/git/repositories/{REPO_QUAY}/pullRequests/88/iterations"] = {
+        "value": [{"id": 1}]
+    }
+    az.replies[
+        f"fjord/{AREA}/_apis/git/repositories/{REPO_QUAY}/pullRequests/88/iterations/1/changes"
+    ] = {"changeEntries": []}
+    az.replies[f"fjord/{AREA}/_apis/git/repositories/{REPO_QUAY}/pullRequests/89/iterations"] = {
+        "value": [{"id": 1}]
+    }
+    az.replies[
+        f"fjord/{AREA}/_apis/git/repositories/{REPO_QUAY}/pullRequests/89/iterations/1/changes"
+    ] = {"changeEntries": []}
+    az.write()
+
+    watch.check()
+    by_kind_num = {(e["kind"], e["number"]): e for e in watch.status()["events"]}
+    # #80 keeps its original personal completion and now carries linkedPrs=[88].
+    assert by_kind_num[("workitem", 80)]["linkedPrs"] == [88]
+    assert by_kind_num[("workitem", 80)]["personal"] is True
+    assert by_kind_num[("workitem", 80)]["at"] == closed_at
+    assert ("pr", 88) in by_kind_num
+    assert ("pr", 89) in by_kind_num
+    # Ancient unpaid #81 was never observed or paid, so it is NOT recorded as earned.
+    assert ("workitem", 81) not in by_kind_num
+
+    # Also verify save-only paid work item (e.g. fresh activity.json): Watch keeps
+    # a linkOnly record so applyActivity reconciles linkedPrs without paying #80 again.
+    fresh_state = MeridianState(
+        data=tmp_path / "fresh-data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    fresh_state.save(
+        0,
+        {
+            "history": [
+                {
+                    "kind": "complete",
+                    "task": "ado:fjord#80",
+                    "project": "quay",
+                    "gold": 10,
+                    "origin": "workitem",
+                }
+            ]
+        },
+    )
+    fresh_watch = Watch(fresh_state)
+    fresh_watch.data["accounts"] = {
+        "azure": {
+            "viewer": "me@example.com",
+            "checked": None,
+            "since": (
+                (now - dt.timedelta(minutes=30))
+                .isoformat(timespec="seconds")
+                .replace("+00:00", "Z")
+            ),
+        }
+    }
+    fresh_watch.check()
+    fresh_events = {(e["kind"], e["number"]): e for e in fresh_watch.status()["events"]}
+    assert fresh_events[("workitem", 80)]["linkOnly"] is True
+    assert fresh_events[("workitem", 80)]["personal"] is False
+    assert fresh_events[("workitem", 80)]["linkedPrs"] == [88]
+    assert ("workitem", 81) not in fresh_events
 
 
 def test_github_only_inventory_has_no_azure_section(tmp_path: Path) -> None:

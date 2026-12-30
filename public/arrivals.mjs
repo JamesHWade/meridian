@@ -124,6 +124,9 @@ export function applyActivity(game, inventory, events, tickets = []) {
   }
   const awarded = []
   for (const e of incoming) {
+    // Linkage-only updates reconcile linkedPrs onto already-paid work items in
+    // the pre-pass above and must never earn new rewards or mutate unpaid tasks.
+    if (e.linkOnly) continue
     const host = eventHost(e)
     const id = receiptOf(host, e.repo, e.number, e.kind),
       key = e.kind + ':' + refOf(host, e.repo, e.number)

@@ -115,8 +115,11 @@ export function selectedTeamIds(game, scope) {
 
 const metaChips = (item) => {
   const parts = []
+  if (item.completed) parts.push('Completed')
   if (item.workItemType) parts.push(esc(item.workItemType))
-  if (item.sourceState) parts.push(esc(item.sourceState))
+  if (item.sourceState && (!item.completed || item.sourceState.toLowerCase() !== 'completed')) {
+    parts.push(esc(item.sourceState))
+  }
   if (item.sourcePriority) parts.push('P' + esc(item.sourcePriority))
   if (item.due) {
     const cls = item.due <= today() ? ' class="due"' : ''
