@@ -10,7 +10,8 @@ import { foot } from './public/town-sites.mjs'
 import { site, buildings, land, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
 import { backdropFor } from './public/town-life.mjs'
-import { goods, wareCell, speakerCell } from './public/town.mjs'
+import { residentCount, residentPortrait } from './public/townsfolk.mjs'
+import { goods, wareCell } from './public/town.mjs'
 import { islandPanel } from './public/sea.mjs'
 import { islands } from './public/voyage.mjs'
 import { decrees } from './public/decrees.mjs'
@@ -63,6 +64,8 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     'terraces.webp',
     'towers.webp',
     'props.webp',
+    'residents.webp',
+    'street-props.webp',
     'wonders.webp',
     'wonders-reach.webp',
     'wonders-coast.webp',
@@ -110,7 +113,7 @@ test('all six Crownlands cities use distinct town squares, biome-matched early b
   }
 })
 
-test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonders wire new art', () => {
+test('Veiled Sea islands, council advisors, errands, wares, and wonders wire new art', () => {
   const game = {
     turn: 1,
     gold: 500,
@@ -155,14 +158,9 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
     assert.ok(html.includes('background-position:'))
   }
 
-  // Wares and townsfolk resolve valid cells 0..5.
+  // Wares resolve valid cells 0..5.
   for (const id of [...pins.flat(), 'mystery-repo']) {
     const cell = wareCell(goods(id, { pins }))
-    assert.ok(cell >= 0 && cell <= 5)
-  }
-  const place = site(game, 'inkwell')
-  for (const action of ['sell', 'hammer', 'carry', 'walk', 'idle']) {
-    const cell = speakerCell({ action, variant: 3 }, place)
     assert.ok(cell >= 0 && cell <= 5)
   }
 
@@ -269,13 +267,31 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
   }
 })
 
-test('each island’s evening lights are clear around the edges and lie true to the chart', () => {
-  const size = (file) => {
-    const data = fs.readFileSync(path.join(artDir, file))
-    const kind = data.toString('ascii', 12, 16)
-    if (kind === 'VP8X') return { alpha: !!(data[20] & 16), wide: data.readUIntLE(24, 3) + 1, high: data.readUIntLE(27, 3) + 1 }
-    return { alpha: false, wide: data.readUInt16LE(26) & 0x3fff, high: data.readUInt16LE(28) & 0x3fff }
+function size(file) {
+  const data = fs.readFileSync(path.join(artDir, file))
+  const kind = data.toString('ascii', 12, 16)
+  if (kind === 'VP8X') return { alpha: !!(data[20] & 16), wide: data.readUIntLE(24, 3) + 1, high: data.readUIntLE(27, 3) + 1 }
+  return { alpha: false, wide: data.readUInt16LE(26) & 0x3fff, high: data.readUInt16LE(28) & 0x3fff }
+}
+
+test('each painted resident keeps the same face when changing jobs', () => {
+  const faces = new Set()
+  for (let variant = 0; variant < residentCount; variant++) {
+    const face = residentPortrait({ variant, action: 'idle' })
+    assert.match(face, /art\/residents\.webp/)
+    for (const action of ['sell', 'hammer', 'carry', 'walk', 'wave'])
+      assert.equal(residentPortrait({ variant, action }), face)
+    faces.add(face)
   }
+  assert.ok(faces.size > 6)
+  assert.equal(faces.size, residentCount)
+  assert.equal(residentPortrait({}), residentPortrait({ variant: 0 }))
+  assert.equal(residentPortrait({ variant: -1 }), residentPortrait({ variant: residentCount - 1 }))
+  assert.deepEqual(size('residents.webp'), { alpha: true, wide: 11 * 128, high: faces.size * 3 * 128 })
+  assert.deepEqual(size('street-props.webp'), { alpha: true, wide: 4 * 192, high: 4 * 192 })
+})
+
+test('each island’s evening lights are clear around the edges and lie true to the chart', () => {
   const chart = size(`${seaData.art}.webp`)
   assert.deepEqual(chart, { alpha: false, wide: 1672, high: 941 })
   islands.forEach(({ lights: [, , w, h] }, n) => {

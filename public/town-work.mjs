@@ -68,7 +68,7 @@ export function workParty(scenes, land, pad, time, profile) {
   const people = []
   const stations = []
   for (const work of scenes) {
-    const add = (x, y, facing, action, variant, delay = 0, walking = false) =>
+    const add = (x, y, facing, action, variant, delay = 0, walking = action === 'walk' || action === 'carry') =>
       people.push({ x, y, facing, action, variant, time: time + delay, height: 51, work, walking })
     if (work.kind === 'parade') {
       // The front of the compass stays clear of the fountain and banners.
