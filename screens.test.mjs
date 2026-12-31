@@ -104,14 +104,22 @@ test('the stylesheets share one short list of window sizes', () => {
     }
 })
 
-test('nothing else on the page replaces the way the sea moves', () => {
-  // Every stylesheet is loaded at once, so the last animation of a name wins.
-  const moves = (text) => [...text.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1])
-  const sheets = from('.css')
-  const own = moves(sheets.find(([file]) => file === 'sea.css')[1])
-  assert.ok(own.includes('swell'), 'the ship rides the swell')
+test('no two animations share a name, and every one asked for exists', () => {
+  // Every stylesheet is loaded at once, so the last animation of a name wins,
+  // even one written inside a media query.
+  const sheets = from('.css').map(([file, text]) => [file, text.replace(/\/\*[\s\S]*?\*\//g, '')])
+  const homes = new Map()
   for (const [file, text] of sheets)
-    if (file !== 'sea.css') assert.deepEqual(moves(text).filter((name) => own.includes(name)), [], file)
+    for (const [, name] of text.matchAll(/@(?:-webkit-)?keyframes\s+["']?([\w-]+)/g)) homes.set(name, [...(homes.get(name) || []), file])
+  assert.ok(homes.size > 60, 'the stylesheets were read')
+  assert.deepEqual([...homes].filter(([, files]) => files.length > 1), [])
+  // A name left behind after a rename would stop its animation without a word.
+  const plain = 'linear ease ease-in ease-out ease-in-out infinite alternate reverse alternate-reverse normal both forwards backwards none running paused var calc cubic-bezier steps important'.split(' ')
+  for (const [file, text] of sheets)
+    for (let [, list] of text.matchAll(/[\s;{]animation(?:-name)?:([^;}]+)/g)) {
+      while (/\([^()]*\)/.test(list)) list = list.replace(/\([^()]*\)/g, '')
+      for (const [word] of list.matchAll(/(?<![\w-])[a-z][\w-]*/gi)) assert.ok(plain.includes(word) || homes.has(word), `${file} asks for ${word}`)
+    }
 })
 
 test('the made-up saves hold what the screens are checked with', () => {
