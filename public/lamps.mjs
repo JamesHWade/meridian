@@ -3,8 +3,10 @@
 // lanterns. A city's lights are drawn once onto one still picture, above the
 // evening wash, with every district hiding the lights behind it. So nothing
 // shines through a wall, and moving the map costs no more than moving a picture.
+// The Athenaeum's hall and its Estates light up the same way.
 
 import { land, lightSheetOf, sheetOf, shining, site } from './cities.mjs'
+import { realms } from './world.mjs'
 
 const WIDE = 1619
 const HIGH = 971
@@ -47,16 +49,22 @@ const withOp = (g, op, draw) => {
   g.globalCompositeOperation = 'source-over'
 }
 
-// Halve a picture again and again, then add the copies back up. The sum is a
-// soft glow, wide around many lights and small around one.
-function glowOf(source) {
-  const steps = [source.canvas]
-  for (let k = 0; k < 5; k++) {
+// A picture, then half its size, and so on.
+function halves(canvas, times) {
+  const steps = [canvas]
+  for (let k = 0; k < times; k++) {
     const last = steps.at(-1)
     const next = board(last.width / 2, last.height / 2)
     next.drawImage(last, 0, 0, next.canvas.width, next.canvas.height)
     steps.push(next.canvas)
   }
+  return steps
+}
+
+// Halve a picture again and again, then add the copies back up. The sum is a
+// soft glow, wide around many lights and small around one.
+function glowOf(source) {
+  const steps = halves(source.canvas, 5)
   for (let k = steps.length - 2; k > 0; k--) {
     const g = steps[k].getContext('2d')
     g.globalAlpha = 0.86
@@ -65,6 +73,26 @@ function glowOf(source) {
   const glow = board(source.canvas.width, source.canvas.height)
   glow.drawImage(steps[1], 0, 0, glow.canvas.width, glow.canvas.height)
   return glow
+}
+
+// What shines, and the scene around it as it looks by that light.
+function lamplit(cores, scene) {
+  const { width: w, height: h } = cores.canvas
+  const glow = glowOf(cores)
+  const lit = board(w, h)
+  scene(lit)
+  withOp(lit, 'multiply', () => {
+    lit.fillStyle = FIRE
+    lit.fillRect(0, 0, w, h)
+  })
+  withOp(lit, 'destination-in', () => lit.drawImage(glow.canvas, 0, 0))
+  return lit
+}
+
+// Lay a still picture where it belongs on a map this wide and high.
+function lay({ canvas }, [left, top, w, h], [wide, high]) {
+  canvas.style.cssText = `left:${(left / wide) * 100}%;top:${(top / high) * 100}%;width:${(w / wide) * 100}%;height:${(h / high) * 100}%`
+  return canvas
 }
 
 // One still picture of the lights that `shows` keeps, and what they fall on.
@@ -86,26 +114,18 @@ function paint({ pieces, sheet, lights, ground, lamps, box: [left, top, w, h], s
     cores.arc((x / 100) * WIDE - left, (y / 100) * HIGH - top, 1.6, 0, 7)
     cores.fill()
   }
-  const glow = glowOf(cores)
-  // The painting as it looks by lamplight, wherever the glow reaches it.
-  const lit = board(w, h)
-  lit.drawImage(ground, -left, -top)
-  each((p, ...at) => lit.drawImage(sheet, ...at))
-  withOp(lit, 'multiply', () => {
-    lit.fillStyle = FIRE
-    lit.fillRect(0, 0, w, h)
+  const lit = lamplit(cores, (g) => {
+    g.drawImage(ground, -left, -top)
+    each((p, ...at) => g.drawImage(sheet, ...at))
   })
-  withOp(lit, 'destination-in', () => lit.drawImage(glow.canvas, 0, 0))
   lit.drawImage(cores.canvas, 0, 0)
   withOp(lit, 'destination-out', () => veils.forEach((veil) => veil(lit, left, top)))
-  const { canvas } = lit
-  canvas.style.cssText = `left:${(left / WIDE) * 100}%;top:${(top / HIGH) * 100}%;width:${(w / WIDE) * 100}%;height:${(h / HIGH) * 100}%`
-  return canvas
+  return lay(lit, [left, top, w, h], [WIDE, HIGH])
 }
 
 // Light fades out toward the edge of anything that lies over the city.
-const veilOver = ([x, y, wide, high, thick = 1]) => (g, left, top) => {
-  const [cx, cy, rx, ry] = [(x / 100) * WIDE - left, (y / 100) * HIGH - top, (wide / 200) * WIDE, (high / 200) * HIGH]
+const veilOver = ([x, y, wide, high, thick = 1], [across, down] = [WIDE, HIGH]) => (g, left, top) => {
+  const [cx, cy, rx, ry] = [(x / 100) * across - left, (y / 100) * down - top, (wide / 200) * across, (high / 200) * down]
   const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1)
   fade.addColorStop(0.48, `rgb(0 0 0 / ${thick})`)
   fade.addColorStop(1, 'rgb(0 0 0 / 0)')
@@ -164,7 +184,7 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     const light = (shows, delay) => {
       const spots = burning.filter((l) => shows(l.at))
       if (spots.length || pieces.some((p) => shows(p[0])))
-        fresh.push([paint({ pieces, sheet, lights, ground, lamps: spots.map((l) => l.spot), box, shows, keep, veils: over.map(veilOver) }), delay])
+        fresh.push([paint({ pieces, sheet, lights, ground, lamps: spots.map((l) => l.spot), box, shows, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
       spots.forEach((l) => {
         const [el] = elements(l.html)
         el.classList.toggle('flickering', l.n % 4 === 0)
@@ -177,6 +197,11 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     light((at) => at <= from, wait)
     elements(lanterns).forEach((el, k) => order(k, index) < keep && fresh.push([el, wait]))
   }
+  relight(plot, fresh, reduced)
+}
+
+// The old lights die down as the new ones come up.
+function relight(plot, fresh, reduced) {
   for (const el of plot.querySelectorAll(':not(.dying)')) {
     if (reduced) el.remove()
     else {
@@ -189,4 +214,108 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     el.style.setProperty('--wait', delay.toFixed(2) + 's')
     plot.append(el)
   }
+}
+
+// ---------------------------------------------------------------- The Athenaeum
+
+// An Estate's picture leaves this much room around the building for its glow.
+const ROOM = 48
+// Pixels of the garden behind each pixel of a building, at the usual sizes.
+const GRASS = 0.9
+const art = (name) => `art/realms/${name}.webp`
+const bare = (plot) => {
+  if (!plot) return
+  plot.replaceChildren()
+  delete plot.dataset.drawn
+}
+// Morning takes every light down.
+export function clearLights(layer, plots = []) {
+  layer.replaceChildren()
+  plots.forEach(bare)
+}
+
+// Bring the garden's lights up to date. The hall and the bridges lie on `layer`,
+// and so does the light each Estate throws on the grass. Its own windows belong
+// to its building, in `plots`, because an Estate in front hides them.
+// `estates` holds what each pad shows: nothing, or an Estate's stage of building
+// and how it stands.
+export function lightGarden(layer, plots, estates, { veils = [], reduced = false }) {
+  // An empty plate holds each building's light at the height of the building.
+  if (!layer.firstChild)
+    layer.innerHTML =
+      '<span></span>' +
+      realms.athenaeum.sites
+        .map(([x, y]) => `<span class="site estateSite ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%"><span class="plate"></span><span class="estateBuilding"></span></span>`)
+        .join('')
+  const [hall, ...sites] = layer.children
+  return Promise.all([
+    lightHall(hall, veils, reduced),
+    ...estates.map((estate, n) => lightEstate(sites[n].lastElementChild, plots[n], estate, reduced)),
+  ])
+}
+
+async function lightHall(plot, veils, reduced) {
+  const key = JSON.stringify(veils)
+  if (plot.dataset.drawn === key) return
+  plot.dataset.drawn = key
+  const { art: name, lights } = realms.athenaeum
+  const [ground, sheet] = await Promise.all([art(name), art(name + '-lights')].map(picture)).catch(() => [])
+  if (plot.dataset.drawn !== key) return
+  if (!ground) return void (plot.dataset.drawn = '')
+  const size = [ground.width, ground.height]
+  const fresh = lights.map((frame) => {
+    const box = frame.map((v, k) => Math.round((v / 100) * size[k % 2]))
+    const [left, top, w, h] = box
+    const cores = board(w, h)
+    cores.drawImage(sheet, -left, -top)
+    const lit = lamplit(cores, (g) => g.drawImage(ground, -left, -top))
+    lit.drawImage(cores.canvas, 0, 0)
+    withOp(lit, 'destination-out', () => veils.forEach((veil) => veilOver(veil, size)(lit, left, top)))
+    return [lay(lit, box, size), 0]
+  })
+  relight(plot, fresh, reduced)
+}
+
+async function lightEstate(ground, plot, estate, reduced) {
+  if (!estate || !plot) return bare(ground)
+  const { id, tier, stage, at } = estate
+  const shown = JSON.stringify([id, tier])
+  // Another building's windows can't linger on this one.
+  if (plot.dataset.of !== shown) [plot, ground].forEach(bare)
+  plot.dataset.of = shown
+  const keep = share[stage] ?? 0
+  const key = keep ? shown + stage : ''
+  if ((plot.dataset.drawn || '') === key) return
+  plot.dataset.drawn = key
+  if (!keep) return [plot, ground].forEach((spot) => relight(spot, [], reduced))
+  const { art: garden, stages, lamps } = realms.athenaeum
+  const urls = [garden, stages[tier], stages[tier] + '-lights'].map(art)
+  const [painting, building, sheet] = await Promise.all(urls.map(picture)).catch(() => [])
+  if (plot.dataset.drawn !== key) return
+  if (!painting) return void (plot.dataset.drawn = '')
+  const side = building.width
+  const whole = side + 2 * ROOM
+  const cores = board(whole, whole)
+  // The lamps that burn longest are listed first.
+  const kept = keep < 1 ? lamps[tier].slice(0, Math.max(1, Math.floor(lamps[tier].length * keep))) : [[0, 0, 100, 100]]
+  for (const lamp of kept) {
+    const [x, y, w, h] = lamp.map((v) => (v / 100) * side)
+    cores.drawImage(sheet, x, y, w, h, ROOM + x, ROOM + y, w, h)
+  }
+  const walls = lamplit(cores, (g) => g.drawImage(building, ROOM, ROOM))
+  walls.drawImage(cores.canvas, 0, 0)
+  const windows = board(side, side)
+  windows.drawImage(building, 0, 0)
+  withOp(windows, 'source-in', () => windows.drawImage(walls.canvas, -ROOM, -ROOM))
+  relight(plot, [[windows.canvas, 0]], reduced)
+  // The camera draws the map larger but not the building, so the grass around
+  // it can only lend its color.
+  const grass = board(whole, whole)
+  const across = whole * GRASS
+  const left = (at[0] / 100) * painting.width - across / 2
+  const top = (at[1] / 100) * painting.height - (side + ROOM) * GRASS
+  grass.drawImage(painting, left, top, across, across, 0, 0, whole, whole)
+  const soft = halves(grass.canvas, 4).at(-1)
+  const pool = lamplit(cores, (g) => g.drawImage(soft, 0, 0, whole, whole))
+  relight(ground, [[pool.canvas, 0]], reduced)
 }

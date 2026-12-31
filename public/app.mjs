@@ -175,7 +175,7 @@ import { advisorBar, aside, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
 import * as hostWatch from './watch.mjs'
 import * as E from './evening.mjs'
-import { lightCities } from './lamps.mjs'
+import { clearLights, lightCities, lightGarden } from './lamps.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle, tidyMapName } from './delight.mjs'
@@ -2915,21 +2915,26 @@ function drawMist() {
 
 // Once evening falls, the cities the map shows light their lamps. The mist
 // already says how each one stands. When the survey can't say, there is no mist
-// to explain a dark city, so all of them are lit.
+// to explain a dark city, so all of them are lit. The garden's Estates do the
+// same.
 let lampsOut
 function drawLamps() {
   const layer = $('#cityLights')
   clearTimeout(lampsOut)
   if (!layer) return
+  const garden = String(scene).startsWith('athenaeum')
+  const plots = garden ? pads.map((_, s) => $(`[data-key="est-${s}"] .estateLamps`)) : []
   if (!$('#world').classList.contains('evening')) {
     // Morning fades them out first.
-    if (layer.firstChild) lampsOut = setTimeout(() => layer.replaceChildren(), 1400)
+    if (layer.firstChild) lampsOut = setTimeout(() => clearLights(layer, plots), 1400)
     return
   }
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (garden) return lightGarden(layer, plots, pads, { veils: gardenBanks(), reduced })
   lightCities(layer, game, $('#growth').shown || [], {
     stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
     veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
-    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    reduced,
   })
 }
 
@@ -2961,19 +2966,19 @@ function sundown() {
 }
 const drawShoreLights = () =>
   lightShores($('#shoreLights'), game, pendingLandfalls, { evening: $('#world').classList.contains('evening'), reduced: reducedMotion() })
-function drawAthenaeumMist(estatesById) {
+// What each of the garden's pads shows: nothing, or an Estate and how it stands.
+let pads = []
+// Where the mist lies over the garden, as the middle, width, height and
+// thickness of a bank.
+const gardenBanks = () =>
+  pads
+    .map((pad) => [pad, { misted: 1, fading: 0.5 }[pad?.stage]])
+    .filter(([, thick]) => thick)
+    .map(([{ at: [x, y] }, thick]) => [x, y - 6, 22, ((22 / 1.55) * 1672) / 941, thick])
+function drawAthenaeumMist() {
   const layer = $('#mist')
-  if (!layer) return
-  const sites = realms.athenaeum.sites
-  const html = (game.athenaeumPins || [])
-    .map((id, s) => {
-      if (!id || !estatesById.has(id)) return ''
-      const stage = light.get(id)?.stage
-      const thick = stage === 'misted' ? 1 : stage === 'fading' ? 0.5 : 0
-      if (!thick) return ''
-      const [x, y] = sites[s]
-      return `<span class="mistBank" style="left:${x}%;top:${y - 6}%;width:22%;--thick:${thick}"></span>`
-    })
+  const html = gardenBanks()
+    .map(([x, y, wide, , thick]) => `<span class="mistBank" style="left:${x}%;top:${y}%;width:${wide}%;--thick:${thick}"></span>`)
     .join('')
   if (layer.innerHTML !== html) layer.innerHTML = html
 }
@@ -2986,16 +2991,22 @@ function athenaeumWorld() {
   const key = 'athenaeum:' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), 'athenaeum', idx)
     home()
     scene = key
   }
-  drawAthenaeumMist(estatesById)
+  const { sites, stages } = realms.athenaeum
+  const standings = new Map(estates.map((e) => [e.id, estateStanding(e, game, correspondents, Date.now(), tasks)]))
+  // Notes say how an Estate stands. If they can't, there is no mist, so it is lit.
+  pads = sites.map((at, s) => {
+    const id = game.athenaeumPins?.[s]
+    const standing = id && standings.get(id)
+    return standing ? { id, at, tier: Math.min(standing.stage.tier, stages.length - 1), stage: light.get(id)?.stage || 'lit' } : null
+  })
+  drawAthenaeumMist()
   const plan = taskList()
   const next = G.nextMove(game, tasks)
-  const sites = realms.athenaeum.sites
-  const stages = realms.athenaeum.stages
   morphChildren(
     $('#towns'),
     (game.athenaeumPins || Array(G.ATHENAEUM_SLOTS).fill(null))
@@ -3014,11 +3025,11 @@ function athenaeumWorld() {
             )}
           </div>`
         }
-        const standing = estateStanding(est, game, correspondents, Date.now(), tasks)
+        const standing = standings.get(id)
         const el = light.get(est.id)
         const mood = el ? R.mood(el) : ''
         const errands = errandsOf(est.id)
-        const stageArt = stages[Math.min(standing.stage.tier, stages.length - 1)]
+        const building = `art/realms/${stages[pads[s].tier]}.webp`
         const estEnvoys = team().filter((e) => e.project === est.id)
         const returnedEnvoy = estEnvoys.find((e) => phases[e.phase].yours)
         const envoyBadge = returnedEnvoy
@@ -3034,7 +3045,7 @@ function athenaeumWorld() {
         const peek = `<span class="peek"><b>${esc(standing.stage.name)} · ${count(standing.openTasks.length, 'open item')}</b><span>${esc(nextHint)} · ${count(standing.studyDays, 'study-day')}</span>${mood ? '<span>' + esc(mood) + '</span>' : ''}${standing.openTasks[0] ? '<span>' + esc(standing.openTasks[0].title) + '</span>' : ''}</span>`
         const label = `${plateLabel(game, est.id, est.name)} · ${standing.stage.name} · ${count(standing.openTasks.length, 'open item')}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
         return `<div data-key="est-${s}" data-estate="${esc(est.id)}" class="site estateSite ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${el?.stage || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))}">
-          <img class="estateBuilding" src="art/realms/${stageArt}.webp" alt="" draggable="false">
+          <span class="estateBuilding" style="--art:url(${building});--down:${y / 100}"><img src="${building}" alt="" draggable="false"><i class="estateDusk"></i><span class="estateLamps" data-own aria-hidden="true"></span></span>
           ${button(
             'estate',
             `${peek}<span class="plate">${crest(est.id, 20)}${plateName(game, est.id, est.name)}<span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
@@ -3048,6 +3059,7 @@ function athenaeumWorld() {
       })
       .join(''),
   )
+  drawLamps()
 
   const { lap, target, miles, missing, log } = voyage(game)
   const signal = target ? count(missing, 'league') + ' to landfall' : 'Ready to sail again'

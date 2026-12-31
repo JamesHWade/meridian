@@ -209,8 +209,11 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
   }
   html += realmMap('foreign', [{ name: 'Reef', stage: 'Camp', tier: 1, watchport: true }])
   const used = new Set([...html.matchAll(/art\/realms\/([\w-]+\.webp)/g)].map((m) => m[1]))
+  // In the evening the hall and every Estate lay a sheet of lights over their picture.
+  const { art, stages } = realms.athenaeum
+  for (const name of [art, ...stages]) used.add(name + '-lights.webp')
   assert.deepEqual([...used].sort(), fs.readdirSync(dir).filter((f) => f.endsWith('.webp')).sort())
-  assert.equal(used.size, 14)
+  assert.equal(used.size, 20)
   for (const file of used) {
     const data = fs.readFileSync(path.join(dir, file))
     const painting = ['foreign.webp', 'athenaeum.webp'].includes(file)
@@ -218,7 +221,8 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
     if (painting) assert.deepEqual([data.readUInt16LE(26), data.readUInt16LE(28)], [1672, 941])
     else {
       assert.ok(data[20] & 16, file + ' needs transparency')
-      assert.deepEqual([data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1], [192, 192])
+      const size = file === art + '-lights.webp' ? [1672, 941] : [192, 192]
+      assert.deepEqual([data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1], size)
     }
   }
 })

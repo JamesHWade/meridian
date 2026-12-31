@@ -709,6 +709,40 @@ Look at every stage by day and at dusk:
 uvx --with playwright==1.66.1 python screens/look.py 'map.*' --saves stages,stages-dusk --sizes 390,1024,1280
 ```
 
+## Evening in The Athenaeum
+
+Six light sheets, one for the garden and one for each stage of an Estate (quality 80 with alpha, 58 KB together): [athenaeum-lights.webp](public/art/realms/athenaeum-lights.webp), [bench-lights.webp](public/art/realms/bench-lights.webp), [study-lights.webp](public/art/realms/study-lights.webp), [cloister-lights.webp](public/art/realms/cloister-lights.webp), [scriptorium-lights.webp](public/art/realms/scriptorium-lights.webp) and [archive-lights.webp](public/art/realms/archive-lights.webp). Each is the size of the painting it lies on. The game asks for the garden’s sheet the first time the garden is open in the evening, and for a stage’s sheet when an Estate at that stage lights up.
+
+Nothing was generated for these. They were marked by hand, as in [the regions](#evening-in-the-regions), and use the same lamplight.
+
+| Painting | What shines |
+| --- | --- |
+| The garden | The hall’s windows, doors and towers, a hanging lamp in each arch of the walks, light on the steps, lanterns on the stair posts and the white globes on the three bridges |
+| Reading Bench | Its two gilded posts, a lantern by the books and two on the stone edge |
+| Study | The window, the porch lantern and its light on the door and step, and two lanterns outside |
+| Garden Cloister | A lamp in each arch, and lanterns in the tree |
+| Scriptorium | The tall windows, the door and its light on the step, and two lanterns |
+| Grand Archive | The windows under every dome, the door and its light on the step, and lanterns by the cypresses |
+
+An Estate’s building stands above dusk with its nameplate, so that a nearer Estate can hide a farther one. It wears its own piece of dusk, cut to its shape and matched to its height on the map, and its lit windows lie on top. The light it throws on the grass lies below every building and name. All of it is still. Nothing in the garden flickers.
+
+[world.json](public/world.json) places the lights, in percent from the upper left:
+
+- **`lights`** lists the parts of the garden that have any, as left, top, width and height. A light outside them never shows.
+- **`lamps`** has one list for each stage. Each entry is the box around one lamp, or a few that go out together. The first in the list burn longest. A fading Estate keeps the first 45%, rounded down, and one at rest the first 16%, but never fewer than one. Boxes can’t overlap, or one lamp would show a slice of another.
+
+To make or change a sheet, follow the steps for the regions, then:
+
+1. **Fit the openings to what stands in front.** Wisteria, shrubs and the tip of a cypress all cross the arches of the walks.
+2. **Light an open arch as a room**, with a small lamp near the top and the light falling off below it. A flat fill looks like yellow glass.
+3. **Update the boxes** in `world.json`, and put the lamp that says most about the building first, such as its door.
+
+Look at every stage by day and at dusk:
+
+```sh
+uvx --with playwright==1.66.1 python screens/look.py athenaeum --saves stages,stages-dusk,late-dusk --sizes 390,1024,1280
+```
+
 ## Evening on the Veiled Sea
 
 Seven light sheets, one for each island, drawn above dusk with `screen` blending: [isle-0-lights.webp](public/art/isle-0-lights.webp) to [isle-6-lights.webp](public/art/isle-6-lights.webp) (quality 80 with alpha, 31 to 56 KB each). The game adds a sheet to the page only once the ship has reached that island, so nothing shines through the mist, and only in the evening, so a day at sea downloads none of them.
