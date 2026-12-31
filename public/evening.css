@@ -1,9 +1,14 @@
 /* The evening: the light drops, the caravans come in and the day closes. */
 #dusk {
   position: absolute;
-  inset: 0;
+  /* The map's foot, below its painting on a phone, is as dark as its edge. */
+  inset: 0 0 calc(-1 * var(--foot, 0px));
   opacity: 0;
-  background: linear-gradient(#4a4794, #8a5a7c 46%, #3b4a86);
+  background: linear-gradient(
+    #4a4794,
+    #8a5a7c calc((100% - var(--foot, 0px)) * 0.46),
+    #3b4a86 calc(100% - var(--foot, 0px))
+  );
   mix-blend-mode: multiply;
   pointer-events: none;
   transition: opacity 1.3s ease;
