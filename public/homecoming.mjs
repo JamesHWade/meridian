@@ -77,7 +77,7 @@ export function homecoming(game, account) {
   }
   // Draw the cities into the map. While a page covers the map the builders
   // wait, so the player never misses the moment a district goes up.
-  function draw(layer, game, { hold = false, onBuild } = {}) {
+  function draw(layer, game, { hold = false, onBuild, onPaint } = {}) {
     const cities = growth(game)
     const turn = (layer.turn = {})
     const paint = () => {
@@ -85,11 +85,18 @@ export function homecoming(game, account) {
       if (layer.turn !== turn) return
       while (layer.children.length < cities.length)
         layer.append(Object.assign(document.createElement('span'), { className: 'ground' }))
+      // What the map shows now, and what its builders are still raising.
+      layer.shown = cities.map(({ id, index, n, was }) => {
+        const plot = layer.children[index]
+        const shown = hold && n > was ? was : n
+        if (id && shown > was) plot.building = { id, from: was, at: performance.now() }
+        const since = plot.building?.id === id ? (performance.now() - plot.building.at) / 1000 : Infinity
+        return { id, n: shown, from: since < 6 ? plot.building.from : shown, since, festival: id ? isFestivalActive(game, id, shown) : false }
+      })
       for (const { id, index, n, was } of cities) {
         const plot = layer.children[index]
         const wait = hold && n > was
-        const shownN = wait ? was : n
-        const fest = id ? isFestivalActive(game, id, shownN) : false
+        const { n: shownN, festival: fest } = layer.shown[index]
         const key = id ? id + ' ' + shownN + (fest ? ' f' : '') : ''
         if ((plot.dataset.drawn || '') === key) continue
         // Another project moved in. Clear the ground first.
@@ -108,6 +115,7 @@ export function homecoming(game, account) {
         if (!wait && n > was) onBuild?.({ id, n, was, place })
       }
       layer.classList.add('ready')
+      onPaint?.()
     }
     const loading = prepare(cities.filter((c) => c.n).map((c) => sheetOf(site(game, c.id))))
     if (loading) loading.then(paint)

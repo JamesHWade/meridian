@@ -11,6 +11,7 @@ import { STOPPED, callHost, troubleSaving } from './public/host.mjs'
 import { icon } from './public/icons.mjs'
 import { count, dateOf, facts, leaves, num, purse, shortDate, signed, stat } from './public/say.mjs'
 import { staleRefresh } from './public/setup.mjs'
+import { lights } from './public/upkeep.mjs'
 import { charted } from './public/voyage.mjs'
 import { NOW, saves } from './screens/saves.mjs'
 
@@ -125,6 +126,17 @@ test('the made-up saves hold what the screens are checked with', () => {
   assert.ok(late.inventory.projects.some((p) => p.name.length > 50))
   assert.ok(late.inventory.tasks.some((t) => t.title.length > 100))
   assert.ok(Object.values(late.signals.cities).some((c) => c.github.alerts.length))
+  // Every stage of a city shows in every region, and so does each kind of quiet.
+  const { game, survey, inventory } = made.stages
+  const how = lights(game, survey, new Map(inventory.projects.map((p) => [p.id, p])), 'player', NOW)
+  for (const [region, pins] of game.pins.entries()) {
+    const done = pins.map((id) => game.history.filter((e) => e.kind === 'complete' && e.project === id).length)
+    for (const [least, most] of [[1, 5], [16, 23], [24, 99]]) assert.ok(done.some((n) => n >= least && n <= most), `${least} in region ${region}`)
+    const stages = pins.map((id) => how.get(id).stage)
+    for (const stage of ['lit', 'fading', 'misted']) assert.ok(stages.includes(stage), `${stage} in region ${region}`)
+  }
+  assert.ok(game.pins.flat().some((id) => !game.history.some((e) => e.kind === 'complete' && e.project === id)), 'one is open land')
+  assert.ok(game.pins.flat().some((id) => how.get(id).stage === 'resting'))
   // They are real saves: reading one again loses nothing that was earned.
   // The late game still has mist to look at, and a charted sea has none.
   assert.ok(!charted(late.game) && charted(made.charted.game))

@@ -69,6 +69,14 @@ function placement(ground, index) {
   return `left:${x}%;top:${y}%;--span:${span(ground, typeOf(index))}%`
 }
 
+// The room each wonder on the map takes, as the middle, width and height.
+export const footprints = (game, region) =>
+  [...G.standing(game, region)].map(([index, ground]) => {
+    const wide = span(ground, typeOf(index))
+    const high = (wide * 1619) / 971
+    return [ground.at[0], ground.at[1] - high * 0.42, wide * 1.5, high * 1.5]
+  })
+
 // A wonder as the player last saw it. Work they have not watched yet stays
 // under its canvas until the map can show it.
 export function look(game, index) {

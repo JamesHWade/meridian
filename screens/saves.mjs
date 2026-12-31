@@ -361,6 +361,24 @@ function named(save) {
   return { ...save, game }
 }
 
+// The late game with every city at its own stage, from open land and a first
+// camp to a festival. The third city of each region is fading and the fifth is
+// under the mist. One more is at rest.
+function stages(save) {
+  const game = structuredClone(save.game)
+  const tasks = [[40, 4, 26, 1, 16, 18], [1, 26, 18, 40, 9, 5], [40, 3, 18, 0, 9, 26]]
+  const left = new Map(game.pins.flatMap((pins, r) => pins.map((id, n) => [id, tasks[r][n]])))
+  // Each city keeps the first tasks it finished.
+  game.history = game.history.toReversed().filter((e) => {
+    if (e.kind !== 'complete' || !left.has(e.project)) return true
+    left.set(e.project, left.get(e.project) - 1)
+    return left.get(e.project) >= 0
+  }).reverse()
+  game.rhythms = { ...game.rhythms, [game.pins[2][5]]: 'resting' }
+  const quiet = game.pins.flatMap((pins) => [[pins[2], calm(pins[2], 40)], [pins[4], calm(pins[4], 75)]])
+  return { ...save, game, survey: { ...save.survey, cities: { ...save.survey.cities, ...Object.fromEntries(quiet) } } }
+}
+
 export function saves() {
   const time = clock(NOW)
   try {
@@ -368,6 +386,7 @@ export function saves() {
     for (const [name, make] of Object.entries({
       new: newGame, week: ordinaryWeek, late: lateGame,
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
+      stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
     })) {
       made[name] = make(time.set)
       time.set(NOW)

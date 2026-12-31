@@ -9,6 +9,18 @@ import { activeDayRule, DEEDS_NEEDED } from './ages.mjs'
 import { byline, whoIs } from './cast.mjs'
 
 const thick = { misted: 1, fading: 0.5 }
+const bankOver = (game, id) => {
+  const [x, y, w] = site(game, id).keep
+  return [x, y - w * 0.42, w * 2.5]
+}
+// Where the mist lies now, as the middle, width, height and thickness of a bank.
+export const banks = (game, drawn) =>
+  game.pins[game.region]
+    .filter((id) => id && thick[drawn.get(id)])
+    .map((id) => {
+      const [x, y, w] = bankOver(game, id)
+      return [x, y, w, ((w / 1.55) * 1619) / 971, thick[drawn.get(id)]]
+    })
 
 // Each bank owns its animation. A survey of the next city must leave a
 // parting bank in place, even though its own city is already lit.
@@ -30,8 +42,8 @@ export function drawMist(layer, game, lights, drawn, { hold, reduced }) {
     const next = layer.ownerDocument.createElement('span')
     next.dataset.city = id
     next.dataset.slot = String(slot)
-    const [x, y, w] = site(game, id).keep
-    next.style.cssText = `left:${x}%;top:${y - w * 0.42}%;width:${w * 2.5}%;--thick:${lifting || thick[stage]}`
+    const [x, y, w] = bankOver(game, id)
+    next.style.cssText = `left:${x}%;top:${y}%;width:${w}%;--thick:${lifting || thick[stage]}`
     next.className = 'mistBank'
     if (lifting) {
       next.classList.add('parting')

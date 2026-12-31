@@ -62,9 +62,9 @@ FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
 SCREENS = {
-    "map": {"in": "new week late named", "dusk": True},
-    "map-skyreach": {"act": "travel", "id": "1", "in": "late", "dusk": True},
-    "map-azure": {"act": "travel", "id": "2", "in": "late", "dusk": True},
+    "map": {"in": "new week late named stages", "dusk": True},
+    "map-skyreach": {"act": "travel", "id": "1", "in": "late stages", "dusk": True},
+    "map-azure": {"act": "travel", "id": "2", "in": "late stages", "dusk": True},
     "routes": {"act": "routes", "in": "week late", "dusk": True},
     "route-list": {"act": "routes", "press": ["[data-act=route-list]"], "in": "week late"},
     "map-focus": {"act": "focus", "id": {"week": "gh:player/moth#19", "late": f"gh:player/{LONG}#90"}, "press": ["[data-act=mix-menu]"], "in": "week late"},
@@ -455,7 +455,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="screens to open, as names or patterns. All of them if left out")
     parser.add_argument("--sizes", type=lambda v: v.split(","), default=list(SIZES), help="some of " + ",".join(SIZES))
-    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, charted, week-dusk, late-dusk, charted-dusk")
+    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted. Add -dusk to any but new for the evening")
     parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "meridian-screens"))
     parser.add_argument("--long", action="store_true", help="also save each page at its full height")
     parser.add_argument("--focus", action="store_true", help="also walk through each screen with the Tab key")
