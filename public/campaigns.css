@@ -559,6 +559,17 @@ dialog.campaign.far {
   }
 }
 
+/* A slimmer ribbon leaves the northern city's name room to come up under it. */
+@media (min-width: 681px) and (max-height: 815px) {
+  .wayRibbon {
+    top: 70px;
+    padding: 4px 12px 5px;
+  }
+  .wayRibbon .meter {
+    position: absolute;
+    inset: auto 12px 3px;
+  }
+}
 @media (max-height: 740px) {
   .wayRibbon {
     top: 64px;
@@ -589,6 +600,39 @@ dialog.campaign.far {
     width: calc(100vw - 71px);
     padding: 6px 10px 7px;
     gap: 4px 9px;
+  }
+}
+/* At 200% zoom a page has width to spare but no height, so the ribbon hangs at
+   the end of the bar and leaves the northern cities alone. */
+@media (max-width: 680px) and (max-height: 500px) and (not (max-width: 560px)) {
+  .wayRibbon {
+    top: 12px;
+    left: auto;
+    right: var(--pad);
+    width: 236px;
+    height: 38px;
+    padding: 0 10px 2px;
+  }
+  .wayRibbon strong {
+    font-size: 14px;
+    line-height: 1.15;
+  }
+  .wayRibbon span small {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  .wayRibbon .meter {
+    position: absolute;
+    inset: auto 10px 2px;
+  }
+  body:not(:has([id='time'], .routeList)) .mapBar:has(+ .wayRibbon) {
+    right: calc(var(--pad) + 244px);
+  }
+  body:not(:has([id='time'], .routeList)) .mapBar:has(+ .wayRibbon) .routes {
+    right: -244px;
+  }
+  body:has(.wayRibbon):not(:has([id='time'], .routeList)) #news {
+    top: calc(var(--top) + 60px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
