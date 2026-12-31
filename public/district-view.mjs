@@ -50,6 +50,9 @@ export function spotFor(game, id, kind) {
 const place = ([x, y, w], { foot }) =>
   `left:${x}%;top:${y}%;width:${w}%;--foot:${round(foot * 100)}%;z-index:${Math.round(y * 10)}`
 
+// Whether the masons are at work on this step now. An undone one is no longer theirs.
+const isRaising = (raising, id, kind, built) => raising?.id === id && raising.kind === kind && raising.built === built
+
 // Every district in a region. `raising` is the one whose masons are at work now,
 // and `dream` one the player has only asked to see.
 export function mapDistricts(game, region, { raising = null, dream = null } = {}) {
@@ -58,7 +61,7 @@ export function mapDistricts(game, region, { raising = null, dream = null } = {}
     for (const { calling: kind, built } of drawn(game, id)) {
       const spot = spotFor(game, id, kind)
       const now = face(kind, built, region)
-      const busy = raising?.id === id && raising.kind === kind && raising.built === built
+      const busy = isRaising(raising, id, kind, built)
       const key = esc(`${id}|${kind}`)
       // The old step stays until the new walls have hidden it.
       const before = busy && built > 1 ? picture(face(kind, built - 1, region)) : ''
@@ -100,7 +103,7 @@ export function litDistricts(game, id, raising = null) {
   if (!pinned) return []
   return drawn(game, id).flatMap(({ calling: kind, built }) => {
     // The lamps wait until the masons have gone.
-    const step = raising?.id === id && raising.kind === kind ? built - 1 : built
+    const step = isRaising(raising, id, kind, built) ? built - 1 : built
     if (!step) return []
     const { sheet, col, row, rows, foot } = face(kind, step, region)
     const [x, y, w] = spotFor(game, id, kind)

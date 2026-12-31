@@ -89,7 +89,7 @@ import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, wai
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
-import { camera, home, zoom, center, glide, settle, view as mapView } from './camera.mjs'
+import { camera, home, zoom, center, glide, isAt, settle, view as mapView } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, evidenceItems, itemName, kinds } from './errands.mjs'
@@ -2930,9 +2930,7 @@ function visitSite(id, kind, ms, after) {
   // Closing the panel gives the focus back to the city's name, and the map follows
   // a keyboard's focus. So the map sets off after that.
   setTimeout(() => {
-    if (!onMap()) return
-    glide([x, y - 4], { zoom: 1.7, ms: still ? 0 : 900 })
-    setTimeout(() => (there = JSON.stringify(mapView())), still ? 0 : 950)
+    if (onMap()) there = glide([x, y - 4], { zoom: 1.7, ms: still ? 0 : 900 })
   }, 60)
   siteVisit = setTimeout(() => {
     masons = dream = null
@@ -2940,7 +2938,7 @@ function visitSite(id, kind, ms, after) {
     drawLandmarks()
     drawLamps()
     // Anyone who moved the map meanwhile stays where they went.
-    if (there && there === JSON.stringify(mapView()) && onMap()) glide(from, { ms: still ? 0 : 850 })
+    if (there && isAt(there) && onMap()) glide(from, { ms: still ? 0 : 850 })
   }, ms)
 }
 function buildDistrict(key) {
@@ -2959,7 +2957,9 @@ function buildDistrict(key) {
   const [x, y] = spotFor(game, id, kind)
   const pan = x / 50 - 1
   visitSite(id, kind, 3600, () => {
-    if (built === 3 && onMap()) fx.cityBurst(stage, [x, y - 9], { label: titleOf(kind), grand: true })
+    // It may have been undone while the masons were at work.
+    const stands = districtsOf(game, id).some((d) => d.calling === kind && d.built === 3)
+    if (built === 3 && stands && onMap()) fx.cityBurst(stage, [x, y - 9], { label: titleOf(kind), grand: true })
   })
   if (!reducedMotion()) for (let k = 0; k < 4; k++) setTimeout(() => sound.play('townHammer', { step: built + k, pan }), 700 + k * 270)
   setTimeout(() => sound.play(built === 3 ? 'milestone' : 'stone', { last: true }), reducedMotion() ? 0 : 2300)

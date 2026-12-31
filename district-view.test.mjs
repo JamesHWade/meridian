@@ -68,6 +68,8 @@ test('only a finished district has lights, and they wait for the masons to leave
   assert.deepEqual(lights(3), [`art/${maps[0].districtSheet}-lights.webp`])
   assert.deepEqual(lights(3, { id: city, kind: 'forge', built: 3 }), [''])
   assert.deepEqual(lights(1, { id: city, kind: 'forge', built: 1 }), [], 'bare ground hides nothing')
+  const undone = litDistricts(world([forge(2)]), city, { id: city, kind: 'forge', built: 3 })
+  assert.deepEqual(undone, litDistricts(world([forge(2)]), city), 'an undone step is no longer being built')
 })
 
 test('the panel offers what can be built, and says what is missing', () => {

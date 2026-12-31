@@ -91,8 +91,10 @@ function land() {
   flight = 0
 }
 export const view = () => ({ x, y, scale, held })
+export const isAt = (spot) => Math.abs(x - spot.x) < 1 && Math.abs(y - spot.y) < 1 && Math.abs(scale - spot.scale) < 0.01
 // Move smoothly to an earlier view, or to a spot given in percent. `lift`
-// leaves the spot that share of the viewport below the middle.
+// leaves the spot that share of the viewport below the middle. Returns where it
+// is going, so a caller can tell later whether the map is still there.
 export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
   land()
   held = to.held ?? true
@@ -121,6 +123,7 @@ export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
     ;({ x, y, scale } = goal)
     paint()
   }
+  return goal
 }
 // Open the map where the most names can be read.
 function open() {
