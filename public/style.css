@@ -377,6 +377,13 @@ nav button:focus-visible {
   overflow: clip;
   background: #18434a;
 }
+/* Panels lie over the top and the foot of the map. It can move this far past
+   its painting's edges, where its reflection carries on, so that every name can
+   come out from under them. */
+#world:not(.atSea) {
+  --head: 110px;
+  --foot: 120px;
+}
 #stage {
   position: absolute;
   top: 50%;
@@ -415,8 +422,33 @@ nav button:focus-visible {
 #stage > img {
   filter: saturate(0.92);
 }
+#stage > :is(.head, .foot) {
+  transform: scaleY(-1);
+}
+#stage > .head {
+  translate: 0 calc(2px - 100%);
+  clip-path: inset(0 0 calc(100% - var(--head)));
+}
 #stage > .foot {
-  display: none;
+  translate: 0 calc(100% - 2px);
+  clip-path: inset(calc(100% - var(--foot)) 0 0);
+}
+/* They reach a little way over the painting, to cover where the reflection
+   starts. A phone's map doesn't go past its top, so it has none. */
+.clouds {
+  position: absolute;
+  inset: calc(-1 * var(--head)) 0 auto;
+  height: calc(1.3 * var(--head));
+  background:
+    url(art/mist.webp) 12% 100% / auto 190px repeat-x,
+    url(art/mist.webp) 62% calc(100% + 26px) / auto 150px repeat-x,
+    linear-gradient(0deg, transparent, #dfe9f2 64px);
+  mask-image: linear-gradient(0deg, transparent, #000 34px);
+  pointer-events: none;
+}
+#stage > .light {
+  top: calc(-1 * var(--head));
+  height: calc(100% + var(--head) + var(--foot));
 }
 .light {
   transition: background-color 1s;
@@ -2340,21 +2372,12 @@ dialog #save-error {
     min-width: calc((100dvh - var(--top)) * 1.42);
   }
   /* The folded plan and the next step lie over the foot of the map, as high as
-     the shelf. So the map can come up past its foot, where its reflection
-     carries on, and a tall window starts it there. */
+     the shelf. A tall window starts the map above them. */
   #world:not(.atSea) {
     --shelf: 134px;
+    --head: 0px;
     --foot: 90px;
     --raised: 90px;
-  }
-  #stage > .foot {
-    display: block;
-    translate: 0 calc(100% - 2px);
-    transform: scaleY(-1);
-    clip-path: inset(calc(100% - var(--foot)) 0 0);
-  }
-  #stage > .light {
-    height: calc(100% + var(--foot));
   }
   .city {
     font-size: 16px;

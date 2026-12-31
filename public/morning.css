@@ -329,15 +329,27 @@ dialog .foot {
     max-width: none;
   }
 }
-/* Too short for one above the other, so the turn and the next step share a row. */
+/* Too short for one above the other, so the turn and the next step share a row.
+   All of the map is in view here, so it opens where the most names are clear. */
 @media (max-width: 680px) and (max-height: 500px) {
   #world:not(.atSea) {
     --shelf: 70px;
+    --head: 140px;
     --foot: 44px;
+    --raised: initial;
   }
   .plan.folded {
     bottom: 13px;
     width: calc(50vw - 60px);
+  }
+  /* Open, it stays under the header, so that it can be folded again. */
+  .plan:not(.folded) {
+    bottom: 13px;
+    transform: scale(0.84);
+    transform-origin: left bottom;
+  }
+  .plan:not(.folded) :is(.listed, .envoyHead) {
+    min-height: 29px;
   }
   .turnDock {
     left: calc(50vw + 12px);

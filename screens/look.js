@@ -87,6 +87,23 @@
     return [low, high]
   }
 
+  // The panels that lie over the map.
+  const panels = () =>
+    [...document.querySelectorAll('#hud > *, #focusbar > *, #news > *, .proclaim.still')]
+      .flatMap((el) => (drawn(getComputedStyle(el)) || getComputedStyle(el).pointerEvents !== 'none' ? el : [...el.children]))
+      .filter((el) => shown(el) && (drawn(getComputedStyle(el)) || el.childElementCount))
+  // What a city's name must come out from under. A phone's window is small, so
+  // there it is only the turn's panels at its foot, and an open plan is folded.
+  const over = () => {
+    const phone = innerWidth <= 680 && innerHeight > 500
+    const parts = [...document.querySelectorAll(phone ? '#hud .plan.folded, #hud .turnDock > *' : '#hud .turnDock > *, #hud .fox, #hud .medal')].filter(shown)
+    // A notice goes within seconds, so one stacked under news that stays is let off.
+    const stays = [...document.querySelectorAll('#intro, #save-error')].some(shown)
+    return (phone ? parts : [...panels(), ...parts]).filter((el) => !stays || el.id !== 'notice').map(box)
+  }
+  const hides = (over, r, x = 0, y = 0) => over.some((s) => Math.min(r.right + x - s.left, s.right - r.left - x, r.bottom + y - s.top, s.bottom - r.top - y) > 3)
+  const named = (plate) => plate.querySelector('strong')?.textContent.slice(0, 30)
+
   function look() {
     const found = []
     const say = (kind, what) => found.some(([k, w]) => k === kind && w === what) || found.push([kind, what])
@@ -211,26 +228,25 @@
       }))
     }
     if (!ceremony && !document.querySelector('dialog[open]')) {
-      const panels = [...document.querySelectorAll('#hud > *, #focusbar > *, #news > *, .proclaim.still')].flatMap((el) => (drawn(getComputedStyle(el)) || getComputedStyle(el).pointerEvents !== 'none' ? el : [...el.children])).filter((el) => shown(el) && (drawn(getComputedStyle(el)) || el.childElementCount))
-      apart(panels, 1)
-      for (const el of panels) {
+      apart(panels(), 1)
+      for (const el of panels()) {
         const r = box(el)
         if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.top < -1) say('off screen', label(el))
       }
     }
-    // A nameplate under the turn's panels at the foot of the map, however far the
-    // map is dragged. An open plan can be folded, so only a folded one counts.
-    const shelf = [...document.querySelectorAll('#hud .plan.folded, #hud .turnDock > *')].filter(shown).map(box)
-    if (!ceremony && !document.querySelector('dialog[open]') && shelf.length) {
+    // A nameplate that stays under a panel however far the map is dragged. An
+    // empty plot has no name, and an unveiled wonder is the only thing to look at.
+    if (!ceremony && !document.querySelector('dialog[open], .proclaim') && document.querySelector('#hud .plan')) {
       const [low, high] = travel()
+      const [above, top] = [over(), box(document.querySelector('#world')).top]
       const between = (from, to) => Array.from({ length: Math.floor((to - from) / 8) + 2 }, (_, n) => Math.min(to, from + n * 8))
-      for (const plate of document.querySelectorAll('#towns .plate')) {
+      for (const plate of document.querySelectorAll('#towns .plate:has(.crest)')) {
         const r = box(plate)
         // In the window, or no further out of it than where it is now.
-        const clear = (x, y) => r.left + x >= Math.min(0, r.left) && r.right + x <= Math.max(innerWidth, r.right) && r.bottom + y <= innerHeight &&
-          !shelf.some((s) => Math.min(r.right + x - s.left, s.right - r.left - x, r.bottom + y - s.top, s.bottom - r.top - y) > 3)
+        const clear = (x, y) => r.left + x >= Math.min(0, r.left) && r.right + x <= Math.max(innerWidth, r.right) &&
+          r.top + y >= top && r.bottom + y <= innerHeight && !hides(above, r, x, y)
         if (!between(low.y, high.y).some((y) => between(low.x, high.x).some((x) => clear(x, y))))
-          say('covered', `the nameplate “${plate.querySelector('strong')?.textContent.slice(0, 30)}” by the foot of the map, however it is dragged`)
+          say('covered', `the nameplate “${named(plate)}”, however the map is dragged`)
       }
     }
     apart(controls.filter((el) => !el.closest('#stage, #news, #notice') && !el.matches('.card, article, summary') && getComputedStyle(el).position !== 'absolute'), 3)
@@ -261,6 +277,9 @@
     const rest = parts(el)
     el.focus({ preventScroll: true })
     if (off) return 'focus goes out of sight: ' + label(el)
+    // Someone moving by keyboard can't drag the map, so it has to follow them.
+    const plate = !document.querySelector('.ceremony, .proclaim') && el.closest('#towns .site')?.querySelector('.plate:has(.crest)')
+    if (plate && hides(over(), box(el.matches('.pip') ? el : plate))) return `the nameplate “${named(plate)}”, or a badge beside it, is covered when it has the focus`
     return seen === rest ? label(el) : ringed ? '' : 'faint: ' + label(el)
   }
   // How tall the window must be to show the whole page without scrolling.

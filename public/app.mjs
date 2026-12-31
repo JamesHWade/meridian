@@ -89,7 +89,7 @@ import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, wai
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
-import { camera, home, zoom, center } from './camera.mjs'
+import { camera, home, zoom, center, settle } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, evidenceItems, itemName, kinds } from './errands.mjs'
@@ -2951,9 +2951,10 @@ function drawSieges() {
     aura.firstElementChild.addEventListener('animationend', () => aura.remove(), { once: true })
 }
 
-// A region's painting, and the strip of it that carries on below on a phone.
+// A region's painting, and the strips of it that carry on past its top and foot.
+// Its peaks and roofs would look odd upside down, so clouds close over the top.
 const ground = (art) =>
-  ['', 'foot'].map((part) => `<img class="${part}" draggable="false" src="art/${art}.webp" alt="">`).join('')
+  ['', 'head', 'foot'].map((part) => `<img class="${part}" draggable="false" src="art/${art}.webp" alt="">`).join('') + '<div class="clouds"></div>'
 
 // The map keeps the evening light once the day is closed.
 function sundown() {
@@ -2989,11 +2990,11 @@ function athenaeumWorld() {
   ensureAthenaeumPins(game, estates, correspondents)
   const idx = G.season(game)
   const key = 'athenaeum:' + idx
-  if (scene !== key) {
+  const entering = scene !== key
+  if (entering) {
     cleanup?.()
     stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), 'athenaeum', idx)
-    home()
     scene = key
   }
   const { sites, stages } = realms.athenaeum
@@ -3093,6 +3094,7 @@ function athenaeumWorld() {
     </div>
   `,
   )
+  entering ? home() : settle()
   fx.syncCounters($('#hud'))
   syncAudio()
   renderTimer()
@@ -3115,11 +3117,11 @@ function renderWorld(remember = true) {
     map = G.maps[region],
     idx = G.season(game)
   const key = region + ':' + idx
+  const entering = scene?.[0] !== key[0]
   if (scene !== key) {
     cleanup?.()
     stage.innerHTML = `${ground(land(region))}<div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
-    if (scene?.[0] !== key[0]) home()
     scene = key
   }
   const gains = visits.recent(game)
@@ -3228,6 +3230,7 @@ function renderWorld(remember = true) {
     ${showRoutes && state.routes ? button('route-list', i('branch', 17) + 'Inspect project links' + (routes().length ? ' · ' + routes().length : '') + i('right', 16), 'routeList frame', '', '', 'data-key="hud-route-list"') : ''}
   `,
   )
+  entering ? home() : settle()
   fx.syncCounters($('#hud'))
   syncAudio()
   renderTimer()
