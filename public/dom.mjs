@@ -91,6 +91,8 @@ function patchElement(fromEl, toEl) {
   ) {
     return
   }
+  // Some elements are drawn on after the page is built, and look after themselves.
+  if (fromEl.hasAttribute?.('data-own') && toEl.hasAttribute?.('data-own')) return
   syncAttributes(fromEl, toEl)
   // Animated counters manage their own displayed digits via fx.mjs.
   if (fromEl.hasAttribute?.('data-counter')) return

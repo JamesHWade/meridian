@@ -107,8 +107,18 @@ test('realm paintings have separate marker positions and lighting without adding
   broken.realms.athenaeum.sites[0] = [100, -1]
   broken.realms.foreign.atmosphere.water[0] = [0.9, 0.1, 0.3, 0.2]
   broken.realms.athenaeum.atmosphere.sparkles[0] = [0.5, 2]
+  broken.realms.athenaeum.lights[0] = [60, 0, 50, 20]
+  broken.realms.athenaeum.lamps[2] = []
   const errors = validateWorld(broken).join()
-  for (const message of ['stage art', 'marker coordinates', 'atmosphere water', 'atmosphere sparkles'])
+  for (const message of ['stage art', 'marker coordinates', 'atmosphere water', 'atmosphere sparkles', 'evening lights', 'evening lamps'])
     assert.ok(errors.includes(message))
   assert.throws(() => compileWorld(broken))
+})
+
+test('no lamp of an Estate shows a slice of another', () => {
+  for (const [tier, lamps] of world.realms.athenaeum.lamps.entries())
+    lamps.forEach(([ax, ay, aw, ah], n) => {
+      const over = lamps.slice(n + 1).filter(([bx, by, bw, bh]) => ax + aw > bx + 0.01 && bx + bw > ax + 0.01 && ay + ah > by + 0.01 && by + bh > ay + 0.01)
+      assert.deepEqual(over, [], `lamp ${n + 1} of ${world.realms.athenaeum.stages[tier]}`)
+    })
 })

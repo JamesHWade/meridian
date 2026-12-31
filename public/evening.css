@@ -1,19 +1,22 @@
 /* The evening: the light drops, the caravans come in and the day closes. */
-#dusk {
-  position: absolute;
+#world {
   /* The map's foot, below its painting on a phone, is as dark as its edge. */
-  inset: 0 0 calc(-1 * var(--foot, 0px));
-  opacity: 0;
-  background: linear-gradient(
+  --wash: linear-gradient(
     #4a4794,
     #8a5a7c calc((100% - var(--foot, 0px)) * 0.46),
     #3b4a86 calc(100% - var(--foot, 0px))
   );
+}
+#dusk {
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--foot, 0px));
+  opacity: 0;
+  background: var(--wash);
   mix-blend-mode: multiply;
   pointer-events: none;
   transition: opacity 1.3s ease;
 }
-#world.evening #dusk {
+#world.evening :is(#dusk, .estateDusk) {
   opacity: 0.82;
 }
 /* The lights of the harbor and each island reached, shining through the wash. */
@@ -72,12 +75,12 @@
 #cityLights .skyLight {
   --life: driftLight 4s var(--start) ease-in-out alternate infinite;
 }
-#cityLights .kindling {
+:is(#cityLights, .estateLamps) .kindling {
   animation:
     var(--life, none),
     kindle 1.4s var(--wait) ease-in-out backwards;
 }
-#cityLights .dying {
+:is(#cityLights, .estateLamps) .dying {
   animation:
     var(--life, none),
     douse 0.9s 0.6s ease-in-out forwards;
@@ -86,6 +89,45 @@
   to {
     opacity: 0;
   }
+}
+/* An Estate's building stands above the wash with its nameplate, so an Estate
+   in front hides one behind. It wears its own piece of the wash, cut to its
+   shape and to its height on the map, and its lamps lie on top. */
+.estateDusk,
+.estateLamps {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 1.3s ease;
+}
+.estateDusk {
+  --map: calc(100dvh - var(--top));
+  background:
+    var(--wash) left bottom calc((var(--down) - 1) * var(--map) - var(--foot, 0px) - 10px) / 100%
+      calc(var(--map) + var(--foot, 0px)) no-repeat,
+    var(--art) 0 0 / 100% 100%;
+  background-blend-mode: multiply, normal;
+  mask: var(--art) 0 0 / 100% 100%;
+}
+#world.evening .estateLamps {
+  opacity: 1;
+}
+.estateLamps canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+/* The light a building throws on the grass lies under every building and name. */
+#cityLights :is(.estateSite, .estateBuilding) {
+  filter: none;
+}
+#cityLights .plate {
+  visibility: hidden;
+}
+#cityLights .estateBuilding canvas {
+  inset: -25%;
+  width: 150%;
+  height: 150%;
 }
 /* The ship sails above the wash, so it takes a little of the evening itself. */
 #world.evening .vessel img {
@@ -188,12 +230,15 @@
   #dusk,
   #shoreLights,
   #cityLights,
+  .estateDusk,
+  .estateLamps,
   #world.evening #growth :is(.streetlamp, .skyLight),
   #world.atSea {
     transition: none;
   }
   #shoreLights .kindling,
-  #cityLights * {
+  #cityLights *,
+  .estateLamps * {
     animation: none !important;
   }
 }

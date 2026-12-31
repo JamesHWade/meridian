@@ -553,6 +553,8 @@ Work that lands before 4 a.m. still counts for the day you closed. The next morn
 
 Evening stays over the regions, The Athenaeum and the Veiled Sea until 4 a.m. In the regions, every city lights what it has built, from a first campfire to the windows, street lamps and festival lanterns of a finished city. A fading city lights fewer than half of its lamps, and a city at rest keeps a few night lamps. Open land and a city under the mist stay dark. If finished work clears a city’s mist that evening, the mist parts first and then the lamps come on.
 
+In The Athenaeum, the hall lights its windows and arches, and lanterns come on along the steps and bridges. Every Estate lights what it has built, from a few lanterns around a Reading Bench to all the windows of a Grand Archive. A fading Estate lights fewer than half of its lamps, and one at rest keeps one to three. An empty garden pad and an Estate under the mist stay dark.
+
 At sea, lamps light the harbor and every island you have reached. An island still in the mist stays dark. When your ship lands in the evening, the mist parts first and then the lamps come on.
 
 Press any key or click to skip the scene. With reduced motion, the page opens without it.
@@ -749,7 +751,7 @@ uvx --with playwright==1.66.1 python screens/look.py map 'square.*' --sizes 390,
 
 Add `--focus` to walk each screen with the Tab key, `--long` to save each page at its full height, or `--motion` to leave animations on. If Playwright has no browser yet, run `uvx playwright@1.66.1 install chromium-headless-shell` once.
 
-The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `stages`, has cities from open land to a festival, with some fading, misted or at rest. When you add a screen, add it to the list in `screens/look.py`.
+The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `stages`, has cities from open land to a festival, with some fading, misted or at rest, and an Estate at each stage. When you add a screen, add it to the list in `screens/look.py`.
 
 ### Try different pay rules
 
