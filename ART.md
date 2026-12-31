@@ -229,7 +229,7 @@ Generated with Nano Banana 3 (`image-generator`) referencing the original atlas 
 - **`public/art/architect.webp`** — The Badger Master Builder: European badger architect in terracotta-and-gold mason's waistcoat with drafting spectacles, brass dividers and spire blueprints (One Great Work decree & Build Wonders).
 - **`public/art/courier.webp`** — The Falcon Wayfarer: peregrine falcon royal courier in emerald-and-gold travel cloak with wind-goggles, astrolabe clasp, leather dispatch satchel and crimson-sealed scroll (Open the Roads decree & Project Routes).
 - **`public/art/chronicler.webp`** — The Stag Royal Herald: red stag envoy with tiny golden compass charms on its antlers, crimson-and-gold brocade doublet, teal sun-clasped sash, embossed chronicle ledger and golden quill (The Grand Tour decree & Chronicle).
-- **`public/art/townsfolk.webp`** — 3x2 sheet of six friendly townsfolk busts (Market Florist, Master Stonemason, Harbor Sailor, Academy Scholar, Blossom Lantern-Maker, Traveling Town Bard) shown in interactive resident speech bubbles in the town square.
+- **`public/art/townsfolk.webp`** — 3x2 sheet of six friendly townsfolk busts (Market Florist, Master Stonemason, Harbor Sailor, Academy Scholar, Blossom Lantern-Maker, Traveling Town Bard) for the town square. The market stalls, fountain and blossom tree still use these portraits.
 
 ### Trade goods & errand emblems (1536x1024, 3x2 transparent 512x512 cells)
 
@@ -293,6 +293,110 @@ Exactly eight isolated silhouettes on fully transparent RGBA clear alpha backgro
 Transparency pass on that sheet
 
 Remove the entire background to make a clean transparent RGBA PNG sprite sheet. Fully transparent empty clear areas around all eight figures, including between feet. Preserve this exact arrangement of 4 columns, 2 rows, scale, full figures, outfits, colors and poses. No shadow. No haze or glow. No backdrop color, no white or gray.
+
+## Residents and street props
+
+The built-in OpenAI image generator painted these two transparent sheets. The dockhands set the scale, the angle of the street and the direction of the light. All six cities use the same paintings. The sky darkens them together at dusk. The game adds the bright centers of the lamp flames last.
+
+### [Residents](public/art/residents.webp)
+
+Each resident has three rows of eleven 128 px cells. Fit a standing figure within 120 × 120 px and leave four clear pixels below the feet. The seated figure is shorter. Save the finished sheet as a 1408 × 3072 WebP at quality 88.
+
+| View | First seven cells | Last four cells |
+| --- | --- | --- |
+| Side | Three steps, two with a crate, two with a lantern | Standing, two waves, cheering |
+| Back | Same sequence, walking away | Sitting, selling, hammer up, hammer down |
+| Front | Same sequence, approaching | Sketching, playing the lute, marching with the lute, standing with a lantern |
+
+The browser mirrors the side view for the return trip. A walk cycles through steps 1, 2, 3, 2 as the resident covers ground. The speech bubble borrows the head and shoulders from the standing pose, so the same face answers even when the resident changes jobs.
+
+For the first resident, use [the dockhands](public/art/dockhands.webp) as the reference and start with this prompt.
+
+```text
+Use case: stylized-concept. Replace the sheet in the reference with a new sprite sheet for the same game.
+```
+
+For the other seven, use the first resident’s original five-by-five sheet as the reference and start here.
+
+```text
+Use case: stylized-concept. Use the attached sheet as a precise template. Replace the bearded worker in EVERY cell with this NEW character. Keep the exact same 5 by 5 layout, same poses, tools and directions. Leave a little extra transparent vertical space between the rows so feet never touch heads. In the first three columns vary which foot leads and swing the arms naturally.
+```
+
+Append the following text to either opening. Replace `CAST` with one description from the list below, in sheet order.
+
+```text
+Keep the beautiful hand-painted miniature gouache style, rounded 3.5 heads tall proportions, slight overhead view, deep indigo creases and warm golden sunlight from upper left. ONE identical character repeated in 25 distinct poses. CAST
+SQUARE transparent PNG, exactly FIVE columns and FIVE rows, 25 evenly spaced isolated WHOLE BODIES, same scale, one in each invisible square, transparent gutters on all sides of each figure. NO floor, cast shadows, lines, labels, text, scenery, white wash, haze or outlines. Head and feet fully visible. Keep clothes and face identical.
+ROW 1. All five facing RIGHT in strict SIDE PROFILE. 1 walk in wide stride left leg forward, 2 passing step left knee up, 3 stride right leg forward, 4 carrying a small wooden crate with both hands, 5 holding a golden glass lantern forward by its handle.
+ROW 2. All five seen FROM BEHIND, walking AWAY up the street, back of head visible, no face. 1 wide stride, 2 feet passing, 3 opposite stride, 4 carrying crate in front mostly hidden from view, 5 carrying a golden lantern out to the side.
+ROW 3. All five facing the viewer walking FORWARD. 1 stride left foot forward, 2 passing step, 3 stride right foot forward, 4 carrying wooden box, 5 holding out a bright golden lantern.
+ROW 4. Stationary three-quarter views facing slightly right. 1 standing with arms relaxed, 2 waving one hand high, 3 cheering both arms overhead, 4 sitting upright knees bent on an invisible seat with feet down NO furniture, 5 selling a tray of fruit.
+ROW 5. Working facing right. 1 lifting hammer above shoulder, 2 striking forward DOWN with hammer, 3 sketching on paper with a quill, 4 strumming a small wooden lute, 5 standing still feet planted holding up a golden lantern.
+Precisely five separate full figures per row. Transparent empty space between all silhouettes.
+```
+
+1. An older broad-shouldered brown-skinned craftsman with a silver beard, thick silver eyebrows, crimson knit cap, rolled ivory sleeves, navy blue vest, ochre sash, brown breeches and boots.
+2. A young adult Black woman with dark skin, curly hair tied high in an amber head wrap, turquoise dress over ivory sleeves, short cream apron and brown boots.
+3. A sturdy young adult East Asian man with a black topknot, bright vermilion tunic with a dark teal belt, loose navy trousers and brown boots.
+4. A plump middle-aged woman with warm tan skin, dark wavy hair under a scarlet kerchief, mustard yellow dress, ivory puff sleeves, moss green apron and brown shoes.
+5. A slim young adult man with olive skin, a neat dark moustache, sweeping dark curls under a broad purple beret, plum doublet, cream sleeves, brass buttons, russet breeches and dark boots.
+6. An elderly East Asian woman with a silver bun, round glasses, a deep cobalt blue coat over pale blue trousers, a red scarf and brown boots.
+7. A freckled, youthful redheaded apprentice with short unruly ginger hair, apple green tunic, white sleeves, golden belt, navy breeches and dark boots.
+8. A tall middle-aged man with deep brown skin, full black beard, white turban, ivory long tunic under a peacock green waistcoat, scarlet sash, violet breeches and dark shoes.
+
+For the extra poses, assemble four residents at a time, one per row. Take the crate and lantern from each of the three walking rows, then the wave and the lute. Use that sheet as the reference.
+
+```text
+Use case: precise-object-edit. Paint the NEXT frame of animation for every single sprite in this sheet. Identical 8 columns x 4 rows, 32 figures. Keep the faces, clothes, scale, camera, silhouettes above the waist and the items being held exactly the same as in the reference. Each row is a different person. Change ONLY their pose as follows, for all four rows.
+First two columns walking RIGHT carrying crate and lantern. Draw the PASSING STEP with feet CLOSE TOGETHER directly under body, one knee lifted forward, other boot flat. No long strides in these two columns.
+Third and fourth columns walking AWAY from us, still carrying the crate and lantern. Draw a wide step with feet well APART, boot on LEFT raised and boot on RIGHT down.
+Fifth and sixth columns facing us carrying crate and lantern. Draw a step with the boot on the LEFT of picture coming FORWARD, right boot back.
+Seventh column waving. Bend the elbow to bring the waving hand over toward the forehead.
+Eighth column playing lute. Hand down across strings, take a wide forward step to the right.
+Exact same richly painted gouache detail. Real fully clear transparent alpha, including between all figures. NO floor or drop shadows, no background, no labels or grid. All fully visible, one complete body per cell, centered and spaced evenly.
+```
+
+### [Street props](public/art/street-props.webp)
+
+Use the dockhands as the reference again. Keep the cells in prompt order, with the four accessories in the last row. Fit each cutout within 182 × 182 px, centered with five clear pixels below it in a 192 px cell. Save as a 768 × 768 WebP at quality 93.
+
+The bell swings inside its frame. A sitter goes between the gazebo deck and the roof. Leave the board blank for the game to pin up the day’s notices and leave room on the sundial for the moving shadow.
+
+```text
+Use case: stylized-concept. Make a companion prop sheet for Meridian in the exact hand-painted miniature game style of the reference dockhands. Replace the people and cart with these twelve isolated objects for their town. Real transparent alpha. Landscape 4:3 canvas with exactly FOUR columns and THREE rows of equal square cells. One whole object centered inside each square, with clear margins all around, as large as fits. NO grid lines, text, ground, cast shadows, haze, outlines, labels, scenery or people. Slightly elevated frontal view, warm upper-left sunlight, rich gouache, indigo creases, honey oak, brass, teal, ivory, strong silhouettes legible at 50 px.
+Top row from left to right:
+1. A single slender tall brass and dark teal iron streetlamp on a foot with one honey glass lantern on top.
+2. A low wide empty wooden park bench, slatted back and seat with wrought iron feet, viewed from the front.
+3. A square wooden village notice board on two legs with a little peaked teal shingle roof. Blank broad face of dark oak for pinning notices. No paper.
+4. A beautiful little pink flowering tree, green leaves, gnarled trunk in a terracotta urn.
+Middle row:
+1. A polished golden sundial with triangular gnomon on a short ivory stone column.
+2. Empty wooden bell support, two upright oak posts joined at top by a stout horizontal beam with brass bolts, open empty space beneath, no bell.
+3. A single hanging golden ship's bell with top ring and clapper, no frame or mounting.
+4. A low oval wooden gazebo deck with two slender REAR posts ONLY rising from its back left and right edges. No roof.
+Bottom row:
+1. Gazebo front ONLY. An ornate peaked teal tile pagoda roof with gold finial carried on two tall slender front wooden pillars. Completely open in between, no deck or steps or railings or other posts.
+2. A white swan swimming in profile toward the RIGHT, long arched neck and orange beak, no water.
+3. A sleepy ginger tabby curled on a burgundy cushion in a round wicker basket, facing us.
+4. Same ginger cat in same basket, sitting up delighted with eyes closed, chin lifted.
+```
+
+Use that painting as the reference for the accessories.
+
+```text
+Use case: stylized-concept. Replace all the objects in the reference with FOUR matching painted props. Wide 4:1 single horizontal row, FOUR separate equal squares, ONE object centered per cell. Real transparent alpha with clear margins around every complete silhouette. Same beautifully hand-painted fantasy miniature gouache, upper left sunlight, rich indigo shadows, gold trim, cool blue greens, slight overhead frontal view. No lettering, no outlines, no lines between cells, no cast shadows, no scenery or people.
+From left to right:
+1. A rain umbrella with a domed striped dark teal and gold ochre canopy viewed from the side and a slim wooden hooked handle.
+2. A rain umbrella in crimson with gold trim and a slim wooden hooked handle.
+3. A single squat little hexagonal hanging brass lantern with luminous golden glass and top ring, no glow outside the lamp.
+4. A low round wooden tea table with white porcelain teapot and two cups on top.
+```
+
+Transparency pass on the accessories
+
+```text
+Use case: background-extraction. Remove the entire white background completely, leaving ONLY the two umbrellas, lantern and tea table as four separate sprites, identical in every detail. Fully clear transparent alpha PNG, including negative spaces within handles and the ring. No shadows or halos, no white, no gray, no haze, no backdrop. Keep this single horizontal row of four objects.
+```
 
 ## The Athenaeum and Foreign Shores
 
@@ -507,11 +611,15 @@ A sunlit coastal estuary at golden ebb tide where a stout stone-and-timber tidal
 
 ## Home Screen compass
 
-Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Browser tabs get the compass alone, so it fills the tab and leaves no ivory box on dark ones. Keep the other supplied PNGs square and opaque, because iPhones fill transparent areas with black. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
+Meridian uses the gold compass rose from the Field guide icon set (Set 1). Browser tabs get the compass alone on a transparent background.
+
+The four Home Screen exports use one shade of ivory (`#FDF5E7`) across the background and deeper creams inside the compass. That lets Apple separate the compass from the background to make a dark icon. Copy the square, opaque PNGs byte for byte. Even a small color change can break that separation. Check all four sizes with Apple’s converter before updating the hashes in [the icon test](art.test.mjs).
+
+The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
 
 | Export | Where it appears |
 | --- | --- |
-| [32 px](public/favicon.png) | Browser tabs and desktop clients that show the server icon. Cut from the 1024 px export along the compass outline, then scaled to fill the square. |
+| [32 px](public/favicon.png) | Browser tabs and desktop clients that show the server icon. Cut from the original 1024 px export along the compass outline, then scaled to fill the square. |
 | [180 px](public/apple-touch-icon.png) | Apple Home Screen |
 | [192 px](public/art/compass-192.png) and [512 px](public/art/compass-512.png) | Launcher icons with room for a circular mask. The game and quest board also use the 192 px copy. |
 | [1024 px](public/art/compass-1024.png) | Large previews and launchers that use the full square |

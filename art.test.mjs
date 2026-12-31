@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -9,7 +10,8 @@ import { foot } from './public/town-sites.mjs'
 import { site, buildings, land, lightSheetOf, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
 import { backdropFor } from './public/town-life.mjs'
-import { goods, wareCell, speakerCell } from './public/town.mjs'
+import { residentCount, residentPortrait } from './public/townsfolk.mjs'
+import { goods, wareCell } from './public/town.mjs'
 import { islandPanel } from './public/sea.mjs'
 import { islands } from './public/voyage.mjs'
 import { decrees } from './public/decrees.mjs'
@@ -62,6 +64,8 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     'terraces.webp',
     'towers.webp',
     'props.webp',
+    'residents.webp',
+    'street-props.webp',
     'wonders.webp',
     'wonders-reach.webp',
     'wonders-coast.webp',
@@ -110,7 +114,7 @@ test('all six Crownlands cities use distinct town squares, biome-matched early b
   }
 })
 
-test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonders wire new art', () => {
+test('Veiled Sea islands, council advisors, errands, wares, and wonders wire new art', () => {
   const game = {
     turn: 1,
     gold: 500,
@@ -155,14 +159,9 @@ test('Veiled Sea islands, council advisors, errands, wares, townsfolk, and wonde
     assert.ok(html.includes('background-position:'))
   }
 
-  // Wares and townsfolk resolve valid cells 0..5.
+  // Wares resolve valid cells 0..5.
   for (const id of [...pins.flat(), 'mystery-repo']) {
     const cell = wareCell(goods(id, { pins }))
-    assert.ok(cell >= 0 && cell <= 5)
-  }
-  const place = site(game, 'inkwell')
-  for (const action of ['sell', 'hammer', 'carry', 'walk', 'idle']) {
-    const cell = speakerCell({ action, variant: 3 }, place)
     assert.ok(cell >= 0 && cell <= 5)
   }
 
@@ -233,6 +232,14 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
     return path.join(publicDir, tag.match(/href="([^"]+)"/)[1])
   }
   assert.equal(checkSize(link('icon', 32), 32)[25], 6, 'The tab icon needs an alpha channel')
+  // A small color change can stop Apple from separating the compass from
+  // the ivory. Keep the exact exports that passed the dark icon check on Mac.
+  const approved = {
+    180: 'd54348f14a34a4937f08fa650e63c587b20f1d9f2efb1505bf8ecf05e18f3707',
+    192: 'e57b58fc90c5df6ebb9c697df893af74f1f60a8cbb54c7c4e72f41cd65a7ede2',
+    512: '6decd996c9c9a9be9b37f0fbd3f4c8704bb3d5d315f1d048a85c8d77c9d0064a',
+    1024: 'f597ab1f3785232401c0b653ca75c145223a541a424f4387d840fb3846c154ea',
+  }
   checkPng(link('apple-touch-icon', 180), 180)
   const file = link('manifest')
   const { icons } = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -245,6 +252,7 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
   }
   function checkPng(file, size) {
     const data = checkSize(file, size)
+    assert.equal(createHash('sha256').update(data).digest('hex'), approved[size], `Recheck the ${size}px dark icon`)
     assert.ok([2, 3].includes(data[25]), 'RGB or indexed color without an alpha channel')
     for (let start = 8; start < data.length; start += 12 + data.readUInt32BE(start))
       assert.notEqual(data.toString('ascii', start + 4, start + 8), 'tRNS', 'Keep the ivory field opaque')
@@ -260,13 +268,31 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
   }
 })
 
-test('each island’s evening lights are clear around the edges and lie true to the chart', () => {
-  const size = (file) => {
-    const data = fs.readFileSync(path.join(artDir, file))
-    const kind = data.toString('ascii', 12, 16)
-    if (kind === 'VP8X') return { alpha: !!(data[20] & 16), wide: data.readUIntLE(24, 3) + 1, high: data.readUIntLE(27, 3) + 1 }
-    return { alpha: false, wide: data.readUInt16LE(26) & 0x3fff, high: data.readUInt16LE(28) & 0x3fff }
+function size(file) {
+  const data = fs.readFileSync(path.join(artDir, file))
+  const kind = data.toString('ascii', 12, 16)
+  if (kind === 'VP8X') return { alpha: !!(data[20] & 16), wide: data.readUIntLE(24, 3) + 1, high: data.readUIntLE(27, 3) + 1 }
+  return { alpha: false, wide: data.readUInt16LE(26) & 0x3fff, high: data.readUInt16LE(28) & 0x3fff }
+}
+
+test('each painted resident keeps the same face when changing jobs', () => {
+  const faces = new Set()
+  for (let variant = 0; variant < residentCount; variant++) {
+    const face = residentPortrait({ variant, action: 'idle' })
+    assert.match(face, /art\/residents\.webp/)
+    for (const action of ['sell', 'hammer', 'carry', 'walk', 'wave'])
+      assert.equal(residentPortrait({ variant, action }), face)
+    faces.add(face)
   }
+  assert.ok(faces.size > 6)
+  assert.equal(faces.size, residentCount)
+  assert.equal(residentPortrait({}), residentPortrait({ variant: 0 }))
+  assert.equal(residentPortrait({ variant: -1 }), residentPortrait({ variant: residentCount - 1 }))
+  assert.deepEqual(size('residents.webp'), { alpha: true, wide: 11 * 128, high: faces.size * 3 * 128 })
+  assert.deepEqual(size('street-props.webp'), { alpha: true, wide: 4 * 192, high: 4 * 192 })
+})
+
+test('each island’s evening lights are clear around the edges and lie true to the chart', () => {
   const chart = size(`${seaData.art}.webp`)
   assert.deepEqual(chart, { alpha: false, wide: 1672, high: 941 })
   islands.forEach(({ lights: [, , w, h] }, n) => {

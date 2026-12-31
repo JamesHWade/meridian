@@ -18,6 +18,7 @@ import {
   drawReleasedLanterns,
   drawWaterEffects,
   lanternLight,
+  lightFlames,
   resolveMood,
   resolveWeather,
 } from './town-life.mjs'
@@ -194,7 +195,7 @@ function build(ctx, images, plot, progress, time) {
   }
   beam(x - reach, deck - 14, x + reach, deck - 14, 2.4)
   for (let j of [-1, 1]) {
-    person(ctx, {
+    person(ctx, images, {
       x: x + j * reach * 0.8,
       y: deck,
       height: 28,
@@ -203,7 +204,7 @@ function build(ctx, images, plot, progress, time) {
       time: time + j * 0.44,
       action: 'hammer',
     })
-    person(ctx, {
+    person(ctx, images, {
       x: x + j * reach * 1.21,
       y: y + 2,
       height: 31,
@@ -314,13 +315,15 @@ function marketDrawables(time, n, place, life, env) {
 // walks empty-handed. Nobody changes costume or teleports mid-crossing.
 export function pedestrians(n, time, freight) {
   const people = []
-  function add(x, y, facing, action, variant, offset = 0) {
+  function add(x, y, facing, action, variant, offset = 0, depth = 0) {
     people.push({
       x,
       y,
       facing,
       action,
       variant,
+      depth,
+      walking: action === 'walk' || action === 'carry',
       time: time + offset,
       height: 38 + (y - 340) * 0.084 + (variant % 3) * 1.35,
     })
@@ -372,6 +375,7 @@ export function pedestrians(n, time, freight) {
       act,
       k,
       k * 0.311,
+      Math.abs(v - y) > Math.abs(u - x) * 0.35 ? (out ? 1 : -1) * Math.sign(v - y) : 0,
     )
   }
   if (freight) {
@@ -385,6 +389,7 @@ export function pedestrians(n, time, freight) {
         p < 0.5 ? 'carry' : 'walk',
         j + 4,
         0.74 * j,
+        r * 2.7 < 1 ? (p < 0.5 ? -1 : 1) : 0,
       )
     }
   }
@@ -410,6 +415,7 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
         facing: cos(time * 0.35) >= 0 ? 1 : -1,
         variant: 2,
         time,
+        walking: true,
         action: cos(time * 0.35) >= 0 ? 'carry' : 'walk',
       },
     ].sort((a, b) => a.y - b.y)
@@ -663,7 +669,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     push(item.z, item.kind, () => item.draw(ctx, images, hits))
   }
 
-  const stageItems = life ? collectStageDrawables(activeEnv, life, time, mood) : { ground: [], air: [] }
+  const stageItems = life ? collectStageDrawables(activeEnv, life, time, mood) : { ground: [], air: [], lights: [] }
   for (const item of stageItems.ground) {
     push(item.z, item.kind, () => item.draw(ctx, images, hits))
   }
@@ -679,14 +685,17 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   }
   for (const resident of [...crowd, ...people]) {
     push(resident.y, 'person', () => {
-      if (resident.action === 'lantern') lanternLight(ctx, resident)
+      if (resident.action === 'lantern') {
+        const light = lanternLight(ctx, resident)
+        if (mood === 'night' || mood === 'dusk') stageItems.lights.push(light)
+      }
       // Bystanders turn to watch nearby work, leaving passersby on course.
       const nearby = resident.action === 'idle' && !resident.work &&
         people.find((p) => Math.hypot(p.x - resident.x, p.y - resident.y) < 125)
       if (nearby) {
-        person(ctx, { ...resident, facing: nearby.x > resident.x ? 1 : -1,
+        person(ctx, images, { ...resident, facing: nearby.x > resident.x ? 1 : -1,
           action: nearby.work.kind === 'parade' ? 'wave' : 'idle' })
-      } else person(ctx, resident)
+      } else person(ctx, images, resident)
       hits.push({
         kind: 'person',
         work: resident.work,
@@ -744,6 +753,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   hits.push(...air(ctx, images, place, n, time, activeEnv.festival, life))
 
   drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
+  lightFlames(ctx, stageItems.lights)
 
   // Floating emotes, Arrange Plaza pads, hover halos, and click pings stay unobstructed above the scene.
   for (const emote of emotes) emoteBubble(ctx, emote)

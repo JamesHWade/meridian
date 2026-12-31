@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { nudge } from './public/camera.mjs'
+import { camera, center, home, nudge, view, zoom } from './public/camera.mjs'
 import { batchFinishView, clearDesk } from './public/desk.mjs'
 import { empty, linkButton, toolbar } from './public/dom.mjs'
 import * as G from './public/game.mjs'
@@ -89,10 +89,82 @@ test('the map moves only as far as it must to show what has the focus', () => {
   assert.equal(nudge(0, 200, 20, 100), -40)
 })
 
+// How far the map is from the middle of its window. Up is less than none.
+const at = () => view().y + 0
+// A map as tall as its window, which is how every region opens, and the player's
+// finger on it. `styled` is what the stylesheet says about the panels at its foot.
+function openMap(t, styled = {}, [room, tall] = [390, 787]) {
+  const on = {}
+  const listen = { addEventListener: (type, heard) => (on[type] = heard) }
+  const viewport = { clientWidth: room, clientHeight: tall, ...listen }
+  const stage = { offsetWidth: tall * 1.42, offsetHeight: tall, parentElement: viewport, style: { setProperty() {} }, ...listen }
+  const lent = {
+    window: listen,
+    ResizeObserver: class { observe() {} },
+    getComputedStyle: () => ({ getPropertyValue: (name) => styled[name] || '' }),
+    cancelAnimationFrame() {},
+  }
+  Object.assign(globalThis, lent)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.after(() => Object.keys(lent).forEach((name) => delete globalThis[name]))
+  camera(stage)
+  home()
+  return (x, y) => {
+    on.pointerdown({ button: 0, pointerId: 1, clientX: 0, clientY: 0 })
+    on.pointermove({ pointerId: 1, clientX: x, clientY: y })
+    on.pointerup({ pointerId: 1 })
+    return at()
+  }
+}
+
+test('a phone’s map comes up from under the panels at its foot', (t) => {
+  const drag = openMap(t, { '--foot': '90px', '--raised': '90px' })
+  assert.equal(at(), -90, 'a tall window starts with the southern city in the clear')
+  assert.equal(drag(0, 5000), 0, 'the north can be brought back down')
+  assert.equal(drag(0, -5000), -90)
+  center([50])
+  assert.equal(at(), -90)
+  center([85, 23])
+  assert.equal(at(), 0, 'finding a northern city brings it down from under the panels above')
+  center([57, 87])
+  assert.equal(at(), -90)
+  zoom(2)
+  // Twice as tall, so half of the window's height hangs over each edge.
+  assert.equal(drag(0, -5000), -90 - 787 / 2)
+  assert.equal(drag(0, 5000), 787 / 2)
+})
+
+test('a short phone starts where it did, and finding the southern city brings it up', (t) => {
+  const drag = openMap(t, { '--foot': '90px', '--raised': '0px' }, [320, 583])
+  assert.equal(at(), 0)
+  center([57, 87])
+  assert.equal(at(), -90)
+  center([20, 26])
+  assert.equal(at(), 0)
+  assert.equal(drag(0, -40), -40)
+})
+
+test('where nothing covers the foot of the map, it stops at its edge', (t) => {
+  const drag = openMap(t, {}, [1280, 730])
+  assert.equal(drag(0, -5000), 0)
+  center([57, 87])
+  assert.equal(at(), 0)
+})
+
 test('every icon a screen asks for has been drawn', () => {
   for (const [file, text] of from('.mjs'))
     for (const [, name] of text.matchAll(/(?<![\w.$])(?:i|icon)\('([A-Za-z]+)'/g))
       assert.ok(!icon(name).includes('undefined'), `${file} asks for ${name}`)
+})
+
+test('the words beside Tolliver start where his picture ends', () => {
+  // Two stylesheets share the panel, so one number sets his width and their room.
+  const rules = from('.css').flatMap(([, text]) => [...text.matchAll(/(\.journey|\.journey \.fox) \{([^}]*)\}/g)])
+  const set = (part, name) => rules.filter((r) => r[1] === part).flatMap((r) => [...r[2].matchAll(new RegExp(`\\s${name}: ([^;]+)`, 'g'))].map((m) => m[1]))
+  assert.deepEqual(set('.journey .fox', 'width'), ['var(--tolliver)'])
+  assert.deepEqual(set('.journey', 'padding-left'), [])
+  // On a phone he sits above the panel's edge, and the words step aside instead.
+  assert.deepEqual(set('.journey', 'padding'), ['14px 18px 14px calc(var(--tolliver) + 11px)', '12px'])
 })
 
 test('the stylesheets share one short list of window sizes', () => {
@@ -105,14 +177,22 @@ test('the stylesheets share one short list of window sizes', () => {
     }
 })
 
-test('nothing else on the page replaces the way the sea moves', () => {
-  // Every stylesheet is loaded at once, so the last animation of a name wins.
-  const moves = (text) => [...text.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1])
-  const sheets = from('.css')
-  const own = moves(sheets.find(([file]) => file === 'sea.css')[1])
-  assert.ok(own.includes('swell'), 'the ship rides the swell')
+test('no two animations share a name, and every one asked for exists', () => {
+  // Every stylesheet is loaded at once, so the last animation of a name wins,
+  // even one written inside a media query.
+  const sheets = from('.css').map(([file, text]) => [file, text.replace(/\/\*[\s\S]*?\*\//g, '')])
+  const homes = new Map()
   for (const [file, text] of sheets)
-    if (file !== 'sea.css') assert.deepEqual(moves(text).filter((name) => own.includes(name)), [], file)
+    for (const [, name] of text.matchAll(/@(?:-webkit-)?keyframes\s+["']?([\w-]+)/g)) homes.set(name, [...(homes.get(name) || []), file])
+  assert.ok(homes.size > 60, 'the stylesheets were read')
+  assert.deepEqual([...homes].filter(([, files]) => files.length > 1), [])
+  // A name left behind after a rename would stop its animation without a word.
+  const plain = 'linear ease ease-in ease-out ease-in-out infinite alternate reverse alternate-reverse normal both forwards backwards none running paused var calc cubic-bezier steps important'.split(' ')
+  for (const [file, text] of sheets)
+    for (let [, list] of text.matchAll(/[\s;{]animation(?:-name)?:([^;}]+)/g)) {
+      while (/\([^()]*\)/.test(list)) list = list.replace(/\([^()]*\)/g, '')
+      for (const [word] of list.matchAll(/(?<![\w-])[a-z][\w-]*/gi)) assert.ok(plain.includes(word) || homes.has(word), `${file} asks for ${word}`)
+    }
 })
 
 test('the made-up saves hold what the screens are checked with', () => {

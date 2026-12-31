@@ -188,7 +188,7 @@
 .journey .fox {
   bottom: 2px;
   left: 3px;
-  width: 111px;
+  width: var(--tolliver);
 }
 @media (hover: hover) {
   .fox img,
@@ -271,9 +271,6 @@
     width: 74px;
     left: -10px;
   }
-  .journey .fox {
-    width: 94px;
-  }
 }
 @media (max-width: 1150px) {
   .fox {
@@ -281,16 +278,10 @@
     left: -10px;
   }
 }
-@media (max-width: 940px) {
-  .journey .fox {
-    width: 80px;
-  }
-}
 @media (max-width: 680px) {
   .journey .fox {
     bottom: 56px;
     left: 6px;
-    width: 75px;
   }
   .plan.folded .fox {
     width: 51px;

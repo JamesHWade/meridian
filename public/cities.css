@@ -207,9 +207,9 @@
   z-index: 150;
 }
 .life.rising {
-  animation: arrive 0.7s calc(var(--delay) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
+  animation: comeToLife 0.7s calc(var(--delay) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
 }
-@keyframes arrive {
+@keyframes comeToLife {
   from {
     opacity: 0;
     scale: 0.2;
@@ -225,7 +225,7 @@
 .cart.rising {
   animation:
     journey var(--trip) linear infinite,
-    arrive 0.7s calc(var(--delay) + 0.2s) backwards;
+    comeToLife 0.7s calc(var(--delay) + 0.2s) backwards;
 }
 .cart b {
   position: absolute;
@@ -295,7 +295,7 @@
 }
 .streetlamp.rising {
   animation:
-    arrive 0.8s calc(var(--delay) + 0.2s) backwards,
+    comeToLife 0.8s calc(var(--delay) + 0.2s) backwards,
     glimmer 3.4s var(--start) ease-in-out infinite alternate;
 }
 @keyframes glimmer {
@@ -411,7 +411,7 @@
   background: radial-gradient(ellipse, #102633 2%, #8ae9d5 32%, #fff9 45%, transparent 69%);
 }
 .flotilla.rising {
-  animation: arrive 0.9s calc(var(--delay, 0s) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
+  animation: comeToLife 0.9s calc(var(--delay, 0s) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
 }
 @keyframes flight {
   0% {
