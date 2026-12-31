@@ -4,7 +4,7 @@
 // micro-toys.
 
 import { maps, sceneryFor } from './world.mjs'
-import { cat, swan, pigeon, campfire, person } from './townsfolk.mjs'
+import { cat, swan, pigeon, campfire, person, flame, residentCount, streetProp } from './townsfolk.mjs'
 import { cast } from './cast.mjs'
 import { PLAZA_SPOTS, propSpot } from './delight.mjs'
 import { errandSlots, streets, streetsKey, benches } from './streets.mjs'
@@ -125,14 +125,24 @@ function glowPool(ctx, x, y, r, color, alpha = 0.45) {
 // Light falls just ahead of the keeper. The flame and its reflection
 // share a clock, even when the player pauses on a particular step.
 export function lanternLight(ctx, keeper) {
-  const x = keeper.x + keeper.facing * 10
+  const light = flame(keeper)
   const flicker = 0.9 + sin(keeper.time * 5.2) * 0.1
   ctx.save()
-  ctx.translate(x, keeper.y)
+  ctx.translate(light.x, keeper.y)
   ctx.scale(1, 0.34)
   glowPool(ctx, 0, 0, 48, '#ffd36a', 0.78 * flicker)
   ctx.restore()
-  glowPool(ctx, x, keeper.y - 19, 30, '#ffaf36', 0.62 * flicker)
+  glowPool(ctx, light.x, light.y, 30, '#ffaf36', 0.62 * flicker)
+  return light
+}
+
+// The light falls on the paving before the sky wash. Only the small
+// flame in the glass stays bright after dark.
+export function lightFlames(ctx, lights) {
+  for (const { x, y } of lights) {
+    glowPool(ctx, x, y, 16, '#ffab36', 0.56)
+    glowPool(ctx, x, y, 6, '#fffaba', 0.96)
+  }
 }
 
 export function resolveMood(env) {
@@ -324,7 +334,7 @@ export function createTownLife() {
       const walker = {
         id, home, friend: pair ? friend : null, outing: 0,
         speed: 40 + (house % 4) * 6,
-        facing: g.x < 836 ? 1 : -1, variant: id % 6,
+        facing: g.x < 836 ? 1 : -1, variant: id % residentCount, distance: 0,
         stateUntil: leader?.stateUntil ?? time + (start === home ? 0.18 : 0.6 + rand() * 4.4),
         goal: start.seat ? null : start,
         carry: house % 5 === 0,
@@ -384,6 +394,7 @@ export function createTownLife() {
       }
       const dx = a.next.x - a.x, dy = a.next.y - a.y
       const distance = Math.hypot(dx, dy)
+      a.distance += Math.min(remaining, distance)
       if (remaining < distance) {
         a.x += dx * remaining / distance
         a.y += dy * remaining / distance
@@ -494,7 +505,7 @@ export function createTownLife() {
         bird.facing = bird.vx >= 0 ? 1 : -1
       }
     }
-    // Excite the harbor cat's tail when hovering near its basket.
+    // Wake the harbor cat when hovering near its basket.
     if (env && (env.profile?.props?.includes('cat') || env.n >= 24)) {
       const spot = propSpot(env.profile, 'cat')
       if (Math.hypot(x - spot.x, y - (spot.y - 8)) < 38) {
@@ -560,6 +571,8 @@ export function createTownLife() {
       push({
         waveId: a.id,
         walking: !!a.next,
+        distance: a.distance,
+        depth: a.next ? Math.sign(a.next.y - a.y) : 0,
         friend: a.friend,
         destination: a.goal?.kind,
         x: a.x + (a.goal?.seat ? 0 : sin(a.id * 14) * 3),
@@ -694,6 +707,7 @@ export function collectStageDrawables(env, life, time, mood) {
   const night = mood === 'night' || mood === 'dusk'
   const ground = []
   const air = []
+  const lights = []
   const addGround = (z, kind, draw) => ground.push({ z, kind, draw })
   const addAir = (kind, draw) => air.push({ kind, draw })
 
@@ -851,27 +865,13 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 12) {
     const bx = 224,
       by = 532
-    addGround(by, 'noticeboard', (ctx, _images, hits) => {
+    addGround(by, 'noticeboard', (ctx, images, hits) => {
       oval(ctx, bx, by + 3, 30, 7, '#16243644')
-      line(ctx, bx - 22, by, bx - 22, by - 64, '#4c2c18', 5.5)
-      line(ctx, bx + 22, by, bx + 22, by - 64, '#4c2c18', 5.5)
-      ctx.fillStyle = '#734525'
-      ctx.strokeStyle = '#331d10'
-      ctx.lineWidth = 2.2
-      ctx.fillRect(bx - 28, by - 62, 56, 38)
-      ctx.strokeRect(bx - 28, by - 62, 56, 38)
-      ctx.fillStyle = '#9b5c31'
-      ctx.beginPath()
-      ctx.moveTo(bx - 34, by - 60)
-      ctx.lineTo(bx, by - 73)
-      ctx.lineTo(bx + 34, by - 60)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
+      streetProp(ctx, images, 'board', bx, by, 78)
       const slips = Math.min(3, Math.max(1, openTasks.length))
       for (let k = 0; k < slips; k++) {
-        const px = bx - 20 + k * 15
-        const py = by - 55 + (k % 2) * 5
+        const px = bx - 19 + k * 14
+        const py = by - 46 + (k % 2) * 3
         ctx.fillStyle = openTasks.length ? '#fff2cf' : '#cfe9db'
         ctx.fillRect(px, py, 12, 16)
         oval(ctx, px + 6, py + 1.5, 2, 2, openTasks.length ? '#cc483a' : '#2e8c68')
@@ -891,28 +891,15 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 3) {
     const hx = 1228,
       hy = 596
-    addGround(hy, 'bell', (ctx, _images, hits) => {
+    addGround(hy, 'bell', (ctx, images, hits) => {
       const ring = life ? life.isBellRinging(time) : 0
       const swing = ring ? sin(time * 28) * 0.42 * ring : sin(time * 1.4) * 0.03
       oval(ctx, hx, hy + 2, 18, 4.5, '#13253844')
-      line(ctx, hx - 10, hy, hx - 10, hy - 54, '#4c2e1c', 5)
-      line(ctx, hx + 10, hy, hx + 10, hy - 54, '#4c2e1c', 5)
-      line(ctx, hx - 15, hy - 54, hx + 15, hy - 54, '#6e4226', 6)
+      streetProp(ctx, images, 'frame', hx, hy, 46, 61)
       ctx.save()
-      ctx.translate(hx, hy - 51)
+      ctx.translate(hx, hy - 49)
       ctx.rotate(swing)
-      ctx.fillStyle = '#e8bd56'
-      ctx.strokeStyle = '#5c3c16'
-      ctx.lineWidth = 1.6
-      ctx.beginPath()
-      ctx.moveTo(-7, 2)
-      ctx.quadraticCurveTo(-9, 14, -11, 17)
-      ctx.lineTo(11, 17)
-      ctx.quadraticCurveTo(9, 14, 7, 2)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      oval(ctx, 0, 18, 2.5, 2.5, '#7c5319')
+      streetProp(ctx, images, 'bell', 0, 26, 27)
       ctx.restore()
       if (ring > 0) {
         ctx.save()
@@ -930,18 +917,9 @@ export function collectStageDrawables(env, life, time, mood) {
   // Commissioned Promenade Benches (sorted at by - 0.5 so sitters at by sit on the seat).
   if (profile.props.includes('benches')) {
     for (const { x: bx, y: by } of benches(profile)) {
-      addGround(by - 0.5, 'bench', (ctx) => {
+      addGround(by - 0.5, 'bench', (ctx, images) => {
         oval(ctx, bx, by + 3, 30, 5.5, '#16253844')
-        ctx.fillStyle = '#8b532c'
-        ctx.strokeStyle = '#3a2012'
-        ctx.lineWidth = 1.6
-        ctx.fillRect(bx - 26, by - 16, 52, 7)
-        ctx.strokeRect(bx - 26, by - 16, 52, 7)
-        ctx.fillStyle = '#b47441'
-        ctx.fillRect(bx - 28, by - 8, 56, 6)
-        ctx.strokeRect(bx - 28, by - 8, 56, 6)
-        line(ctx, bx - 22, by - 2, bx - 22, by + 3, '#3a2012', 3)
-        line(ctx, bx + 22, by - 2, bx + 22, by + 3, '#3a2012', 3)
+        streetProp(ctx, images, 'bench', bx, by + 4, 62, 48)
       })
     }
   }
@@ -951,32 +929,14 @@ export function collectStageDrawables(env, life, time, mood) {
     const spot = propSpot(profile, 'trees')
     const tx = spot.x,
       ty = spot.y
-    addGround(ty, 'trees', (ctx, _images, hits) => {
+    addGround(ty, 'trees', (ctx, images, hits) => {
       const sway = sin(time * 1.9 + spot.x) * 2.2
       oval(ctx, tx, ty + 3, 24, 6.5, '#16253844')
-      ctx.fillStyle = '#bd5e38'
-      ctx.strokeStyle = '#472318'
-      ctx.lineWidth = 1.7
-      ctx.beginPath()
-      ctx.moveTo(tx - 13, ty - 16)
-      ctx.lineTo(tx + 13, ty - 16)
-      ctx.lineTo(tx + 9, ty + 1)
-      ctx.lineTo(tx - 9, ty + 1)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      ctx.fillStyle = '#d97a4e'
-      ctx.fillRect(tx - 15, ty - 20, 30, 5)
-      ctx.strokeRect(tx - 15, ty - 20, 30, 5)
-      line(ctx, tx, ty - 18, tx + sway * 0.4, ty - 42, '#5a361e', 5.5)
-      line(ctx, tx, ty - 34, tx - 10 + sway * 0.6, ty - 46, '#5a361e', 3)
-      line(ctx, tx, ty - 34, tx + 11 + sway * 0.6, ty - 47, '#5a361e', 3)
-      oval(ctx, tx - 12 + sway, ty - 48, 15, 12, '#3d8b58', '#1e4234', 1.2)
-      oval(ctx, tx + 12 + sway, ty - 49, 14, 11.5, '#4aa164', '#1e4234', 1.2)
-      oval(ctx, tx + sway, ty - 58, 18, 13.5, '#f9a8c4', '#7a334e', 1.2)
-      oval(ctx, tx - 6 + sway, ty - 61, 10, 7.5, '#ffd7e6')
-      oval(ctx, tx + 9 + sway, ty - 51, 4, 4, '#ffd052')
-      oval(ctx, tx - 11 + sway, ty - 48, 3.8, 3.8, '#ffe278')
+      ctx.save()
+      ctx.translate(tx, ty)
+      ctx.rotate(sway / 68)
+      streetProp(ctx, images, 'tree', 0, 1, 72)
+      ctx.restore()
       hits.push({ kind: 'trees', x: tx, y: ty - 34, r: 36, label: 'Shake blossom trees' })
     })
   }
@@ -986,28 +946,13 @@ export function collectStageDrawables(env, life, time, mood) {
     const spot = propSpot(profile, 'sundial')
     const sx = spot.x,
       sy = spot.y
-    addGround(sy, 'sundial', (ctx, _images, hits) => {
+    addGround(sy, 'sundial', (ctx, images, hits) => {
       const chime = life ? life.isSundialChiming(time) : 0
       oval(ctx, sx, sy + 2, 20, 5.5, '#16253844')
-      ctx.fillStyle = '#e7dec8'
-      ctx.strokeStyle = '#53473a'
-      ctx.lineWidth = 1.6
-      ctx.fillRect(sx - 12, sy - 6, 24, 7)
-      ctx.strokeRect(sx - 12, sy - 6, 24, 7)
-      ctx.fillRect(sx - 7, sy - 30, 14, 24)
-      ctx.strokeRect(sx - 7, sy - 30, 14, 24)
-      oval(ctx, sx, sy - 32, 16, 7.2, '#e5b752', '#5b3c14', 1.6)
-      oval(ctx, sx, sy - 32.5, 11.5, 4.6, '#fff0b3')
+      streetProp(ctx, images, 'dial', sx, sy + 1, 52)
       const now = new Date()
       const frac = ((now.getHours() + now.getMinutes() / 60) / 24) * TAU - PI / 2
-      line(ctx, sx, sy - 32.5, sx + cos(frac) * 11, sy - 32.5 + sin(frac) * 4.2, '#5a3b14aa', 2)
-      ctx.fillStyle = '#b97e24'
-      ctx.beginPath()
-      ctx.moveTo(sx - 1, sy - 32)
-      ctx.lineTo(sx + 5, sy - 46)
-      ctx.lineTo(sx + 4, sy - 32)
-      ctx.closePath()
-      ctx.fill()
+      line(ctx, sx, sy - 32, sx + cos(frac) * 11, sy - 32 + sin(frac) * 4.2, '#5a3b14aa', 2)
       if (chime > 0 || night) {
         glowPool(ctx, sx, sy - 34, chime ? 48 : 28, 'rgba(255, 224, 128, 0.85)', chime ? chime * 0.6 : 0.25)
       }
@@ -1021,37 +966,17 @@ export function collectStageDrawables(env, life, time, mood) {
     const spot = propSpot(profile, 'gazebo')
     const gx = spot.x,
       gy = spot.y
-    addGround(gy - 2, 'gazebo-back', (ctx) => {
+    addGround(gy - 2, 'gazebo-back', (ctx, images) => {
       oval(ctx, gx, gy + 5, 46, 12, '#13253848')
-      oval(ctx, gx, gy, 42, 10, '#a66b3a', '#442616', 1.8)
-      for (const dx of [-16, 16]) {
-        line(ctx, gx + dx, gy - 4, gx + dx, gy - 46, '#4f2c1a', 3.8)
-        line(ctx, gx + dx - 1, gy - 4, gx + dx - 1, gy - 46, '#844e2e', 1.2)
-      }
-      oval(ctx, gx, gy - 11, 12, 4.5, '#7a4526', '#331c10', 1.3)
-      oval(ctx, gx - 4, gy - 13, 2.5, 2.2, '#f4f8f5')
-      oval(ctx, gx + 4, gy - 12.5, 2.5, 2.2, '#f4f8f5')
+      streetProp(ctx, images, 'deck', gx, gy + 10, 88, 79)
+      streetProp(ctx, images, 'tea', gx + 10, gy, 23)
     })
-    addGround(gy + 10, 'gazebo-roof', (ctx, _images, hits) => {
-      for (const dx of [-30, 30]) {
-        line(ctx, gx + dx, gy + 2, gx + dx, gy - 44, '#5c331e', 4.2)
-        line(ctx, gx + dx - 1, gy + 2, gx + dx - 1, gy - 44, '#9a5d37', 1.4)
-      }
-      ctx.fillStyle = '#257678'
-      ctx.strokeStyle = '#183842'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(gx - 48, gy - 43)
-      ctx.quadraticCurveTo(gx - 18, gy - 54, gx, gy - 72)
-      ctx.quadraticCurveTo(gx + 18, gy - 54, gx + 48, gy - 43)
-      ctx.quadraticCurveTo(gx, gy - 36, gx - 48, gy - 43)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      oval(ctx, gx, gy - 74, 4, 4, '#ffd770', '#5b3c14', 1)
+    addGround(gy + 10, 'gazebo-roof', (ctx, images, hits) => {
+      streetProp(ctx, images, 'roof', gx, gy + 4, 103, 94)
       const lSway = sin(time * 2.2 + gx) * 2
       line(ctx, gx, gy - 44, gx + lSway, gy - 33, '#442616', 1.4)
-      oval(ctx, gx + lSway, gy - 29, 5.2, 6.2, '#ffcf6a', '#6b3e17', 1.1)
+      streetProp(ctx, images, 'lantern', gx + lSway, gy - 22, 16)
+      if (night) lights.push({ x: gx + lSway, y: gy - 29 })
       glowPool(ctx, gx + lSway, gy - 29, night ? 72 : 34, 'rgba(255, 206, 108, 0.85)', night ? 0.52 : 0.22)
       // Hit covers roof & hanging lantern so villagers seated underneath stay clickable.
       hits.push({ kind: 'gazebo', x: gx, y: gy - 50, r: 30, label: 'Harbor teahouse gazebo' })
@@ -1066,12 +991,12 @@ export function collectStageDrawables(env, life, time, mood) {
       : [468, 1204]
     for (const lx of posts) {
       const ly = 603
-      addGround(ly, 'lamp', (ctx) => {
-        line(ctx, lx, ly, lx, ly - 58, '#293545', 4.2)
-        line(ctx, lx - 1, ly, lx - 1, ly - 58, '#6a7f91', 1.2)
-        oval(ctx, lx, ly - 62, 6.2, 7.6, night ? '#fff2b0' : '#ffdf88', '#4c3820', 1.4)
+      addGround(ly, 'lamp', (ctx, images) => {
+        oval(ctx, lx, ly, 11, 3, '#16253844')
+        streetProp(ctx, images, 'lamp', lx, ly, 76)
+        if (night) lights.push({ x: lx, y: ly - 58 })
         if (night || env.upkeepStage === 'misted' || env.upkeepStage === 'fading') {
-          glowPool(ctx, lx, ly - 62, night ? 78 : 52, 'rgba(255, 212, 108, 0.9)', night ? 0.56 : 0.34)
+          glowPool(ctx, lx, ly - 58, night ? 78 : 52, 'rgba(255, 212, 108, 0.9)', night ? 0.56 : 0.34)
           glowPool(ctx, lx, 718, 42, 'rgba(255, 208, 104, 0.55)', night ? 0.36 : 0.16)
         }
       })
@@ -1234,9 +1159,9 @@ export function collectStageDrawables(env, life, time, mood) {
     const spot = propSpot(profile, 'cat')
     const cx = spot.x,
       cy = spot.y
-    addGround(cy, 'cat', (ctx, _images, hits) => {
+    addGround(cy, 'cat', (ctx, images, hits) => {
       const petted = life ? Math.max(life.isCatPetted(time), life.isCatExcited(time) ? 0.35 : 0) : 0
-      cat(ctx, { x: cx, y: cy, time, petted, scale: 1.05 })
+      cat(ctx, images, { x: cx, y: cy, time, petted, scale: 1.05 })
       hits.push({ kind: 'cat', x: cx, y: cy - 8, r: 30, label: 'Pet harbor cat' })
     })
   }
@@ -1246,9 +1171,10 @@ export function collectStageDrawables(env, life, time, mood) {
     const spot = propSpot(profile, 'musician')
     const mx = spot.x,
       my = spot.y
-    addGround(my, 'musician', (ctx, _images, hits) => {
-      person(ctx, { x: mx, y: my, height: 42, facing: mx > 836 ? -1 : 1, variant: 4, time, action: 'play' })
-      hits.push({ kind: 'musician', x: mx, y: my - 22, r: 32, label: 'Listen to the bard' })
+    addGround(my, 'musician', (ctx, images, hits) => {
+      const bard = { x: mx, y: my, height: 42, facing: mx > 836 ? -1 : 1, variant: 4, time, action: 'play' }
+      person(ctx, images, bard)
+      hits.push({ kind: 'musician', x: mx, y: my - 22, r: 32, person: bard, label: 'Listen to the bard' })
     })
   }
 
@@ -1290,8 +1216,8 @@ export function collectStageDrawables(env, life, time, mood) {
       const sx = 520 + k * 560 + sin(phase) * 140
       const sy = 768 + k * 42 + cos(phase * 1.4) * 14
       const facing = cos(phase) >= 0 ? 1 : -1
-      addGround(sy, 'swan', (ctx, _images, hits) => {
-        swan(ctx, { x: sx, y: sy, time: time + k, facing, scale: 1.05 - k * 0.1 })
+      addGround(sy, 'swan', (ctx, images, hits) => {
+        swan(ctx, images, { x: sx, y: sy, time: time + k, facing, scale: 1.05 - k * 0.1 })
         hits.push({ kind: 'swan', x: sx, y: sy - 8, r: 30, label: 'Bay swans' })
       })
     }
@@ -1414,7 +1340,7 @@ export function collectStageDrawables(env, life, time, mood) {
     })
   }
 
-  return { ground, air }
+  return { ground, air, lights }
 }
 
 // Interactive Arrange Plaza placement pads drawn above all actors & atmosphere

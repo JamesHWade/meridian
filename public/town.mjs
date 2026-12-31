@@ -1,3 +1,4 @@
+import { residentPortrait } from './townsfolk.mjs'
 import { icon } from './icons.mjs'
 import { leaves, num, purse, shortDate } from './say.mjs'
 import { site, future, milestone, milestones, stageName } from './cities.mjs'
@@ -109,14 +110,6 @@ export function freightFor(model, game, trip, offset = 0) {
   return { route, ware, cell: wareCell(fallback), incoming: route.to === id }
 }
 
-export function speakerCell(person, place) {
-  if (person.action === 'sell') return 0
-  if (person.action === 'hammer') return 1
-  if (person.action === 'carry') return 2
-  if (place.style === 4 && person.variant % 2) return 4
-  return [3, 5, 0, 1, 2, 4][person.variant % 6]
-}
-
 export function townModel(game, tasks, projects, id, supplyLines = []) {
   const place = site(game, id)
   const events =
@@ -185,6 +178,8 @@ async function loadArt(place, n) {
     'terraces',
     'towers',
     'props',
+    'residents',
+    'street-props',
     ...advisors,
   ])
 }
@@ -943,16 +938,18 @@ export function visitTown({
     b.setAttribute('aria-label', b.title)
     schedule()
   }
-  // A resident is a cell on the townsfolk sheet. One of the council has a name.
+  // Residents keep their own faces. Council names and prop portraits still use the older paintings.
   function say(text, x, y, speaker, reply) {
     clearTimeout(speechTimer)
     clearTimeout(greetingTimer)
     const greeting = $('.townGreeting')
     if (greeting) greeting.hidden = true
     balloon.hidden = false
-    const look = cast[speaker]
-      ? `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
-      : `background-position:${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
+    let look
+    if (typeof speaker === 'object') look = residentPortrait(speaker)
+    else if (cast[speaker])
+      look = `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
+    else look = `background-position:${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
     balloon.innerHTML = `<span class="speakerPortrait" aria-hidden="true" style="${look}"></span><span>${esc(text)}</span>`
     const half = balloon.offsetWidth / 2 + 5
     balloon.style.left =
@@ -969,7 +966,7 @@ export function visitTown({
       nearby.sort((a, b) => away(a) - away(b))[0]
     if (!other || signal.aborted) return (balloon.hidden = true)
     sound?.play('townTap', { variant: other.variant })
-    say(text, other.x, other.y - other.height, speakerCell(other, model.place))
+    say(text, other.x, other.y - other.height, other)
   }
   function hitTest(x, y) {
     // Hits are collected in exact back-to-front paint order; scanning in reverse
@@ -1119,7 +1116,7 @@ export function visitTown({
     if (hit?.kind === 'musician') {
       sound?.play('bard', { pan })
       ping(hit.x, hit.y, 34)
-      return say(toyLines.musician[toyTaps++ % toyLines.musician.length], hit.x, hit.y - 24, 5)
+      return say(toyLines.musician[toyTaps++ % toyLines.musician.length], hit.x, hit.y - 24, hit.person)
     }
     if (hit?.kind === 'pigeons') {
       life.scatterBirds()
@@ -1150,9 +1147,8 @@ export function visitTown({
       ping(person.x, person.y - person.height * 0.72, 22)
       const rumors = gossip()
       const n = taps++
-      const speaker = speakerCell(person, model.place)
       if (rumors.length && n % 2)
-        return say(rumors[(n >> 1) % rumors.length], person.x, person.y - person.height, speaker)
+        return say(rumors[(n >> 1) % rumors.length], person.x, person.y - person.height, person)
       const [line, reply] = chatter(model.n + (rumors.length ? n >> 1 : n), person, {
         goods: route ? goods(route.from, game) : goods(id, game),
         latest: model.events.at(-1)?.title,
@@ -1161,7 +1157,7 @@ export function visitTown({
         city: projectName(id),
         calling: calling()?.id,
       })
-      return say(line, person.x, person.y - person.height, speaker, () => answer(reply, person))
+      return say(line, person.x, person.y - person.height, person, () => answer(reply, person))
     }
     if (hit?.kind === 'wonder') return say(hit.label, hit.x, hit.y, 'ashlar')
     if (hit?.kind === 'plot') {

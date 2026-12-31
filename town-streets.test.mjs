@@ -67,3 +67,31 @@ test('foot traffic clears both stalls, fountain and neighbors while the occupied
   }
   assert.equal(moved.size, life.agents.length)
 })
+
+test('walkers keep their appearance and turn and step with the paving they actually cross', () => {
+  const life = createTownLife()
+  const crowd = (time) => life.getCrowd(furnished, time, null, false, 'day', 'clear')
+  const residents = new Map(crowd(0).filter((p) => Number.isInteger(p.waveId)).map((p) => [p.waveId, p.variant]))
+  assert.ok(new Set(residents.values()).size > 6)
+  const seen = new Set()
+  for (let frame = 1; frame <= 160; frame++) {
+    const time = frame / 20
+    const before = life.agents.map(({ x, y, distance }) => ({ x, y, distance }))
+    life.step(0.05, time, furnished)
+    for (const p of crowd(time)) {
+      if (!residents.has(p.waveId)) continue
+      const a = life.agents[p.waveId], prev = before[p.waveId]
+      assert.equal(p.variant, residents.get(p.waveId))
+      if (!p.walking) continue
+      const depth = Math.sign(a.next.y - a.y)
+      seen.add(depth)
+      assert.equal(p.depth, depth)
+      if (a.next.x !== a.x) assert.equal(p.facing, Math.sign(a.next.x - a.x))
+      if (Math.hypot(a.x - prev.x, a.y - prev.y) > 0) {
+        assert.ok(p.distance > prev.distance)
+        assert.ok(p.distance - prev.distance <= a.speed * 0.05 + 1e-8)
+      }
+    }
+  }
+  assert.deepEqual(seen, new Set([-1, 0, 1]))
+})

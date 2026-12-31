@@ -19,6 +19,7 @@ import {
 import {
   backdropFor,
   councilVisitors,
+  collectStageDrawables,
   createTownLife,
   ERAS,
   eraFor,
@@ -30,7 +31,7 @@ import {
 import { paint, plots, voyageFrame } from './public/square.mjs'
 import { freightFor, goods } from './public/town.mjs'
 import { marketFrame } from './public/quay.mjs'
-import { person, cat, swan, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
+import { residentCount, person, pigeon, campfire, emoteBubble } from './public/townsfolk.mjs'
 import { inWaterZone, siegeLiftFX, unlockSparks } from './public/world-toys.mjs'
 import { chartPanel, islandPanel, ocean } from './public/sea.mjs'
 import * as W from './public/wonders.mjs'
@@ -210,16 +211,91 @@ test('stage backdrops, eras, framing, mood, and council visitors adapt across de
   assert.equal(openVisitors[0].who, 'tolliver')
 })
 
-test('living town actors, all townsfolk poses, wildlife, and stage-aware paint render cleanly', () => {
+test('each resident turns with the street, takes a step by distance and plants both feet at rest', () => {
   const ctx = mockCanvas()
-  for (const action of ['walk', 'carry', 'hammer', 'idle', 'sell', 'wave', 'sit', 'cheer', 'lantern', 'play', 'sketch']) {
-    person(ctx, { x: 100, y: 200, action, time: 1.5, variant: 2, umbrella: action === 'walk' })
+  const images = { residents: {} }
+  const frame = (variant, action, extra = {}) => {
+    const drawn = []
+    let facing = 1
+    ctx.scale = (x) => { facing *= x }
+    ctx.drawImage = (sheet, x, y, w, h) => {
+      assert.equal(sheet, images.residents)
+      assert.equal(facing, extra.facing ?? 1)
+      assert.equal(w, 128)
+      assert.equal(h, 128)
+      drawn.push([x / w, y / h - 3 * variant])
+    }
+    person(ctx, images, { variant, action, x: 200, y: 425, ...extra })
+    assert.equal(drawn.length, 1)
+    return drawn[0]
   }
+  for (let variant = 0; variant < residentCount; variant++) {
+    const cells = new Set()
+    function record(action, extra) {
+      const [column, row] = frame(variant, action, extra)
+      assert.ok(column >= 0 && column < 11 && row >= 0 && row < 3)
+      cells.add(row * 11 + column)
+      return [column, row]
+    }
+    for (const [depth, row] of [[0, 0], [-1, 1], [1, 2]]) {
+      for (const action of ['walk', 'carry', 'lantern']) {
+        const moving = { depth, walking: true }
+        for (const distance of [0, 10, 20]) {
+          const pose = record(action, { ...moving, distance })
+          assert.equal(pose[1], row)
+          assert.deepEqual(frame(variant, action, { ...moving, distance, facing: -1, time: 20 }), pose)
+        }
+      }
+    }
+    for (const action of ['idle', 'sit', 'cheer', 'sell', 'sketch', 'lantern', 'play']) record(action, { walking: false })
+    for (const action of ['wave', 'hammer']) for (const time of [0, 1]) record(action, { time })
+    record('play', { walking: true, distance: 10 })
+    assert.equal(cells.size, 33, 'all poses on the sheet are in use')
+  }
+})
+
+test('painted street props follow Craft placements and keep their targets', () => {
+  const profile = {
+    props: ['trees', 'gazebo', 'cat', 'sundial', 'swans', 'lamps', 'benches', 'musician'],
+    layout: { trees: 'east-plaza', gazebo: 'west-plaza', cat: 'east-quay', sundial: 'north-left', musician: 'north-right' },
+  }
+  const ctx = mockCanvas(), life = createTownLife()
+  const images = { residents: {}, 'street-props': {} }
+  const tiles = []
+  ctx.drawImage = (sheet, x, y) => {
+    if (sheet === images['street-props']) tiles.push((y / 192) * 4 + x / 192)
+  }
+  const draw = (time) => {
+    const { ground, lights } = collectStageDrawables({ n: 32, profile }, life, time, 'night')
+    const hits = []
+    for (const item of ground) item.draw(ctx, images, hits)
+    assert.equal(lights.length, 5, 'four street lamps and the hanging lantern')
+    return hits
+  }
+  const hits = draw(0)
+  assert.ok(tiles.includes(10) && !tiles.includes(11), 'the cat sleeps in its basket')
+  for (const [kind, rise, radius] of [['trees', 34, 36], ['gazebo', 50, 30], ['cat', 8, 30], ['sundial', 24, 32], ['musician', 22, 32]]) {
+    const spot = propSpot(profile, kind)
+    const { x, y, r } = hits.find((h) => h.kind === kind)
+    assert.deepEqual([x, y, r], [spot.x, spot.y - rise, radius])
+  }
+  assert.equal(hits.filter((h) => h.kind === 'swan' && h.r === 30).length, 2)
+  assert.ok(hits.some((h) => h.kind === 'bell' && h.x === 1228 && h.y === 562 && h.r === 38))
+  assert.ok(hits.some((h) => h.kind === 'noticeboard' && h.x === 224 && h.y === 492 && h.r === 46))
+  life.petCat(1)
+  draw(2)
+  assert.ok(tiles.includes(11), 'the cat wakes up')
+  for (const variant of [0, 1]) {
+    person(ctx, images, { x: 100, y: 200, action: 'walk', variant, umbrella: true })
+  }
+  assert.deepEqual(new Set(tiles), new Set(Array.from({ length: 16 }, (_, i) => i)))
+})
+
+test('living town actors, wildlife, and stage-aware paint render cleanly', () => {
+  const ctx = mockCanvas()
   for (const kind of ['heart', 'note', 'chat', 'sparkle', 'wish']) {
     emoteBubble(ctx, { x: 120, y: 150, kind, alpha: 0.9, time: 1.2 })
   }
-  cat(ctx, { x: 300, y: 600, time: 2, petted: 0.8 })
-  swan(ctx, { x: 500, y: 780, time: 2, facing: 1 })
   pigeon(ctx, { x: 750, y: 500, time: 2, flying: false })
   pigeon(ctx, { x: 750, y: 500, time: 2, flying: true, lift: 40 })
   campfire(ctx, { x: 836, y: 492, time: 2, stoked: 0.9, night: true })
@@ -244,7 +320,7 @@ test('living town actors, all townsfolk poses, wildlife, and stage-aware paint r
   assert.ok(life.lanterns.length >= 4)
   assert.equal(life.petals.length, 12)
 
-  // Hover reactivity: water wakes & cat tail excitement.
+  // Hover reactivity: water wakes & waking the cat.
   const wakesBefore = life.ripples.length
   life.hover(368, 630, 5, { n: 24, profile: { props: ['cat'], layout: {} } })
   assert.equal(life.isCatExcited(5.2), true)
