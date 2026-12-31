@@ -507,11 +507,15 @@ A sunlit coastal estuary at golden ebb tide where a stout stone-and-timber tidal
 
 ## Home Screen compass
 
-Meridian uses the gold compass rose on ivory from the Field guide icon set (Set 1). Browser tabs get the compass alone, so it fills the tab and leaves no ivory box on dark ones. Keep the other supplied PNGs square and opaque, because iPhones fill transparent areas with black. The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
+Meridian uses the gold compass rose from the Field guide icon set (Set 1). Browser tabs get the compass alone on a transparent background.
+
+The four Home Screen exports use one shade of ivory (`#FDF5E7`) across the background and deeper creams inside the compass. That lets Apple separate the compass from the background to make a dark icon. Copy the square, opaque PNGs byte for byte. Even a small color change can break that separation. Check all four sizes with Apple’s converter before updating the hashes in [the icon test](art.test.mjs).
+
+The operating system applies its own mask. The top bar, Sessions and desktop quest board round the corners to 22% in CSS.
 
 | Export | Where it appears |
 | --- | --- |
-| [32 px](public/favicon.png) | Browser tabs and desktop clients that show the server icon. Cut from the 1024 px export along the compass outline, then scaled to fill the square. |
+| [32 px](public/favicon.png) | Browser tabs and desktop clients that show the server icon. Cut from the original 1024 px export along the compass outline, then scaled to fill the square. |
 | [180 px](public/apple-touch-icon.png) | Apple Home Screen |
 | [192 px](public/art/compass-192.png) and [512 px](public/art/compass-512.png) | Launcher icons with room for a circular mask. The game and quest board also use the 192 px copy. |
 | [1024 px](public/art/compass-1024.png) | Large previews and launchers that use the full square |

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -232,6 +233,14 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
     return path.join(publicDir, tag.match(/href="([^"]+)"/)[1])
   }
   assert.equal(checkSize(link('icon', 32), 32)[25], 6, 'The tab icon needs an alpha channel')
+  // A small color change can stop Apple from separating the compass from
+  // the ivory. Keep the exact exports that passed the dark icon check on Mac.
+  const approved = {
+    180: 'd54348f14a34a4937f08fa650e63c587b20f1d9f2efb1505bf8ecf05e18f3707',
+    192: 'e57b58fc90c5df6ebb9c697df893af74f1f60a8cbb54c7c4e72f41cd65a7ede2',
+    512: '6decd996c9c9a9be9b37f0fbd3f4c8704bb3d5d315f1d048a85c8d77c9d0064a',
+    1024: 'f597ab1f3785232401c0b653ca75c145223a541a424f4387d840fb3846c154ea',
+  }
   checkPng(link('apple-touch-icon', 180), 180)
   const file = link('manifest')
   const { icons } = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -244,6 +253,7 @@ test('launcher icons are opaque, the tab icon is transparent and all match their
   }
   function checkPng(file, size) {
     const data = checkSize(file, size)
+    assert.equal(createHash('sha256').update(data).digest('hex'), approved[size], `Recheck the ${size}px dark icon`)
     assert.ok([2, 3].includes(data[25]), 'RGB or indexed color without an alpha channel')
     for (let start = 8; start < data.length; start += 12 + data.readUInt32BE(start))
       assert.notEqual(data.toString('ascii', start + 4, start + 8), 'tRNS', 'Keep the ivory field opaque')
