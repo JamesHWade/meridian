@@ -2,7 +2,7 @@
 
 **Approved and built.** A city that has reached 36 completions can raise the district that suits its calling. The player pays for it in three steps, and each step shows on the map. This walks through [building districts in finished cities](https://github.com/JamesHWade/meridian/issues/103).
 
-The pictures are mock-ups from before it was built, made in the game with an invented realm. The paintings are the ones already approved.
+The pictures use an invented realm. The evening one is from the finished game, and the others are mock-ups from before it was built. The paintings are the ones already approved.
 
 ## 1. First visit
 
@@ -46,6 +46,8 @@ The district stands on the castle lawn, and a second one goes on the other side.
 ![Two districts on the castle lawn](districts/square.webp)
 
 When the day closes, a finished district lights its windows with the rest of the city. One still being built has none.
+
+![A finished Academy, Forge and Library with their windows lit in the evening](districts/dusk.webp)
 
 ## 4. A quiet day, and coming back later
 
