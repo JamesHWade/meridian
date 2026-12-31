@@ -1,7 +1,7 @@
 import { icon as i, coin } from './icons.mjs'
 import { portSeal } from './realm-map.mjs'
 import { destinations } from './destinations.mjs'
-import { esc } from './dom.mjs'
+import { esc, morphChildren } from './dom.mjs'
 import { count, num, purse, stat } from './say.mjs'
 import { voyage, islands } from './voyage.mjs'
 import { sea } from './world.mjs'
@@ -57,6 +57,23 @@ export function shoreLights(game, reveal = []) {
         : '',
     )
     .join('')
+}
+
+// Draw those lights in the evening, so a day at sea downloads none of them. By
+// day the last evening's stay where they are and fade out with the dusk.
+export function lightShores(layer, game, reveal, { evening, reduced = false }) {
+  if (!layer || !evening) return
+  morphChildren(layer, shoreLights(game, reveal))
+  if (reduced) return
+  // One that is still loading stays dark, then fades in. A new island has its own wait.
+  const loading = [...layer.querySelectorAll('img:not(.kindling)')].filter((img) => !img.complete)
+  return Promise.all(
+    loading.map((img) => {
+      const fade = img.animate({ opacity: [0, 1] }, 1300)
+      fade.pause()
+      return img.decode().then(() => fade.play(), () => fade.cancel())
+    }),
+  )
 }
 
 export function ocean(game, button) {
