@@ -123,6 +123,10 @@ test('a phone’s map comes up from under the panels at its foot', (t) => {
   assert.equal(drag(0, -5000), -90)
   center([50])
   assert.equal(at(), -90)
+  center([85, 23])
+  assert.equal(at(), 0, 'finding a northern city brings it down from under the panels above')
+  center([57, 87])
+  assert.equal(at(), -90)
   zoom(2)
   // Twice as tall, so half of the window's height hangs over each edge.
   assert.equal(drag(0, -5000), -90 - 787 / 2)

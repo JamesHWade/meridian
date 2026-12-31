@@ -72,7 +72,7 @@ export function center([across, down]) {
   land()
   scale = 1
   x = (0.5 - across / 100) * stage.offsetWidth
-  y = Math.min(-size('--raised'), down === undefined ? 0 : (0.5 - down / 100) * stage.offsetHeight)
+  y = down === undefined ? -size('--raised') : (0.5 - down / 100) * stage.offsetHeight
   paint()
 }
 // How far to slide so that a span from `from` to `to` lies inside `low` to
