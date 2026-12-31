@@ -411,12 +411,22 @@ export function createTownLife() {
     }
   }
 
+  const isWaving = (id, time) => (waves.get(id) || 0) > time
+  const cheers = (a, time) => cheerUntil > time && a.x > 360 && a.x < 1300 &&
+    !(a.state === 'pause' && a.goal?.action === 'sit')
+
   function stepAgents(dt, time, env, trip, hasTrade, buildingPlot) {
     if (!env) return
     ensureAgents(env.n ?? 12, time, env, trip, hasTrade, buildingPlot)
     let pool
+    // Keep both paving stones reserved until the gesture ends, then finish the step.
+    const holding = (a) => isWaving(a.id, time) || cheers(a, time)
     for (const a of agents) {
       if (!a.cell) continue
+      if (holding(a)) {
+        a.waiting = time
+        continue
+      }
       if (a.state === 'walk') {
         walk(a, dt, time)
         continue
@@ -435,7 +445,8 @@ export function createTownLife() {
         continue
       }
       const friend = agents[a.friend]
-      if (time < a.stateUntil || (friend && (a.id > friend.id || friend.state !== 'pause' || time < friend.stateUntil))) continue
+      if (time < a.stateUntil) continue
+      if (friend && (a.id > friend.id || friend.state !== 'pause' || time < friend.stateUntil || holding(friend))) continue
       pool ||= goalPool(env, trip, hasTrade, buildingPlot)
       a.stateUntil = time + 0.5
       const next = env.n < 3 ? pool[Math.floor(rand() * pool.length)] : outing(a, pool, env, trip)
@@ -524,14 +535,15 @@ export function createTownLife() {
     ensureAgents(n, time, env, trip, hasTrade, buildingPlot)
     const night = mood === 'night' || mood === 'dusk' || env?.upkeepStage === 'misted'
     const rain = weather === 'rain'
-    const cheering = cheerUntil > time
     const speak = speakFocus && speakFocus.until > time ? speakFocus : null
     const shipNear = hasTrade && trip && trip.t > 5.5 && trip.t < 15.5
     const list = []
     const push = (entry) => {
+      const action = isWaving(entry.waveId, time) ? 'wave' : entry.action
       list.push({
         ...entry,
-        action: (waves.get(entry.waveId) || 0) > time ? 'wave' : entry.action,
+        action,
+        walking: !!entry.walking && action !== 'wave' && action !== 'cheer',
         height: entry.height || 38 + (entry.y - 340) * 0.084 + (entry.variant % 3) * 1.35,
       })
     }
@@ -552,10 +564,10 @@ export function createTownLife() {
       let facing = a.facing
       let emote = a.emoteUntil > time ? a.emote : ''
       let emoteAlpha = a.emoteUntil > time ? Math.min(1, (a.emoteUntil - time) * 0.9) : 0
-      if ((waves.get(a.id) || 0) > time) {
+      if (isWaving(a.id, time)) {
         emote = 'heart'
         emoteAlpha = 0.9
-      } else if (cheering && action !== 'sit' && a.x > 360 && a.x < 1300) {
+      } else if (cheers(a, time)) {
         action = 'cheer'
         emote = a.id % 2 ? 'sparkle' : 'heart'
         emoteAlpha = 0.9
@@ -608,7 +620,7 @@ export function createTownLife() {
     isFountainSplashing: (time) => Math.max(0, (fountainUntil - time) / 1.6),
     isSundialChiming: (time) => Math.max(0, (sundialUntil - time) / 1.8),
     isCheering: (time) => cheerUntil > time,
-    isWaving: (id, time) => (waves.get(id) || 0) > time,
+    isWaving,
     stallBounceAt: (side, time) => Math.max(0, (stallBounce[side] - time) / 0.55),
     speakAt: (time) => (speakFocus && speakFocus.until > time ? speakFocus : null),
     petCat(time) {

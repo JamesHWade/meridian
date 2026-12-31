@@ -415,6 +415,7 @@ function liveCrowd(n, time, freight, trip, env, life, mood) {
         facing: cos(time * 0.35) >= 0 ? 1 : -1,
         variant: 2,
         time,
+        walking: true,
         action: cos(time * 0.35) >= 0 ? 'carry' : 'walk',
       },
     ].sort((a, b) => a.y - b.y)
@@ -684,7 +685,10 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   }
   for (const resident of [...crowd, ...people]) {
     push(resident.y, 'person', () => {
-      if (resident.action === 'lantern') stageItems.lights.push(lanternLight(ctx, resident))
+      if (resident.action === 'lantern') {
+        const light = lanternLight(ctx, resident)
+        if (mood === 'night' || mood === 'dusk') stageItems.lights.push(light)
+      }
       // Bystanders turn to watch nearby work, leaving passersby on course.
       const nearby = resident.action === 'idle' && !resident.work &&
         people.find((p) => Math.hypot(p.x - resident.x, p.y - resident.y) < 125)

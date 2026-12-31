@@ -107,6 +107,14 @@ test('crews stay on the paving and share the city clock at every stage', () => {
   const survey = workParty([{ kind: 'build', scout: true }], [], 375, 0)
   assert.equal(survey.stations.length, 0)
   assert.equal(survey.people[0].action, 'sketch')
+  assert.equal(survey.people[0].walking, false)
+  const movingSurvey = workParty([{ kind: 'build', scout: true }], [], 375, 4)
+  assert.equal(movingSurvey.people[0].action, 'walk')
+  assert.equal(movingSurvey.people[0].walking, true)
+  const carrierAt = (t) => workParty([{ kind: 'build' }], [], 375, t).people[1]
+  assert.equal(carrierAt(0).walking, false)
+  const carrying = [2, 4, 6, 8].map(carrierAt).find((p) => p.action === 'carry')
+  assert.ok(carrying?.walking, 'the patrolling crate carrier marks itself walking')
 })
 
 test('only the tapped resident waves and the watch leaves a quieter square', () => {

@@ -95,3 +95,30 @@ test('walkers keep their appearance and turn and step with the paving they actua
   }
   assert.deepEqual(seen, new Set([-1, 0, 1]))
 })
+
+test('waving and cheering walkers pause on the cobbles instead of sliding with planted feet', () => {
+  const life = createTownLife()
+  const crowd = (time) => life.getCrowd(furnished, time, null, false, 'day', 'clear')
+  for (let frame = 0; frame < 80; frame++) life.step(0.05, frame / 20, furnished)
+  const tapped = crowd(4).find((p) => p.walking && Number.isInteger(p.waveId))
+  assert.ok(tapped)
+  const walker = life.agents[tapped.waveId]
+  const atWave = [walker.x, walker.y, walker.distance]
+  life.wavePerson(tapped.waveId, tapped.x, tapped.y, 4)
+  for (let frame = 1; frame <= 20; frame++) life.step(0.05, 4 + frame / 20, furnished)
+  assert.deepEqual([walker.x, walker.y, walker.distance], atWave, 'tapped walker stops while waving')
+  const waving = crowd(5).find((p) => p.waveId === tapped.waveId)
+  assert.equal(waving.action, 'wave')
+  assert.equal(waving.walking, false)
+  for (let frame = 1; frame <= 50; frame++) life.step(0.05, 5 + frame / 20, furnished)
+  assert.ok(walker.distance > atWave[2], 'walker resumes after waving finishes')
+
+  const movers = life.agents.filter((a) => a.next && a.x > 360 && a.x < 1300)
+  assert.ok(movers.length > 0)
+  const beforeCheer = movers.map((a) => [a.x, a.y, a.distance])
+  life.celebrate(8)
+  for (let frame = 1; frame <= 20; frame++) life.step(0.05, 8 + frame / 20, furnished)
+  assert.deepEqual(movers.map((a) => [a.x, a.y, a.distance]), beforeCheer, 'cheering walkers stop while celebrating')
+  for (let frame = 1; frame <= 90; frame++) life.step(0.05, 9 + frame / 20, furnished)
+  assert.ok(movers.some((a, i) => a.distance > beforeCheer[i][2]), 'walkers resume after cheering finishes')
+})

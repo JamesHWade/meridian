@@ -72,22 +72,22 @@ export const residentCount = 8
 const columns = 11, rows = 3, tile = 128
 const poses = { idle: 7, wave: 8, cheer: 10, sit: 18, sell: 19, hammer: 20, sketch: 29, play: 30, lantern: 32 }
 const steps = [0, 1, 2, 1]
+const wrap = (n, m) => ((n % m) + m) % m
 
 // Crop the head and shoulders from the same idle pose, even when the
 // speaker is waving or carrying something. One portrait is half a cell.
-export function residentPortrait({ variant }) {
+export function residentPortrait({ variant = 0 } = {}) {
   const wide = columns * 2, high = residentCount * rows * 2
   const x = (poses.idle * 2 + 0.5) / (wide - 1)
-  const y = (variant % residentCount) * rows * 2 / (high - 1)
+  const y = wrap(variant, residentCount) * rows * 2 / (high - 1)
   return `background: url(art/residents.webp) no-repeat ${x * 100}% ${y * 100}% / ${wide * 100}% ${high * 100}%, radial-gradient(#345a6e, #122839)`
 }
 
 function poseFor({ action, walking, depth = 0 }, step, time) {
   const row = depth < 0 ? 1 : depth > 0 ? 2 : 0
-  if (action === 'walk') return row * columns + steps[step % 4]
-  if (action === 'carry' || (action === 'lantern' && walking)) {
-    return row * columns + (action === 'carry' ? 3 : 5) + step % 2
-  }
+  if (action === 'walk') return row * columns + steps[step]
+  if (action === 'carry') return row * columns + 3 + (walking ? step % 2 : 0)
+  if (action === 'lantern' && walking) return row * columns + 5 + step % 2
   if (action === 'play' && walking) return poses.play + step % 2
   if (action === 'hammer') return poses.hammer + Number(Math.sin(time * 4.5) < 0)
   if (action === 'wave') return poses.wave + Number(Math.sin(time * 10) < 0)
@@ -96,13 +96,15 @@ function poseFor({ action, walking, depth = 0 }, step, time) {
 
 // Ground coordinates and hit targets stay with the caller. Feet end four
 // pixels above the bottom of the cell, including on a passing step.
-export function person(ctx, images, resident) {
-  const { x, y, action, height = 42, variant = 0, time = 0, facing = 1, distance = x } = resident
+export function person(ctx, images, resident = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
+  const { x = 0, y = 0, action, height = 42, variant = 0, time = 0, facing = 1, distance = x } = resident
   // Work parties patrol a horizontal line, so x measures their stride directly.
   const size = height * tile / 120
-  const step = Math.floor(distance / 10)
+  const step = wrap(Math.floor(distance / 10), steps.length)
   const pose = poseFor(resident, step, time)
-  const row = (variant % residentCount) * rows + Math.floor(pose / columns)
+  const index = wrap(variant, residentCount)
+  const row = index * rows + Math.floor(pose / columns)
   const jump = action === 'cheer' ? Math.max(0, Math.sin(time * 6.8)) * height * 0.08 : 0
   ctx.save()
   ctx.translate(x, y)
@@ -110,20 +112,26 @@ export function person(ctx, images, resident) {
   oval(ctx, 1, 0, height * 0.25, height * 0.055, '#18254148')
   ctx.translate(0, -jump)
   if (action === 'play' || action === 'sketch') ctx.rotate(Math.sin(time * 5) * 0.035)
-  if (images.residents) {
+  if (images?.residents) {
     ctx.drawImage(images.residents, (pose % columns) * tile, row * tile, tile, tile,
       -size / 2, -size * 124 / tile, size, size)
   }
   if (resident.umbrella && ['walk', 'idle', 'lantern', 'sit'].includes(action)) {
     const top = action === 'sit' ? 0.76 : 1
-    streetProp(ctx, images, variant % 2 ? 'crimson' : 'teal', height * 0.24, height * (0.52 - top), height, height * 0.86)
+    // Carry the umbrella in the free hand.
+    const side = action === 'lantern' && lanternOffset(resident) > 0 ? -0.24 : action === 'sit' ? 0.16 : 0.24
+    streetProp(ctx, images, index % 2 ? 'crimson' : 'teal', height * side, height * (0.52 - top), height, height * 0.86)
   }
   ctx.restore()
 }
 
 // Flame center in each of the four lantern poses, relative to the feet.
-export function flame({ x, y, facing, height, walking, depth }) {
-  const across = !walking ? 0.32 : depth > 0 ? -0.23 : depth < 0 ? 0.28 : 0.36
+function lanternOffset({ walking, depth }) {
+  return !walking ? 0.32 : depth > 0 ? -0.23 : depth < 0 ? 0.28 : 0.36
+}
+
+export function flame({ x = 0, y = 0, facing = 1, height = 42, walking, depth } = {}) {
+  const across = lanternOffset({ walking, depth })
   const above = !walking ? 0.72 : depth > 0 ? 0.41 : 0.46
   return { x: x + facing * height * across, y: y - height * above }
 }
@@ -137,14 +145,15 @@ const props = {
 
 // Each prop is centered over its footprint on the last painted row.
 export function streetProp(ctx, images, name, x, y, width, height = width) {
-  const sheet = images['street-props']
-  if (!sheet) return
+  const sheet = images?.['street-props']
   const cell = props[name]
+  if (!sheet || cell == null) return
   ctx.drawImage(sheet, (cell % 4) * 192, Math.floor(cell / 4) * 192, 192, 192,
     x - width / 2, y - height * 187 / 192, width, height)
 }
 
-export function cat(ctx, images, { x, y, petted, scale = 1 }) {
+export function cat(ctx, images, { x = 0, y = 0, petted = 0, scale = 1 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
@@ -154,7 +163,8 @@ export function cat(ctx, images, { x, y, petted, scale = 1 }) {
   ctx.restore()
 }
 
-export function swan(ctx, images, { x, y, time, facing, scale = 1 }) {
+export function swan(ctx, images, { x = 0, y = 0, time = 0, facing = 1, scale = 1 } = {}) {
+  if (!ctx || typeof ctx.save !== 'function') return
   ctx.save()
   ctx.translate(x, y + Math.sin(time * 2.3) * 1.1)
   ctx.scale(facing * scale, scale)

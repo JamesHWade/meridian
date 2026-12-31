@@ -252,6 +252,51 @@ test('each resident turns with the street, takes a step by distance and plants b
     record('play', { walking: true, distance: 10 })
     assert.equal(cells.size, 33, 'all poses on the sheet are in use')
   }
+  assert.deepEqual(frame(0, 'carry', { walking: false, distance: 10 }), [3, 0])
+  assert.deepEqual(frame(0, 'walk', { walking: true, distance: -10 }), [1, 0])
+  assert.deepEqual(frame(0, 'lantern', { walking: true, distance: -10 }), [6, 0])
+})
+
+test('residents carry umbrellas in the hand opposite the lantern', () => {
+  const ctx = mockCanvas()
+  const images = { residents: {}, 'street-props': {} }
+  const umbrellaX = (extra) => {
+    const xs = []
+    ctx.drawImage = (sheet, _sx, _sy, _sw, _sh, dx, _dy, dw) => {
+      if (sheet === images['street-props']) xs.push(dx + dw / 2)
+    }
+    person(ctx, images, { x: 200, y: 400, height: 48, variant: 0, action: 'lantern', umbrella: true, ...extra })
+    assert.equal(xs.length, 1)
+    return xs[0]
+  }
+  assert.ok(umbrellaX({ walking: false }) < 0)
+  assert.ok(umbrellaX({ walking: true, depth: 0 }) < 0)
+  assert.ok(umbrellaX({ walking: true, depth: -1 }) < 0)
+  assert.ok(umbrellaX({ walking: true, depth: 1 }) > 0)
+  assert.ok(umbrellaX({ action: 'sit' }) < umbrellaX({ action: 'idle' }))
+})
+
+test('the watch lantern shines through the sky tint only at dusk and night', () => {
+  const images = { residents: {} }
+  const place = site({ pins }, 'tidepool')
+  const model = { id: 'tidepool', place, n: 16, land: plots(place, 16), routes: [] }
+  const countFlameCores = (mood) => {
+    const stops = []
+    const c = {
+      ...mockCanvas(),
+      createRadialGradient() {
+        return { addColorStop(_p, color) { stops.push(color) } }
+      },
+    }
+    const env = {
+      n: 16, place, name: 'Tidepool', season: 0, upkeepStage: 'misted', festival: false, mood, weather: 'clear',
+      profile: { props: [], layout: {} }, scenes: [{ kind: 'watch', id: 'quiet' }],
+    }
+    paint(c, images, model, 1, voyageFrame(10), null, 1, [], env, { ...createTownLife(), getCrowd: () => [] })
+    return stops.filter((s) => s === '#fffaba').length
+  }
+  for (const mood of ['morning', 'day', 'golden']) assert.equal(countFlameCores(mood), 0, mood)
+  for (const mood of ['dusk', 'night']) assert.equal(countFlameCores(mood), 1, mood)
 })
 
 test('painted street props follow Craft placements and keep their targets', () => {

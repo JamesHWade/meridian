@@ -946,7 +946,7 @@ export function visitTown({
     if (greeting) greeting.hidden = true
     balloon.hidden = false
     let look
-    if (typeof speaker === 'object') look = residentPortrait(speaker)
+    if (speaker && typeof speaker === 'object') look = residentPortrait(speaker)
     else if (cast[speaker])
       look = `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
     else look = `background-position:${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`

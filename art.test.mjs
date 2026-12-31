@@ -275,6 +275,8 @@ test('each painted resident keeps the same face when changing jobs', () => {
   }
   assert.ok(faces.size > 6)
   assert.equal(faces.size, residentCount)
+  assert.equal(residentPortrait({}), residentPortrait({ variant: 0 }))
+  assert.equal(residentPortrait({ variant: -1 }), residentPortrait({ variant: residentCount - 1 }))
   assert.deepEqual(size('residents.webp'), { alpha: true, wide: 11 * 128, high: faces.size * 3 * 128 })
   assert.deepEqual(size('street-props.webp'), { alpha: true, wide: 4 * 192, high: 4 * 192 })
 })
