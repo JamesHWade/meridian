@@ -680,6 +680,35 @@ References: `public/art/lemon.webp`, `public/art/coast.webp`, and each matching 
 - **Library** (`4`): Whitewashed marble and pale limestone classical Mediterranean basilica library with cobalt-azure upper roofs, terracotta cloister roofs, cobalt-and-gold octagonal reading-lantern cupola with a golden spire finial, fluted four-column marble portico with a carved golden open-book pediment, tall glowing arched windows, slender cypresses, potted lemon trees and magenta bougainvillea.
 - **Academy** (`5`): Ochre-sandstone and whitewashed marble scholars' tower with ornate arches, vivid cobalt-azure gilded dome, azure-and-gold sun banners and a gleaming golden brass armillary sphere finial, adjoined to a vaulted faceted brass-and-glass botanical conservatory dome lit by warm hanging lamps, marble portico steps, magenta bougainvillea, potted lemon trees and dark cypresses.
 
+## Evening in the regions
+
+Eighteen light sheets, one for each city, named after its district sheet: [kingdom-0-lights.webp](public/art/kingdom-0-lights.webp) to `kingdom-5-lights.webp`, `reach-0-lights.webp` to `reach-5-lights.webp` and `coast-0-lights.webp` to `coast-5-lights.webp` (quality 80 with alpha, 8 to 22 KB each, 212 KB together). The game asks for a city’s sheet the first time that city lights up in the evening, so a player who never closes a day never downloads one.
+
+Nothing was generated for these. A light sheet has the size and layout of its district sheet, so [districts.json](public/districts.json) places both. It holds only what shines, and the rest is clear.
+
+| Stage | What shines |
+| --- | --- |
+| Camp | The fire, and the tents lit from inside |
+| Village | The windows and doors of each house |
+| Half-built | Lanterns on the scaffold poles and quays. The few houses that are finished have lit windows |
+| Finished city | Windows, doorways, arches and glass roofs, with lanterns at the gates and on the quays |
+
+[lamps.mjs](public/lamps.mjs) does the rest while the game runs. It draws each city’s lights once, on one still picture above dusk. Each district hides the lights behind it, and the picture leaves room for wonders and mist. The glow is a blurred copy of the lights, and it shows the painting underneath in lamplight, `#ffc06a`. There is no `screen` blending, because the map moves under the player’s hand and blending over all of it is slow. Street lamps and sky lanterns are the ones the map shows by day, moved above dusk. One lamp in four flickers, since animating them all slowed zooming.
+
+To make or change a sheet:
+
+1. **Draw the city at that stage** at three to six times its size, from its district sheet over the empty land.
+2. **Mark every opening the painting shows**: a window, a door, an arch or a pane of glass. Do it by hand. Picking out dark pixels also finds shadows and roof edges, which turn into speckle. It works only for dark windows on a pale, plain wall.
+3. **Fill each one in its own shape**, with soft edges and a rounded top where the painting has an arch. Use `#ffe5a8` at the sill and `#ffc468` above, and keep the painting’s light and dark inside it so the bars still show.
+4. **Put a lantern only where something holds it up**, such as a pole top, a gate or a quay. Draw it as a point 1 to 2 pixels across.
+5. **Cut the result into the district sheet’s layout.** Give each light to the piece that shows at that spot, so a light never appears before its building. Leave out the glow, which the game adds.
+
+Look at every stage by day and at dusk:
+
+```sh
+uvx --with playwright==1.66.1 python screens/look.py 'map.*' --saves stages,stages-dusk --sizes 390,1024,1280
+```
+
 ## Evening on the Veiled Sea
 
 Seven light sheets, one for each island, drawn above dusk with `screen` blending: [isle-0-lights.webp](public/art/isle-0-lights.webp) to [isle-6-lights.webp](public/art/isle-6-lights.webp) (quality 80 with alpha, 31 to 56 KB each). The game adds a sheet to the page only once the ship has reached that island, so nothing shines through the mist.

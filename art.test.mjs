@@ -7,7 +7,7 @@ import * as G from './public/game.mjs'
 import { sea as seaData } from './public/world.mjs'
 import { CALLINGS } from './public/calling.mjs'
 import { foot } from './public/town-sites.mjs'
-import { site, buildings, land, sheetOf } from './public/cities.mjs'
+import { site, buildings, land, lightSheetOf, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
 import { backdropFor } from './public/town-life.mjs'
 import { residentCount, residentPortrait } from './public/townsfolk.mjs'
@@ -44,7 +44,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     ...G.maps.map((m) => `${m.art}.webp`),
     ...G.maps.map((m, region) => `${land(region)}.webp`),
     ...G.maps.flatMap((m) => [`${m.districtSheet}.webp`, `${m.districtSheet}-lights.webp`]),
-    ...pins.flat().map((id) => sheetOf(site({ pins }, id))?.slice(4)),
+    ...pins.flat().flatMap((id) => [sheetOf, lightSheetOf].map((sheet) => sheet(site({ pins }, id))?.slice(4))),
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
     ...['crownlands', 'skyreach', 'coast', 'blossom', 'citadel', 'harbor'].flatMap((r) => [
@@ -82,7 +82,8 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   for (const file of files) {
     assert.ok(referenced.has(file), `Unused WebP asset in public/art: ${file}`)
     const stat = fs.statSync(path.join(artDir, file))
-    assert.ok(stat.size > 10000, `Asset ${file} looks unexpectedly tiny (${stat.size} bytes)`)
+    // A sheet of lights is mostly empty.
+    assert.ok(stat.size > (file.endsWith('-lights.webp') ? 5000 : 10000), `Asset ${file} looks unexpectedly tiny (${stat.size} bytes)`)
   }
 })
 

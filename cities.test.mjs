@@ -11,6 +11,7 @@ import {
   milestones,
   planned,
   sheetOf,
+  shining,
   site,
   stage,
   stageName,
@@ -51,6 +52,21 @@ test('every city starts as open land and every completion changes it', () => {
     assert.ok(vista(place, 28).includes(buildings(place, 28)))
     assert.ok(planned(place, 0).html.includes(sheetOf(place)))
   }
+})
+
+test('after dark, a city shines from exactly what the map shows', () => {
+  const html = (n, festival) => (place) => buildings(place, n, n, 0, { festival })
+  const marked = (html, name) => [...html.matchAll(/class="(\w+)[^"]*" data-piece="([^"]+)"/g)].filter((m) => m[1] === name).map((m) => m[2])
+  for (const id of pins.flat())
+    for (let n = 0; n <= 60; n++)
+      for (const festival of [false, true]) {
+        const place = site(game, id)
+        const day = html(n, festival)(place)
+        const { pieces, lamps, lanterns } = shining(place, n, { festival })
+        assert.deepEqual(pieces.map(([at]) => 'd' + at).sort(), standing(day).sort(), `${id} at ${n}`)
+        assert.deepEqual(marked(lamps.map((l) => l.html).join(''), 'streetlamp'), marked(day, 'streetlamp'))
+        assert.deepEqual(marked(lanterns, 'skyLight'), marked(day, 'skyLight'))
+      }
 })
 
 test('a finished stage replaces the one before it', () => {
@@ -167,6 +183,8 @@ test('the district sheets and the manifest agree', () => {
     assert.deepEqual(size(`public/art/${art}-wild.webp`), [1619, 971])
     for (const [slot, { sheet, pieces, lamps, smoke, roads, banners }] of districts[art].entries()) {
       assert.deepEqual(size(`public/art/${art}-${slot}.webp`), sheet)
+      assert.deepEqual(size(`public/art/${art}-${slot}-lights.webp`), sheet, 'its lights are laid out the same way')
+      assert.ok(fs.readFileSync(`public/art/${art}-${slot}-lights.webp`)[20] & 16, 'and leave the rest clear')
       const ats = pieces.map(([at]) => at)
       assert.deepEqual(ats, [...ats].sort((a, b) => a - b))
       for (const at of [1, 3, 12, 24]) assert.ok(ats.includes(at), `${art} ${slot} has no patch for ${at}`)

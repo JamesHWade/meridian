@@ -175,6 +175,7 @@ import { advisorBar, aside, bubble, cast, face } from './cast.mjs'
 import { createPrologue } from './prologue.mjs'
 import * as hostWatch from './watch.mjs'
 import * as E from './evening.mjs'
+import { lightCities } from './lamps.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle, tidyMapName } from './delight.mjs'
@@ -2896,6 +2897,7 @@ function drawCities() {
   if (!layer) return
   visits.draw(layer, game, {
     hold: dialog.open,
+    onPaint: drawLamps,
     onBuild: ({ place, n }) => {
       const pan = place.keep[0] / 50 - 1
       for (let k = 0; k < 4; k++) setTimeout(() => sound.play('townHammer', { step: n + k, pan }), 450 + k * 270)
@@ -2906,6 +2908,27 @@ function drawCities() {
 function drawMist() {
   R.drawMist($('#mist'), game, survey && light, mistDrawn, {
     hold: dialog.open || !!opening || document.hidden,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  })
+  drawLamps()
+}
+
+// Once evening falls, the cities the map shows light their lamps. The mist
+// already says how each one stands. When the survey can't say, there is no mist
+// to explain a dark city, so all of them are lit.
+let lampsOut
+function drawLamps() {
+  const layer = $('#cityLights')
+  clearTimeout(lampsOut)
+  if (!layer) return
+  if (!$('#world').classList.contains('evening')) {
+    // Morning fades them out first.
+    if (layer.firstChild) lampsOut = setTimeout(() => layer.replaceChildren(), 1400)
+    return
+  }
+  lightCities(layer, game, $('#growth').shown || [], {
+    stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
+    veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
   })
 }
@@ -2930,6 +2953,7 @@ const ground = (art) =>
 // The map keeps the evening light once the day is closed.
 function sundown() {
   $('#world').classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
+  drawLamps()
 }
 function drawAthenaeumMist(estatesById) {
   const layer = $('#mist')
@@ -3075,7 +3099,7 @@ function renderWorld(remember = true) {
   const key = region + ':' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `${ground(land(region))}<div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground(land(region))}<div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
     if (scene?.[0] !== key[0]) home()
     scene = key

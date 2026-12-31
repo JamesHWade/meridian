@@ -77,6 +77,7 @@ const art = ({ region, slot }) => {
   return sheet && { ...sheet, url: `art/${maps[region].art}-${slot}.webp` }
 }
 export const sheetOf = (place) => art(place)?.url
+export const lightSheetOf = (place) => art(place)?.url.replace('.webp', '-lights.webp')
 
 // A finished stage hides everything it was built over. Until then, new
 // districts stand among the old ones.
@@ -123,9 +124,10 @@ function plan(place) {
 
 const percent = ([x, y]) => `left:${round(x)}%;top:${round(y)}%`
 
+const layer = ([at, rank]) => rank * 30 + at
 function districtSpan([at, rank, x, y, w, h, u, v], { sheet: [W, H], url }, cls, wait) {
   const pos = (from, size, whole) => round((from / Math.max(1, whole - size)) * 100)
-  return `<span class="district ${cls}" data-piece="d${at}" style="left:${round((x / WIDE) * 100)}%;top:${round((y / HIGH) * 100)}%;width:${round((w / WIDE) * 100)}%;height:${round((h / HIGH) * 100)}%;z-index:${rank * 30 + at};--delay:${wait}s;background:url(${url}) ${pos(u, w, W)}% ${pos(v, h, H)}% / ${round((W / w) * 100)}% ${round((H / h) * 100)}% no-repeat"></span>`
+  return `<span class="district ${cls}" data-piece="d${at}" style="left:${round((x / WIDE) * 100)}%;top:${round((y / HIGH) * 100)}%;width:${round((w / WIDE) * 100)}%;height:${round((h / HIGH) * 100)}%;z-index:${layer([at, rank])};--delay:${wait}s;background:url(${url}) ${pos(u, w, W)}% ${pos(v, h, H)}% / ${round((W / w) * 100)}% ${round((H / h) * 100)}% no-repeat"></span>`
 }
 
 const mason = (k) =>
@@ -185,18 +187,19 @@ function smoke({ smoke }, n) {
     .join('')
 }
 
-function lights({ keep: [x, y, w] }, n, festival = false) {
+function lights(place, n, festival = false) {
+  if (n < 36 && !festival) return ''
+  const [x, y, w] = place.keep
+  return `<span class="lamplight" data-piece="glow" style="left:${x}%;top:${y}%;width:${round(w * 1.9)}%;height:${round(w * 2)}%"></span>` + lanterns(place, n, festival)
+}
+function lanterns({ keep: [x, y, w] }, n, festival) {
   if (n < 36 && !festival) return ''
   const theme = n >= 36 ? (Math.floor(n / 12) - 3) % 4 : 0
-  const glow = `<span class="lamplight" data-piece="glow" style="left:${x}%;top:${y}%;width:${round(w * 1.9)}%;height:${round(w * 2)}%"></span>`
   const count = n >= 36 ? 5 + (n % 12) : 7
-  return (
-    glow +
-    Array.from({ length: count }, (_, k) => {
-      const dx = (k % 2 ? -1 : 1) * (0.28 + 0.17 * (k % 4) + 0.1 * Math.sin(k * 1.77))
-      return `<span class="skyLight ${theme === 2 ? 'starLight' : ''}" data-piece="l${theme}-${k}" style="left:${round(x + dx * w)}%;top:${round(y - w * (0.98 + Math.sin(k * 7) * 0.36))}%;--start:${round(-k * 0.73)}s;--tone:${[0, 325, 170, 25][theme]}deg"></span>`
-    }).join('')
-  )
+  return Array.from({ length: count }, (_, k) => {
+    const dx = (k % 2 ? -1 : 1) * (0.28 + 0.17 * (k % 4) + 0.1 * Math.sin(k * 1.77))
+    return `<span class="skyLight ${theme === 2 ? 'starLight' : ''}" data-piece="l${theme}-${k}" style="left:${round(x + dx * w)}%;top:${round(y - w * (0.98 + Math.sin(k * 7) * 0.36))}%;--start:${round(-k * 0.73)}s;--tone:${[0, 325, 170, 25][theme]}deg"></span>`
+  }).join('')
 }
 
 function flotilla({ keep: [x, y, w], lane, ship }, n, cls) {
@@ -233,6 +236,18 @@ export function buildings(place, n, from = n, delay = 0, { festival = false } = 
   for (const l of life) if (l.at <= n) parts.push(signSpan(l, { slot: place.slot, boat }, arrives(l.at), wait(l.at)))
   parts.push(flotilla(place, n, grew ? 'rising' : ''), lights(place, n, festival))
   return parts.join('')
+}
+
+// What shines there after dark: its pieces from back to front, the lamps along
+// its streets, and those lamps with any lanterns in its sky as elements.
+export function shining(place, n, { festival = false } = {}) {
+  const { sheet, life, boat } = plan(place)
+  const lamps = life.filter((l) => l.kind === 'lamp' && l.at <= n)
+  return {
+    pieces: sheet ? standing(sheet.pieces, n).sort((a, b) => layer(a) - layer(b)) : [],
+    lamps: lamps.map((l) => ({ ...l, html: signSpan(l, { slot: place.slot, boat }, '', 0) })),
+    lanterns: lanterns(place, n, festival),
+  }
 }
 
 // Bring a drawn city up to date without disturbing work already under way.
