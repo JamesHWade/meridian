@@ -89,7 +89,7 @@ import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, wai
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
-import { camera, home, zoom, center, glide, reveal as bringOut, settle, view as mapView } from './camera.mjs'
+import { camera, home, zoom, center, glide, settle, view as mapView } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, evidenceItems, itemName, kinds } from './errands.mjs'
@@ -2926,19 +2926,21 @@ function visitSite(id, kind, ms, after) {
   const [x, y] = spotFor(game, id, kind)
   const still = reducedMotion()
   drawLandmarks()
-  if (still) {
-    const site = stage.querySelector(`#landmarks [data-key$="${CSS.escape(`${id}|${kind}`)}"], #landmarks .dream`)
-    if (site) bringOut(site)
-  } else glide([x, y - 4], { zoom: 1.7, ms: 900 })
   let there
-  if (!still) setTimeout(() => (there = JSON.stringify(mapView())), 950)
+  // Closing the panel gives the focus back to the city's name, and the map follows
+  // a keyboard's focus. So the map sets off after that.
+  setTimeout(() => {
+    if (!onMap()) return
+    glide([x, y - 4], { zoom: 1.7, ms: still ? 0 : 900 })
+    setTimeout(() => (there = JSON.stringify(mapView())), still ? 0 : 950)
+  }, 60)
   siteVisit = setTimeout(() => {
     masons = dream = null
     after?.()
     drawLandmarks()
     drawLamps()
     // Anyone who moved the map meanwhile stays where they went.
-    if (there && there === JSON.stringify(mapView()) && onMap()) glide(from, { ms: 850 })
+    if (there && there === JSON.stringify(mapView()) && onMap()) glide(from, { ms: still ? 0 : 850 })
   }, ms)
 }
 function buildDistrict(key) {

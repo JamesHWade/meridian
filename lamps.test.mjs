@@ -146,6 +146,26 @@ test('a new district stays dark until its walls are up', async () => {
   assert.equal(parseFloat(old.style['--wait']), 0)
 })
 
+test('a district a calling raised lights with its city, in front of it, once it is finished', async () => {
+  const district = (built, more) => ({ sheet: 'art/raised.webp', lights: built === 3 ? 'art/raised-lights.webp' : '', cell: [1 / 3, 0, 1 / 3, 1 / 2], box: [700, 300, 80, 80], ...more })
+  const drawn = async (raisedIn, stage = 'lit') => {
+    layer = new Element('div')
+    await light([shows(17)], stage, { raisedIn })
+    return under(layer.children[0].children[0] || {}).find((c) => c.drawn.some((d) => d.url === lightSheetOf(place)))?.drawn.map((d) => [d.url, d.op])
+  }
+  const bare = await drawn(() => [])
+  const front = ['art/raised.webp', 'destination-out']
+  assert.deepEqual(await drawn(() => [district(3)]), [...bare, front, ['art/raised-lights.webp', 'source-over']])
+  assert.deepEqual(await drawn(() => [district(2)]), [...bare, front], 'walls hide the windows behind them and have none')
+  assert.equal(await drawn(() => [district(3)], 'misted'), undefined)
+  // Its lights come on when it is finished, without another change to the city.
+  await light([shows(17)], 'lit', { raisedIn: () => [district(2)] })
+  asked.length = 0
+  await light([shows(17)], 'lit', { raisedIn: () => [district(3)] })
+  const burning = layer.children[0].querySelectorAll().filter((el) => el.tag === 'canvas')
+  assert.ok(burning.flatMap(sources).some((d) => d.url === 'art/raised-lights.webp'))
+})
+
 test('a redraw leaves the lights alone until something changes', async () => {
   await light([shows(17)], 'lit')
   const [before] = layer.children[0].children

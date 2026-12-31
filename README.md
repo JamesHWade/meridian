@@ -211,6 +211,18 @@ A calling is what a city is known for: a **Shipyard** (releases), **Workshop** (
 - **You have the last word.** Choose a different calling in the panel and it stays until you change it. Later looks only update the suggestion, and one click goes back to it.
 - **With the daily agent off,** pick a calling yourself once the city has its first completion. Turning the agent off keeps the callings you have.
 
+A city on the map with 36 completions can raise a **district** that suits its calling. Open the city and choose **Break ground** in its panel, or **See it on the map** to look first at where it would stand.
+
+| Step | What appears | Price |
+| --- | --- | --- |
+| Break ground | The foundations | One usual day |
+| Raise the walls | Walls, a scaffold and a crane | Two usual days |
+| Finish | The district, painted in its region’s style | Three usual days |
+
+A usual day is the middle of your last seven days that earned gold, not counting today, and at least 50 gold. All three prices are set when you break ground, so earning more later never raises them. A district pays nothing and changes no level, wonder, age or tribute.
+
+The district stands on the map and on the castle lawn in the town square, and its windows light up when the day closes. If the calling changes, the old district stays and can still be finished, and the new calling can raise its own on the city’s second site. A city has room for two. They stay with the project when it moves, take the style of the new region, and wait if it leaves the map.
+
 ### Optional advisor passes
 
 Turn on **On-demand advisor passes** in **Settings → Agents** if you want read-only help prioritizing work or checking a review. It starts off and is never required to play or earn gold.
@@ -478,7 +490,7 @@ Every city starts as open land. Finished tasks pitch a camp, then raise a villag
 | 1 | A camp around a fire |
 | 3 | A village, with a town square you can visit |
 | 6 and 9 | A village green, then the first ship or airship |
-| 12 and 18 | A market town, then a second district, with the landmark still in scaffolding |
+| 12 and 18 | A market town, then a second neighborhood, with the landmark still in scaffolding |
 | 24 | The finished landmark |
 | 36 | A festival, which changes every twelve tasks |
 

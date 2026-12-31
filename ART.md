@@ -628,7 +628,7 @@ The trailer still uses the [earlier compass](public/art/compass.svg). The openin
 
 ## Calling districts
 
-Eighteen district paintings—six callings in each region's architecture—packed into three `1536 × 1024` transparent WebP sheets (3 columns × 2 rows of `512 × 512` cells, quality 92), plus three matching `*-lights.webp` dusk window-glow sheets (quality 90) drawn above dusk with `screen` blending.
+Eighteen district paintings—six callings in each region's architecture—packed into three `1536 × 1024` transparent WebP sheets (3 columns × 2 rows of `512 × 512` cells, quality 92), plus three `*-lights.webp` sheets of the same size and layout (quality 80 with alpha, about 60 KB each) that hold only what shines.
 
 | Region | District sheet | Dusk lights sheet |
 | --- | --- | --- |
@@ -639,6 +639,16 @@ Eighteen district paintings—six callings in each region's architecture—packe
 Cells follow `CALLINGS` in [calling.mjs](public/calling.mjs) across the rows: top row `0` Shipyard, `1` Workshop, `2` Forge; bottom row `3` Bastion, `4` Library, `5` Academy. Every building sits on an irregular foliage-and-flagstone ground edge (no circular stone plinth) so it seats cleanly into both the regional map and the town square without reading like a sticker. Each cell aligns its base at `486 / 512` (recorded in [town-sites.mjs](public/town-sites.mjs)). Each region's `districtSheet` and two verified land spots (`districtSpots`) per city slot live in [world.json](public/world.json), checked clear of roads, water, wonders and nameplates on all 18 sites.
 
 Each district was generated individually at 1:1 with Nano Banana 3 (`image-generator`) on `#FFFFFF`, then flood-filled, edge-feathered along the lower grass/flagstone skirt, color-decontaminated against white, color-calibrated to match the regional maps, and packed into its 3×2 sheet. The Crownlands set was approved in daylight, at dusk and in `town.webp` before painting The Skyreach and The Azure Coast.
+
+**Where they stand.** [district-view.mjs](public/district-view.mjs) draws the foundations and the walls from the second column of `works.webp`, as the wonders do, and the finished district from its region's sheet. In the town square, a district is 118 units wide on the castle lawn. The first stands to the right of the steps and the second to the left.
+
+**The lights.** Nothing was generated for them. The first light sheets held only faint specks that didn't show on the map, so these were cut again from the approved paintings, which already show every window lit:
+
+1. **Find the amber pixels** in each painting: bright, saturated and between yellow and orange.
+2. **Keep the real lights by hand**: windows, doorways, lanterns, braziers, the forge's fire and chimney, and the glass roofs of the Academy's garden and the Skyreach shipyard. Leave out gilding, sunlit stone, timber, roofs and flowers, which are the same color.
+3. **Warm and lift each one** toward `#ffba58` in its darker parts and `#ffecb8` in its brighter ones. The bars still show. Glass roofs are kept at about half strength, so the plants inside show.
+
+On the map, [lamps.mjs](public/lamps.mjs) draws them with the rest of the city's lights and adds the glow. They come on once the masons have gone. The square draws them over its evening shade with `screen` blending.
 
 ### Shared style rules
 

@@ -177,7 +177,7 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
   const districts = place ? raisedIn(id) : []
   const box = boxOf(pieces, lamps.map((l) => l.spot), districts)
   const over = veils.filter(reaches(box))
-  const key = stage ? JSON.stringify([id, n, festival, stage, over, districts.map((d) => [d.sheet, d.cell, d.box])]) : ''
+  const key = stage ? JSON.stringify([id, n, festival, stage, over, districts.map((d) => [d.sheet, d.lights, d.cell, d.box])]) : ''
   if ((plot.dataset.drawn || '') === key) return
   const was = plot.dataset.id === id ? plot.dataset.stage : ''
   Object.assign(plot.dataset, { drawn: key, id: id || '', stage: stage || '' })

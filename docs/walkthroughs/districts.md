@@ -1,8 +1,8 @@
 # Building districts in finished cities
 
-**Waiting for approval.** A city that has reached 36 completions can raise the district that suits its calling. The player pays for it in three steps, and each step shows on the map. This walks through [building districts in finished cities](https://github.com/JamesHWade/meridian/issues/103).
+**Approved and built.** A city that has reached 36 completions can raise the district that suits its calling. The player pays for it in three steps, and each step shows on the map. This walks through [building districts in finished cities](https://github.com/JamesHWade/meridian/issues/103).
 
-The pictures are mock-ups made in the game with an invented realm. The paintings are the ones already approved.
+The pictures are mock-ups from before it was built, made in the game with an invented realm. The paintings are the ones already approved.
 
 ## 1. First visit
 

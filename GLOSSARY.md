@@ -28,6 +28,10 @@ _Avoid_: Review, approval, rating
 What a city is known for, taken from the kind of work done there.
 _Avoid_: Specialty, class, type
 
+**District**:
+What a finished city raises to suit its **Calling**, in three steps paid in gold. It stays when the **Calling** changes.
+_Avoid_: Quarter, upgrade, building
+
 **Map name**:
 The short name a player gives a city or an Estate for its nameplate. Everywhere else uses the project's own name.
 _Avoid_: Nickname, alias, title
