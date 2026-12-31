@@ -87,7 +87,7 @@ import {
 } from './batches.mjs'
 import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
-import { ocean, seaControls, seaStage, shoreLights, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
+import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
@@ -2191,7 +2191,7 @@ function seaWorld() {
   const previous = $('.vessel')
   const prevPos = previous ? { left: previous.style.left, top: previous.style.top } : null
   morphChildren($('#veil'), veil(game, pendingLandfalls))
-  morphChildren($('#shoreLights'), shoreLights(game, pendingLandfalls))
+  drawShoreLights()
   morphChildren($('#ocean'), ocean(game, button))
   const vessel = $('.vessel')
   if (
@@ -2957,9 +2957,15 @@ const ground = (art) =>
 
 // The map keeps the evening light once the day is closed.
 function sundown() {
-  $('#world').classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
+  const { classList } = $('#world')
+  const was = classList.contains('evening')
+  const now = classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
   drawLamps()
+  // Only as it falls. Drawing again would cut short an island's wait for its mist.
+  if (now && !was) drawShoreLights()
 }
+const drawShoreLights = () =>
+  lightShores($('#shoreLights'), game, pendingLandfalls, { evening: $('#world').classList.contains('evening'), reduced: reducedMotion() })
 // What each of the garden's pads shows: nothing, or an Estate and how it stands.
 let pads = []
 // Where the mist lies over the garden, as the middle, width, height and

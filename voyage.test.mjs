@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { charted, embark, voyage, sail, steer, islands } from './public/voyage.mjs'
 import { DAY } from './public/errands.mjs'
 import { button } from './public/dom.mjs'
-import { ocean, seaStage, shoreLights, veil } from './public/sea.mjs'
+import { lightShores, ocean, seaStage, shoreLights, veil } from './public/sea.mjs'
 
 function world(n) {
   return {
@@ -117,6 +117,67 @@ test('a new island is lit once its mist has parted', () => {
   assert.match(shoreLights(g, [2]), /data-key="lights-2" class="kindling"/)
   assert.match(shoreLights(g, [2]), /data-key="lights-1" class=""/)
   assert.doesNotMatch(shoreLights(g), /kindling/)
+})
+
+// Just enough of the layer to hold pictures. Each keeps what became of its fade.
+const shore = ({ loaded = false, missing = false } = {}) => ({
+  html: '',
+  pictures: [],
+  set innerHTML(html) {
+    this.html = html
+    this.pictures = [...html.matchAll(/class="(\w*)"/g)].map(([, name]) => {
+      const fade = []
+      const did = (what) => () => fade.push(what)
+      return { name, fade, complete: loaded, decode: async () => { if (missing) throw new Error('missing') }, animate: () => ({ pause: did('dark'), play: did('fading in'), cancel: did('left') }) }
+    })
+  },
+  querySelectorAll(selector) {
+    assert.equal(selector, 'img:not(.kindling)')
+    return this.pictures.filter((img) => img.name !== 'kindling')
+  },
+})
+const fades = (layer) => layer.pictures.map((img) => img.fade.join(', '))
+
+test('the sea asks for its lights only once evening falls', async () => {
+  const g = world(18)
+  sail(g)
+  const layer = shore()
+  await lightShores(layer, g, [], { evening: false })
+  assert.equal(layer.html, '', 'nothing by day')
+  const lit = lightShores(layer, g, [], { evening: true })
+  assert.deepEqual(drawn(layer.html, 'lights'), [0, 1, 2])
+  assert.deepEqual(fades(layer), ['dark', 'dark', 'dark'], 'none flashes up as it loads')
+  await lit
+  assert.deepEqual(fades(layer), Array(3).fill('dark, fading in'))
+
+  // By day the last evening's pictures only fade out. A landfall adds none.
+  g.history.push(...world(200).history)
+  sail(g)
+  await lightShores(layer, g, [], { evening: false })
+  assert.deepEqual(drawn(layer.html, 'lights'), [0, 1, 2])
+  await lightShores(layer, g, [], { evening: true })
+  assert.deepEqual(drawn(layer.html, 'lights'), [0, 1, 2, 3, 4, 5, 6], 'the next evening catches up')
+  await lightShores(null, g, [], { evening: true })
+})
+
+test('an island still waits for its mist when the lights are slow to load', async () => {
+  const g = world(18)
+  const layer = shore()
+  await lightShores(layer, g, sail(g).slice(-1), { evening: true })
+  assert.match(layer.html, /data-key="lights-2" class="kindling"/)
+  assert.deepEqual(fades(layer), ['dark, fading in', 'dark, fading in', ''], 'its own light has a longer wait')
+})
+
+test('lights already loaded, or drawn with reduced motion, simply show', async () => {
+  const g = world(18)
+  sail(g)
+  for (const [layer, reduced] of [[shore({ loaded: true }), false], [shore(), true]]) {
+    await lightShores(layer, g, [], { evening: true, reduced })
+    assert.deepEqual(fades(layer), ['', '', ''])
+  }
+  const layer = shore({ missing: true })
+  await lightShores(layer, g, [], { evening: true })
+  assert.deepEqual(fades(layer), Array(3).fill('dark, left'), 'a missing picture breaks nothing')
 })
 
 test('evening falls on the sea and its mist, and stays under what the player reads', () => {

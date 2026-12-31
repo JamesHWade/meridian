@@ -745,7 +745,7 @@ uvx --with playwright==1.66.1 python screens/look.py athenaeum --saves stages,st
 
 ## Evening on the Veiled Sea
 
-Seven light sheets, one for each island, drawn above dusk with `screen` blending: [isle-0-lights.webp](public/art/isle-0-lights.webp) to [isle-6-lights.webp](public/art/isle-6-lights.webp) (quality 80 with alpha, 31 to 56 KB each). The game adds a sheet to the page only once the ship has reached that island, so nothing shines through the mist.
+Seven light sheets, one for each island, drawn above dusk with `screen` blending: [isle-0-lights.webp](public/art/isle-0-lights.webp) to [isle-6-lights.webp](public/art/isle-6-lights.webp) (quality 80 with alpha, 31 to 56 KB each). The game adds a sheet to the page only once the ship has reached that island, so nothing shines through the mist, and only in the evening, so a day at sea downloads none of them.
 
 Nothing was generated for these. Each sheet was cut from [isles.webp](public/art/isles.webp) at its own size, so every light falls on something the painting already shows. `lights` in [world.json](public/world.json) says where a sheet lies on the chart, as left, top, width and height in percent.
 
