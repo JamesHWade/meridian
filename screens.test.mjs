@@ -94,6 +94,16 @@ test('every icon a screen asks for has been drawn', () => {
       assert.ok(!icon(name).includes('undefined'), `${file} asks for ${name}`)
 })
 
+test('the words beside Tolliver start where his picture ends', () => {
+  // Two stylesheets share the panel, so one number sets his width and their room.
+  const rules = from('.css').flatMap(([, text]) => [...text.matchAll(/(\.journey|\.journey \.fox) \{([^}]*)\}/g)])
+  const set = (part, name) => rules.filter((r) => r[1] === part).flatMap((r) => [...r[2].matchAll(new RegExp(`\\s${name}: ([^;]+)`, 'g'))].map((m) => m[1]))
+  assert.deepEqual(set('.journey .fox', 'width'), ['var(--tolliver)'])
+  assert.deepEqual(set('.journey', 'padding-left'), [])
+  // On a phone he sits above the panel's edge, and the words step aside instead.
+  assert.deepEqual(set('.journey', 'padding'), ['14px 18px 14px calc(var(--tolliver) + 11px)', '12px'])
+})
+
 test('the stylesheets share one short list of window sizes', () => {
   const widths = [360, 560, 680, 681, 800, 940, 1150, 1200, 1700]
   const heights = [500, 590, 740, 815]

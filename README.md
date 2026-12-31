@@ -736,7 +736,7 @@ After changing how something looks, open the whole game at every size and read t
 uvx --with playwright==1.66.1 python screens/look.py
 ```
 
-It takes about a minute and a half on a recent laptop. It opens each screen in three made-up saves: a new game, an ordinary week and a late game with a raid. A fourth shows the Veiled Sea with every island reached. It uses seven widths from 320 to 1920, a short laptop window and a page at 200% zoom, and shows the maps in daylight and at dusk. It saves the pictures and an `index.html` that puts them side by side, prints where, and lists any text that is cut off, controls that overlap, spill out or are too small to tap, and errors. It misses most of what makes a screen look wrong, so open the pictures too.
+It takes about a minute and a half on a recent laptop. It opens each screen in three made-up saves: a new game, an ordinary week and a late game with a raid. A fourth shows the Veiled Sea with every island reached. It uses seven widths from 320 to 1920, a short laptop window and a page at 200% zoom, and shows the maps in daylight and at dusk. It saves the pictures and an `index.html` that puts them side by side, prints where, and lists any text that is cut off or lies under a picture, controls that overlap, spill out or are too small to tap, and errors. It misses most of what makes a screen look wrong, so open the pictures too.
 
 Name a screen to open only that one, and choose sizes and saves:
 

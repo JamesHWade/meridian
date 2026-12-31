@@ -111,6 +111,20 @@
       }
     }
 
+    // Words that start or end under a picture. The page says what is on top
+    // there. News may pass over words, though never over something to press.
+    for (const node of texts(top)) {
+      const el = node.parentElement
+      if (el.closest('#stage, #fx, option') || getComputedStyle(el).pointerEvents === 'none') continue
+      for (const r of lines(node)) {
+        const y = r.top + r.height / 2
+        for (const x of [r.left + 3, r.right - 3]) {
+          const over = document.elementFromPoint(x, y)
+          if (over?.localName === 'img' && !el.contains(over) && !over.closest('#notice')) say('covered', `“${node.data.trim().slice(0, 40)}” by the picture in ${label(over.closest(CONTROLS) || over.parentElement)}`)
+        }
+      }
+    }
+
     // A name the player chose so that it would fit on the map.
     for (const el of top.querySelectorAll('.plate .mapName'))
       if (shown(el) && el.scrollWidth > el.clientWidth + 1) say('cut off', `the map name “${el.textContent}”`)
