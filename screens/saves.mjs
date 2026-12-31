@@ -9,6 +9,8 @@ import { BATCH_KINDS, judgeBatch, settleBatches, syncBatches } from '../public/b
 import { markSeen, selectBreakthrough, syncBreakthroughs } from '../public/breakthrough-rules.mjs'
 import { breakthroughs } from '../public/breakthroughs.mjs'
 import { dayOf } from '../public/calendar.mjs'
+import { pickCalling } from '../public/calling.mjs'
+import { raiseDistrict } from '../public/calling-districts.mjs'
 import { campaigns, conclude, follow } from '../public/campaigns.mjs'
 import { customizeCity } from '../public/delight.mjs'
 import * as G from '../public/game.mjs'
@@ -363,7 +365,8 @@ function named(save) {
 
 // The late game with every city at its own stage, from open land and a first
 // camp to a festival. The third city of each region is fading and the fifth is
-// under the mist. One more is at rest. The garden has an Estate at every stage
+// under the mist. One more is at rest. The finished cities have districts: one
+// done with a second begun, one with its walls up and one done. The garden has an Estate at every stage
 // of building, one of them fading and one at rest.
 function stages(save) {
   const game = structuredClone(save.game)
@@ -376,6 +379,13 @@ function stages(save) {
     return left.get(e.project) >= 0
   }).reverse()
   game.rhythms = { ...game.rhythms, [game.pins[2][5]]: 'resting' }
+  const { gold } = game
+  game.gold = 1e6
+  for (const [id, kind, steps] of [['tidepool', 'forge', 3], ['thistle', 'academy', 2], ['acorn', 'shipyard', 3], ['acorn', 'library', 1]]) {
+    pickCalling(game, id, kind)
+    for (let n = 0; n < steps; n++) raiseDistrict(game, { id }, kind, { name: names[id] })
+  }
+  game.gold = gold
   const quiet = game.pins.flatMap((pins) => [[pins[2], calm(pins[2], 40)], [pins[4], calm(pins[4], 75)]])
   // Each Estate, the notes it has finished and the days since anyone opened it.
   const estates = [['field-notes', 'Field Notes', 14, 1], ['star-charts', 'Star Charts', 8, 40], ['herbal', 'Herbal', 4, 2], ['recipes', 'Recipes', 2, 9], ['letters', 'Letters', 0, 3]]

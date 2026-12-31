@@ -907,6 +907,103 @@ dialog.film {
   }
 }
 
+/* A calling's district stands on open ground beside its city. The box is as wide
+   as the painted cell, and left and top name the ground under it. */
+.quarter {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, calc(var(--foot) * -1));
+  pointer-events: none;
+}
+.quarter .shade {
+  left: 6%;
+  bottom: 0;
+  width: 98%;
+  height: 20%;
+}
+.face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  filter: saturate(0.95);
+}
+.face.rising {
+  mask: linear-gradient(#0000 34%, #000 41%) 0 0 / 100% 300% no-repeat;
+  animation:
+    raiseWalls 2s 0.6s linear both,
+    settle 0.5s 1.9s ease-out;
+  transform-origin: 50% 92%;
+}
+.crew {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+  pointer-events: none;
+}
+/* The finished district, imagined on the ground where it would stand. */
+.quarter.dream {
+  animation: dreamt 1.6s ease-in-out infinite alternate;
+}
+@keyframes dreamt {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+/* The steps of a district, in the city's panel. */
+.districts {
+  display: grid;
+  gap: 14px;
+}
+.district-plan {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #95b3c32e;
+}
+.district-plan strong {
+  color: #ffebbf;
+}
+.district-plan.done {
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+}
+.district-plan.done > div {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+.district-plan [aria-hidden] {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+}
+.districtSteps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 14.5px;
+}
+.districtSteps [aria-hidden] {
+  max-width: 96px;
+  margin: 0 auto 2px;
+  opacity: 0.42;
+}
+.districtSteps .built [aria-hidden] {
+  opacity: 1;
+}
+.districtSteps small {
+  display: block;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
 .lamplight {
   position: absolute;
   z-index: 149;
@@ -982,6 +1079,16 @@ dialog.film {
   .doves,
   .smoke {
     display: none;
+  }
+  .face.rising {
+    mask: none;
+  }
+  .face.rising,
+  .quarter.dream {
+    animation: none;
+  }
+  .quarter.dream {
+    opacity: 0.7;
   }
   .district.rising {
     mask: none;

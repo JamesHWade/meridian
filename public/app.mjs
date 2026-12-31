@@ -89,7 +89,7 @@ import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, wai
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
-import { camera, home, zoom, center, settle } from './camera.mjs'
+import { camera, home, zoom, center, glide, isAt, settle, view as mapView } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
 import { allLeagues, jointBacklog, leagueHarmony, leaguesOf, removeLeague, suggestLeagues, skipLeague, formLeagues, undoLeagues } from './leagues.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, evidenceItems, itemName, kinds } from './errands.mjs'
@@ -176,6 +176,8 @@ import { createPrologue } from './prologue.mjs'
 import * as hostWatch from './watch.mjs'
 import * as E from './evening.mjs'
 import { clearLights, lightCities, lightGarden } from './lamps.mjs'
+import { districtsOf, markTold, newlyOpen, raiseDistrict } from './calling-districts.mjs'
+import { districtsView, litDistricts, mapDistricts, openNews, portraitDistricts, spotFor, titleOf } from './district-view.mjs'
 import * as M from './morning.mjs'
 import { snapshot } from './visits.mjs'
 import { buyCommission, cityProfile, customizeCity, driftBottle, tidyMapName } from './delight.mjs'
@@ -534,20 +536,23 @@ function store(yields = false) {
     })
 }
 // Wonders keep their own staging. The map asks it to catch up when it shows.
+const onMap = () => !!game && !dialog.open && !state.sea && !state.athenaeum && !opening
+// Bring the map of a region to the front.
+function reachMap(region) {
+  if (state.sea || state.athenaeum || region !== game.region) travel(region)
+  else if (dialog.open) go('world')
+}
 const marvels = W.createWonders({
   stage,
   sound,
   game: () => game,
-  onMap: () => !!game && !dialog.open && !state.sea && !state.athenaeum && !opening,
+  onMap,
   save,
   store,
   render: () => renderWorld(),
   notify,
   remark,
-  reach(region) {
-    if (state.sea || state.athenaeum || region !== game.region) travel(region)
-    else if (dialog.open) go('world')
-  },
+  reach: reachMap,
   turn(region) {
     game.region = region
     update()
@@ -2905,6 +2910,95 @@ function drawCities() {
   })
 }
 
+// The wonders, and the districts that finished cities raised.
+function drawLandmarks() {
+  const layer = $('#landmarks')
+  if (layer) morphChildren(layer, W.landmarks(game, game.region) + mapDistricts(game, game.region, { raising: masons, dream }))
+}
+// The district the masons are at work on, and one the player asked to see.
+let masons = null
+let dream = null
+let siteVisit
+// Go and look at a district's site, then back to where the map was.
+function visitSite(id, kind, ms, after) {
+  clearTimeout(siteVisit)
+  const from = mapView()
+  const [x, y] = spotFor(game, id, kind)
+  const still = reducedMotion()
+  drawLandmarks()
+  let there
+  // Closing the panel gives the focus back to the city's name, and the map follows
+  // a keyboard's focus. So the map sets off after that.
+  setTimeout(() => {
+    if (onMap()) there = glide([x, y - 4], { zoom: 1.7, ms: still ? 0 : 900 })
+  }, 60)
+  siteVisit = setTimeout(() => {
+    masons = dream = null
+    after?.()
+    drawLandmarks()
+    drawLamps()
+    // Anyone who moved the map meanwhile stays where they went.
+    if (there && isAt(there) && onMap()) glide(from, { ms: still ? 0 : 850 })
+  }, ms)
+}
+function buildDistrict(key) {
+  const cut = key.lastIndexOf('|')
+  const [id, kind] = [key.slice(0, cut), key.slice(cut + 1)]
+  const prior = structuredClone(game)
+  const raised = raiseDistrict(game, projects.get(id), kind, { name: projectName(id), placed: !!locationOf(id), light })
+  if (!raised) return
+  const { built } = raised
+  const cost = -game.history[0].gold
+  markTold(game, [projects.get(id)])
+  save()
+  reachMap(site(game, id).region)
+  masons = { id, kind, built }
+  renderWorld()
+  const [x, y] = spotFor(game, id, kind)
+  const pan = x / 50 - 1
+  visitSite(id, kind, 3600, () => {
+    // It may have been undone while the masons were at work.
+    const stands = districtsOf(game, id).some((d) => d.calling === kind && d.built === 3)
+    if (built === 3 && stands && onMap()) fx.cityBurst(stage, [x, y - 9], { label: titleOf(kind), grand: true })
+  })
+  if (!reducedMotion()) for (let k = 0; k < 4; k++) setTimeout(() => sound.play('townHammer', { step: built + k, pan }), 700 + k * 270)
+  setTimeout(() => sound.play(built === 3 ? 'milestone' : 'stone', { last: true }), reducedMotion() ? 0 : 2300)
+  notify(
+    [`Ground broken for the ${calling(kind).name} district`, `The walls of the ${calling(kind).name} district are up`, `${titleOf(kind)} is finished`][built - 1] + ` · −${num(cost)} gold`,
+    button('undo', 'Undo', 'text'),
+    prior,
+    built === 1 ? remark('ground') : null,
+  )
+}
+function seeDistrict(key) {
+  const cut = key.lastIndexOf('|')
+  const [id, kind] = [key.slice(0, cut), key.slice(cut + 1)]
+  if (!locationOf(id)) return
+  reachMap(site(game, id).region)
+  const finished = districtsOf(game, id).some((d) => d.calling === kind && d.built === 3)
+  masons = null
+  dream = finished ? null : { id, kind }
+  visitSite(id, kind, 6500)
+  notify(
+    finished ? `${titleOf(kind)} in ${projectName(id)}` : `${titleOf(kind)} would stand here in ${projectName(id)}`,
+    button('city', finished ? 'Back to the city' : 'Back to the plan', 'small', id),
+  )
+}
+// Say once that a city can raise a district, when nothing else is being said.
+let districtWord
+function announceDistricts() {
+  clearTimeout(districtWord)
+  const open = newlyOpen(game, slots().map((id) => projects.get(id)), light)
+  if (!open.length) return
+  districtWord = setTimeout(() => {
+    if (!onMap() || document.hidden || $('#notice.visible') || document.body.classList.contains('ceremony')) return announceDistricts()
+    markTold(game, open)
+    store(true)
+    const news = openNews(game, open, projectName)
+    notify(news.text, news.project ? button('city', 'See the plan', 'small', news.project) : '')
+  }, 4000)
+}
+
 function drawMist() {
   R.drawMist($('#mist'), game, survey && light, mistDrawn, {
     hold: dialog.open || !!opening || document.hidden,
@@ -2933,6 +3027,7 @@ function drawLamps() {
   if (garden) return lightGarden(layer, plots, pads, { veils: gardenBanks(), reduced })
   lightCities(layer, game, $('#growth').shown || [], {
     stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
+    raisedIn: (id) => litDistricts(game, id, masons),
     veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
     reduced,
   })
@@ -3128,7 +3223,7 @@ function renderWorld(remember = true) {
   drawCities()
   drawMist()
   drawSieges()
-  morphChildren($('#landmarks'), W.landmarks(game, region))
+  drawLandmarks()
   const plan = taskList(),
     next = G.nextMove(game, tasks)
   const showProjects = isRevealed(game, 'projects')
@@ -3235,6 +3330,7 @@ function renderWorld(remember = true) {
   syncAudio()
   renderTimer()
   scheduleIntro()
+  announceDistricts()
 }
 const FOCUS_RING_C = +(2 * Math.PI * 9).toFixed(2)
 function focusRingSvg(frac = 1) {
@@ -4696,7 +4792,7 @@ function listPage(key, id) {
     ? unresolvedAmbiguous(inventory, game, projects, isCity ? id : '')
     : []
   const synopsis = isCity
-    ? `${cityPortrait(game, id, button)}
+    ? `${cityPortrait(game, id, button, portraitDistricts(game, id))}
     ${button('town', i('search', 17) + ' ' + visitLabel(deeds(id)) + ' ' + i('right', 15), 'visitCity', id, visitLabel(deeds(id)) + ' · ' + projectLabel(id))}
     <div class="profile">
     ${crest(id, 27)}<div><strong>Level ${G.level(game, id)}</strong>
@@ -4727,7 +4823,11 @@ function listPage(key, id) {
   if (work && curator) drawThemes()
   results()
 }
-const callingPanel = (id) => (takesCalling(game, projects.get(id), light) ? callingView(game, projects.get(id)) : '')
+const callingPanel = (id) => {
+  const project = projects.get(id)
+  if (!takesCalling(game, project, light)) return ''
+  return callingView(game, project, districtsView(game, project, { placed: !!locationOf(id), light }))
+}
 // Redraw only this part of an open city, so the page doesn't move.
 function renderCalling({ focus = false } = {}) {
   const box = state.page === 'city' && $('#cityCalling')
@@ -6474,6 +6574,10 @@ async function handle(a, id, control) {
     }
     case 'calling-follow':
       return chooseCalling(id, '')
+    case 'district-raise':
+      return buildDistrict(id)
+    case 'district-see':
+      return seeDistrict(id)
     case 'daily-agent-run': {
       if (!dailyAgentEnabled(game) || dailyAgentBusy) return
       const job = nextDailyJob(game, {

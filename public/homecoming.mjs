@@ -124,13 +124,13 @@ export function homecoming(game, account) {
   return { begin, remember, recent, map, draw }
 }
 
-export function cityPortrait(game, id, button) {
+export function cityPortrait(game, id, button, districts = '') {
   const place = site(game, id)
   const n = game.history.filter((e) => e.kind === 'complete' && e.project === id).length
   const [at, name] = future(place, n)
   const next = planned(place, n)
   // Open land shows the first camp as a daydream over the empty meadow.
-  const view = vista(place, n, n, next ? { extra: next.html } : {})
+  const view = vista(place, n, n, { extra: districts + (next ? next.html : '') })
   if (!n)
     return `<div class="portrait open">${view}<span class="portraitText"><strong>Open land</strong><small>Finish one task here to pitch the first camp.</small></span></div>`
   return button(

@@ -3,6 +3,7 @@
 // lanterns. A city's lights are drawn once onto one still picture, above the
 // evening wash, with every district hiding the lights behind it. So nothing
 // shines through a wall, and moving the map costs no more than moving a picture.
+// The districts a calling raised stand in front of their city, and light with it.
 // The Athenaeum's hall and its Estates light up the same way.
 
 import { land, lightSheetOf, sheetOf, shining, site } from './cities.mjs'
@@ -96,13 +97,19 @@ function lay({ canvas }, [left, top, w, h], [wide, high]) {
 }
 
 // One still picture of the lights that `shows` keeps, and what they fall on.
-function paint({ pieces, sheet, lights, ground, lamps, box: [left, top, w, h], shows, keep, veils }) {
+function paint({ pieces, sheet, lights, ground, lamps, raised, box: [left, top, w, h], shows, keep, veils }) {
   const each = (draw) => pieces.forEach((p) => draw(p, p[6], p[7], p[4], p[5], p[2] - left, p[3] - top, p[4], p[5]))
+  const cut = ({ cell: [x, y, wide, high], box: at }, { width, height }) =>
+    [x * width, y * height, wide * width, high * height, at[0] - left, at[1] - top, at[2], at[3]]
   const cores = board(w, h)
   each((p, ...at) => {
     withOp(cores, 'destination-out', () => cores.drawImage(sheet, ...at))
     if (shows(p[0])) cores.drawImage(lights, ...at)
   })
+  for (const d of raised) {
+    withOp(cores, 'destination-out', () => cores.drawImage(d.picture, ...cut(d, d.picture)))
+    if (d.shines && shows(0)) cores.drawImage(d.shines, ...cut(d, d.shines))
+  }
   // Lamps go out a street corner at a time.
   if (keep < 1)
     withOp(cores, 'destination-out', () => {
@@ -117,6 +124,7 @@ function paint({ pieces, sheet, lights, ground, lamps, box: [left, top, w, h], s
   const lit = lamplit(cores, (g) => {
     g.drawImage(ground, -left, -top)
     each((p, ...at) => g.drawImage(sheet, ...at))
+    for (const d of raised) g.drawImage(d.picture, ...cut(d, d.picture))
   })
   lit.drawImage(cores.canvas, 0, 0)
   withOp(lit, 'destination-out', () => veils.forEach((veil) => veil(lit, left, top)))
@@ -137,9 +145,9 @@ const veilOver = ([x, y, wide, high, thick = 1], [across, down] = [WIDE, HIGH]) 
   g.restore()
 }
 
-function boxOf(pieces, lamps) {
-  const across = [...pieces.flatMap((p) => [p[2], p[2] + p[4]]), ...lamps.map(([x]) => (x / 100) * WIDE)]
-  const down = [...pieces.flatMap((p) => [p[3], p[3] + p[5]]), ...lamps.map(([, y]) => (y / 100) * HIGH)]
+function boxOf(pieces, lamps, raised) {
+  const across = [...pieces.flatMap((p) => [p[2], p[2] + p[4]]), ...raised.flatMap(({ box: [x, , w] }) => [x, x + w]), ...lamps.map(([x]) => (x / 100) * WIDE)]
+  const down = [...pieces.flatMap((p) => [p[3], p[3] + p[5]]), ...raised.flatMap(({ box: [, y, , h] }) => [y, y + h]), ...lamps.map(([, y]) => (y / 100) * HIGH)]
   const [left, top] = [Math.max(0, Math.min(...across) - SPILL), Math.max(0, Math.min(...down) - SPILL)]
   return [left, top, Math.min(WIDE, Math.max(...across) + SPILL) - left, Math.min(HIGH, Math.max(...down) + SPILL) - top].map(Math.round)
 }
@@ -156,26 +164,30 @@ const reaches = ([left, top, w, h]) => ([x, y, wide, high]) =>
 
 // Bring a region's lights up to date. `cities` is what the map shows now, and
 // `stageOf` how each one stands. While that is unknown a city waits in the dark
-// rather than light up and go out again.
-export function lightCities(layer, game, cities, { stageOf, veils = [], reduced = false }) {
+// rather than light up and go out again. `raisedIn` lists the districts it raised.
+export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [], veils = [], reduced = false }) {
   while (layer.children.length < cities.length) layer.append(document.createElement('span'))
-  return Promise.all(cities.map((city, index) => lightCity(layer.children[index], game, city, index, { stage: city.id && stageOf(city.id), veils, reduced })))
+  return Promise.all(cities.map((city, index) => lightCity(layer.children[index], game, city, index, { stage: city.id && stageOf(city.id), raisedIn, veils, reduced })))
 }
 
-async function lightCity(plot, game, { id, n, from, since, festival }, index, { stage, veils, reduced }) {
+async function lightCity(plot, game, { id, n, from, since, festival }, index, { stage, raisedIn, veils, reduced }) {
   const keep = share[stage] ?? 0
   const place = keep && (n || festival) ? site(game, id) : null
   const { pieces, lamps, lanterns } = place ? shining(place, n, { festival }) : { pieces: [], lamps: [], lanterns: '' }
-  const box = boxOf(pieces, lamps.map((l) => l.spot))
+  const districts = place ? raisedIn(id) : []
+  const box = boxOf(pieces, lamps.map((l) => l.spot), districts)
   const over = veils.filter(reaches(box))
-  const key = stage ? JSON.stringify([id, n, festival, stage, over]) : ''
+  const key = stage ? JSON.stringify([id, n, festival, stage, over, districts.map((d) => [d.sheet, d.lights, d.cell, d.box])]) : ''
   if ((plot.dataset.drawn || '') === key) return
   const was = plot.dataset.id === id ? plot.dataset.stage : ''
   Object.assign(plot.dataset, { drawn: key, id: id || '', stage: stage || '' })
   const fresh = []
   if (place) {
     const urls = [`art/${land(place.region)}.webp`, ...(pieces.length ? [sheetOf(place), lightSheetOf(place)] : [])]
-    const [ground, sheet, lights] = await Promise.all(urls.map(picture)).catch(() => [])
+    const [[ground, sheet, lights], raised] = await Promise.all([
+      Promise.all(urls.map(picture)),
+      Promise.all(districts.map(async (d) => ({ ...d, picture: await picture(d.sheet), shines: d.lights && (await picture(d.lights)) }))),
+    ]).catch(() => [[]])
     // The city may have changed again while its lights were loading.
     if (plot.dataset.drawn !== key) return
     // A picture is missing, so try again the next time the map is drawn.
@@ -184,7 +196,7 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     const light = (shows, delay) => {
       const spots = burning.filter((l) => shows(l.at))
       if (spots.length || pieces.some((p) => shows(p[0])))
-        fresh.push([paint({ pieces, sheet, lights, ground, lamps: spots.map((l) => l.spot), box, shows, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
+        fresh.push([paint({ pieces, sheet, lights, ground, raised, lamps: spots.map((l) => l.spot), box, shows, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
       spots.forEach((l) => {
         const [el] = elements(l.html)
         el.classList.toggle('flickering', l.n % 4 === 0)

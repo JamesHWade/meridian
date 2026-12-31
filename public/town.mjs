@@ -4,8 +4,9 @@ import { leaves, num, purse, shortDate } from './say.mjs'
 import { site, future, milestone, milestones, stageName } from './cities.mjs'
 import { changes } from './visits.mjs'
 import { tradeRoutes } from './trade.mjs'
-import { paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
+import { districtsShine, paint, plots, scenery, voyageFrame, voyageLength, construction, width, height } from './square.mjs'
 import { skyline } from './town-sites.mjs'
+import { squareDistricts } from './district-view.mjs'
 import { hours, townDay } from './town-day.mjs'
 import { lens } from './town-camera.mjs'
 import { aside, cast } from './cast.mjs'
@@ -124,6 +125,7 @@ export function townModel(game, tasks, projects, id, supplyLines = []) {
     n,
     land: plots(place, n),
     regionWonders: skyline(game, place),
+    districts: squareDistricts(game, id),
     routes: tradeRoutes(game, tasks, projects, id, supplyLines),
     next: future(place, n),
     current: milestone(place, n),
@@ -308,6 +310,7 @@ export function visitTown({
         ${local('motion', '', 'Pause city')}
       </div>
       <div class="townSpeech" hidden role="status"></div>
+      <div class="lawnTags" role="group" aria-label="Districts on the castle lawn"></div>
       <div class="quayTag"></div>
       <div class="townHud">
         <div class="townWorks">
@@ -399,6 +402,7 @@ export function visitTown({
       pennants: eraPreview === null ? cityPennants() : [],
       openTasks: openTasks(),
       regionWonders: model.regionWonders,
+      districts: eraPreview === null ? model.districts : [],
       souvenirs: unlockedSouvenirs(game).map((s) => s.id),
       arranging,
       focusing: sanctuary || (!!game.timer && tasks.get(game.timer.id)?.project === id),
@@ -419,6 +423,7 @@ export function visitTown({
   }
 
   function renderStageBar() {
+    tagDistricts()
     const unlocked = ERAS.filter((e) => e.min <= model.n)
     const currentEra = eraFor(eraPreview === null ? model.n : eraPreview)
     const presentEra = eraFor(model.n)
@@ -907,6 +912,7 @@ export function visitTown({
         btn.setAttribute('aria-pressed', String(selected))
       }
     }
+    if (districtsShine(env)) loadDistrictLights(env.districts)
     const painted = paint(ctx, images, shownModel, time, trip, plot, progress, pings, env, life, hoveredHit)
     crowd = painted.crowd || []
     hits = painted.hits || []
@@ -1159,7 +1165,7 @@ export function visitTown({
       })
       return say(line, person.x, person.y - person.height, person, () => answer(reply, person))
     }
-    if (hit?.kind === 'wonder') return say(hit.label, hit.x, hit.y, 'ashlar')
+    if (hit?.kind === 'wonder' || hit?.kind === 'district') return say(hit.label, hit.x, hit.y, 'ashlar')
     if (hit?.kind === 'plot') {
       const { plot } = hit
       sound?.play('townTap', { variant: plot.at })
@@ -1197,7 +1203,7 @@ export function visitTown({
       const hit = hitTest(sx, sy)
       const nextHover = hit && !['water', 'sky'].includes(hit.kind) ? hit : null
       const changed = hoveredHit?.kind !== nextHover?.kind || hoveredHit?.x !== nextHover?.x || hoveredHit?.y !== nextHover?.y
-      const title = hit?.work ? hit.work.label + ' · ' + hit.work.detail : hit?.kind === 'wonder' ? hit.label : ''
+      const title = hit?.work ? hit.work.label + ' · ' + hit.work.detail : hit?.kind === 'wonder' || hit?.kind === 'district' ? hit.label : ''
       if (canvas.title !== title) canvas.title = title
       hoveredHit = nextHover
       canvas.style.cursor = nextHover ? 'pointer' : ''
@@ -1229,11 +1235,39 @@ export function visitTown({
       control('in').disabled = v.zoom >= 2.8
       control('out').disabled = v.zoom <= 1
       balloon.hidden = true
+      placeTags()
       draw()
     },
     select,
     signal,
   )
+  // The square is one drawing, so each district gets a button of its own for the
+  // keyboard. A pointer goes through it to the drawing.
+  function tagDistricts() {
+    const tags = $('.lawnTags')
+    const html = model.districts.map((d, n) => `<button type="button" data-lawn="${n}" aria-label="${esc(d.label)}"></button>`).join('')
+    if (tags.dataset.drawn !== html) tags.innerHTML = tags.dataset.drawn = html
+    tags.hidden = eraPreview !== null || !model.districts.length
+    placeTags()
+  }
+  function placeTags() {
+    if (!view) return
+    for (const [n, tag] of [...$('.lawnTags').children].entries()) {
+      const { x, y, size } = model.districts[n]
+      tag.style.cssText = `left:${view.w / 2 + (x - size / 2 - view.x) * view.sx}px;top:${view.h / 2 + (y - size * 0.95 - view.y) * view.sy}px;width:${size * view.sx}px;height:${size * view.sy}px`
+    }
+  }
+  const lawnDistrict = (e) => model.districts[+e.target.dataset.lawn]
+  $('.lawnTags').addEventListener('focusin', (e) => {
+    const { x, y, label } = lawnDistrict(e)
+    // On a small window the lawn may be out of sight.
+    if (Math.abs(x - view.x) * view.sx > view.w * 0.42) camera.center(x, view.y, view.zoom)
+    say(label, x, y - 60, 'ashlar')
+  }, { signal })
+  $('.lawnTags').addEventListener('click', (e) => {
+    const { x, y, label } = lawnDistrict(e)
+    say(label, x, y - 60, 'ashlar')
+  }, { signal })
   function switchEra(val) {
     eraPreview = val === 'now' ? null : +val
     activeView = 'plaza'
@@ -1521,7 +1555,7 @@ export function visitTown({
   const startFrame = eraFraming(model.n)
   camera.center(startFrame.x, startFrame.y, startFrame.zoom)
   function loadSkyline() {
-    const sheets = model.regionWonders.map((w) => w.sheet).filter((name) => !images[name])
+    const sheets = [...model.regionWonders, ...model.districts].map((w) => w.sheet).filter((name) => !images[name])
     if (!sheets.length) return
     // A missing distant landmark should never block a visit to the square.
     loadNamedArt(sheets).then((loaded) => {
@@ -1530,8 +1564,24 @@ export function visitTown({
       draw()
     }).catch(() => {})
   }
+  // The lights are asked for the first time a district shines.
+  const lightsAsked = new Set()
+  function loadDistrictLights(districts) {
+    const wanted = districts.filter((d) => d.built === 3).map((d) => d.sheet + '-lights').filter((name) => !lightsAsked.has(name))
+    if (!wanted.length) return
+    wanted.forEach((name) => lightsAsked.add(name))
+    loadNamedArt(wanted).then((loaded) => {
+      if (signal.aborted) return
+      Object.assign(images, loaded)
+      draw()
+    }).catch(() => {})
+  }
+  // The districts stand in front, so they arrive with the square. It still opens
+  // if one can't be loaded.
+  const lawnArt = loadNamedArt(model.districts.map((d) => d.sheet)).catch(() => ({}))
   loadArt(model.place, model.n)
     .then(async (loaded) => {
+      Object.assign(loaded, await lawnArt)
       if (signal.aborted) return
       images = loaded
       loadSkyline()
