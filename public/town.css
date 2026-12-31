@@ -319,6 +319,15 @@ dialog.town {
   width: max-content;
   pointer-events: none;
 }
+/* A district's button lies over its drawing, for the keyboard only. */
+.lawnTags button {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
 .shipLink {
   pointer-events: auto;
   max-width: 190px;

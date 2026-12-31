@@ -3,6 +3,7 @@ import { tidyAdvisor } from './advisor.mjs'
 import { tidyDrafter } from './drafts.mjs'
 import { tidyBatches, tidyVerdicts } from './batches.mjs'
 import { tidyCallings } from './calling.mjs'
+import { tidyDistricts, tidyTold } from './calling-districts.mjs'
 import { tidyDailyAgent } from './daily-agent.mjs'
 import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from './breakthrough-rules.mjs'
 import { isDay, today } from './calendar.mjs'
@@ -492,6 +493,12 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   const callings = tidyCallings(game.callings)
   if (callings) game.callings = callings
   else delete game.callings
+  const districts = tidyDistricts(game.districts)
+  if (districts) game.districts = districts
+  else delete game.districts
+  const told = tidyTold(game.districtsTold)
+  if (told) game.districtsTold = told
+  else delete game.districtsTold
   const { day, was } = game.morning || {}
   if (/^\d{4}-\d{2}-\d{2}$/.test(day) && ['sent', 'dismissed'].includes(was)) game.morning = { day, was }
   else delete game.morning

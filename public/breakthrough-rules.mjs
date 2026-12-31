@@ -609,6 +609,9 @@ export function usualDay(earned) {
   return days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2 || 0
 }
 
+// What a usual day has earned lately. Today counts once it is over.
+export const usualPay = (game, currentDay = slotFor(game).day) => usualDay(goldByDay(game, currentDay))
+
 export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   const earned = goldByDay(game, currentDay)
   return earned.length ? Math.max(25, Math.min(240, usualDay(earned))) : 45

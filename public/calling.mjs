@@ -188,7 +188,8 @@ function reasons(game, suggested) {
       .join('')}</ul></details>`
 }
 
-export function callingView(game, project) {
+// `more` goes under the calling, such as the district it can raise.
+export function callingView(game, project, more = '') {
   const { id } = project
   const { picked, suggested } = entryOf(game, id)
   const now = calling(callingOf(game, id))
@@ -215,6 +216,6 @@ export function callingView(game, project) {
       <label class="rhythm">Calling <select name="calling" data-calling="${esc(id)}">${option('', follow, picked || '')}${CALLINGS.map((c) => option(c.id, `${c.name} · ${c.work}`, picked)).join('')}</select></label></div>
     <p class="subtle">${note}</p>
     ${now && game.chatter !== false ? aside(...callingLine(now.id)) : ''}
-    ${reasons(game, suggested)}
+    ${reasons(game, suggested)}${more}
   </section>`
 }

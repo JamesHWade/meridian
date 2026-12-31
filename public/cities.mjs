@@ -135,7 +135,7 @@ const mason = (k) =>
 
 // Two seconds of work: the masons arrive, dust flies, the district rises
 // out of its foundations and settles.
-function works([at, rank, x, y, w, h], wait) {
+export function works([at, rank, x, y, w, h], wait) {
   const wide = Math.min(w, 300)
   const scale = round((25 / wide) * 100)
   const crew = w > 170 ? 3 : 2

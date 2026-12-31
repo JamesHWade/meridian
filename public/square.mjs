@@ -133,6 +133,14 @@ function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
   ctx.restore()
 }
 
+function drawDistrict(ctx, image, { x, y, size, col, row, rows, foot: ground }) {
+  const [w, h] = [image.width / 3, image.height / rows]
+  ctx.drawImage(image, col * w, row * h, w, h, x - size / 2, y - size * ground, size, size)
+}
+// The mist and the quiet watch keep the windows dark.
+export const districtsShine = (env, mood = resolveMood(env)) =>
+  (mood === 'night' || mood === 'dusk') && env.upkeepStage !== 'misted' && !env.scenes?.some((s) => s.kind === 'watch')
+
 function timber(ctx) {
   return (a, b, c, d, r = 4) => {
     line(ctx, a, b, c, d, '#4b291b', r + 2)
@@ -647,6 +655,15 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   // Terrace structures appear from Village (n >= 3). Open land & Camp use clearing/camp props.
   const shownPlots = n >= 3 ? land : []
   const quiet = activeEnv.scenes?.some((s) => s.kind === 'watch')
+  // The districts a calling raised stand on the lawn, in front of the castle's wings.
+  const districts = (activeEnv.districts || []).filter((d) => images[d.sheet])
+  for (const d of districts) {
+    push(d.y, 'district', () => {
+      shadow(ctx, d.x, d.y, d.size * 0.9)
+      drawDistrict(ctx, images[d.sheet], d)
+      hits.push({ kind: 'district', label: d.label, x: d.x, y: d.y - d.size * 0.45, r: d.size * 0.45 })
+    })
+  }
   for (const b of shownPlots) {
     const amt = (b.at === plot?.at ? progress : 1) * b.raised
     push(b.y, 'plot', () => {
@@ -753,6 +770,16 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   hits.push(...air(ctx, images, place, n, time, activeEnv.festival, life))
 
   drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
+  // A finished district's windows shine through the dark, as they do on the map.
+  if (districtsShine(activeEnv, mood))
+    for (const d of districts) {
+      const lights = d.built === 3 && images[d.sheet + '-lights']
+      if (!lights) continue
+      ctx.save()
+      ctx.globalCompositeOperation = 'screen'
+      drawDistrict(ctx, lights, d)
+      ctx.restore()
+    }
   lightFlames(ctx, stageItems.lights)
 
   // Floating emotes, Arrange Plaza pads, hover halos, and click pings stay unobstructed above the scene.

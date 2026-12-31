@@ -90,6 +90,8 @@ SCREENS = {
     "square-history": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=scrapbook]"], "in": "week late"},
     "square-focus": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=sanctuary]"], "in": "week late"},
     "city": {"act": "city", "id": {"new": "tidepool", "week": "tidepool", "late": LONG, "named": LONG}, "in": "new week late named"},
+    "city-districts": {"act": "city", "id": "acorn", "in": "stages"},
+    "square-districts": {"act": "town", "id": "acorn", "in": "stages", "dusk": True, "wait": 400},
     "projects": {"act": "projects"},
     "projects-none": {"act": "projects", "type": ("#search", "zzz"), "in": "week"},
     "choose-city": {"act": "choose", "id": "2", "in": "new late"},
