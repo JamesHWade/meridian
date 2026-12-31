@@ -7,11 +7,18 @@ let stage,
   rest = 0
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 
-function paint() {
+// A length the stylesheet sets for the map's window.
+const size = (name) => parseFloat(getComputedStyle(viewport).getPropertyValue(name)) || 0
+// Keep the map over its window. On a phone the plan and the next step lie over
+// its foot, so there it may come up from under them.
+function within({ x, y, scale }) {
   const dx = (stage.offsetWidth * scale - viewport.clientWidth) / 2
   const dy = (stage.offsetHeight * scale - viewport.clientHeight) / 2
-  x = clamp(x, -dx, dx)
-  y = clamp(y, -dy, dy)
+  return { scale, x: clamp(x, -dx, dx), y: clamp(y, -dy - size('--foot'), dy) }
+}
+
+function paint() {
+  ;({ x, y } = within({ x, y, scale }))
   stage.style.transform = 'translate(-50%,-50%) translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'
   stage.style.setProperty('--counter', 1 / scale)
   // Moving reuses the last drawing. At rest the map is drawn again, sharply.
@@ -27,17 +34,13 @@ export const view = () => ({ x, y, scale })
 export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
   land()
   const from = view()
-  const goal = Array.isArray(to)
+  const goal = within(Array.isArray(to)
     ? {
         scale: near,
         x: (0.5 - to[0] / 100) * stage.offsetWidth * near,
         y: (0.5 - to[1] / 100) * stage.offsetHeight * near + lift * viewport.clientHeight,
       }
-    : { ...to }
-  const dx = (stage.offsetWidth * goal.scale - viewport.clientWidth) / 2
-  const dy = (stage.offsetHeight * goal.scale - viewport.clientHeight) / 2
-  goal.x = clamp(goal.x, -dx, dx)
-  goal.y = clamp(goal.y, -dy, dy)
+    : to)
   let start
   const step = (now) => {
     start ??= now
@@ -55,17 +58,21 @@ export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
     paint()
   }
 }
+// A tall phone has room to start with the southern city's name in the clear.
 export function home() {
   land()
-  x = y = 0
+  x = 0
+  y = -size('--raised')
   scale = 1
   paint()
 }
-export function center([percent]) {
+// Bring a place to the middle, as far as the map goes. Without a height, only
+// from side to side.
+export function center([across, down]) {
   land()
   scale = 1
-  y = 0
-  x = (0.5 - percent / 100) * stage.offsetWidth
+  x = (0.5 - across / 100) * stage.offsetWidth
+  y = Math.min(-size('--raised'), down === undefined ? 0 : (0.5 - down / 100) * stage.offsetHeight)
   paint()
 }
 // How far to slide so that a span from `from` to `to` lies inside `low` to
@@ -82,7 +89,7 @@ export function reveal(node) {
   const box = viewport.getBoundingClientRect()
   const side = Math.min(70, box.width / 6)
   const dx = nudge(at.left, at.right, box.left + side, box.right - side)
-  const dy = nudge(at.top, at.bottom, box.top + box.height * 0.16, box.bottom - box.height * 0.2)
+  const dy = nudge(at.top, at.bottom, box.top + box.height * 0.16, box.bottom - Math.max(box.height * 0.2, size('--shelf')))
   if (!dx && !dy) return
   land()
   x += dx

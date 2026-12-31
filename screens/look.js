@@ -69,6 +69,24 @@
     })
   }
 
+  // How far the map can be dragged from where it is. Drag it to both corners,
+  // as a player would, and put it back.
+  const travel = () => {
+    const stage = document.querySelector('#stage')
+    const drag = (x, y) => {
+      const [at, by] = [box(stage), { pointerId: 99, button: 0, bubbles: true }]
+      stage.dispatchEvent(new PointerEvent('pointerdown', { ...by, clientX: 0, clientY: 0 }))
+      window.dispatchEvent(new PointerEvent('pointermove', { ...by, clientX: x, clientY: y }))
+      window.dispatchEvent(new PointerEvent('pointerup', by))
+      return { x: box(stage).x - at.x, y: box(stage).y - at.y }
+    }
+    const high = drag(9999, 9999)
+    const across = drag(-9999, -9999)
+    const low = { x: high.x + across.x, y: high.y + across.y }
+    drag(-low.x, -low.y)
+    return [low, high]
+  }
+
   function look() {
     const found = []
     const say = (kind, what) => found.some(([k, w]) => k === kind && w === what) || found.push([kind, what])
@@ -184,6 +202,21 @@
       for (const el of panels) {
         const r = box(el)
         if (r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.top < -1) say('off screen', label(el))
+      }
+    }
+    // A nameplate under the turn's panels at the foot of the map, however far the
+    // map is dragged. An open plan can be folded, so only a folded one counts.
+    const shelf = [...document.querySelectorAll('#hud .plan.folded, #hud .turnDock > *')].filter(shown).map(box)
+    if (!ceremony && !document.querySelector('dialog[open]') && shelf.length) {
+      const [low, high] = travel()
+      const between = (from, to) => Array.from({ length: Math.floor((to - from) / 8) + 2 }, (_, n) => Math.min(to, from + n * 8))
+      for (const plate of document.querySelectorAll('#towns .plate')) {
+        const r = box(plate)
+        // In the window, or no further out of it than where it is now.
+        const clear = (x, y) => r.left + x >= Math.min(0, r.left) && r.right + x <= Math.max(innerWidth, r.right) && r.bottom + y <= innerHeight &&
+          !shelf.some((s) => Math.min(r.right + x - s.left, s.right - r.left - x, r.bottom + y - s.top, s.bottom - r.top - y) > 3)
+        if (!between(low.y, high.y).some((y) => between(low.x, high.x).some((x) => clear(x, y))))
+          say('covered', `the nameplate “${plate.querySelector('strong')?.textContent.slice(0, 30)}” by the foot of the map, however it is dragged`)
       }
     }
     apart(controls.filter((el) => !el.closest('#stage, #news, #notice') && !el.matches('.card, article, summary') && getComputedStyle(el).position !== 'absolute'), 3)

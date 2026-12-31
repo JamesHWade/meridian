@@ -2923,6 +2923,10 @@ function drawSieges() {
     aura.firstElementChild.addEventListener('animationend', () => aura.remove(), { once: true })
 }
 
+// A region's painting, and the strip of it that carries on below on a phone.
+const ground = (art) =>
+  ['', 'foot'].map((part) => `<img class="${part}" draggable="false" src="art/${art}.webp" alt="">`).join('')
+
 // The map keeps the evening light once the day is closed.
 function sundown() {
   $('#world').classList.toggle('evening', nightfall || state.page === 'review' || !!G.closedDay(game))
@@ -2952,7 +2956,7 @@ function athenaeumWorld() {
   const key = 'athenaeum:' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `<img draggable="false" src="art/realms/${realms.athenaeum.art}.webp" alt=""><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), 'athenaeum', idx)
     home()
     scene = key
@@ -3071,7 +3075,7 @@ function renderWorld(remember = true) {
   const key = region + ':' + idx
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `<img draggable="false" src="art/${land(region)}.webp" alt=""><div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground(land(region))}<div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
     if (scene?.[0] !== key[0]) home()
     scene = key
@@ -3462,7 +3466,10 @@ function restoreMapFocus(from, id) {
   // can still be inside the closing dialog, and the marker can be offscreen.
   if (document.activeElement !== document.body && !dialog.contains(document.activeElement)) return
   const marker = (from === 'town' || from === 'city') && cityMarker(id)
-  if (marker) center([parseFloat(marker.closest('.site').style.left)])
+  if (marker) {
+    const { left, top } = marker.closest('.site').style
+    center([parseFloat(left), parseFloat(top)])
+  }
   const fallback = ['town', 'city', 'projects'].includes(from) ? $('nav [data-act="projects"]') : $('.site .city')
   ;(marker || fallback)?.focus({ preventScroll: true })
 }

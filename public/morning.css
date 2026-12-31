@@ -331,6 +331,10 @@ dialog .foot {
 }
 /* Too short for one above the other, so the turn and the next step share a row. */
 @media (max-width: 680px) and (max-height: 500px) {
+  #world:not(.atSea) {
+    --shelf: 70px;
+    --foot: 44px;
+  }
   .plan.folded {
     bottom: 13px;
     width: calc(50vw - 60px);
