@@ -101,6 +101,13 @@ export function validateWorld(data) {
         errors.push(`Realm ${key} has invalid atmosphere ${kind}.`)
     }
   }
+  // What shines there in the evening: where the hall's lights lie on the painting,
+  // and where each lamp of an Estate lies on its building.
+  const { lights, lamps } = data.realms?.athenaeum || {}
+  const frames = (list) => Array.isArray(list) && list.length > 0 && list.every(frame)
+  if (!frames(lights)) errors.push('Realm athenaeum needs places for its evening lights.')
+  if (!Array.isArray(lamps) || lamps.length !== 5 || !lamps.every(frames))
+    errors.push('Realm athenaeum needs evening lamps for every stage.')
   const islands = data.sea?.islands
   if (!Array.isArray(islands) || islands.length < 2) {
     errors.push('World manifest must define sea.islands.')

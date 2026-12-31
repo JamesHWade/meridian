@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test, { beforeEach, mock } from 'node:test'
-import { lightCities } from './public/lamps.mjs'
+import { clearLights, lightCities, lightGarden } from './public/lamps.mjs'
 import { lightSheetOf, sheetOf, shining, site } from './public/cities.mjs'
+import { realms } from './public/world.mjs'
 import { pins } from './fixtures.mjs'
 
 const game = { pins, region: 0, history: [] }
@@ -32,11 +33,25 @@ class Element {
   querySelectorAll() {
     return this.children.filter((el) => !el.names.has('dying'))
   }
+  replaceChildren() {
+    this.children = []
+  }
+  get firstChild() {
+    return this.children[0]
+  }
+  get lastElementChild() {
+    return this.children.at(-1)
+  }
   set innerHTML(html) {
-    for (const [, names] of html.matchAll(/<span class="([^"]*)"/g)) {
-      const el = new Element('span')
-      names.split(' ').forEach((name) => el.names.add(name))
-      this.append(el)
+    let inside = this
+    for (const [tag, names = ''] of html.matchAll(/<span(?: class="([^"]*)")?|<\/span>/g)) {
+      if (tag === '</span>') inside = inside.parent
+      else {
+        const el = new Element('span')
+        names.split(' ').forEach((name) => el.names.add(name))
+        inside.append(el)
+        inside = el
+      }
     }
   }
   getContext() {
@@ -49,6 +64,9 @@ class Element {
 }
 globalThis.document = { createElement: (tag) => new Element(tag) }
 globalThis.Image = class {
+  // So a lamp's place in percent is also its place in pixels.
+  width = 100
+  height = 100
   decode() {
     asked.push(this.src)
     return missing.has(this.src) ? Promise.reject(new Error('missing')) : Promise.resolve()
@@ -167,4 +185,112 @@ test('no lamp can shine through a nameplate', () => {
   // Street lamps carry a layer of their own, which has to stay inside this one.
   const [, rules] = fs.readFileSync('public/evening.css', 'utf8').match(/^#cityLights \{([^}]*)\}/m)
   assert.match(rules, /isolation: isolate/)
+})
+
+// ---------------------------------------------------------------- The Athenaeum
+
+const garden = realms.athenaeum
+const art = (name) => `art/realms/${name}.webp`
+const hallLights = art(garden.art + '-lights')
+const buildingLights = garden.stages.map((name) => art(name + '-lights'))
+const estate = (tier, stage = 'lit', more = {}) => ({ id: 'vault:notes', at: garden.sites[0], tier, stage, ...more })
+let plots
+const evening = (pads, more = {}) => {
+  plots ||= pads.map(() => new Element('span'))
+  return lightGarden(layer, plots, pads, more)
+}
+beforeEach(() => (plots = null))
+const alight = (plot) => plot.children.filter((el) => !el.names.has('dying'))
+const pool = (n) => layer.children[n + 1].lastElementChild
+// Which lamps of its sheet a building shows.
+const lampsOn = (plot, tier) => sources(alight(plot)[0] || {}).filter((d) => d.url === buildingLights[tier]).map((d) => places([d.at.slice(0, 4)])[0])
+const places = (lamps) => lamps.map((lamp) => lamp.map((v) => v.toFixed(2)).join())
+
+test('the hall and every stage of an Estate have lights', async () => {
+  await evening(garden.stages.map((_, tier) => estate(tier)))
+  assert.deepEqual(asked.filter((url) => url.includes('-lights')).sort(), [hallLights, ...buildingLights].sort())
+  assert.equal(layer.children[0].children.length, garden.lights.length)
+  garden.stages.forEach((_, tier) => {
+    assert.deepEqual(lampsOn(plots[tier], tier), places([[0, 0, 100, 100]]), garden.stages[tier])
+    assert.equal(alight(pool(tier)).length, 1, 'and throw some on the grass')
+  })
+})
+
+test('an empty pad and an Estate under the mist stay dark, and ask for nothing', async () => {
+  plots = [undefined, new Element('span')]
+  await evening([null, estate(3, 'misted')])
+  assert.equal(plots[1].children.length + pool(0).children.length + pool(1).children.length, 0)
+  assert.ok(!asked.some((url) => garden.stages.some((name) => url.includes(name))), asked.join())
+})
+
+test('a fading Estate keeps some of its lamps, a resting one fewer, and always the same ones', async () => {
+  for (const [tier, lamps] of garden.lamps.entries()) {
+    const kept = async (stage) => {
+      ;[layer, plots] = [new Element('div'), null]
+      await evening([estate(tier, stage)])
+      return lampsOn(plots[0], tier)
+    }
+    const [fading, resting] = [await kept('fading'), await kept('resting')]
+    assert.ok(lamps.length > fading.length && fading.length > resting.length && resting.length > 0, garden.stages[tier])
+    assert.deepEqual(fading, places(lamps.slice(0, fading.length)))
+    assert.deepEqual(resting, places(lamps.slice(0, resting.length)))
+  }
+})
+
+test("a redraw leaves an Estate's lights alone until it changes", async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  await evening([estate(3)])
+  const [before] = plots[0].children
+  await evening([estate(3)])
+  assert.deepEqual(plots[0].children, [before])
+  await evening([estate(3, 'misted')])
+  assert.ok(before.names.has('dying'), 'the mist puts them out')
+  mock.timers.tick(1500)
+  mock.timers.reset()
+  assert.equal(plots[0].children.length + pool(0).children.length, 0)
+})
+
+test("another building never wears the last one's windows", async () => {
+  for (const next of [estate(4), estate(3, 'lit', { id: 'vault:letters' }), estate(3, 'misted', { id: 'vault:letters' })]) {
+    ;[layer, plots] = [new Element('div'), null]
+    await evening([estate(3)])
+    const [before] = plots[0].children
+    const drawn = evening([next])
+    assert.ok(!plots[0].children.includes(before), 'not even while its own are loading')
+    await drawn
+    assert.equal(alight(plots[0]).length, next.stage === 'misted' ? 0 : 1)
+  }
+})
+
+test('mist over the garden dims the hall behind it', async () => {
+  const veils = [[27, 63, 22, 25, 1]]
+  await evening([estate(3, 'misted')], { veils })
+  const [clear] = layer.children[0].children
+  await evening([estate(3, 'misted')], { veils })
+  assert.equal(layer.children[0].children[0], clear)
+  await evening([estate(3)], { reduced: true })
+  assert.ok(!layer.children[0].children.includes(clear), 'and it lights up again when the mist parts')
+})
+
+test('a garden picture that fails to load is asked for again', async () => {
+  const wanted = garden.stages
+  garden.stages = ['elsewhere', ...wanted.slice(1)]
+  missing.add(art('elsewhere-lights'))
+  await evening([estate(0)])
+  assert.equal(plots[0].children.length, 0)
+  missing.clear()
+  await evening([estate(0)])
+  assert.equal(plots[0].children.length, 1)
+  garden.stages = wanted
+})
+
+test('with reduced motion the garden changes at once, and morning clears it', async () => {
+  await evening([estate(3)], { reduced: true })
+  await evening([estate(3, 'fading')], { reduced: true })
+  assert.equal(plots[0].children.length, 1)
+  assert.ok([...plots[0].children, ...layer.children[0].children].every((el) => !el.names.has('kindling')))
+  clearLights(layer, [...plots, undefined])
+  assert.equal(layer.children.length + plots[0].children.length, 0)
+  await evening([estate(3, 'fading')], { reduced: true })
+  assert.equal(plots[0].children.length, 1, 'and they light again the next evening')
 })

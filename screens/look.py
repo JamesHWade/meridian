@@ -75,7 +75,7 @@ SCREENS = {
     "wonder-low": {"unseen": "0", "until": ".proclaim", "in": "week"},
     "wonder-focus": {"unseen": "4", "act": "focus", "id": f"gh:player/{LONG}#90", "then": ("travel", "1"), "until": ".proclaim", "in": "late"},
     "explore": {"act": "explore", "in": "week late charted", "dusk": True},
-    "athenaeum": {"act": "athenaeum", "in": "week late", "dusk": True},
+    "athenaeum": {"act": "athenaeum", "in": "week late stages", "dusk": True},
     "routes-news": {"act": "routes", "then": FINISH, "in": "week late"},
     "explore-news": {"act": "explore", "then": FINISH, "in": "week late"},
     "athenaeum-news": {"act": "athenaeum", "then": FINISH, "in": "week late"},

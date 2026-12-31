@@ -156,6 +156,18 @@ test('patchChildren removes obsolete leading keyed nodes without moving survivin
   assert.equal(svg.parentNode, null)
 })
 
+test('patchChildren leaves an element that looks after itself alone', () => {
+  const root = el('div')
+  const lamps = el('span', { 'data-own': '', 'data-drawn': 'lit' }, [el('canvas')])
+  root.appendChild(lamps)
+
+  patchChildren(root, [el('span', { 'data-own': '' })])
+
+  assert.equal(root.childNodes[0], lamps)
+  assert.equal(lamps.getAttribute('data-drawn'), 'lit')
+  assert.equal(lamps.childNodes.length, 1)
+})
+
 test('esc and button escape unsafe HTML characters', () => {
   assert.equal(esc('<script>"&\'</script>'), '&lt;script&gt;&quot;&amp;&#39;&lt;/script&gt;')
   const html = button('task', 'Go', 'gold', 'a"b', 'Title <1>')

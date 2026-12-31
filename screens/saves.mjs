@@ -363,7 +363,8 @@ function named(save) {
 
 // The late game with every city at its own stage, from open land and a first
 // camp to a festival. The third city of each region is fading and the fifth is
-// under the mist. One more is at rest.
+// under the mist. One more is at rest. The garden has an Estate at every stage
+// of building, one of them fading and one at rest.
 function stages(save) {
   const game = structuredClone(save.game)
   const tasks = [[40, 4, 26, 1, 16, 18], [1, 26, 18, 40, 9, 5], [40, 3, 18, 0, 9, 26]]
@@ -376,7 +377,14 @@ function stages(save) {
   }).reverse()
   game.rhythms = { ...game.rhythms, [game.pins[2][5]]: 'resting' }
   const quiet = game.pins.flatMap((pins) => [[pins[2], calm(pins[2], 40)], [pins[4], calm(pins[4], 75)]])
-  return { ...save, game, survey: { ...save.survey, cities: { ...save.survey.cities, ...Object.fromEntries(quiet) } } }
+  // Each Estate, the notes it has finished and the days since anyone opened it.
+  const estates = [['field-notes', 'Field Notes', 14, 1], ['star-charts', 'Star Charts', 8, 40], ['herbal', 'Herbal', 4, 2], ['recipes', 'Recipes', 2, 9], ['letters', 'Letters', 0, 3]]
+    .map(([id, name, done, ago]) => ({ ...save.correspondents.estates[0], id: 'athenaeum:' + id, folder: id, name, noteCount: 20 + done, lastTouched: seconds(NOW - ago * DAY), done }))
+  game.athenaeumPins = estates.map((e) => e.id)
+  game.rhythms['athenaeum:recipes'] = 'resting'
+  game.study = Object.fromEntries(estates.map((e) => [e.id, { total: e.done, seen: '', days: [], open: '', cutoff: dayOf() }]))
+  const correspondents = { ...save.correspondents, estates: estates.map(({ done, ...e }) => e), tasks: save.correspondents.tasks.slice(0, 2), inquiries: [], signals: [] }
+  return { ...save, game, correspondents, survey: { ...save.survey, cities: { ...save.survey.cities, ...Object.fromEntries(quiet) } } }
 }
 
 export function saves() {
