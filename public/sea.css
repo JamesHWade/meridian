@@ -296,6 +296,8 @@
   font-size: 15px;
 }
 .journey {
+  /* How wide Tolliver is drawn. The words beside him start where he ends. */
+  --tolliver: 111px;
   position: absolute;
   bottom: var(--pad);
   left: 50%;
@@ -303,7 +305,7 @@
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 14px 18px 14px 122px;
+  padding: 14px 18px 14px calc(var(--tolliver) + 11px);
   border-radius: 12px;
   white-space: nowrap;
 }
@@ -469,13 +471,18 @@
 .atSea ~ #focusbar {
   top: calc(var(--top) + 82px);
 }
+@media (max-height: 740px) {
+  .journey {
+    --tolliver: 94px;
+  }
+}
 @media (max-width: 1200px) {
   .voyageLink {
     right: calc(var(--pad) + 49px);
     bottom: calc(var(--pad) + 101px);
   }
   .journey {
-    padding-left: 95px;
+    --tolliver: 84px;
   }
 }
 @media (max-height: 740px) {
@@ -501,7 +508,7 @@
     bottom: auto;
   }
   .journey {
-    padding-left: 84px;
+    --tolliver: 80px;
     gap: 7px;
   }
   .harbour {
@@ -534,6 +541,7 @@
     min-height: 38px;
   }
   .journey {
+    --tolliver: 75px;
     width: calc(100vw - 20px);
     bottom: 10px;
     display: grid;
@@ -543,7 +551,7 @@
   }
   .course {
     grid-column: 1/-1;
-    margin: 0 0 3px 80px;
+    margin: 0 0 3px calc(var(--tolliver) + 5px);
     min-width: 0;
   }
   .course strong {
