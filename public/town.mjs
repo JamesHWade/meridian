@@ -180,6 +180,7 @@ async function loadArt(place, n) {
     'terraces',
     'towers',
     'props',
+    'errands',
     'residents',
     'street-props',
     ...advisors,
@@ -944,7 +945,7 @@ export function visitTown({
     b.setAttribute('aria-label', b.title)
     schedule()
   }
-  // Residents keep their own faces. Council names and prop portraits still use the older paintings.
+  // Residents keep their own faces. Council names use their advisor portraits.
   function say(text, x, y, speaker, reply) {
     clearTimeout(speechTimer)
     clearTimeout(greetingTimer)
@@ -955,7 +956,7 @@ export function visitTown({
     if (speaker && typeof speaker === 'object') look = residentPortrait(speaker)
     else if (cast[speaker])
       look = `background-image:url(art/${cast[speaker].art}.webp),radial-gradient(#345a6e,#122839);background-size:cover`
-    else look = `background-position:${(speaker % 3) * 50}% ${speaker >= 3 ? 100 : 0}%`
+    else look = residentPortrait({ variant: Number(speaker) || 0 })
     balloon.innerHTML = `<span class="speakerPortrait" aria-hidden="true" style="${look}"></span><span>${esc(text)}</span>`
     const half = balloon.offsetWidth / 2 + 5
     balloon.style.left =
@@ -994,8 +995,8 @@ export function visitTown({
     return null
   }
   function ping(x, y, radius = 26) {
+    if (paused) return
     pings.push({ x, y, born: time, radius })
-    if (paused) draw()
   }
   function select(x, y) {
     if (!manifest.hidden) return hideManifest()
@@ -1179,15 +1180,13 @@ export function visitTown({
       )
     }
     if (hit?.kind === 'water') {
-      life.splashWater(x, y, time)
+      if (!paused) life.splashWater(x, y, time)
       sound?.play('splash', { pan })
-      if (paused) draw()
       return
     }
     if (hit?.kind === 'sky') {
-      life.releaseLantern(x, Math.max(140, y + 60), time)
+      if (!paused) life.releaseLantern(x, Math.max(140, y + 60), time)
       sound?.play('ember', { pan })
-      if (paused) draw()
       return
     }
     balloon.hidden = true
@@ -1199,7 +1198,7 @@ export function visitTown({
       const r = canvas.getBoundingClientRect()
       const sx = view.x + (e.clientX - r.left - view.w / 2) / view.sx
       const sy = view.y + (e.clientY - r.top - view.h / 2) / view.sy
-      life.hover(sx, sy, time, buildEnv())
+      if (!paused) life.hover(sx, sy, time, buildEnv())
       const hit = hitTest(sx, sy)
       const nextHover = hit && !['water', 'sky'].includes(hit.kind) ? hit : null
       const changed = hoveredHit?.kind !== nextHover?.kind || hoveredHit?.x !== nextHover?.x || hoveredHit?.y !== nextHover?.y
@@ -1227,7 +1226,7 @@ export function visitTown({
     (v) => {
       if (view && (view.zoom !== v.zoom || view.x !== v.x || view.y !== v.y)) follow = false
       view = v
-      const d = Math.min(devicePixelRatio || 1, 2, 2300 / v.w, 1600 / v.h)
+      const d = Math.min(devicePixelRatio || 1, 2, 3840 / v.w, 2160 / v.h)
       if (canvas.width !== Math.round(v.w * d) || canvas.height !== Math.round(v.h * d)) {
         canvas.width = Math.round(v.w * d)
         canvas.height = Math.round(v.h * d)

@@ -52,6 +52,11 @@ test('pausing, resuming or revisiting samples the same pose without pending time
   assert.equal(sample(18).sale, 0)
   assert.ok(sample(19.6).sale > 0 && sample(19.6).payment > 0)
   assert.equal(sample(20.5).sale, 1)
+  // Odd laps flip the hull so the crate sits on the port-side cargo deck rather than the canopy.
+  const evenShip = voyageFrame(5)
+  const oddShip = voyageFrame(voyageLength + 5)
+  assert.ok(marketFrame(evenShip, true).crate.x > evenShip.x)
+  assert.ok(marketFrame(oddShip, true).crate.x < oddShip.x)
 })
 
 test('trade starts at nine deeds and uses the sender’s ware, including a reordered export', () => {

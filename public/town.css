@@ -395,9 +395,7 @@ dialog.town {
   height: 48px;
   border-radius: 50%;
   border: 1.5px solid #96682c;
-  background:
-    url(art/townsfolk.webp) no-repeat 0 0 / 300% 200%,
-    radial-gradient(#345a6e, #122839);
+  background: radial-gradient(#345a6e, #122839);
   box-shadow: 0 2px 6px #2a180a3d;
 }
 .townSpeech::before {
@@ -1209,5 +1207,11 @@ dialog.town.inSanctuary .heading {
   .townNavRight:last-child {
     grid-column: 1 / -1;
     justify-content: space-between;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hit span,
+  .town .control button {
+    transition: none;
   }
 }

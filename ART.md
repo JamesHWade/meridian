@@ -229,7 +229,6 @@ Generated with Nano Banana 3 (`image-generator`) referencing the original atlas 
 - **`public/art/architect.webp`** — The Badger Master Builder: European badger architect in terracotta-and-gold mason's waistcoat with drafting spectacles, brass dividers and spire blueprints (One Great Work decree & Build Wonders).
 - **`public/art/courier.webp`** — The Falcon Wayfarer: peregrine falcon royal courier in emerald-and-gold travel cloak with wind-goggles, astrolabe clasp, leather dispatch satchel and crimson-sealed scroll (Open the Roads decree & Project Routes).
 - **`public/art/chronicler.webp`** — The Stag Royal Herald: red stag envoy with tiny golden compass charms on its antlers, crimson-and-gold brocade doublet, teal sun-clasped sash, embossed chronicle ledger and golden quill (The Grand Tour decree & Chronicle).
-- **`public/art/townsfolk.webp`** — 3x2 sheet of six friendly townsfolk busts (Market Florist, Master Stonemason, Harbor Sailor, Academy Scholar, Blossom Lantern-Maker, Traveling Town Bard) for the town square. The market stalls, fountain and blossom tree still use these portraits.
 
 ### Trade goods & errand emblems (1536x1024, 3x2 transparent 512x512 cells)
 

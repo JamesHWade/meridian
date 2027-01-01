@@ -2,11 +2,11 @@ import { width, height } from './square.mjs'
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
-// Keep the waterfront and upper terrace in the first view. At narrow sizes
-// the rest of the square is reachable by dragging. Zoom around the pointer.
+// Keep the waterfront and upper terrace in the first view without stretching
+// circles on wide windows. Zoom around the pointer.
 export function framing(w, h, zoom = 1, x = width / 2, y = height / 2) {
-  const scale = Math.max(h / height, Math.min(w / width, (h / height) * 1.1))
-  const sx = Math.max(scale, w / width) * zoom,
+  const scale = Math.max(w / width, h / height)
+  const sx = scale * zoom,
     sy = scale * zoom
   const dx = w / (2 * sx),
     dy = h / (2 * sy)

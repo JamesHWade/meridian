@@ -78,18 +78,21 @@ export function contact(ctx, x, y, width) {
 // transparent margins around the wards, trade goods and two rows of spires.
 const feet = {
   wards: [462, 470, 463, 448, 449, 466],
-  spires: [497, 497, 482, 484, 494, 496],
+  spires: [484, 480, 484, 484, 494, 496],
   towers: [485, 484, 485, 485, 485, 483],
   terraces: [480, 478, 479, 479, 479, 478],
   cottages: [479, 480, 479, 479, 480, 479],
   cargo: [461, 465, 437, 478, 458, 470],
+  errands: [480, 480, 472, 484, 478, 476],
   'calling-crownlands': [486, 486, 486, 486, 486, 486],
   'calling-skyreach': [486, 486, 486, 486, 486, 486],
   'calling-coast': [486, 486, 486, 486, 486, 486],
 }
 
 export function foot(sheet, tile) {
-  if (sheet === 'spires') return (feet.spires[tile] - (tile >= 3 ? 10 : 0)) / 502
+  // Row-1 spires extend 15 px above y=512 while y=492..496 is empty, so row 0
+  // slices [0, 494] and row 1 slices [495, 1024] with zero finial cropping.
+  if (sheet === 'spires') return tile < 3 ? feet.spires[tile] / 494 : (feet.spires[tile] + 17) / 529
   // The hoist needs to line up with the pulley, and vessels use their waterline.
   if (sheet === 'guild' || (sheet === 'cargo' && tile === 5)) return 0.94
   return (feet[sheet]?.[tile] ?? 480) / 512

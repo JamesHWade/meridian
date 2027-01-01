@@ -122,3 +122,21 @@ test('waving and cheering walkers pause on the cobbles instead of sliding with p
   for (let frame = 1; frame <= 90; frame++) life.step(0.05, 9 + frame / 20, furnished)
   assert.ok(movers.some((a, i) => a.distance > beforeCheer[i][2]), 'walkers resume after cheering finishes')
 })
+
+test('startled pigeons take off from ground level and glide smoothly back to touchdown', () => {
+  const life = createTownLife()
+  const bird = life.pigeons[0]
+  life.hover(bird.x, bird.y, 1, furnished)
+  assert.equal(bird.flying, true)
+  assert.equal(bird.timer, 0)
+  assert.equal(bird.lift, 0)
+  let prev = { x: bird.x, y: bird.y, lift: bird.lift }
+  for (let i = 1; i <= 45; i++) {
+    life.step(0.05, 1 + i * 0.05, furnished)
+    assert.ok(Math.hypot(bird.x - prev.x, bird.y - prev.y) < 35, 'no landing teleport jump at step ' + i)
+    assert.ok(Math.abs(bird.lift - prev.lift) < 20, 'smooth lift curve at step ' + i)
+    prev = { x: bird.x, y: bird.y, lift: bird.lift }
+  }
+  assert.equal(bird.flying, false)
+  assert.equal(bird.lift, 0)
+})
