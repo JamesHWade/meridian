@@ -32,6 +32,14 @@ _Avoid_: Specialty, class, type
 What a finished city raises to suit its **Calling**, in three steps paid in gold. It stays when the **Calling** changes.
 _Avoid_: Quarter, upgrade, building
 
+**Folly**:
+A large decoration on the world map, bought with gold and there only to be looked at. There is one of each in the realm.
+_Avoid_: Decoration, monument, building
+
+**Footing**:
+The bare ground laid for a **Folly** the player is saving for. It costs one usual day, counts toward the price and sets it.
+_Avoid_: Deposit, reservation, plot
+
 **Map name**:
 The short name a player gives a city or an Estate for its nameplate. Everywhere else uses the project's own name.
 _Avoid_: Nickname, alias, title

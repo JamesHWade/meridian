@@ -11,6 +11,7 @@ import { breakthroughs } from '../public/breakthroughs.mjs'
 import { dayOf } from '../public/calendar.mjs'
 import { pickCalling } from '../public/calling.mjs'
 import { raiseDistrict } from '../public/calling-districts.mjs'
+import { layFooting, putAway, raiseFolly } from '../public/follies.mjs'
 import { campaigns, conclude, follow } from '../public/campaigns.mjs'
 import { customizeCity } from '../public/delight.mjs'
 import * as G from '../public/game.mjs'
@@ -363,6 +364,31 @@ function named(save) {
   return { ...save, game }
 }
 
+// The late game with follies: some standing, one put away, and a footing for the
+// dearest, which is a good way from paid.
+function follies(save) {
+  const game = structuredClone(save.game)
+  const { gold } = game
+  game.gold = 1e6
+  raiseFolly(game, 'tree', 'fallsstrait')
+  raiseFolly(game, 'fountain', 'whalecove')
+  raiseFolly(game, 'gate', 'longgap')
+  raiseFolly(game, 'sundial', 'crescentbay')
+  putAway(game, 'sundial')
+  game.gold = gold
+  layFooting(game, 'wheel', 'archbay')
+  return { ...save, game }
+}
+// The same with the footing in another region, and enough gold to finish it.
+function paidUp(save) {
+  const game = structuredClone(save.game)
+  Object.assign(game.footing, { spot: 'middlewater', told: true })
+  game.follies.gate.spot = 'stackwater'
+  game.follies.sundial.spot = 'veilpool'
+  game.gold = game.footing.price
+  return { ...save, game }
+}
+
 // The late game with every city at its own stage, from open land and a first
 // camp to a festival. The third city of each region is fading and the fifth is
 // under the mist. One more is at rest. The finished cities have districts: one
@@ -405,6 +431,7 @@ export function saves() {
       new: newGame, week: ordinaryWeek, late: lateGame,
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
+      follies: () => follies(made.late), 'follies-dusk': () => closed(made.follies), paid: () => paidUp(made.follies),
     })) {
       made[name] = make(time.set)
       time.set(NOW)

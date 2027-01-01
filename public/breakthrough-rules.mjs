@@ -611,6 +611,10 @@ export function usualDay(earned) {
 
 // What a usual day has earned lately. Today counts once it is over.
 export const usualPay = (game, currentDay = slotFor(game).day) => usualDay(goldByDay(game, currentDay))
+// What something worth that many usual days costs today. For a player whose
+// recent days earned next to nothing, a usual day counts as this much.
+const LEAST = 50
+export const priceIn = (game, days) => Math.round((days * Math.max(LEAST, usualPay(game))) / 5) * 5
 
 export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   const earned = goldByDay(game, currentDay)

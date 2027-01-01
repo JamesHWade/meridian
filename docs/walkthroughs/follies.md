@@ -1,18 +1,19 @@
 # Raising follies on the world map
 
-**Waiting for approval.** A folly is a large decoration that stands on the world map. It costs several days of gold, pays nothing and is there to be looked at. This walks through [grand decorations for the world map](https://github.com/JamesHWade/meridian/issues/100).
+**Approved and built.** A folly is a large decoration that stands on the world map. It costs several days of gold, pays nothing and is there to be looked at. This walks through [grand decorations for the world map](https://github.com/JamesHWade/meridian/issues/100).
 
-The pictures are mock-ups of an invented realm, drawn over the real game. The paintings are concepts, and the finished ones need the maintainer's approval before they go in.
+The pictures are from the finished game and show an invented realm.
 
-## The four follies
+## The five follies
 
-![The Cascade Fountain, the Lantern Tree, the Moon Gate and the Starlight Wheel](follies/four.webp)
+![The Great Sundial, the Cascade Fountain, the Lantern Tree, the Moon Gate and the Starlight Wheel](follies/five.webp)
 
 | Folly | Price | In the evening | What moves |
 | --- | --- | --- | --- |
-| The Cascade Fountain | 3 usual days | The lamps around its rim are lit | The water glints |
+| The Great Sundial | 2 usual days | The fires or lamps at its corners are lit | It catches the sun |
+| The Cascade Fountain | 3 usual days | The lamps around its rim are lit | The spray glints |
 | The Lantern Tree | 5 usual days | Fifteen lanterns glow under the blossom | A few petals drift off |
-| The Moon Gate | 8 usual days | One lantern lights the ring | The lantern sways |
+| The Moon Gate | 8 usual days | One lantern lights the ring | The lantern sways by day |
 | The Starlight Wheel | 12 usual days | Every gondola is lit | The wheel turns slowly |
 
 A **usual day** is the middle of the player's last seven days that earned gold. Districts already use it to set their prices.
@@ -23,7 +24,7 @@ There is one of each in the realm. Each is about one and a half times as wide as
 
 Follies appear once the player's first wonder stands. They're on the **Build wonders** page, below the wonders, and one notice says so.
 
-![The four follies on the Build wonders page, each with its price](follies/page.webp)
+![Follies on the Build wonders page, each with its price](follies/page.webp)
 
 Every folly shows its picture and price from the start, including the ones the player can't afford.
 
@@ -39,16 +40,14 @@ The folly rises as soon as it's paid for. No tasks are needed. A notice offers *
 
 ## 3. Save for one you can't afford
 
-If the player can't pay the whole price yet, the button says **Lay the footing** and costs one usual day, which counts toward the price. A real islet appears at that spot, with a surveyor's flag and a small label showing the gold still to go.
+If the player can't pay the whole price yet, the button says **Lay the footing** and costs one usual day, which counts toward the price. A real islet appears at that spot, with a tall flag and a small label above it showing the gold still to go.
 
-![A footing at Falls Strait, below the waterfall, with 1,285 gold to go for the Starlight Wheel](follies/saving.webp)
+![A footing at Arch Bay, with a label showing what is still to pay for the Starlight Wheel](follies/saving.webp)
 
 - **The price is set** when the footing is laid, so earning more later never raises it. Until then it follows the player's usual day.
 - **The top bar shows what's left too,** whenever no wonder is being built.
 - **The gold stays the player's to spend.** Nothing is put aside after the footing.
-- **When there's enough,** the flag catches the light, the top bar turns gold and one notice says so. The player pays the rest and the folly rises.
-
-The islet blends into the cliffs in this mock-up, so the finished one gets a taller flag.
+- **When there's enough,** the label and the top bar turn gold and one notice says so. The player pays the rest and the folly rises.
 
 Only one footing can be laid at a time. The player can give it up, which returns the gold and removes the islet, or move it to another spot for free.
 
@@ -68,7 +67,7 @@ A folly that's put away waits on the **Build wonders** page with a **Place it** 
 
 ## 6. When cities change
 
-Each region has three spots, and they belong to the map. Moving, replacing or removing a city changes nothing, and neither does building a wonder. With nine spots and four follies, there's always room.
+Each region has three spots, and they belong to the map. Moving, replacing or removing a city changes nothing, and neither does building a wonder. With nine spots and five follies, there's always room.
 
 | Region | Spots | What a folly stands on |
 | --- | --- | --- |
@@ -86,17 +85,17 @@ On a phone, the map moves to each spot in turn.
 
 ## What a folly costs in the replay
 
-| | Usual day | Fountain | Tree | Gate | Wheel | All four |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Quiet player | 175 | 525 | 875 | 1,400 | 2,100 | 4,900 |
-| Busy player | 1,110 | 3,335 | 5,560 | 8,895 | 13,345 | 31,135 |
+| | Usual day | Sundial | Fountain | Tree | Gate | Wheel | All five |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Quiet player | 175 | 350 | 525 | 875 | 1,400 | 2,100 | 5,250 |
+| Busy player | 1,110 | 2,225 | 3,335 | 5,560 | 8,895 | 13,345 | 33,360 |
 
 If each player kept half of what they earn, and bought the follies in order:
 
-| | Fountain | Tree | Gate | Wheel |
-| --- | ---: | ---: | ---: | ---: |
-| Quiet player | day 6 | day 16 | day 31 | day 54 |
-| Busy player | day 8 | day 21 | day 41 | day 71 |
+| | Sundial | Fountain | Tree | Gate | Wheel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Quiet player | day 4 | day 10 | day 20 | day 35 | day 58 |
+| Busy player | day 6 | day 13 | day 26 | day 46 | day 76 |
 
 This holds each player's average day in the replay steady. The busy player waits longer because their income was still rising, so their usual day is higher than their average.
 
@@ -105,12 +104,18 @@ This holds each player's average day in the replay steady. The busy player waits
 - **What the save holds:** for each folly, the spot it stands on or that it's put away, and the day it was raised. For the footing, its folly, spot and set price.
 - **One of each.** Allowing copies later is easy. Taking them away isn't.
 - **Three spots in each region,** each named and checked. Adding one later is easy, but moving one would move a player's folly.
-- **The ground is part of each painting.** Changing it means repainting all twelve.
+- **The ground is part of each painting.** Changing it means repainting all fifteen.
 
 ## Where this differs from the issue
 
 - **The footing is new.** The issue doesn't say what happens when a player can't afford a piece. This gives them something to buy on the first day, and a reason to come back.
-- **Two small painted boats come out of the maps,** because they sit where a folly would stand: one at Whale Cove and one at Middle Water.
+- **Two small painted boats came out of the maps,** because they sat where a folly stands: one at Whale Cove and one at Middle Water.
+
+## What changed while building
+
+- **The label stands above the flag.** Under the islet, the voyage panel hid it on a laptop.
+- **The map opens where follies show.** It already chose the height that keeps city names clear of the panels. Between equally clear heights, it now takes the one that hides the least of a folly.
+- **The sixth card explains the footing,** and a folly the player can't afford still has **See it on the map**.
 
 ## Checks
 
@@ -121,4 +126,4 @@ This holds each player's average day in the replay steady. The busy player waits
 - Confirm that each folly at each of the nine spots stays clear of every name, badge and wonder, and all five wonder grounds, at every screen size.
 - Load a save from before follies.
 - Compare daily pay, tribute, levels and ages before and after. None may change.
-- Look at all twelve paintings by day, at dusk and in each season.
+- Look at all fifteen paintings and three footings by day, at dusk and in each season.

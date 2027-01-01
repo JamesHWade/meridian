@@ -10,6 +10,9 @@ import { esc, button, empty, ib, linkButton, option, morphChildren, toolbar } fr
 import { count, facts, num, purse, shortDate, leaves } from './say.mjs'
 import { createAudio } from './audio.mjs'
 import { createMoments, milestones } from './moments.mjs'
+import { createSiting } from './siting.mjs'
+import { createFollies } from './folly-play.mjs'
+import * as F from './folly-view.mjs'
 import { createFx, reducedMotion } from './fx.mjs'
 import { suggestLayout, applyLayout, undoLayout } from './layout.mjs'
 import { layoutPanel } from './layout-panel.mjs'
@@ -542,9 +545,30 @@ function reachMap(region) {
   if (state.sea || state.athenaeum || region !== game.region) travel(region)
   else if (dialog.open) go('world')
 }
+const siting = createSiting({ stage, onMap, rejoin: () => onMap() && $('#hud .craft:not(.btHud)')?.focus({ preventScroll: true }) })
+const follies = createFollies({
+  stage,
+  sound,
+  fx,
+  siting,
+  game: () => game,
+  refresh() {
+    if (dialog.open) return update()
+    save()
+    renderWorld()
+  },
+  draw() {
+    drawLandmarks()
+    drawLamps()
+  },
+  notify,
+  remark,
+  reach: reachMap,
+})
 const marvels = W.createWonders({
   stage,
   sound,
+  siting,
   game: () => game,
   onMap,
   save,
@@ -2910,10 +2934,12 @@ function drawCities() {
   })
 }
 
-// The wonders, and the districts that finished cities raised.
+// The wonders, the districts that finished cities raised, and the follies.
 function drawLandmarks() {
   const layer = $('#landmarks')
-  if (layer) morphChildren(layer, W.landmarks(game, game.region) + mapDistricts(game, game.region, { raising: masons, dream }))
+  if (!layer) return
+  const districts = mapDistricts(game, game.region, { raising: masons, dream })
+  morphChildren(layer, W.landmarks(game, game.region) + districts + F.mapFollies(game, game.region, follies.shown()))
 }
 // The district the masons are at work on, and one the player asked to see.
 let masons = null
@@ -2984,18 +3010,23 @@ function seeDistrict(key) {
     button('city', finished ? 'Back to the city' : 'Back to the plan', 'small', id),
   )
 }
-// Say once that a city can raise a district, when nothing else is being said.
-let districtWord
-function announceDistricts() {
-  clearTimeout(districtWord)
+// Say once that a city can raise a district, or what is new about the follies,
+// when nothing else is being said.
+let nextWord
+function announce() {
+  clearTimeout(nextWord)
   const open = newlyOpen(game, slots().map((id) => projects.get(id)), light)
-  if (!open.length) return
-  districtWord = setTimeout(() => {
-    if (!onMap() || document.hidden || $('#notice.visible') || document.body.classList.contains('ceremony')) return announceDistricts()
-    markTold(game, open)
-    store(true)
-    const news = openNews(game, open, projectName)
-    notify(news.text, news.project ? button('city', 'See the plan', 'small', news.project) : '')
+  if (!open.length && !follies.hasNews()) return
+  nextWord = setTimeout(() => {
+    if (onMap() && !document.hidden && !siting.on() && !$('#notice.visible') && !document.body.classList.contains('ceremony')) {
+      if (open.length) {
+        markTold(game, open)
+        const news = openNews(game, open, projectName)
+        notify(news.text, news.project ? button('city', 'See the plan', 'small', news.project) : '')
+      } else follies.tell()
+      store(true)
+    }
+    announce()
   }, 4000)
 }
 
@@ -3028,7 +3059,9 @@ function drawLamps() {
   lightCities(layer, game, $('#growth').shown || [], {
     stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
     raisedIn: (id) => litDistricts(game, id, masons),
+    follies: F.litFollies(game, game.region, Object.values(follies.shown())),
     veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
+    hidden: F.footprints(game, game.region),
     reduced,
   })
 }
@@ -3199,6 +3232,7 @@ function athenaeumWorld() {
 function renderWorld(remember = true) {
   renderTop()
   if (remember && !dialog.open) visits.remember(game)
+  siting.follow(game.region)
   marvels.refresh()
   $('#world').classList.toggle('atSea', !!state.sea)
   $('#world').classList.toggle('inAthenaeum', !!state.athenaeum)
@@ -3307,7 +3341,7 @@ function renderWorld(remember = true) {
     ${mapBar({
       place: map.name,
       browse: showProjects,
-      wonder: showWonders ? W.craft(game, region) : '',
+      wonder: !showWonders ? '' : (!G.siteIn(game, region) && F.craft(game)) || W.craft(game, region),
       routes: showRoutes,
       guide: anyRevealed(game),
     })}
@@ -3326,11 +3360,12 @@ function renderWorld(remember = true) {
   `,
   )
   entering ? home() : settle()
+  siting.draw(region)
   fx.syncCounters($('#hud'))
   syncAudio()
   renderTimer()
   scheduleIntro()
-  announceDistricts()
+  announce()
 }
 const FOCUS_RING_C = +(2 * Math.PI * 9).toFixed(2)
 function focusRingSvg(frac = 1) {
@@ -3687,7 +3722,9 @@ function dismissModal() {
 }
 let closeSessions
 function show() {
-  marvels.rest()
+  // Another screen is about to cover the map.
+  marvels.skip()
+  if (state.page !== 'world') siting.leave(false)
   closeSessions?.()
   closeSessions = null
   stopFilm?.()
@@ -5458,6 +5495,8 @@ function advisorPage(rawId) {
 }
 function buildPage() {
   page(...P.buildPanel({ game }))
+  // The top bar and a notice lead straight to the follies, further down the page.
+  if (state.id === 'follies') $('#follies')?.scrollIntoView()
 }
 function agePage() {
   page(...P.agePanel({ game }))
@@ -6343,7 +6382,8 @@ async function handle(a, id, control) {
     store(true)
     renderWorld(false)
   }
-  if (marvels.act(a, id)) return
+  if (a === 'world') siting.leave(false)
+  if (siting.act(a, id) || marvels.act(a, id) || follies.act(a, id)) return
   const t = tasks.get(id)
   switch (a) {
     case 'browse-projects':

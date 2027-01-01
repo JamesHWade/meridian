@@ -9,7 +9,7 @@
 //
 // A district pays nothing and changes no level, wonder, age or tribute.
 
-import { usualPay } from './breakthrough-rules.mjs'
+import { priceIn } from './breakthrough-rules.mjs'
 import { calling, callingOf, takesCalling } from './calling.mjs'
 import { earned, record } from './game.mjs'
 
@@ -20,17 +20,12 @@ export const SHARES = [1, 2, 3]
 export const STEPS = SHARES.length
 // Each city has two checked sites on its map.
 export const SITES = 2
-// A usual day for a player whose recent days earned next to nothing.
-const LEAST = 50
 
 export const districtsOf = (game, id) => (Object.hasOwn(game?.districts || {}, id) ? game.districts[id] : [])
 export const isFinished = ({ built }) => built >= STEPS
 
 // Today's prices. A day counts once it is over, so they hold until tomorrow.
-export function pricesToday(game) {
-  const usual = Math.max(LEAST, usualPay(game))
-  return SHARES.map((days) => Math.round((days * usual) / 5) * 5)
-}
+export const pricesToday = (game) => SHARES.map((days) => priceIn(game, days))
 const pricesOf = (game, district) => district.prices || pricesToday(game)
 
 // The steps still to pay for, and how much more the next one needs.

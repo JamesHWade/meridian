@@ -20,7 +20,7 @@ On the busiest day, the desk still asks for no more than three verdicts, and the
 
 ## Next · Give gold something to do
 
-[Finished cities need somewhere to grow, and gold needs larger goals.](https://github.com/JamesHWade/meridian/issues/77) Callings came first, taken from the kind of work done in each city, and [a finished city can now raise a district for its calling](walkthroughs/districts.md). Grand decorations for the map and the council’s projects come next. A person approves the new paintings.
+[Finished cities need somewhere to grow, and gold needs larger goals.](https://github.com/JamesHWade/meridian/issues/77) Callings came first, taken from the kind of work done in each city, and [a finished city can now raise a district for its calling](walkthroughs/districts.md). The player can also [raise follies](walkthroughs/follies.md), which are grand decorations for the map. The council’s projects come next. A person approves the new paintings.
 
 ### How we’ll know
 

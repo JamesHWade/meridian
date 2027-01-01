@@ -203,6 +203,11 @@ test('the map opens where the most names are clear, and no further off than that
   const ribbon = area(0, 80, 400, 230)
   assert.ok(open([north], [ribbon]) > 30, 'down is as good as up')
   assert.equal(open([north, south], [ribbon, area(900, 600, 1000, 700)], -120, 80) + 650 > 700, false, 'a name out of the window is no better off')
+  // A folly may move the map too, but never at the cost of a name.
+  const [voyage, folly] = [area(700, 500, 900, 560), area(760, 520, 860, 610)]
+  const see = (names) => clearest(names, [plan, voyage], area(0, 0, 1000, 700), { up: -100, down: 110 }, [folly])
+  assert.ok(520 + see([north]) > 560)
+  assert.equal(see([north, area(500, 640, 640, 690)]), 0, 'the map can’t go down without losing that name')
 })
 
 test('on a desktop the map opens with the western city above the open plan', (t) => {

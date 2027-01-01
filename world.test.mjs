@@ -29,6 +29,8 @@ test('public/world.json passes schema validation and references real map art', (
       fs.existsSync(path.join(artDir, `${region.districtSheet}-lights.webp`)),
       `Missing ${region.districtSheet}-lights.webp`,
     )
+    for (const file of [region.follySheet, `${region.follySheet}-lights`])
+      assert.ok(fs.existsSync(path.join(artDir, `${file}.webp`)), `Missing ${file}.webp`)
     assert.equal(region.slots.length, 6)
     assert.ok(region.grounds.length >= 4)
     for (const slot of region.slots) {
@@ -69,6 +71,9 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   const broken = structuredClone(world.raw)
   broken.regions[0].grounds = broken.regions[0].grounds.filter((g) => g.suits !== 2)
   broken.regions[0].districtSheet = '../escape'
+  broken.regions[0].follySheet = 'art/follies'
+  broken.regions[1].follySpots[0].at = [50, 101]
+  delete broken.regions[2].follySpots[1].name
   broken.regions[0].slots[0].site = [120, 50]
   broken.regions[0].slots[0].districtSpots = [[105, 50, 5]]
   broken.sea.islands[2].from = 5
@@ -78,6 +83,8 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   const errors = validateWorld(broken)
   assert.ok(errors.some((e) => e.includes('a favourite for each wonder')))
   assert.ok(errors.some((e) => e.includes('invalid districtSheet')))
+  assert.ok(errors.some((e) => e.includes('invalid follySheet')))
+  for (const id of ['skyreach', 'coast']) assert.ok(errors.some((e) => e.includes(`Region ${id} has invalid follySpots`)))
   assert.ok(errors.some((e) => e.includes('invalid site coordinates')))
   assert.ok(errors.some((e) => e.includes('invalid districtSpots')))
   assert.ok(errors.some((e) => e.includes('acyclic chart')))
