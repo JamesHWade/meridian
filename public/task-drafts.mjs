@@ -4,7 +4,7 @@
 //
 // Keeping a draft pays nothing. Finishing one asks which pull request did the
 // work, so the same work never pays twice.
-import { creditPull } from './arrivals.mjs'
+import { creditPull, pullsOn } from './arrivals.mjs'
 import { dayOf } from './calendar.mjs'
 import { few } from './dialogue.mjs'
 import { button, esc, linkButton } from './dom.mjs'
@@ -115,33 +115,46 @@ export function issueUrl(repo, draft) {
 // ---------------------------------------------------------------------------
 // Finishing one.
 
-const numberOf = (e) => e.task?.match(/#(\d+)$/)?.[1] || ''
-// Pull requests that merged in this city since the draft was kept.
+// Pull requests that merged in this city since the draft was kept, newest first.
 export const pullsFor = (game, t) =>
-  G.earned(game).filter((e) => e.origin === 'pr' && e.project === t.project && e.time >= (Number(t.drafted?.at) || 0)).slice(0, 12)
+  G.earned(game)
+    .filter((e) => e.project === t.project)
+    .flatMap(pullsOn)
+    .filter((pull) => pull.time >= (Number(t.drafted?.at) || 0))
+    .sort((a, b) => b.time - a.time)
 // It paid before, alone or with a pull request, so finishing it again pays nothing.
 const settled = (game, t) => G.earned(game).some((e) => G.credited(e, t))
 export const asksWhich = (game, t, project) =>
   !!t?.drafted && t.status !== 'done' && !settled(game, t) && !!(project?.repo || project?.host?.key)
 
-export function finishWith(game, t, pull) {
-  const receipt = pullsFor(game, t).find((e) => e.task === pull)
-  if (!receipt || t.status === 'done' || t.status === 'blocked' || t.archived) return false
-  creditPull(game, receipt, t)
-  G.change(game, t, { status: 'done', finished: receipt.time, ...(numberOf(receipt) ? { mergedPR: Number(numberOf(receipt)) } : {}) })
+export function finishWith(game, t, id) {
+  const pull = pullsFor(game, t).find((p) => p.id === id)
+  if (!pull || t.status === 'done' || t.status === 'blocked' || t.archived) return false
+  creditPull(game, pull.receipt, t)
+  G.change(game, t, { status: 'done', finished: pull.time, ...(pull.number ? { mergedPR: pull.number } : {}) })
   if (game.timer?.id === t.id) game.timer = null
   return true
 }
 
+// A long list folds its older ones away. Any of them can still be the one.
+const SHOWN = 12
 export function finishPage(game, t, { place, pay, check }) {
   const pulls = pullsFor(game, t)
   const day = (time) => (dayOf(time) === dayOf() ? 'today' : 'on ' + shortDate(time))
   const since = day(Number(t.drafted.at) || Date.now())
+  const paid = ({ receipt, merged }) => {
+    const [, other] = receipt.origin === 'pr' ? [] : receipt.task?.match(/(#\d+)$/) || []
+    const sum = `${num(receipt.gold || 0)} gold${other ? ' with ' + other : ''}`
+    return merged ? `Merged ${day(merged)} · paid ${sum}` : 'Paid ' + sum
+  }
+  const choices = (some) => `<ul>${some.map((p) => `<li>${button('finish-with', `<strong>${esc(p.title)}</strong><small>${esc(paid(p))}</small>`, 'secondary', t.id + '|' + p.id)}</li>`).join('')}</ul>`
+  const [recent, earlier] = [pulls.slice(0, SHOWN), pulls.slice(SHOWN)]
   return `<div class="whichPull">
     <p>${pulls.length
       ? `These merged in ${esc(place)} after you kept this task ${esc(since)}. Each has already paid you, so choosing one finishes the task without paying for the same work twice.`
       : `No pull request of yours has merged in ${esc(place)} since you kept this task ${esc(since)}.`}</p>
-    ${pulls.length ? `<ul>${pulls.map((e) => `<li>${button('finish-with', `<strong>${esc(e.title.replace(/^(Merged|Completed) /, ''))}</strong><small>Merged ${esc(day(e.time))} · paid ${num(e.gold || 0)} gold</small>`, 'secondary', t.id + '|' + e.task)}</li>`).join('')}</ul>` : ''}
+    ${pulls.length ? choices(recent) : ''}
+    ${earlier.length ? `<details class="extras"><summary>Show ${count(earlier.length, 'earlier pull request')}</summary>${choices(earlier)}</details>` : ''}
     <div class="row">${check ? button('watch', check === 'running' ? 'Checking…' : 'Check again', 'secondary', 'check', '', check === 'running' ? 'disabled' : '') : ''}${button('finish-alone', `It had no pull request${pay ? ` · +${num(pay)} gold` : ''}`, pulls.length ? 'text' : 'gold', t.id)}${button('back', 'Not done yet', 'text')}</div>
   </div>`
 }

@@ -47,6 +47,8 @@
 .fillCard form { display: grid; gap: 12px; }
 .whichPull li button { display: grid; justify-content: start; justify-items: start; gap: 2px; width: 100%; height: auto; padding: 10px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .whichPull small { color: #cfe0e4; font-size: 15px; font-weight: 400; }
+.whichPull summary { padding: 10px 0; }
+.whichPull .extras > * + * { margin-top: 4px; }
 .thinLine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 0 0; color: #cfe0e4; }
 #thin:empty { display: none; }
 @media (max-width: 680px) {

@@ -65,6 +65,17 @@ const cleanPrNumbers = (list) => [
   ...new Set((Array.isArray(list) ? list : []).filter((n) => Number.isSafeInteger(n) && n > 0)),
 ]
 
+// Every merged pull request that a receipt has paid for. On Azure DevOps a work
+// item can pay before its pull request arrives, so one receipt can cover several.
+// Receipts from before `pulls` don't say when those merged or what they're called.
+export const pullsOn = (receipt) => [
+  ...(receipt.origin === 'pr' ? [{ id: receipt.task, number: Number(receipt.task?.match(/#(\d+)$/)?.[1]) || 0, title: receipt.title.replace(/^(Merged|Completed) /, ''), merged: receipt.time }] : []),
+  ...cleanPrNumbers(receipt.mergedPrs).map((number) => {
+    const { title, time } = receipt.pulls?.[number] || {}
+    return { id: receiptOf('azure', receipt.repo, number), number, title: '#' + number + (title ? ' · ' + title : ''), merged: time || 0 }
+  }),
+].map((pull) => ({ ...pull, time: pull.merged || receipt.time, receipt }))
+
 // This pull request finished this task too. It has paid already, so the task
 // adds only its planned bonus, and one pull request earns that once.
 export function creditPull(game, receipt, t, finished = false) {
@@ -240,6 +251,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
     if (priorWork) {
       priorWork.repo ||= e.repo
       priorWork.mergedPrs = [...new Set([...cleanPrNumbers(priorWork.mergedPrs), e.number])].sort((a, b) => a - b)
+      priorWork.pulls = { ...priorWork.pulls, [e.number]: { title: e.title, time } }
       noteLinkedPr(priorWork, priorWork.repo, e.number, true)
       receipts.set(id, priorWork)
       const workTask = tracked.get(lower(priorWork.task))

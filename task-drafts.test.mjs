@@ -44,7 +44,7 @@ test('the pull request that did the work finishes the task without paying twice'
   const t = tasks().get('task:kept')
   assert.equal(F.asksWhich(game, t, lantern), true)
   const [pull] = F.pullsFor(game, t)
-  assert.equal(F.finishWith(game, t, pull.task), true)
+  assert.equal(F.finishWith(game, t, pull.id), true)
   assert.equal(game.gold, paid)
   const done = tasks().get('task:kept')
   assert.equal(done.status, 'done')
@@ -70,11 +70,11 @@ test('a planned draft earns its planned bonus once, however many tasks share the
   applyActivity(game, inventory, [merge(7)])
   const paid = game.gold
   const [pull] = F.pullsFor(game, tasks().get('task:kept'))
-  F.finishWith(game, tasks().get('task:kept'), pull.task)
+  F.finishWith(game, tasks().get('task:kept'), pull.id)
   assert.equal(game.gold, paid + rules.planned)
-  F.finishWith(game, tasks().get('task:other'), pull.task)
+  F.finishWith(game, tasks().get('task:other'), pull.id)
   assert.equal(game.gold, paid + rules.planned)
-  assert.deepEqual(pull.links, ['task:kept', 'task:other'])
+  assert.deepEqual(pull.receipt.links, ['task:kept', 'task:other'])
 })
 
 test('only pull requests merged in that city after the draft was kept are offered', () => {
@@ -82,10 +82,51 @@ test('only pull requests merged in that city after the draft was kept are offere
   const { game, inventory, tasks } = realm({ kept: [keep()], projects: [lantern, other] })
   applyActivity(game, inventory, [merge(5, NOW - 2 * HOUR), merge(6), merge(8, NOW, { project: 'moth', repo: 'player/moth', url: 'https://github.com/player/moth/pull/8' })])
   const t = tasks().get('task:kept')
-  assert.deepEqual(F.pullsFor(game, t).map((e) => e.task), ['gh:player/lantern#6'])
+  assert.deepEqual(F.pullsFor(game, t).map((p) => p.id), ['gh:player/lantern#6'])
   assert.equal(F.finishWith(game, t, 'gh:player/lantern#5'), false)
   assert.equal(F.finishWith(game, t, 'gh:player/moth#8'), false)
   assert.equal(tasks().get('task:kept').status, 'todo')
+})
+
+test('a pull request that joined a paid work item can finish the task, and pays nothing more', () => {
+  const key = 'dev.azure.com/fjord/harbor/lantern'
+  const azure = { id: 'lantern', name: 'Lantern', path: '/made-up/lantern', host: { kind: 'azure', key, merges: true, work: true } }
+  const { game, inventory, tasks } = realm({ kept: [keep()], projects: [azure] })
+  const event = (kind, number, time, title, more) => ({ host: 'azure', kind, project: 'lantern', repo: key, number, title, url: '', at: new Date(time).toISOString(), personal: true, ...more })
+  // The work item was paid before the task was kept. Its pull request merged after.
+  applyActivity(game, inventory, [event('workitem', 80, NOW - 2 * HOUR, 'Lamp safety', { linkedPrs: [88] })])
+  assert.deepEqual(F.pullsFor(game, tasks().get('task:kept')), [], 'nothing has merged yet')
+  applyActivity(game, inventory, [event('pr', 88, NOW, 'Warn about late lamps')])
+  const paid = game.gold
+  const t = tasks().get('task:kept')
+  const [pull, ...others] = F.pullsFor(game, t)
+  assert.deepEqual([pull.id, pull.number, pull.title, pull.time, others.length], ['azure:dev.azure.com/fjord#88', 88, '#88 · Warn about late lamps', NOW, 0])
+  assert.match(F.finishPage(game, t, { place: 'Lantern', pay: 85 }), /<strong>#88 · Warn about late lamps<\/strong><small>Merged today · paid \d+ gold with #80<\/small>/)
+  assert.equal(F.finishWith(game, t, pull.id), true)
+  const done = tasks().get('task:kept')
+  assert.deepEqual([done.status, done.mergedPR, done.finished], ['done', 88, NOW])
+  assert.equal(game.gold, paid)
+  assert.equal(G.reward(game, { ...done, status: 'todo' }), 0)
+  // A receipt from before the merge was written down still names its pull request.
+  const receipt = G.earned(game)[0]
+  delete receipt.pulls
+  receipt.time = NOW
+  const older = F.pullsFor(game, t)
+  assert.deepEqual(older.map((p) => [p.number, p.title]), [[88, '#88']])
+  assert.match(F.finishPage(game, t, { place: 'Lantern', pay: 0 }), /<strong>#88<\/strong><small>Paid \d+ gold with #80/)
+})
+
+test('however many pull requests have merged since, every one can be chosen', () => {
+  const { game, inventory, tasks } = realm({ kept: [keep({}, NOW - 40 * HOUR)] })
+  applyActivity(game, inventory, Array.from({ length: 20 }, (_, n) => merge(n + 1, NOW - (20 - n) * HOUR)))
+  const t = tasks().get('task:kept')
+  assert.deepEqual(F.pullsFor(game, t).map((p) => p.number), Array.from({ length: 20 }, (_, n) => 20 - n))
+  const html = F.finishPage(game, t, { place: 'Lantern', pay: 85 })
+  assert.equal(html.match(/data-act="finish-with"/g).length, 20)
+  assert.match(html, /<summary>Show 8 earlier pull requests<\/summary>/)
+  const paid = game.gold
+  assert.equal(F.finishWith(game, t, 'gh:player/lantern#1'), true)
+  assert.equal(game.gold, paid)
 })
 
 test('only drafted tasks with a code host ask which pull request', () => {
