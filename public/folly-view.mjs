@@ -75,7 +75,8 @@ export function inStep(el) {
   for (const a of el.getAnimations?.({ subtree: true }) ?? []) if (TURNS.has(a.animationName)) a.startTime = 0
 }
 
-const place = ([x, y], wide) => `left:${x}%;top:${y}%;width:${wide}%;--foot:${round(FOOT * 100)}%;z-index:${Math.round(y * 10)}`
+// The map stretches to fill the window, and everything painted on it does too.
+const place = ([x, y], wide) => `left:${x}%;top:${y}%;width:${wide}%;height:${round((wide * WIDE) / HIGH)}%;--foot:${round(FOOT * 100)}%;z-index:${Math.round(y * 10)}`
 const raisedOn = (day) => (day ? 'Raised ' + dateOf(day) : 'Raised some time ago')
 export const described = ({ id, spot, day }) => `${titleOf(id)}${spot ? ' at ' + spot.name : ''} · ${raisedOn(day)}`
 export const togo = ({ short, left }) => (short ? `${num(short)} gold to go` : `Ready for ${num(left)} gold`)
@@ -92,7 +93,7 @@ export function mapFollies(game, region, { lifted = '', rising = '', turning = f
       const art = laid ? 'footing' : id
       return button(
         laid && !view.short ? 'folly-site' : 'folly',
-        `${laid || id === rising ? picture(art, region) : lively(id, region, turning)}${laid ? `<span class="togo" style="bottom:${round((1 - FLAG) * 100)}%">${togo(view)}</span>` : ''}`,
+        `${laid || id === rising ? picture(art, region) : lively(id, region, turning)}${laid ? `<span class="togo" style="bottom:${round((1 - FLAG) * 100)}%">${togo(view).replace(' to go', '<span> to go</span>')}</span>` : ''}`,
         `folly ${laid ? 'laid' : id}${laid && !view.short ? ' enough' : ''}${id === rising ? ' rising' : ''}`,
         id,
         laid ? `Footing for ${titleOf(id).replace('The', 'the')} at ${spot.name} · ${togo(view)}` : described(view),

@@ -113,7 +113,7 @@ This holds each player's average day in the replay steady. The busy player waits
 
 ## What changed while building
 
-- **The label stands above the flag.** Under the islet, the voyage panel hid it on a laptop.
+- **The label stands above the flag.** Under the islet, the voyage panel hid it on a laptop. In the smallest windows it shows only the amount, so that a city name next to it never hides a digit.
 - **The map opens where follies show.** It already chose the height that keeps city names clear of the panels. Between equally clear heights, it now takes the one that hides the least of a folly.
 - **The sixth card explains the footing,** and a folly the player can't afford still has **See it on the map**.
 

@@ -1,9 +1,7 @@
-/* Follies on the map. The box is as wide as the painted cell, and left and top
-   name the lowest stone of the ground each one brings along. */
+/* Follies on the map. The box is the painted cell, and left and top name the
+   lowest stone of the ground each one brings along. */
 .folly {
   position: absolute;
-  aspect-ratio: 1;
-  height: auto;
   padding: 0;
   transform: translate(-50%, calc(var(--foot) * -1));
 }
@@ -118,7 +116,9 @@
   }
 }
 /* The wheel. Its rims are painted face-on and laid at the angle of the piers. A
-   gondola goes around on two swings, one across and one up, and hangs straight. */
+   rim only looks right turning in a square, so it's stretched with the map after
+   that. A gondola goes around on two swings, one across and one up, and hangs
+   straight. */
 :is(.turning, .wheelLamps) {
   --turn: 60s;
 }
@@ -131,9 +131,12 @@
   background-position-x: 66.667%;
 }
 .turning .rim {
+  --stretch: translateY(calc((var(--tall, 1) - 1) * 50%)) scaleY(var(--tall, 1));
   --lay: translate(5.37%, -14.55%) matrix(0.5425, -0.1415, 0, 0.6651, 0, 0);
   left: var(--nudge);
+  bottom: auto;
   width: 100%;
+  aspect-ratio: 1;
   background-position-x: 33.333%;
   animation: spin var(--turn) linear infinite;
 }
@@ -143,10 +146,10 @@
 }
 @keyframes spin {
   from {
-    transform: var(--lay) rotate(0);
+    transform: var(--stretch) var(--lay) rotate(0);
   }
   to {
-    transform: var(--lay) rotate(1turn);
+    transform: var(--stretch) var(--lay) rotate(1turn);
   }
 }
 .gondola {
@@ -182,7 +185,6 @@
    through the pier in front. */
 .wheelLamps {
   position: absolute;
-  aspect-ratio: 1;
   transform: translate(-50%, calc(var(--foot) * -1));
   mask:
     linear-gradient(#000 0 0),
@@ -209,7 +211,7 @@
   animation: none;
 }
 /* What is still to pay stands on the flag, where no panel reaches it, at a size
-   that can be read. */
+   that can be read. The flag flies to the right, and so does this. */
 .togo {
   position: absolute;
   left: 50%;
@@ -221,8 +223,13 @@
   font-weight: 600;
   font-size: 14px;
   white-space: nowrap;
-  transform: translateX(-50%) scale(var(--counter, 1));
-  transform-origin: 50% 100%;
+  transform: translateX(-25%) scale(var(--counter, 1));
+  transform-origin: 25% 100%;
+}
+@media (max-width: 360px), (max-height: 590px) {
+  .togo > span {
+    display: none;
+  }
 }
 /* The evening wash lies over the label, so its words start out brighter. */
 #world.evening .togo {

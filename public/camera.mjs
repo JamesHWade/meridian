@@ -281,6 +281,10 @@ export function camera(node) {
     },
     true,
   )
-  new ResizeObserver(() => (held || phone() ? paint() : open())).observe(viewport)
+  new ResizeObserver(() => {
+    // How much taller the map is drawn than it was painted, for its width.
+    stage.style.setProperty('--tall', ((stage.offsetHeight / stage.offsetWidth) * 1619) / 971)
+    held || phone() ? paint() : open()
+  }).observe(viewport)
   paint()
 }

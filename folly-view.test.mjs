@@ -40,7 +40,7 @@ test('a footing says what is still to pay, and pressing it raises the folly once
   const game = realm({ gold: 300 })
   layFooting(game, 'wheel', 'archbay')
   const saving = F.mapFollies(game, 0)
-  assert.match(saving, /2,100 gold to go</)
+  assert.match(saving, /2,100 gold<span> to go<\/span></)
   assert.match(saving, /aria-label="Footing for the Starlight Wheel at Arch Bay · 2,100 gold to go"/)
   assert.match(saving, /data-act="folly"/)
   assert.match(F.craft(game), /data-act="build"[^>]*data-id="follies"/)
@@ -89,6 +89,23 @@ test('the page shows every price before anything is paid, and waits for the firs
   const saving = realm({ gold: 250 })
   layFooting(saving, 'tree', 'archbay')
   assert.match(cards(saving)[2], /1,000 gold · 200 paid[^]*Give it up[^]*750 gold to go/)
+})
+
+test('a folly stretches with the painted map, so its lights stay on it in a window of any shape', () => {
+  const game = realm({ gold: 1e5 })
+  for (const [n, { id }] of FOLLIES.slice(0, 3).entries()) raiseFolly(game, id, maps[0].follySpots[n].id)
+  raiseFolly(game, 'wheel', 'veilpool')
+  for (const [region, turning] of [[0, false], [1, false], [1, true]]) {
+    const map = F.mapFollies(game, region, { turning })
+    for (const { id, parts, moving = '' } of F.litFollies(game, region, { turning })) {
+      const own = map.slice(map.indexOf(`folly ${id}`))
+      for (const html of [own, moving].filter(Boolean)) {
+        const [wide, high] = ['width', 'height'].map((side) => Number(html.match(`[;"]${side}:([\\d.]+)%`)[1]))
+        const [, , w, h] = parts[0].box
+        assert.ok(Math.abs((wide / 100) * 1619 - w) < 1 && Math.abs((high / 100) * 971 - h) < 1, `${id} is ${wide}% by ${high}%`)
+      }
+    }
+  }
 })
 
 test('no folly at any spot stands on ground a wonder could take', () => {
