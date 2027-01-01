@@ -2787,10 +2787,9 @@ function turnPanel(plan, next) {
     ${state.folded ? '' : R.edict(game, button, esc)}
     ${state.folded ? '' : envoyStrip(plan.length < maxPlan ? 1 : 0)}
     <div class="orders">${rows}
-    ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < maxPlan ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
     ${done >= 3 && done === plan.length ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
-    ${state.folded || !isRevealed(game, 'projects') ? '' : turnLine(game, tasks, bearingNow(), maxPlan) || button('bearing', i('map', 15) + 'Today’s bearing', 'compareLink')}
+    <div class="turnLinks">${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}${state.folded || !isRevealed(game, 'projects') ? '' : turnLine(game, tasks, bearingNow(), maxPlan) || button('bearing', i('map', 15) + 'Today’s bearing', 'compareLink')}</div>
     </div>
   </aside>`
 }

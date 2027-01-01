@@ -85,7 +85,11 @@
 .slots.near .sight { height: 84px; }
 #bearing:empty { display: none; }
 
-.bearingLine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+/* The turn panel's links share a row, so the panel covers less of the map. */
+.turnLinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.turnLinks > :is(button, div) { flex: 1 1 auto; width: auto; }
+.turnLinks:empty { display: none; }
+.bearingLine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; gap: 6px 10px; }
 .bearingLine .text { display: inline-flex; align-items: center; gap: 7px; }
 
 .weigh { display: grid; gap: 14px; max-width: 760px; }
