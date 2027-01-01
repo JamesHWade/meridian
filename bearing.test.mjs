@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, follow, holdFor, LIST,
+  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, firstVisit, follow, holdFor, LIST,
   nextMorning, notYet, pace, recentDays, standout, tidyBearing, toPlan, turnLine,
 } from './public/bearing.mjs'
 import * as G from './public/game.mjs'
@@ -341,6 +341,14 @@ test('an early bearing is read again only if the night overtook it', (t) => {
   assert.equal(due({}, true, { automatic: false }), '')
   tasks.delete(commas)
   assert.equal(due(), 'ask')
+})
+
+test('the player has just arrived while the server still holds today’s list', () => {
+  assert.equal(firstVisit({ held: DAY }, DAY), true)
+  assert.equal(firstVisit({ held: '2026-03-15' }, DAY), true, 'after days away')
+  assert.equal(firstVisit({ held: '2026-03-19' }, DAY), false, 'they have been here and left tomorrow’s')
+  assert.equal(firstVisit({ held: '' }, DAY), false)
+  assert.equal(firstVisit({ held: true }, DAY), false, 'a server from before this')
 })
 
 test('the mark changes with the work and not with the day', (t) => {

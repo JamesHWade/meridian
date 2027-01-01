@@ -22,7 +22,7 @@ import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, draftable, draftedBrief, draftKey, reach, reviewBrief, scoutBrief, taskRecord, turnBrief } from './brief.mjs'
 import {
   agreed, askPanel, asOfMorning, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, daysSince, dueNow,
-  holdFor, LIST, nextMorning, notYet,
+  firstVisit, holdFor, LIST, nextMorning, notYet,
   openWork as weighable, recentDays, standout, tidyBearing, today as bearingOf, toPlan, turnLine,
 } from './bearing.mjs'
 import * as Fill from './task-drafts.mjs'
@@ -1484,8 +1484,12 @@ let dayCourse = false
 let bearingWhy = false
 // The day the player was last seen starting, so an empty room never asks.
 let woke = ''
-// Whether that day's report is still unread, so what changed since is news.
+// Whether they have only just arrived, so what changed since is news. It's null
+// until the server has said.
 let arriving = false
+const noteArrival = (status) => {
+  if (arriving === null && status) arriving = firstVisit(status, G.slotFor(game).day)
+}
 const canWeigh = () => isRevealed(game, 'sessions')
 const bearingNow = () => bearingOf(bearings.get()?.days || [], G.slotFor(game).day)
 const leagueList = () => allLeagues(game, inventory.portfolio)
@@ -1539,17 +1543,17 @@ function showBearing() {
 async function weighMorning(fresh = false) {
   const day = G.slotFor(game).day
   if (woke !== day || !canWeigh() || tidyBearing(game.bearing)?.when !== 'morning' || $('dialog[open] #bearingOptions')) return
-  await bearings.pull()
+  noteArrival(await bearings.pull())
   const { aim, out } = tidyBearing(game.bearing)
   const made = weighList({ aim, out })
   const next = dueNow(game, bearings.get(), { day, list: made, tasks: made.world.tasks, arriving })
-  if (fresh) arriving = false
+  if (fresh && arriving) arriving = false
   if (next === 'keep') bearings.act('keep', { day, mark: made.mark }).catch(() => {})
   else if (next === 'ask') bearings.start(bearingJob(made, { automatic: true }))
 }
 function wake() {
   const day = G.slotFor(game).day
-  if (woke !== day) arriving = M.stepOf(game) === 'report'
+  if (woke !== day) arriving = null
   woke = day
 }
 // Leave the server a list for the next morning. It changes as the player works,
@@ -1566,6 +1570,7 @@ function holdMorning() {
   const status = bearings.get()
   // Another window has the newer save, and will leave its own list.
   if (!status || saveBlock || status.state === 'weighing') return
+  noteArrival(status)
   const { when, aim, out } = tidyBearing(game.bearing) || {}
   const today = G.slotFor(game).day
   const day = nextMorning(status, today, woke === today)
@@ -1573,7 +1578,7 @@ function holdMorning() {
   const made = when === 'morning' && canWeigh() && weighList({ aim, out, day, as: asOfMorning(game, day) })
   const job = made ? holdFor(game, made, { day, list: made.sent, ids: made.ids, mark: made.mark }) : {}
   const now = JSON.stringify(job)
-  if (now === morningList && status.held === !!job.list) return
+  if (now === morningList && status.held === (job.day || '')) return
   if (!job.list && !status.held) return
   morningList = now
   bearings.act('hold', job).catch(() => (morningList = ''))

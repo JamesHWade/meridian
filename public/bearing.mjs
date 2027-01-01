@@ -311,6 +311,10 @@ export function dueNow(game, status, { day, list, tasks, arriving = false }) {
   return status.automatic ? 'ask' : ''
 }
 
+// Once the player has been here, the server holds tomorrow's list. Until then it
+// still holds today's, whether or not the morning brought a report.
+export const firstVisit = ({ held }, day) => typeof held === 'string' && !!held && held <= day
+
 // The morning the server should get ready for. While the player is here that's
 // tomorrow. On a page left open overnight it's today, until the server has looked.
 // After that the list stays as it is until they're back.

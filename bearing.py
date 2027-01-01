@@ -461,7 +461,8 @@ class Bearings:
                 # Whether the page, and the server before it, may still ask today.
                 "automatic": kept is not None and kept["automatic"] != self._day(),
                 "ahead": kept is not None and self._day() not in (kept["automatic"], kept["ahead"]),
-                "held": self.next.exists(),
+                # The morning the list is for. It's still today's until the player is here.
+                "held": (self._held() or {}).get("day", ""),
                 "days": kept["days"] if kept else [],
             }
 

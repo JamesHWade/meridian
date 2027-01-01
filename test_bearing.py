@@ -316,7 +316,7 @@ def held(world: World, day: str = "2026-03-19", **more: Any) -> dict[str, Any]:
 
 def test_the_bearing_is_ready_before_the_player_arrives(world):
     world.bearings = world.make(clock=lambda: 1_000.0)
-    assert held(world)["held"] is True
+    assert held(world)["held"] == "2026-03-19"
     world.bearings.ahead()
     assert world.calls() == [], "the day hasn't turned yet"
     world.day = "2026-03-19"
@@ -330,6 +330,19 @@ def test_the_bearing_is_ready_before_the_player_arrives(world):
     world.bearings.ahead()
     world.make().ahead()
     assert len(world.calls()) == 1
+
+
+def test_the_server_says_which_morning_its_list_is_for(world):
+    held(world)
+    for day in ("2026-03-19", "2026-03-20"):
+        world.day = day
+        world.bearings = world.make()
+        world.bearings.ahead()
+        assert world.bearings.status()["held"] == day, "nobody has been here yet"
+    held(world, day="2026-03-21")
+    assert world.make().status()["held"] == "2026-03-21"
+    world.bearings.next.write_text("{", encoding="utf-8")
+    assert world.bearings.status()["held"] == ""
 
 
 def test_days_away_cost_nothing_more(world):
@@ -412,7 +425,7 @@ def test_the_page_may_replace_an_early_bearing_once(world):
 
 def test_nothing_is_sent_once_the_player_changes_their_mind(world):
     held(world)
-    assert world.bearings.handle({"action": "hold"})["held"] is False
+    assert world.bearings.handle({"action": "hold"})["held"] == ""
     world.day = "2026-03-19"
     world.bearings.ahead()
     held(world)
@@ -422,7 +435,7 @@ def test_nothing_is_sent_once_the_player_changes_their_mind(world):
     world.bearings = world.make()
     world.bearings.handle({"action": "clear"})
     now = world.bearings.status()
-    assert (now["held"], now["automatic"], now["ahead"]) == (False, False, False)
+    assert (now["held"], now["automatic"], now["ahead"]) == ("", False, False)
 
 
 def test_a_day_that_was_already_weighed_is_left_alone(world):
