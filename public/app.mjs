@@ -3242,10 +3242,11 @@ function athenaeumWorld() {
   )
   morphChildren(
     $('#estateLights'),
-    sites
-      .map(([x, y], s) => {
-        const pad = pads[s]
-        const w = estateWidth(pad ? pad.tier : 2, y)
+    pads
+      .map((pad, s) => {
+        if (!pad) return ''
+        const [x, y] = pad.at
+        const w = estateWidth(pad.tier, y)
         return `<span data-key="est-l-${s}" data-pad="${s}" class="estateLampSlot" style="left:${x}%;top:${y - 1.5}%;--w:${w}%;z-index:${Math.max(1, Math.round(y))}"><span class="estateLamps" data-own aria-hidden="true"></span></span>`
       })
       .join(''),

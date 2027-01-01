@@ -223,6 +223,8 @@ async function lightFolly(plot, game, folly, { veils = [], reduced }) {
   relight(plot, [still, ...elements(folly.moving || '')].map((el) => [el, 0]), reduced)
 }
 
+const settling = new WeakMap()
+
 async function lightCity(plot, game, { id, n, from, since, festival }, index, { stage, raisedIn, veils, reduced }) {
   const keep = share[stage] ?? 0
   const place = keep && (n || festival) ? site(game, id) : null
@@ -232,9 +234,12 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
   const over = veils.filter(reaches(box))
   const key = stage ? JSON.stringify([id, n, festival, stage, over, districts.map((d) => [d.sheet, d.lights, d.cell, d.box])]) : ''
   if ((plot.dataset.drawn || '') === key) return
+  clearTimeout(settling.get(plot))
+  settling.delete(plot)
   const was = plot.dataset.id === id ? plot.dataset.stage : ''
   Object.assign(plot.dataset, { drawn: key, id: id || '', stage: stage || '' })
   const fresh = []
+  let settle
   if (place) {
     const urls = [`art/${land(place.region)}.webp`, ...(pieces.length ? [sheetOf(place), lightSheetOf(place)] : [])]
     const [[ground, sheet, lights], raised] = await Promise.all([
@@ -248,21 +253,46 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     const burning = lamps.filter((l) => order(l.n, index) < keep)
     const light = (shows, delay, occludes = () => true) => {
       const spots = burning.filter((l) => shows(l.at))
-      if (spots.length || pieces.some((p) => shows(p[0])))
-        fresh.push([paint({ pieces, sheet, lights, ground, raised, lamps: spots.map((l) => l.spot), box, shows, occludes, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
+      const canvas =
+        spots.length || pieces.some((p) => shows(p[0]))
+          ? paint({ pieces, sheet, lights, ground, raised, lamps: spots.map((l) => l.spot), box, shows, occludes, keep, veils: over.map((veil) => veilOver(veil)) })
+          : null
+      if (canvas) fresh.push([canvas, delay])
       spots.forEach((l) => {
         const [el] = elements(l.html)
         el.classList.toggle('flickering', l.n % 4 === 0)
         fresh.push([el, delay])
       })
+      return canvas
     }
     const wait = was === 'misted' || was === 'fading' ? PARTING : 0
+    const riseWait = from < n ? Math.max(0, WALLS + (n - from > 1 ? 1.9 : 0) - since) : 0
+    const rising = from < n && !reduced && riseWait > wait
     // New districts are dark until their walls are up, and do not hide existing windows early.
-    if (from < n) light((at) => at > from, Math.max(0, WALLS + (n - from > 1 ? 1.9 : 0) - since))
-    light((at) => at <= from, wait, (at) => at <= from)
+    if (from < n) light((at) => at > from, riseWait)
+    const oldCanvas = light((at) => at <= from, wait, rising ? (at) => at <= from : () => true)
     elements(lanterns).forEach((el, k) => order(k, index) < keep && fresh.push([el, wait]))
+    if (rising && oldCanvas) {
+      const oldSpots = burning.filter((l) => l.at <= from).map((l) => l.spot)
+      settle = () => {
+        settling.set(
+          plot,
+          setTimeout(() => {
+            settling.delete(plot)
+            if (plot.dataset.drawn !== key) return
+            const settled = paint({ pieces, sheet, lights, ground, raised, lamps: oldSpots, box, shows: (at) => at <= from, keep, veils: over.map((veil) => veilOver(veil)) })
+            settled.classList.add('kindling')
+            settled.style.setProperty('--wait', '0s')
+            plot.append(settled)
+            oldCanvas.classList.add('dying')
+            setTimeout(() => oldCanvas.remove(), 1500)
+          }, Math.round(riseWait * 1000)),
+        )
+      }
+    }
   }
   relight(plot, fresh, reduced)
+  settle?.()
 }
 
 // The old lights die down as the new ones come up.
@@ -292,9 +322,14 @@ const bare = (plot) => {
   if (!plot) return
   plot.replaceChildren()
   delete plot.dataset.drawn
+  delete plot.dataset.of
 }
 // Morning takes every light down.
 export function clearLights(layer, plots = []) {
+  for (const el of layer.children) {
+    clearTimeout(settling.get(el))
+    settling.delete(el)
+  }
   layer.replaceChildren()
   plots.forEach(bare)
 }
@@ -342,7 +377,7 @@ async function lightHall(plot, veils, reduced) {
 }
 
 async function lightEstate(ground, plot, estate, veils, reduced) {
-  if (!estate || !plot) return bare(ground)
+  if (!estate || !plot) return [plot, ground].forEach(bare)
   const { id, tier, stage, at } = estate
   const shown = JSON.stringify([id, tier])
   // Another building's windows can't linger on this one.
