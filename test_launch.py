@@ -32,6 +32,7 @@ def test_foreground_launcher(tmp_path: Path):
         **os.environ,
         "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
         "T3CODE_HOME": str(tmp_path / "T3"),
+        "STUDIO_USAGE_DIR": str(tmp_path / "usage"),
     }
     with subprocess.Popen(
         command,
@@ -48,7 +49,19 @@ def test_foreground_launcher(tmp_path: Path):
             conn = http.client.HTTPConnection("127.0.0.1", int(match[1]), timeout=5)
             try:
                 conn.request("GET", "/")
-                assert b"<title>Meridian" in conn.getresponse().read()
+                html = conn.getresponse().read()
+                assert b"<title>Meridian" in html
+                assert (b"data-usage" in html) == (os.name == "posix")
+                if os.name == "posix":
+                    event = {"event": "open", "at": "2027-01-01T05:00:00.000Z"}
+                    conn.request(
+                        "POST", "/api/usage", json.dumps({"events": [event]}),
+                        {"Content-Type": "application/json", "Origin": match[0].rstrip("/")},
+                    )
+                    response = conn.getresponse()
+                    assert response.status == 204 and response.read() == b""
+                    log = tmp_path / "usage" / "meridian-2027-01.jsonl"
+                    assert json.loads(log.read_text()) == {"app": "meridian", **event}
                 conn.request("GET", "/app.mjs")
                 module = conn.getresponse()
                 assert module.getheader("Content-Type").startswith("text/javascript")

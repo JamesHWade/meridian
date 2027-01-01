@@ -741,6 +741,14 @@ For a one-page summary you can forward to a company security or IT team, see [Us
 - The server binds only to 127.0.0.1. With `--tailscale`, it also accepts requests that Tailscale Serve carries from your own account, keeping no copy of your account name. With `--cloudflare`, it also accepts requests through a Cloudflare Tunnel whose Cloudflare Access RS256 JWT verifies against your team’s signing keys and matches `.private/cloudflare.json` (or `--cloudflare-*` flags). Keep the game and exports private. The ignored `.private/` directory contains the GitHub cache, the independent `activity.json` journal, the `projects.json` record of which project each name belongs to and, after the first action, `save.json`. The journal holds recent work before your next game action saves it. Keep all three files for a full backup. The previous save is `save.json.bak`. A stale window cannot overwrite a newer save. Use **Settings** to download the save or export the task list as CSV. To restore, stop the server, preserve the current save and copy a trusted backup into `.private/save.json`, then restart. The existing journal will reapply any earned progress missing from that save.
 - For a separate portfolio, supply both `--root /path/to/projects` and `--data /path/to/private/save-folder`. Use a distinct data folder for each instance.
 
+### Optional usage log
+
+Usage logging is off by default. To turn it on for a single player on macOS or Linux, set `STUDIO_USAGE_DIR` in the server's environment to an absolute path outside `public/`. Meridian creates the folder with mode `0700` and writes `meridian-YYYY-MM.jsonl` with mode `0600`. It skips writes if other accounts have access. The month follows Detroit time.
+
+The browser sends the game server the time you open or leave, the screens you see, the main action offered on the map, taps on [selected controls](public/usage.json) and failures to load the game or save progress. A line can include device type, elapsed milliseconds and a random visit code that changes after five minutes away. The first tap in a visit tells you what you tried first. A tap doesn't prove you finished work.
+
+City and task links use `:id` in place of the record. Names, URLs, search terms, form entries and error messages stay out of these files. A lost batch doesn't hold up play. Unset the variable and restart the server to stop recording. Delete any month's file to remove those events. The weekly play report below has its own switch and keeps its counts separately.
+
 ### Private weekly play report
 
 Turn on **Weekly play report** in **Settings → Saves and exports** to keep coarse weekly counts on this computer. It starts off, never sends data over the network, and shows the full Markdown or JSON report before you copy or save it. Turning it off deletes all stored counts from `.private/save.json` right away.

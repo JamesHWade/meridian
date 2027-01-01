@@ -6,6 +6,7 @@ import { dayEnd } from './calendar.mjs'
 import { beyond, sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, meridianIcon, sun } from './icons.mjs'
 import { callHost, troubleSaving } from './host.mjs'
+import { startUsage } from './usage.mjs'
 import { esc, button, empty, ib, linkButton, option, morphChildren, toolbar } from './dom.mjs'
 import { count, facts, num, purse, shortDate, leaves } from './say.mjs'
 import { createAudio } from './audio.mjs'
@@ -260,6 +261,7 @@ const state = {
   folded: matchMedia('(max-width:680px), (max-height:560px)').matches,
 }
 const morningClock = createMorningClock()
+const usage = document.body.hasAttribute('data-usage') ? startUsage() : null
 let lastRecordedPart = ''
 const inMorningFlow = () =>
   ['report', 'council', 'day'].includes(state.page) ||
@@ -532,6 +534,7 @@ function store(yields = false) {
           return renderWorld()
         }
       }
+      usage?.failed('save')
       saveBlock = stale
       const trouble = troubleSaving(err, stale)
       $('#save-error').innerHTML =
@@ -2307,6 +2310,7 @@ function renderTop() {
           ? 'athenaeum'
           : 'world'
       : state.page
+  usage?.show(opening ? 'prologue' : current)
   const nav = navigation(current, visibleTabs(game))
   const title = current === 'connections' ? connectionTitle(state.id)
     : realmTitles[current] || (current === 'settings' ? 'Settings' : nav.title)
@@ -7932,6 +7936,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (game && !dialog.open && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
+    usage?.tap('tasks')
     return go('tasks')
   }
   if (
@@ -7969,6 +7974,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (commands[e.key]) {
     e.preventDefault()
+    usage?.tap(commands[e.key])
     handle(commands[e.key], '')
   }
 })
@@ -8230,6 +8236,7 @@ async function start() {
       } else switchSea(location.hash === '#explore')
     })
   } catch (err) {
+    usage?.failed('load')
     console.error(err)
     $('#hud').innerHTML =
       `<div class="loading frame" role="alert"><h1>Meridian couldn’t open your realm</h1><p>${esc(err.message)}</p>${button('reload', i('repeat', 16) + 'Try again', 'gold')}</div>`

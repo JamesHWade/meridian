@@ -1,6 +1,6 @@
 # Using Meridian at work
 
-Meridian is a local web app (`http://127.0.0.1:7842`) built with the Python standard library. It has no cloud service, account, telemetry, or package install. It reads local Git checkouts without editing files, fetching from remotes, or running Git hooks. Outside connections and AI tools are optional and can stay off.
+Meridian runs locally at `http://127.0.0.1:7842` with Python’s standard library. No cloud account or package install is required. Outside connections, AI and usage logging are optional.
 
 ## What Meridian reads
 
@@ -12,9 +12,9 @@ Meridian is a local web app (`http://127.0.0.1:7842`) built with the Python stan
 
 ## What Meridian saves, and where
 
-Server files live in `.private/` inside the Meridian folder (Git-ignored; move with `--data /path`):
+Game data lives in Git-ignored `.private/` or your `--data` folder.
 
-- `save.json` and `save.json.bak`: game progress, custom tasks and projects, task edits and local-only *My notes* memos, verdicts and outcomes, batch metadata, city callings and example PR titles, roadmap verdicts and heading hashes, and sent session IDs. The local-only **Weekly play report** (**Settings → Saves and exports**, off by default) adds coarse weekly counts under `playReport` (up to 52 weeks of work days, morning duration buckets, decrees, verdict types, and screen visits, with no project, repo, task, person or file names, or exact times); turning it off deletes them.
+- `save.json` and `save.json.bak`: progress, custom tasks and projects, edits, local *My notes*, verdicts and outcomes, batch metadata, city callings, example PR titles, roadmap verdicts and heading hashes, sent session IDs. **Weekly play report** (**Settings → Saves and exports**, off by default) keeps up to 52 weeks of local counts in `playReport` (workdays, morning duration buckets, decrees, verdicts and screen visits). No names or exact times. Switching it off deletes the counts.
 - `activity.json`: your merged PRs, closed issues and work items, matched `.scratch` ticket snapshots, host account names, poll times, and a bounded `teammates` list (up to 5 recent merged PRs per shared project, 30 total, with author identities stripped) for Review desk fallback when none of your own work is waiting. Teammate verdicts stay local in `save.json` and never enter the Chronicle, weekly play reports, advisor passes, or daily-agent runs.
 - `projects.json`: project ID to folder path and remote key map.
 - `github.json`, `azure.json`, `signals.json`, `correspondents.json`: caches of open GitHub issue excerpts, Azure DevOps work item excerpts and team scopes, repository health/package/outreach signals, and vault task/inquiry metadata.
@@ -25,7 +25,9 @@ Server files live in `.private/` inside the Meridian folder (Git-ignored; move w
 
 Source diffs, agent prompts and transcripts, raw Obsidian note bodies, advisor outputs, secret values, and GitHub/Azure tokens are never written to `save.json` or `activity.json`.
 
-In the browser, Meridian saves small UI preferences in `localStorage` under `meridian.*` (chosen agent, last T3 model/effort, recent skills, sound mixer, seen-completion IDs, opening flags, and pending-start times with brief hashes). It sets no cookies and serves all assets locally under `Content-Security-Policy: default-src 'self'`.
+Browser `localStorage` keys under `meridian.*` hold agent, T3 model/effort, recent skills, mixer settings, seen-completion IDs, opening flags and pending-start times with brief hashes. No cookies. Assets load locally under `Content-Security-Policy: default-src 'self'`.
+
+If you set `STUDIO_USAGE_DIR` for [usage logging](../README.md#optional-usage-log), the browser sends the game server timestamps, device type, screen and action codes, durations and a random visit code. Session storage holds that code and departure time. Logs exclude names, record IDs and typed text.
 
 ## External services Meridian can contact
 
@@ -61,7 +63,7 @@ Every AI feature is off until you use it or turn it on, and Meridian holds no AI
 ## How to delete everything Meridian saved
 
 1. Stop Meridian (`Ctrl+C`, or `launchctl remove com.jameshwade.meridian.local` on macOS; run `tailscale serve --https=7842 off` if shared).
-2. Delete `.private/` inside the Meridian folder (or your `--data` folder).
+2. Delete `.private/` or your `--data` folder and any `meridian-YYYY-MM.jsonl` files in `STUDIO_USAGE_DIR`.
 3. If used, delete `~/.config/meridian/agents.json`, delete `.cache/` inside Meridian, and remove `meridian` from your desktop app's MCP config.
 4. Clear browser site data (`localStorage`) for `http://127.0.0.1:7842` (and any Tailscale or Cloudflare hostname used).
 5. Delete the Meridian folder to uninstall. Your Git repos, vaults, `gh`/`az` logins, and coding agents' own transcripts stay untouched.

@@ -272,6 +272,25 @@ def test_cloudflare_is_refused_unless_enabled(start):
     assert request(server, "GET", "/api/save")[0] == 200
 
 
+def test_usage_stays_behind_access_and_https_origin(cf_server):
+    accepted = []
+
+    class Recorder:
+        def record(self, body):
+            accepted.append(body)
+            return True
+
+    cf_server.usage = Recorder()
+    body = {"events": [{"event": "open", "at": "2027-01-01T12:00:00.000Z"}]}
+    post = (cf_server, "POST", "/api/usage", body)
+    token = sign_jwt(claims())
+    assert request(*post, **cf_headers(token=None, Origin=CF_ORIGIN))[0] == 403
+    assert request(*post, **cf_headers(token=token, Origin="https://other.example"))[0] == 403
+    assert accepted == []
+    assert request(*post, **cf_headers(token=token, Origin=CF_ORIGIN))[0] == 204
+    assert accepted == [body]
+
+
 def test_cloudflare_and_tailscale_gates_coexist_cleanly(start):
     ts_gate = tailnet.Gate(lambda: tailnet.identity(ts_status()))
     cf_gate = cloudflare.Gate(
