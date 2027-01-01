@@ -253,3 +253,75 @@ test('a resumed film plays from the chosen second and a late decode cannot outli
   await pending
   assert.deepEqual(starts, [0, 29.9])
 })
+
+test('with reduced motion, resizing the film canvas redraws the current still', (t) => {
+  const before = {
+    document: globalThis.document,
+    matchMedia: globalThis.matchMedia,
+    Image: globalThis.Image,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+  let draws = 0
+  const nothing = () => ({ addColorStop() {} })
+  const canvas = {
+    width: 1024,
+    height: 576,
+    clientWidth: 1024,
+    getContext() {
+      return new Proxy(
+        {
+          canvas,
+          drawImage() {
+            draws++
+          },
+        },
+        { get: (g, key) => (key in g ? g[key] : nothing) },
+      )
+    },
+  }
+  const play = {},
+    mute = {},
+    scrub = { setAttribute() {} },
+    caption = { setAttribute() {} }
+  const figure = {
+    setAttribute() {},
+    remove() {},
+    querySelectorAll: () => [play, mute],
+    querySelector: (s) => (s === 'canvas' ? canvas : s === 'input' ? scrub : s === 'p' ? caption : {}),
+  }
+  let createdImage
+  globalThis.document = { createElement: () => figure, addEventListener() {}, removeEventListener() {} }
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  globalThis.devicePixelRatio = 2
+  globalThis.Image = class {
+    constructor() {
+      createdImage = this
+    }
+  }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  const dispose = mountFilm({ append() {} }, 'paper')
+  createdImage.onload()
+  assert.equal(draws, 1, 'initial still draws on load')
+  assert.equal(canvas.width, 1920)
+  // Seeking within the same caption without resizing skips redundant draws.
+  scrub.value = '0.5'
+  scrub.oninput()
+  assert.equal(draws, 1)
+  // Resizing clears the canvas bitmap and must force the current still to redraw.
+  canvas.clientWidth = 640
+  scrub.value = '0.8'
+  scrub.oninput()
+  assert.equal(canvas.width, 1280)
+  assert.equal(draws, 2, 'resized canvas redraws the current still')
+  dispose()
+})
