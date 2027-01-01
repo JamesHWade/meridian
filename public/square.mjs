@@ -16,6 +16,7 @@ import {
   drawGroundDecals,
   drawPlotLife,
   drawReleasedLanterns,
+  drawSkyStars,
   drawWaterEffects,
   lanternLight,
   lightFlames,
@@ -110,21 +111,22 @@ function line(ctx, x, y, u, v, color, w) {
   ctx.stroke()
 }
 
-// The artwork is packed in six-cell sheets. The small insets keep neighboring
-// pennants and roof tips out of the frame.
+// The artwork is packed in six-cell sheets. Row-1 spires begin 15 px inside row 0
+// while y=492..496 is empty, so slicing at 494/495 keeps every finial intact.
 function sprite(ctx, images, sheet, cell, x, y, w, h = w, flip = false) {
   if (!images[sheet]) return
-  const inset = sheet === 'spires' ? 10 : 0
   const bottom = sheet === 'guild' && cell === 2 ? 47 : 0
+  const sy = sheet === 'spires' ? (cell >= 3 ? 495 : 0) : cell >= 3 ? 512 : 0
+  const sh = sheet === 'spires' ? (cell >= 3 ? 529 : 494) : 512 - bottom
   ctx.save()
   ctx.translate(x, y)
   if (flip) ctx.scale(-1, 1)
   ctx.drawImage(
     images[sheet],
     (cell % 3) * 512,
-    cell >= 3 ? 512 + inset : 0,
+    sy,
     512,
-    512 - inset - bottom,
+    sh,
     -w / 2,
     -h * foot(sheet, cell),
     w,
@@ -151,22 +153,22 @@ function timber(ctx) {
 
 // Reuse the masons' timbers. People stand on the staging or either side of
 // the supplies, so the platform paints just before the worker on the deck.
-function station(ctx, images, { work, x, y }, hits) {
-  shadow(ctx, x, y, 68)
-  if (work.kind === 'build') {
-    const beam = timber(ctx)
-    for (const side of [-1, 1]) {
-      beam(x + side * 28, y, x + side * 28, y - 36)
-      beam(x + side * 28, y, x - side * 28, y - 34, 2.4)
-    }
-    beam(x - 36, y - 34, x + 36, y - 34, 5)
-    for (const side of [-1, 1]) beam(x + side * 28, y - 34, x + side * 28, y - 57, 3)
-    beam(x - 32, y - 56, x + 32, y - 56, 3)
-    sprite(ctx, images, 'cargo', 2, x, y, 44)
-  } else {
-    sprite(ctx, images, 'cargo', 2, x, y, 76)
+function stationFrame(ctx, { work, x, y }, hits) {
+  const beam = timber(ctx)
+  for (const side of [-1, 1]) {
+    beam(x + side * 28, y, x + side * 28, y - 36)
+    beam(x + side * 28, y, x - side * 28, y - 34, 2.4)
   }
+  beam(x - 36, y - 34, x + 36, y - 34, 5)
+  for (const side of [-1, 1]) beam(x + side * 28, y - 34, x + side * 28, y - 57, 3)
+  beam(x - 32, y - 56, x + 32, y - 56, 3)
   hits.push({ kind: 'work', work, x, y: y - 18, r: 30 })
+}
+
+function stationBase(ctx, images, { work, x, y }, hits) {
+  shadow(ctx, x, y, 68)
+  sprite(ctx, images, 'cargo', 2, x, y, work.kind === 'build' ? 44 : 76)
+  if (work.kind !== 'build') hits.push({ kind: 'work', work, x, y: y - 18, r: 30 })
 }
 
 // The roof stays above the masons' platform. Reveal courses of the building
@@ -299,19 +301,45 @@ function marketDrawables(time, n, place, life, env) {
   // A guild's colors fly over the stalls once the town has its own fleet.
   if (n >= 9) {
     const tint = color || '#bd3234'
+    const rightTint = color || '#1a5a9d'
     for (const x of n >= 12 ? [381, 1290] : [418]) {
       const y = 500
       items.push({
         z: y,
         kind: 'guild-flag',
         draw(ctx) {
-          line(ctx, x, y, x, y - 102, '#663a28', 4)
-          oval(ctx, x, y - 104, 4.2, 5.3, '#ffd872')
-          for (let i = 0; i < 48; i++) {
-            const v = y - 101 + sin(i * 0.12 - time * 3) * i * 0.08
-            line(ctx, x + i, v, x + i, v + 25 - i * 0.44, x < 800 ? tint : '#1a5a9d', 1.9)
-            line(ctx, x + i, v - 1, x + i, v + 1, '#ffcf66', 1.6)
+          shadow(ctx, x + 3, y + 1, 22)
+          line(ctx, x, y, x, y - 102, '#4d2b18', 4.4)
+          line(ctx, x - 0.8, y, x - 0.8, y - 102, '#b98348', 1.4)
+          oval(ctx, x, y - 104, 4.2, 5.1, '#ffd872')
+          const phase = time * 3.1 + x * 0.02
+          const w1 = sin(phase) * 3.2
+          const w2 = sin(phase - 1.4) * 4.4
+          const cloth = x < 800 ? tint : rightTint
+          ctx.save()
+          ctx.beginPath()
+          ctx.moveTo(x + 2, y - 100)
+          ctx.bezierCurveTo(x + 17, y - 103 + w1, x + 32, y - 94 + w2, x + 48, y - 97 + w2 * 0.9)
+          ctx.lineTo(x + 39, y - 87 + w2 * 0.65)
+          ctx.lineTo(x + 48, y - 78 + w2 * 0.9)
+          ctx.bezierCurveTo(x + 32, y - 77 + w2, x + 17, y - 81 + w1, x + 2, y - 76)
+          ctx.closePath()
+          ctx.fillStyle = cloth
+          ctx.fill()
+          // Painted fold shading & gold hem highlight.
+          if (typeof ctx.createLinearGradient === 'function') {
+            const fold = ctx.createLinearGradient(x + 2, y - 100, x + 48, y - 78)
+            fold.addColorStop(0, 'rgba(255, 244, 200, 0.24)')
+            fold.addColorStop(0.35, 'rgba(18, 28, 44, 0.22)')
+            fold.addColorStop(0.68, 'rgba(255, 244, 200, 0.2)')
+            fold.addColorStop(1, 'rgba(18, 28, 44, 0.28)')
+            ctx.fillStyle = fold
+            ctx.fill()
           }
+          ctx.strokeStyle = '#ffd470'
+          ctx.lineWidth = 1.4
+          ctx.stroke()
+          ctx.restore()
         },
       })
     }
@@ -493,7 +521,21 @@ function drawShip(ctx, images, trip) {
       2,
     )
   }
-  oval(ctx, 0, 0, 108, 12, '#04314cab')
+  if (typeof ctx.createRadialGradient === 'function') {
+    ctx.save()
+    ctx.scale(1, 0.12)
+    const hullShade = ctx.createRadialGradient(0, 0, 12, 0, 0, 114)
+    hullShade.addColorStop(0, 'rgba(4, 40, 62, 0.62)')
+    hullShade.addColorStop(0.65, 'rgba(4, 45, 70, 0.34)')
+    hullShade.addColorStop(1, 'rgba(4, 45, 70, 0)')
+    ctx.fillStyle = hullShade
+    ctx.beginPath()
+    ctx.arc(0, 0, 114, 0, 2 * PI)
+    ctx.fill()
+    ctx.restore()
+  } else {
+    oval(ctx, 0, 0, 108, 12, '#04314cab')
+  }
   const hull = images.props ? trip.trip % 3 : trip.trip % 2
   const [sheet, tile, w, h] =
     hull === 2 ? ['props', 5, 224, 196] : hull === 1 ? ['cargo', 4, 220, 184] : ['cargo', 3, 202, 192]
@@ -507,7 +549,7 @@ function drawShip(ctx, images, trip) {
   ctx.restore()
 }
 
-function air(ctx, images, place, n, time, festival, life) {
+function air(ctx, images, place, n, time, festival, life, lights) {
   const hits = []
   if (n >= 9 && place.ship !== 3) {
     const x = 836 + 470 * cos(1.07 + time * 0.071)
@@ -526,33 +568,43 @@ function air(ctx, images, place, n, time, festival, life) {
     hits.push({ kind: 'airship', x, y: y - 48, r: 58 })
   }
   for (let k = 0; k < 6; k++) {
-    const x = ((time * 36 + k * 49 + 101) % (width + 100)) - 50,
-      y = 72 + 24 * sin(time * 0.48 + k * 0.59) + (k % 2) * 14
+    const scale = 0.72 + (k % 3) * 0.16
+    const speed = 28 + (k % 3) * 9
+    const x = ((time * speed + k * 211 + 101) % (width + 120)) - 60,
+      y = 66 + 22 * sin(time * 0.42 + k * 0.79) + (k % 3) * 14
+    const wing = (5.5 * sin(time * (4.6 + (k % 3) * 0.5) + k * 1.4) + 2.5) * scale
+    const span = 11 * scale
     ctx.beginPath()
-    ctx.moveTo(x - 12, y - 6 * sin(time * 5 + k) - 3)
-    ctx.quadraticCurveTo(x - 6, y - 6, x, y)
-    ctx.quadraticCurveTo(x + 6, y - 6, x + 12, y - 6 * sin(time * 5 + k) - 3)
-    ctx.strokeStyle = '#66483e88'
-    ctx.lineWidth = 3.8
+    ctx.moveTo(x - span, y - wing)
+    ctx.quadraticCurveTo(x - span * 0.48, y - 5 * scale, x, y)
+    ctx.quadraticCurveTo(x + span * 0.48, y - 5 * scale, x + span, y - wing)
+    ctx.strokeStyle = '#66483e66'
+    ctx.lineWidth = 3.2 * scale
     ctx.stroke()
     ctx.strokeStyle = '#fffdeb'
-    ctx.lineWidth = 2.4
+    ctx.lineWidth = 2.0 * scale
     ctx.stroke()
   }
-  if (festival) {
-    const theme = n >= 36 ? (Math.floor(n / 12) - 3) % 4 : 0
-    const color = ['#ff9932', '#ee597c', '#6dfcd6', '#ff6749'][theme]
-    for (let k = 0; k < 15 + (n % 12); k++) {
-      const p = (time * 0.054 + k * 0.7234) % 1
-      const x = 332 + ((k * 357) % 987) + 21 * sin(time + k * 4)
-      const y = 386 - p * 416
-      const r = 5 + 3 * sin(k * 67)
-      oval(ctx, x, y, r * 1.9, r * 2.3, color + '44')
-      oval(ctx, x, y, r, r * 1.3, color)
-      oval(ctx, x, y + r * 0.4, r * 0.55, r * 0.7, '#fff8b6')
+  // Draw luminous festival & released lanterns after the evening atmosphere wash
+  // so night makes them glow instead of dimming them.
+  const drawLanterns = (c) => {
+    if (festival) {
+      const theme = n >= 36 ? (Math.floor(n / 12) - 3) % 4 : 0
+      const color = ['#ff9932', '#ee597c', '#6dfcd6', '#ff6749'][theme]
+      for (let k = 0; k < 15 + (n % 12); k++) {
+        const p = (time * 0.054 + k * 0.7234) % 1
+        const x = 332 + ((k * 357) % 987) + 21 * sin(time + k * 4)
+        const y = 386 - p * 416
+        const r = 5 + 3 * sin(k * 67)
+        oval(c, x, y, r * 1.9, r * 2.3, color + '44')
+        oval(c, x, y, r, r * 1.3, color)
+        oval(c, x, y + r * 0.4, r * 0.55, r * 0.7, '#fff8b6')
+      }
     }
+    if (life) drawReleasedLanterns(c, life, time)
   }
-  if (life) drawReleasedLanterns(ctx, life, time)
+  if (lights) lights.push(drawLanterns)
+  else drawLanterns(ctx)
   return hits
 }
 
@@ -560,27 +612,44 @@ function drawHoverHalo(ctx, hovered, time) {
   if (!hovered || ['water', 'sky', 'spot'].includes(hovered.kind)) return
   let cx = hovered.x
   let cy = hovered.y
-  let r = Math.max(18, Math.min(54, (hovered.r || 28) * 0.82))
+  let rx = Math.max(18, Math.min(48, (hovered.r || 28) * 0.78))
+  let ry = rx * 0.34
   if (hovered.kind === 'plot' && hovered.plot) {
     cx = hovered.plot.x
-    cy = hovered.y
-    r = Math.min(hovered.h, hovered.plot.size * 0.32)
+    cy = hovered.plot.y + 2
+    rx = Math.min(96, hovered.plot.size * 0.38)
+    ry = rx * 0.28
+  } else if (['person', 'advisor', 'musician'].includes(hovered.kind)) {
+    cy = hovered.person ? hovered.person.y + 1 : hovered.advisor ? hovered.advisor.y + 1 : hovered.y + 22
+    rx = 22
+    ry = 7
+  } else if (hovered.kind === 'stall' || hovered.kind === 'fountain' || hovered.kind === 'district') {
+    cy = hovered.y + (hovered.r || 28) * 0.75
+    rx = Math.min(64, (hovered.r || 32) * 0.92)
+    ry = rx * 0.3
   }
   if (typeof cx !== 'number' || typeof cy !== 'number') return
-  const pulse = 0.72 + 0.28 * sin(time * 4.5)
+  const pulse = 0.72 + 0.28 * sin(time * 4.2)
   ctx.save()
-  ctx.strokeStyle = `rgba(255, 232, 152, ${0.42 + 0.28 * pulse})`
-  ctx.lineWidth = 2.2
+  if (typeof ctx.createRadialGradient === 'function') {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(1, ry / rx)
+    const g = ctx.createRadialGradient(0, 0, rx * 0.2, 0, 0, rx + 8)
+    g.addColorStop(0, `rgba(255, 232, 152, ${0.26 * pulse})`)
+    g.addColorStop(0.75, `rgba(255, 224, 128, ${0.38 * pulse})`)
+    g.addColorStop(1, 'rgba(255, 224, 128, 0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(0, 0, rx + 8, 0, 2 * PI)
+    ctx.fill()
+    ctx.restore()
+  }
+  ctx.strokeStyle = `rgba(255, 238, 174, ${0.48 + 0.24 * pulse})`
+  ctx.lineWidth = 1.8
   ctx.beginPath()
-  ctx.arc(cx, cy, r + pulse * 3, 0, 2 * PI)
+  ctx.ellipse(cx, cy, rx + pulse * 2, ry + pulse * 0.8, 0, 0, 2 * PI)
   ctx.stroke()
-  ctx.strokeStyle = `rgba(255, 246, 206, ${0.24 * pulse})`
-  ctx.lineWidth = 1.4
-  ctx.setLineDash([5, 5])
-  ctx.beginPath()
-  ctx.arc(cx, cy, r + 6 + pulse * 3, 0, 2 * PI)
-  ctx.stroke()
-  ctx.setLineDash([])
   ctx.restore()
 }
 
@@ -632,15 +701,21 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
   const img = images[bg] || images[scenery(place)]
   if (img) ctx.drawImage(img, 0, 0, width, height)
 
+  // Draw night sky stars behind skyline wonders, ridges and spires.
+  drawSkyStars(ctx, width, height, activeEnv, time, mood)
+
   const hits = []
   if (n >= 12) drawSkyline(ctx, images, activeEnv.regionWonders || [], hits, mood === 'night' || mood === 'dusk')
 
-  for (let i = 0; i < 140; i++) {
-    const x = 80 + ((i * 563) % 1510) + 6 * sin(i + time * 2)
-    const y = 703 + ((i * 71) % 225) + 3 * sin(i * 37 + time)
-    const a = sin(i * 2.7 + time * 1.5)
-    if (a < 0) continue
-    line(ctx, x, y, x + 19 * a, y + 1, 'rgba(212,255,255,' + a * 0.59 + ')', 2)
+  const glintRgb =
+    mood === 'golden' ? '255,232,168' : mood === 'night' ? '184,218,248' : mood === 'dusk' ? '218,208,244' : '212,255,255'
+  for (let i = 0; i < 120; i++) {
+    const x = 80 + ((i * 563) % 1510) + 6 * sin(i + time * 1.8)
+    const y = 703 + ((i * 71) % 225) + 2.5 * sin(i * 37 + time)
+    const a = sin(i * 2.7 + time * 1.4)
+    if (a < 0.08) continue
+    const len = (10 + (i % 4) * 5) * a
+    line(ctx, x, y, x + len, y + 0.6, `rgba(${glintRgb},${(a * (mood === 'night' ? 0.34 : 0.48)).toFixed(3)})`, 1.4 + (i % 2) * 0.6)
   }
   if (life) drawWaterEffects(ctx, life, time)
   drawGroundDecals(ctx, activeEnv, time)
@@ -664,12 +739,13 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
       hits.push({ kind: 'district', label: d.label, x: d.x, y: d.y - d.size * 0.45, r: d.size * 0.45 })
     })
   }
+  const stageItems = life ? collectStageDrawables(activeEnv, life, time, mood) : { ground: [], air: [], lights: [] }
   for (const b of shownPlots) {
     const amt = (b.at === plot?.at ? progress : 1) * b.raised
     push(b.y, 'plot', () => {
       build(ctx, images, b, amt, time)
       // On the quiet watch the workshops go dark, but the beacon stays lit.
-      if (amt >= 1 && (!quiet || b.sheet === 'spires')) drawPlotLife(ctx, b, place, n, time, mood)
+      if (amt >= 1 && (!quiet || b.sheet === 'spires')) drawPlotLife(ctx, b, place, n, time, mood, stageItems.lights)
       const height = b.size * (b.sheet === 'spires' ? 0.98 : 0.9) * Math.min(1, amt * 1.14)
       hits.push({ kind: 'plot', plot: b, x: b.x, y: b.y - height / 2, w: b.size * 0.4, h: height / 2 })
     })
@@ -686,7 +762,6 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     push(item.z, item.kind, () => item.draw(ctx, images, hits))
   }
 
-  const stageItems = life ? collectStageDrawables(activeEnv, life, time, mood) : { ground: [], air: [], lights: [] }
   for (const item of stageItems.ground) {
     push(item.z, item.kind, () => item.draw(ctx, images, hits))
   }
@@ -697,8 +772,8 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     : liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
   const { people, stations } = workParty(activeEnv.scenes || [], shownPlots, terrace(place).pad, time, activeEnv.profile)
   for (const site of stations) {
-    const z = site.y - (site.work.kind === 'build' ? 35 : 0)
-    push(z, 'work', () => station(ctx, images, site, hits))
+    if (site.work.kind === 'build') push(site.y - 35, 'work-frame', () => stationFrame(ctx, site, hits))
+    push(site.y, 'work', () => stationBase(ctx, images, site, hits))
   }
   for (const resident of [...crowd, ...people]) {
     push(resident.y, 'person', () => {
@@ -767,7 +842,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
 
   // Overhead air pass: startled flying pigeons, shaken petals, airships, birds, sky lanterns.
   for (const item of stageItems.air) item.draw(ctx, images, hits)
-  hits.push(...air(ctx, images, place, n, time, activeEnv.festival, life))
+  hits.push(...air(ctx, images, place, n, time, activeEnv.festival, life, stageItems.lights))
 
   drawAtmosphere(ctx, width, height, activeEnv, time, mood, weather)
   // A finished district's windows shine through the dark, as they do on the map.

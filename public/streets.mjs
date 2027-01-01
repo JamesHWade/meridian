@@ -8,6 +8,28 @@ export const errandSlots = {
   loose: [576, 601], unsent: [624, 608], idle: [1174, 578], beacon: [452, 604], behind: [1268, 602],
 }
 
+// Decide which 1–2 council advisors are physically visiting this square right now.
+export function councilVisitors(env) {
+  const visitors = []
+  const add = (who, x, y, facing, reason) => {
+    if (visitors.length >= 2 || visitors.some((v) => v.who === who)) return
+    visitors.push({ who, x, y, facing, reason })
+  }
+  const n = env.n || 0
+  if (env.focusing) add('tolliver', 536, 556, 1, 'focus')
+  if (env.envoys?.some((e) => e.yours)) add('wren', 1192, 514, 1, 'returned')
+  else if (env.envoys?.length) add('wren', 1192, 514, 1, 'working')
+  if (['misted', 'fading'].includes(env.upkeepStage)) add('maud', 418, 616, 1, 'mist')
+  if (env.errands?.length && n >= 1) add('dabney', 1104, 618, -1, 'errands')
+  if (n >= 12 && n < 24) add('ashlar', 738, 360, 1, 'building')
+  if (n === 0) add('tolliver', 748, 466, 1, 'survey')
+  if (n >= 1 && n < 3) add('ashlar', 926, 480, -1, 'camp')
+  if (env.pennants?.length) add('hartley', 972, 412, -1, 'pennant')
+  if (env.planned) add('tolliver', 536, 540, 1, 'planned')
+  if (!visitors.length && n >= 3) add(n >= 24 ? 'hartley' : 'dabney', n >= 24 ? 972 : 1104, n >= 24 ? 412 : 618, -1, 'visit')
+  return visitors
+}
+
 export function marketSites(n) {
   if (n < 3) return []
   const sites = n < 12
@@ -29,6 +51,9 @@ export function benches(profile) {
 export function streetsKey(env, trade) {
   const profile = env.profile
   return [env.n, trade, env.festival, env.place?.style, env.place?.region,
+    env.upkeepStage, !!env.focusing, !!env.planned,
+    env.souvenirs?.includes('hearth'),
+    !!(env.standing && (env.standing.stars > 0 || env.standing.packages?.length > 0 || env.standing.contributors > 0)),
     profile?.props?.map((key) => key + (profile.layout?.[key] || '')),
     env.errands?.map((e) => e.kind), !!env.envoys?.length,
     env.scenes?.map((s) => s.kind + !!s.scout), env.pennants?.length].join('|')
@@ -78,11 +103,16 @@ function footprints(env, trade) {
   if (props.includes('lamps') || n >= 24)
     for (const x of props.includes('lamps') ? [316, 614, 1076, 1356] : [468, 1204]) add(x, 603, 13, 12)
   for (const x of [558, 1114, 496, 1176].slice(0, env.pennants?.length || 0)) add(x, 404, 12, 12)
+  if (n >= 9) for (const x of n >= 12 ? [381, 1290] : [418]) add(x, 500, 12, 11)
+  if (env.souvenirs?.includes('hearth') && n >= 3) for (const bx of [796, 876]) add(bx, 604, 16, 11)
+  if (n >= 3 && env.standing && (env.standing.stars > 0 || env.standing.packages?.length > 0 || env.standing.contributors > 0))
+    add(1312, 606, 14, 11)
+  for (const v of councilVisitors(env)) add(v.x, v.y, 18, 12)
   if (scenes.length) {
     const pad = env.place ? terrace(env.place).pad : 378
     const { stations, people } = workParty(scenes, env.land || [], pad, 0, profile)
     for (const s of stations) {
-      add(s.x, s.y, 54, 21)
+      add(s.x, s.work.kind === 'build' ? s.y - 14 : s.y, 54, s.work.kind === 'build' ? 35 : 21)
       if (s.work.kind === 'build') add(s.x + (s.x < 836 ? -80 : 80), s.y + 5, 54, 14)
     }
     for (const p of people) {

@@ -94,6 +94,18 @@ function poseFor({ action, walking, depth = 0 }, step, time) {
   return poses[action] ?? poses.idle
 }
 
+function softShadow(ctx, x, y, rx, ry) {
+  let fill = '#23192966'
+  if (typeof ctx.createRadialGradient === 'function') {
+    const g = ctx.createRadialGradient(x, y, 0, x + rx * 0.08, y, rx)
+    g.addColorStop(0, '#23192988')
+    g.addColorStop(0.58, '#2d203552')
+    g.addColorStop(1, '#39291900')
+    fill = g
+  }
+  oval(ctx, x, y, rx, ry, fill)
+}
+
 // Ground coordinates and hit targets stay with the caller. Feet end four
 // pixels above the bottom of the cell, including on a passing step.
 export function person(ctx, images, resident = {}) {
@@ -108,8 +120,8 @@ export function person(ctx, images, resident = {}) {
   const jump = action === 'cheer' ? Math.max(0, Math.sin(time * 6.8)) * height * 0.08 : 0
   ctx.save()
   ctx.translate(x, y)
+  softShadow(ctx, 1, 0, height * 0.28, height * 0.068)
   ctx.scale(facing, 1)
-  oval(ctx, 1, 0, height * 0.25, height * 0.055, '#18254148')
   ctx.translate(0, -jump)
   if (action === 'play' || action === 'sketch') ctx.rotate(Math.sin(time * 5) * 0.035)
   if (images?.residents) {
@@ -157,7 +169,7 @@ export function cat(ctx, images, { x = 0, y = 0, petted = 0, scale = 1 } = {}) {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
-  oval(ctx, 0, 2, 17, 4.5, '#18254148')
+  softShadow(ctx, 0, 2, 18, 4.8)
   streetProp(ctx, images, petted ? 'awake' : 'asleep', 0, 4, 36)
   if (petted > 0) emoteBubble(ctx, { x: 0, y: -44 - (1 - petted) * 12, kind: 'heart', alpha: petted })
   ctx.restore()
@@ -295,17 +307,22 @@ export function emoteBubble(ctx, { x = 0, y = 0, kind = 'sparkle', alpha = 1, ti
   ctx.save()
   ctx.globalAlpha = clamp(alpha, 0, 1) * 0.92
   ctx.translate(x, y + bob)
-  // Soft warm cream medallion pill.
+  // Soft warm cream medallion pill with seamless pointer tail.
   oval(ctx, 0, 0, 10.5, 9.2, '#fff5d8ee', '#6c4923', 1.15)
   poly(
     ctx,
     [
-      [-3, 8.2],
-      [3, 8.2],
+      [-3.4, 7.2],
+      [3.4, 7.2],
       [0, 12.2],
     ],
     '#fff5d8ee',
   )
+  stroke(ctx, '#6c4923', 1.15, (p) => {
+    p.moveTo(-3.2, 8.6)
+    p.lineTo(0, 12.2)
+    p.lineTo(3.2, 8.6)
+  })
   if (kind === 'heart') {
     oval(ctx, -2.3, -1.1, 2.5, 2.5, '#e85a71')
     oval(ctx, 2.3, -1.1, 2.5, 2.5, '#e85a71')

@@ -1,5 +1,7 @@
 // One 23-second voyage, sampled from the same clock as the hull. No timers,
 // queued callbacks or saved cargo. An export runs the freight path in reverse.
+import { contact } from './town-sites.mjs'
+
 export const voyageLength = 23
 const ramp = (t, start, end) => {
   const p = Math.max(0, Math.min(1, (t - start) / (end - start)))
@@ -17,6 +19,9 @@ const deckX = 53
 const deckY = 34
 const bed = 31
 const sling = 46
+// Odd trips mirror the hull horizontally, flipping the barge's open cargo deck
+// to the port side so the crate never lands on its silk canopy roof.
+const deckOffset = (trip) => (trip.direction < 0 ? -48 : deckX)
 
 export function craneFrame(trip, incoming) {
   const t = incoming ? trip.t : voyageLength - trip.t
@@ -32,7 +37,7 @@ export function craneFrame(trip, incoming) {
   const lifted = mix(lowered, high, raise)
   return {
     t,
-    x: mix(idle, mix(832 + deckX, dock.x, raise), payOut - release) + 3 * swing * (raise - settle),
+    x: mix(idle, mix(832 + deckOffset(trip), dock.x, raise), payOut - release) + 3 * swing * (raise - settle),
     y: mix(lifted, dock.y - bed - sling, settle - release),
   }
 }
@@ -49,12 +54,13 @@ export function marketFrame(trip, incoming) {
     y: mix(dock.y, stop.y, north),
     rear: travel < 0.45,
     moving: travel > 0 && travel < 1,
+    returning: t > 18.8 && travel > 0 && travel < 1,
     // Distance drives the painted stride and wheel, even while slowing down.
     distance: 43 * north + 112 * travel,
   }
   const handoff = ramp(t, 16.8, 18.1)
   let crate
-  if (t < 9) crate = { x: trip.x + deckX, y: trip.y - deckY, on: 'ship' }
+  if (t < 9) crate = { x: trip.x + deckOffset(trip), y: trip.y - deckY, on: 'ship' }
   else if (t < 12) crate = { x: hook.x, y: hook.y + sling, on: 'hook' }
   else if (t < 16.8) crate = { x: cart.x, y: cart.y - bed, on: 'cart' }
   else crate = {
@@ -84,27 +90,27 @@ function tile(ctx, sheet, cell, x, y, size, ax = 0.5, ay = 0.96, flip = false) {
 }
 
 function ground(ctx, x, y, radius) {
-  ctx.fillStyle = '#31213c4d'
-  ctx.beginPath()
-  ctx.ellipse(x + 2, y, radius, radius * 0.24, 0, 0, 2 * PI)
-  ctx.fill()
+  contact(ctx, x + 2, y, radius * 2.1)
 }
 
 function drawBarrow(ctx, images, scene, hits) {
-  const { x, y, distance, rear, moving } = scene.cart
+  const { x, y, distance, rear, moving, returning } = scene.cart
   const worker = x + 51
   const feet = y + (moving && rear ? 8 : 3)
   ground(ctx, x, y, 26)
   ground(ctx, worker, feet, 16)
   if (moving) {
-    const frame = Math.floor(distance / 12) % 4
+    // Advance the stride forward on the return walk instead of playing it backwards.
+    const stride = returning ? 155 - distance : distance
+    const frame = ((Math.floor(stride / 12) % 4) + 4) % 4
     tile(ctx, images.dockhands, frame + (rear ? 4 : 0), worker, feet, 61, 0.5, 0.96, true)
   } else if (scene.t > 16.6 && scene.t < 17.6) {
     tile(ctx, images['quay-crew'], 7, worker - 6, feet, 62)
   } else tile(ctx, images['quay-crew'], 0, worker, feet, 60, 0.5, 0.96, true)
   tile(ctx, images.dockhands, 11, x, y, 59, 0.66, 0.87, true)
   ctx.save()
-  ctx.translate(x - 2, y - 12)
+  // Align rotating wheel center to the cart axle painted in dockhands cell 11.
+  ctx.translate(x - 4.7, y - 12)
   ctx.rotate(-distance / 12)
   tile(ctx, images['quay-market'], 2, 0, 0, 36, 0.5, 0.53)
   ctx.restore()
@@ -164,7 +170,7 @@ export function collectMarket(push, ctx, images, trip, scene, cell, hits) {
   push(618, 'operator', () => {
     ground(ctx, 1040, 618, 19)
     if (t > 7.2 && t < 13.3) {
-      const pull = sin(t * 6) > 0
+      const pull = sin(t * 4.5) > 0
       const x = pull ? 1030 : 1020
       ctx.strokeStyle = '#673b1b'
       ctx.lineWidth = 2

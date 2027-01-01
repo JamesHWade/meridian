@@ -5,6 +5,7 @@ import { townModel, goods, cityClock } from './public/town.mjs'
 import { framing, magnify } from './public/town-camera.mjs'
 import {
   construction,
+  paint,
   plots,
   pedestrians,
   voyageFrame,
@@ -13,6 +14,7 @@ import {
   height,
 } from './public/square.mjs'
 import { site } from './public/cities.mjs'
+import { createTownLife } from './public/town-life.mjs'
 import { pins } from './fixtures.mjs'
 
 const game = { history: [], pins }
@@ -168,8 +170,46 @@ test('pointer zoom preserves the location under the cursor and clamps the camera
     assert.equal(magnify(close, 0.05).zoom, 1)
     for (const edge of [-1000, 3000]) {
       const { x, y, sx, sy } = framing(w, h, 2, edge, edge)
+      assert.equal(sx, sy, `uniform aspect scale at ${w}x${h}`)
       assert.ok(x >= w / 2 / sx - 1e-5 && x <= width - w / 2 / sx + 1e-5)
       assert.ok(y >= h / 2 / sy - 1e-5 && y <= height - h / 2 / sy + 1e-5)
     }
   }
+})
+
+test('spires row slice preserves row-1 finials and grounds row-0 palaces cleanly', () => {
+  const place = site(game, 'tidepool')
+  const model = { place, n: 36, land: plots(place, 36), routes: [] }
+  const draws = []
+  const noop = () => {}
+  const ctx = {
+    save: noop, restore: noop, translate: noop, scale: noop, rotate: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+    quadraticCurveTo: noop, arc: noop, ellipse: noop, rect: noop, clip: noop,
+    fill: noop, stroke: noop, fillRect: noop, strokeRect: noop, fillText: noop,
+    setLineDash: noop, createRadialGradient: () => ({ addColorStop: noop }),
+    createLinearGradient: () => ({ addColorStop: noop }),
+    drawImage: (img, sx, sy, sw, sh) => draws.push({ img, sx, sy, sw, sh }),
+  }
+  const images = { spires: { tag: 'spires' }, errands: { tag: 'errands' } }
+  const env = {
+    n: 36, place, profile: { props: [] }, errands: [{ kind: 'loose', id: 'e1', title: 'Loose' }],
+    standing: { stars: 42 }, mood: 'day', weather: 'clear',
+  }
+  const life = createTownLife()
+  const { hits } = paint(ctx, images, model, 1, voyageFrame(10), null, 1, [], env, life)
+  const spireDraw = draws.find((d) => d.img === images.spires)
+  assert.equal(spireDraw.sy, 0)
+  assert.equal(spireDraw.sh, 494)
+  // Row-1 spires start at y=495 so the 15 px tips extending above 512 are never cropped.
+  const placeRow1 = site(game, 'birdsong')
+  draws.length = 0
+  paint(ctx, images, { place: placeRow1, n: 36, land: plots(placeRow1, 36), routes: [] }, 1, voyageFrame(10), null, 1, [], { ...env, place: placeRow1 }, life)
+  const row1Draw = draws.find((d) => d.img === images.spires)
+  assert.equal(row1Draw.sy, 495)
+  assert.equal(row1Draw.sh, 529)
+  // Quay errands use the painted errands.webp sheet and Harbor Star hit covers the waving flag.
+  assert.ok(draws.some((d) => d.img === images.errands))
+  const starHit = hits.find((h) => h.kind === 'harborStar')
+  assert.ok(starHit && starHit.y <= 558, 'Harbor Star hit circle covers the waving pennant')
 })
