@@ -189,6 +189,13 @@ export function compileWorld(data) {
   }
 }
 
+// Where the region arrows lead. The Athenaeum comes after the last region, when it
+// is `open` to them, and the last region meets the first.
+export function beyond(from, by, open) {
+  const places = [...world.maps.keys(), ...(open || from === 'athenaeum' ? ['athenaeum'] : [])]
+  return places.at((places.indexOf(from) + by) % places.length)
+}
+
 export const world = compileWorld(manifest)
 export const {
   maps,

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { world, validateWorld, compileWorld } from './public/world.mjs'
+import { beyond, world, validateWorld, compileWorld } from './public/world.mjs'
 
 test('public/world.json passes schema validation and references real map art', () => {
   assert.deepEqual(validateWorld(world.raw), [])
@@ -128,4 +128,17 @@ test('no lamp of an Estate shows a slice of another', () => {
       const over = lamps.slice(n + 1).filter(([bx, by, bw, bh]) => ax + aw > bx + 0.01 && bx + bw > ax + 0.01 && ay + ah > by + 0.01 && by + bh > ay + 0.01)
       assert.deepEqual(over, [], `lamp ${n + 1} of ${world.realms.athenaeum.stages[tier]}`)
     })
+})
+
+test('the region arrows go around the regions, and through The Athenaeum only when it is open to them', () => {
+  const walk = (from, by, hall) => {
+    const seen = []
+    for (let at = from, n = 0; n < 4; n++) seen.push((at = beyond(at, by, hall)))
+    return seen
+  }
+  assert.deepEqual(walk(0, 1, false), [1, 2, 0, 1])
+  assert.deepEqual(walk(0, -1, false), [2, 1, 0, 2])
+  assert.deepEqual(walk(0, 1, true), [1, 2, 'athenaeum', 0])
+  assert.deepEqual(walk(0, -1, true), ['athenaeum', 2, 1, 0])
+  assert.deepEqual([beyond('athenaeum', -1, false), beyond('athenaeum', 1, false)], [2, 0], 'there is always a way out')
 })

@@ -3,7 +3,7 @@ import { rules } from './rules.mjs'
 import { startComparison, themePanel, choose, askOnce, addFromTheme, sendable, themeItems } from './themes.mjs'
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
 import { dayEnd } from './calendar.mjs'
-import { sea as seaData, realms, musicTracks, anthem } from './world.mjs'
+import { beyond, sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, meridianIcon, sun } from './icons.mjs'
 import { callHost, troubleSaving } from './host.mjs'
 import { esc, button, empty, ib, linkButton, option, morphChildren, toolbar } from './dom.mjs'
@@ -7118,19 +7118,13 @@ async function handle(a, id, control) {
       state.folded = !state.folded
       return renderWorld()
     case 'prev':
+    case 'next': {
       if (revealPart(game, 'projects')) store(true)
-      return state.athenaeum
-        ? travel(G.maps.length - 1)
-        : game.region === 0 && isRevealed(game, 'knowledge')
-          ? switchAthenaeum(true)
-          : travel(game.region - 1)
-    case 'next':
-      if (revealPart(game, 'projects')) store(true)
-      return state.athenaeum
-        ? travel(0)
-        : game.region === G.maps.length - 1 && isRevealed(game, 'knowledge')
-          ? switchAthenaeum(true)
-          : travel(game.region + 1)
+      // Nothing the player is choosing a spot for can stand in The Athenaeum.
+      const open = isRevealed(game, 'knowledge') && !siting.on()
+      const to = beyond(state.athenaeum ? 'athenaeum' : game.region, a === 'next' ? 1 : -1, open)
+      return to === 'athenaeum' ? switchAthenaeum(true) : travel(to)
+    }
     case 'travel':
       if (revealPart(game, 'projects')) store(true)
       return travel(+id)
