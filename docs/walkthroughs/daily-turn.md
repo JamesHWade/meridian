@@ -75,7 +75,7 @@ Closing is optional and pays the same gold as leaving the day open. Work that la
 
 **No connection.** The report shows what Meridian knows and when each source last answered. Anything that arrives afterward is late news.
 
-**Back the same day.** The button picks up at the next step. You can read the report again from **Chronicle**.
+**Back the same day.** The button picks up at the next step. Once you’ve opened the report, the turn panel keeps a **Morning report** line until the next day starts. Morning dispatch shares that line when it’s waiting, and the label shortens to **Report**. On a phone, open the turn panel to see it. **Read the last report**, at the top of **Chronicle**, opens the latest one on any day.
 
 **Still playing at 4 a.m.** Nothing closes or moves. The button changes to **Morning report** when you return to the map.
 

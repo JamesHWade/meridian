@@ -110,6 +110,15 @@ const worthTelling = ({ cities, total, decrees: decs = [], verdicts }) =>
 export const lastReport = (game) =>
   game.rise.was ? news(game, game.rise.was, { day: game.rise.on, end: game.rise.mark, held: game.rise.waiting, told: game.rise.on }) : null
 
+// Closing the report by accident must not lose it, so the turn panel keeps a way
+// back until the next day starts. It shares its line with anything beside it.
+export const readToday = (game) => !!game.rise.was && game.rise.on === today(game)
+export const againEntry = (game, beside = false) =>
+  readToday(game)
+    ? button('report', i('sun', 15) + (beside ? '<strong>Report</strong>' : '<strong>Morning report</strong><small>Read again</small>'),
+        'morningEntry again', '', 'Read this morning’s report again', 'data-key="report-again"')
+    : ''
+
 // A survey can settle a day after its report was opened. If that report is on
 // screen it can tell the rest itself, and then the next one won't.
 export function catchUp(game) {

@@ -87,6 +87,15 @@ test('extracted modal panels render expected content, escaping, and audio contro
   assert.ok(chronBody.includes('25 gold'))
 })
 
+test('the Chronicle offers the last report before what Meridian last checked', () => {
+  const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
+  const page = () => P.chroniclePanel({ game, tasks: new Map(), projectName: (id) => id, watchHtml: '<div>watch</div>' })[1]
+  assert.doesNotMatch(page(), /Read the last report/)
+  game.rise = { ...game.rise, was: { read: '', mark: 0, seen: '' } }
+  assert.ok(page().indexOf('Read the last report') > 0)
+  assert.ok(page().indexOf('Read the last report') < page().indexOf('<div>watch</div>'))
+})
+
 test('the Chronicle says how verdicts turned out and how safe unjudged work was', () => {
   const game = G.initial({ projects: [{ id: 'tidepool', name: 'Tidepool' }], tasks: [] })
   const prs = (number) => [{ number, title: 'Work', url: `https://github.com/player/tidepool/pull/${number}`, at: '2026-10-05T12:00:00Z' }]

@@ -568,7 +568,7 @@ Press **N** on the map, type a task and press **Enter** to save. Expand the opti
 
 The gold button names the next step, and **Enter** on the map presses it. A usual morning takes four presses. You can skip any step and come back to it that day.
 
-1. **Morning report** adds up what the last days brought: finished work by city, tribute, what the decree earned and gave up, which verdicts held up, and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. **Chronicle → Read the last report** opens it again.
+1. **Morning report** adds up what the last days brought: finished work by city, tribute, what the decree earned and gave up, which verdicts held up, and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. If you close it too soon, choose **Morning report** in the turn panel any time that day. **Chronicle → Read the last report** also opens it.
 2. **Choose a decree** opens the council. Each card shows its rule, its catch and a forecast estimate for today’s board. **Decide later** moves on without one.
 3. **Plan the day** shows three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
 

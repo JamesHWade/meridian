@@ -153,6 +153,7 @@ SCREENS = {
     "loading": {"hold": True, "in": "new"},
     "start-failed": {"broken": ["inventory", "save"], "in": "new"},
     "introduction": {"act": "toggle", "id": "gh:player/moth#1", "in": "new", "wait": 1200},
+    "map-report-read": {"act": "report", "then": ("close", ""), "in": "week late"},
     "map-offline": {"fail": ["activity", "signals", "correspondents", "survey"], "in": "week"},
     "sessions-offline": {"act": "sessions", "fail": ["sessions"], "in": "week", "wait": 250},
     "morning-offline": {"act": "morning", "fail": ["sessions"], "in": "week", "wait": 350},

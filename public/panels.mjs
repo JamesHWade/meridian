@@ -185,13 +185,19 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
       : ''
     return [status, became.get(b.id)?.words, kind, repair].filter(Boolean).join(' · ')
   }
+  // What the player came back to read goes above what Meridian last checked.
+  const looksBack = [
+    game.rise.was && button('report', i('sun', 17) + ' Read the last report', 'secondary'),
+    G.earned(game).length && button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary'),
+    advisorBtn,
+  ].filter(Boolean).join('')
   return [
     'Chronicle',
     `${advisorBar('hartley', D.pages.chronicle(G.earned(game).length), stats(stat(coin, num(game.gold) + ' gold'), stat(gem, num(G.earned(game).length) + ' renown'), stat(i('cities', 19), game.built.length + '/' + G.totalWonders + ' wonders'), stat(i('crown', 19), ageName(G.ageOf(game)))))}
+    ${looksBack ? row(looksBack) : ''}
     ${watchHtml}
     ${rates && game.batches?.length ? repairRatesView(rates) : ''}
     ${stageHtml}
-    ${G.earned(game).length || advisorBtn ? row(G.earned(game).length ? button('history-growth', i('repeat', 17) + ' Watch your cities grow', 'secondary') : '', game.rise.was ? button('report', i('sun', 17) + ' Read the last report', 'secondary') : '', advisorBtn) : ''}
     ${
       game.history
         .map((e) => {
@@ -330,7 +336,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Know your backlog</h3><p>Open work comes from each project’s .scratch folder, its open GitHub issues, and its assigned Azure DevOps work items. For Azure DevOps projects, Team work items also offers unassigned work items from teams you choose without changing anything in Azure DevOps. A city’s panel says how many it has of each and where they were read. A ticket that is closed on a branch waits there until you merge it, and Meridian won’t suggest it again.</p>
     <h3>Visit your cities</h3><p>Select the land or skyline above any city name to step inside—from an open clearing and frontier campfire to a timber village, royal market square, grand capital, and twilight festival city. Use the Era lens to revisit past stages, switch viewpoints, or enter Focus Sanctuary with an ambient soundscape mixer. Tap residents, visiting advisors, the plaza notice board, errands on the quay, the harbor bell, the fountain, the bay water, or the harbor cat. Commission benches, lamps, swans, a lute player, or a lantern night in Craft, and save a framed PNG postcard at any time. Discovering islands in the Veiled Sea unlocks new lighting moods, weather, and harbor keepsakes.</p>
     <h3>Choose your cities</h3><p>Each city is a project. The number on its nameplate counts open tasks. Select the region name to travel or replace a city with another project. Drag to explore and scroll to zoom. Routes shows work waiting on another project. Use the Unlocks work filter in Tasks to find your next move.</p>
-    <h3>Start the day</h3><p>The gold button always names the next step. On a new day it opens the morning report, then the council, then your plan. Skip any of them. A turn is one real day, from 4 a.m. to 4 a.m., and it settles itself. Whatever you don’t finish carries over. Days without work cost nothing.</p>
+    <h3>Start the day</h3><p>The gold button always names the next step. On a new day it opens the morning report, then the council, then your plan. Skip any of them. The turn panel keeps the report for the rest of the day, and Chronicle keeps the last one. A turn is one real day, from 4 a.m. to 4 a.m., and it settles itself. Whatever you don’t finish carries over. Days without work cost nothing.</p>
     <h3>Plan a turn</h3><p>Pick up to three tasks with the flag or plus controls. Use the first task’s buttons to focus or copy a brief. The copy icon above it includes the whole open plan. A gold path shows what the next task can unlock across cities. Suggestions fill empty slots only when you accept them.</p>
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and up to 10 gold, plus 5 if planned. A city pays full gold for three tasks a day, half for the next three and 2 after that. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one day. Finish something and every lit city sends tribute when the day ends. If GitHub reports work late, it joins the day it happened and you get the difference. Larger cities send more, and a realm with no dark cities sends half as much again.</p>
     <h3>Build a wonder</h3><p>Choose a wonder, pick its ground on the map and break it. The next three tasks you finish, in any city, raise the walls, set the crown and unveil it. Its bonus starts then. Each region can raise one at a time (or two after Blast Furnace). Press Escape to skip a ceremony.</p>
