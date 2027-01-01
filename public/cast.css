@@ -143,7 +143,7 @@
   font-size: 15px;
   line-height: 1.35;
   animation: speak 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-  animation-delay: calc(0.45s + var(--n) * 1.15s);
+  animation-delay: var(--delay, calc(0.45s + var(--n, 0) * 1.15s));
   transform-origin: 0 100%;
 }
 .exchange li.far {
@@ -301,10 +301,10 @@
   /* The two of them stand below their words, where there is room. */
   .storyBanner.hall {
     align-items: start;
-    padding-bottom: 92px;
+    padding-bottom: 108px;
   }
   .hall .player {
-    width: 104px;
+    width: 96px;
   }
   .exchange {
     width: calc(100% - 24px);

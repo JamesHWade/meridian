@@ -81,14 +81,16 @@ export const bubble = (says) =>
 export function hall(lines) {
   const [left] = lines[0]
   const right = lines.find(([who]) => who !== left)?.[0]
+  let delay = 0.45
   return `<div class="storyBanner hall">
     <img class="view" src="art/council-hall.webp" alt="" draggable="false">
     ${face(left, 'player')}${right ? face(right, 'player far') : ''}
     <ol class="exchange" role="list">${lines
-      .map(
-        ([who, text], n) =>
-          `<li class="${who === left ? '' : 'far'}" style="--n:${n}"><b>${cast[who].name}</b> ${esc(text)}</li>`,
-      )
+      .map(([who, text], n) => {
+        const at = delay.toFixed(2)
+        delay += 0.55 + Math.min(1.65, text.length / 42)
+        return `<li class="${who === left ? '' : 'far'}" style="--n:${n};--delay:${at}s"><b>${cast[who].name}</b> ${esc(text)}</li>`
+      })
       .join('')}</ol></div>`
 }
 

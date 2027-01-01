@@ -277,3 +277,17 @@ test('the camera eases between marks and holds the last one', () => {
   assert.deepEqual(follow(2, marks), [1, 15])
   assert.deepEqual(follow(9, marks), [2, 20])
 })
+
+test('every rig chin runs right-to-left and mouth rings clear spectacles', () => {
+  for (const [name, rig] of Object.entries(rigs)) {
+    for (const [shape, mouth] of Object.entries(rig.mouths || {})) {
+      if (!mouth.chin) continue
+      assert.ok(mouth.chin[0][0] > mouth.chin.at(-1)[0], `${name}.${shape}.chin must run right-to-left`)
+    }
+    if (rig.rims && rig.ring) {
+      const lowRim = rig.rims[0][1] + rig.rims[0][3]
+      assert.ok(rig.ring[1] >= lowRim, `${name}.ring overlaps spectacles (${rig.ring[1]} < ${lowRim})`)
+    }
+  }
+  assert.equal(rigs.owl.prop.apart, true)
+})

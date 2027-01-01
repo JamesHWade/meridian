@@ -74,9 +74,18 @@ export function act(c, a, name, x, y, size, t, score = () => ({}), { say = () =>
   }
   const now = head(t)
   const s = now.s
-  // Ears are the loosest thing on a fox.
-  const roll = trail((u) => head(u).tilt, t) * 1.5 + trail((u) => head(u).x + head(u).side, t) / 330
-  const drop = trail((u) => head(u).y - head(u).up, t) / 330
+  // Ears are the loosest thing on a fox. Sample the head once per step for all three springs.
+  const w = tau * 3.1, wd = w * Math.sqrt(1 - 0.26 * 0.26), dt = 1 / 90, k = (dt * w * w) / wd // prettier-ignore
+  let st = 0, sx = 0, sy = 0 // prettier-ignore
+  for (let u = dt / 2; u < 0.7; u += dt) {
+    const g = Math.exp(-0.26 * w * u) * Math.sin(wd * u)
+    const h = head(t - u)
+    st += g * h.tilt
+    sx += g * (h.x + h.side)
+    sy += g * (h.y - h.up)
+  }
+  const roll = (st * k - now.tilt) * 1.5 + (sx * k - (now.x + now.side)) / 330
+  const drop = (sy * k - (now.y - now.up)) / 330
   const twitch = flick.reduce((sum, b) => sum + 0.17 * kick(t, b, 7, 34), 0)
   const [ea = 0, eb = 0] = s.ears || []
   const ears = [ea + roll - drop - twitch, eb + roll + drop + twitch * 0.6].map((v) => within(v, -0.75, 0.75))

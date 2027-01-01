@@ -307,7 +307,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     c.save()
     c.translate((x / 100) * WIDE, (y / 100) * HIGH)
     c.beginPath()
-    c.rect(-90, -60, 190 * shown, 90)
+    c.rect(-104, -60, 204 * shown, 90)
     c.clip()
     c.lineCap = c.lineJoin = 'round'
     const body = (width, colour) => {
@@ -380,22 +380,24 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
   // --- the lamp ----------------------------------------------------------
 
   function wipe(u, v) {
-    if (!table || swept.done) return
-    const c = table.wash
-    const [w, h] = [c.canvas.width, c.canvas.height]
+    if (swept.done) return
     const from = lamp.trail || [u, v]
     const steps = Math.max(1, Math.ceil(Math.hypot(u - from[0], (v - from[1]) * ASPECT) / 0.018))
     const reach = 0.105 * Math.max(1, Math.min(1.7, view.span))
-    c.globalCompositeOperation = 'lighter'
+    const c = table?.wash
+    const [w, h] = c ? [c.canvas.width, c.canvas.height] : [0, 0]
+    if (c) c.globalCompositeOperation = 'lighter'
     let fresh = 0
     for (let k = 1; k <= steps; k++) {
       const [a, b] = [mix(from[0], u, k / steps), mix(from[1], v, k / steps)]
-      const g = c.createRadialGradient(a * w, b * h, 0, a * w, b * h, reach * w)
-      g.addColorStop(0, '#6a6a6a')
-      g.addColorStop(0.55, '#3a3a3a')
-      g.addColorStop(1, '#000')
-      c.fillStyle = g
-      c.fillRect((a - reach) * w, b * h - reach * w, reach * 2 * w, reach * 2 * w)
+      if (c) {
+        const g = c.createRadialGradient(a * w, b * h, 0, a * w, b * h, reach * w)
+        g.addColorStop(0, '#6a6a6a')
+        g.addColorStop(0.55, '#3a3a3a')
+        g.addColorStop(1, '#000')
+        c.fillStyle = g
+        c.fillRect((a - reach) * w, b * h - reach * w, reach * 2 * w, reach * 2 * w)
+      }
       swept.cells.forEach((seen, n) => {
         if (seen) return
         const [x, y] = [((n % 30) + 0.5) / 30, (Math.floor(n / 30) + 0.5) / 18]
@@ -406,7 +408,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       })
     }
     lamp.trail = [u, v]
-    table.touch('wash')
+    table?.touch('wash')
     if (!fresh) return
     swept.share = swept.cells.reduce((n, x) => n + x, 0) / swept.cells.length
     reels.overture?.tone(520 + 9000 * swept.share ** 1.6, 0.4)
@@ -526,13 +528,16 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     const tall = clamp(k * 0.24, 130, 460)
     const wide = tall / 2
     const under = spot(x / 100, y / 100)
-    air.save()
-    air.globalAlpha = (1 - gone ** 2) * (1 - 0.5 * clamp(high))
-    air.translate(under.x, under.y)
-    air.transform(1, 0, -0.9, 0.42, 0, 0)
-    air.filter = 'brightness(0) opacity(.28) blur(3px)'
-    air.drawImage(images.quill, -wide * 0.045, -tall * 0.995, wide, tall)
-    air.restore()
+    // Cast the shadow away from the lamp instead of running a per-frame canvas blur filter.
+    const skew = look.lamp[3] > 0.05 ? clamp((x / 100 - look.lamp[0]) * 3.4, -1.25, 1.25) : -0.9
+    if (images.quillShadow) {
+      air.save()
+      air.globalAlpha = (1 - gone ** 2) * (1 - 0.5 * clamp(high)) * 0.34
+      air.translate(under.x, under.y)
+      air.transform(1, 0, skew, 0.42, 0, 0)
+      air.drawImage(images.quillShadow, -wide * 0.045 - 6, -tall * 0.995 - 6, wide + 12, tall + 12)
+      air.restore()
+    }
     air.save()
     air.globalAlpha = 1 - gone ** 2
     air.translate(px, py)
@@ -674,7 +679,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
         const dark = during(t, 1.1, 3.4) * (1 - during(t, 3.9, 5.2))
         air.fillStyle = `rgba(5,3,2,${0.84 * dark})`
         air.fillRect(0, 0, width, height)
-        shade(1 - 0.76 * dark)
+        shade(1 - 0.76 * dark, 1 - 0.16 * dark)
         if (still) return
         if (t > 3.8 && !this.lit) sound.play('lamp', { pan: 0.5, big: true })
         this.lit = t > 3.8
@@ -729,6 +734,8 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       look: (t) => ({ day: follow(t, [[0.5, 0.4], [5.5, 0.14]]), drawn: 1, frame: 1, mist: during(t, 0.8, 6.2), lamp: [mix(0.5, 0.78, during(t, 1, 6)), mix(0.45, 0.72, during(t, 1, 6)), 0.24, follow(t, [[1, 0.5], [5.5, 0.12], [9.6, 0.12], [11.4, 0.9]])] }),
       paint(t) {
         write(9)
+        const dim = clamp(0.54 + look.day * 0.75 + look.lamp[3] * 0.22, 0.54, 1)
+        shade(dim, Math.min(1, dim + 0.14))
         glow(() => 1)
       },
       next: 'sweep',
@@ -858,11 +865,13 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     return blocking[scene]?.(page ? page[0] + 0.01 : t) || (scene === 'sweep' ? { right: 'calm' } : company)
   }
   // Whoever has no lamp is hard to see.
-  let shaded = 1
-  function shade(lit) {
-    if (Math.abs(lit - shaded) < 0.015 && lit !== 1) return
-    if (lit !== shaded) $('.who.left').style.setProperty('--lit', lit.toFixed(2))
-    shaded = lit
+  const shaded = { left: 1, right: 1 }
+  function shade(left, right = left) {
+    for (const [side, lit] of [['left', left], ['right', right]]) {
+      if (Math.abs(lit - shaded[side]) < 0.015 && lit !== 1) continue
+      if (lit !== shaded[side]) $(`.who.${side}`).style.setProperty('--lit', lit.toFixed(2))
+      shaded[side] = lit
+    }
   }
 
   // The lamps she has lit, from 0 to 1 each.
@@ -888,14 +897,21 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     if (!images.lantern) return
     const { x, y } = spot(lamp.x, lamp.y)
     const high = clamp(Math.min(width, height) * 0.13, 70, 120) * grow
+    const wide = high * 0.667
     air.save()
-    air.globalAlpha = shown
     air.globalCompositeOperation = 'lighter'
-    const glow = high * (2.9 + Math.sin(now * 8) * 0.12)
+    const glow = high * (2.9 + (still ? 0 : Math.sin(now * 8) * 0.12))
     air.globalAlpha = shown * 0.42
     air.drawImage(soft, x - glow, y - glow, glow * 2, glow * 2)
     air.restore()
-    sprite(images.lantern, [0, 0, 160, 240], x, y + high * 0.45, high * 0.667, { tilt: Math.sin(now * 2.6) * 0.09 + clamp((pointer.x - (lamp.px ?? pointer.x)) * 6, -0.4, 0.4), alpha: shown })
+    // Pivot from the top handle ring so the lantern hangs and swings like a pendulum.
+    const tilt = still ? 0 : Math.sin(now * 2.6) * 0.09 + clamp((pointer.x - (lamp.px ?? pointer.x)) * 6, -0.4, 0.4)
+    air.save()
+    air.globalAlpha = shown
+    air.translate(x, y - high * 0.45)
+    air.rotate(tilt)
+    air.drawImage(images.lantern, -wide / 2, 0, wide, high)
+    air.restore()
     lamp.px = mix(lamp.px ?? pointer.x, pointer.x, 0.12)
   }
 
@@ -960,7 +976,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     $('.lampHint').hidden = name !== 'sweep'
     // A button that has just gone would take the keyboard with it.
     if (!node.contains(document.activeElement) || document.activeElement.closest('[hidden]')) node.focus({ preventScroll: true })
-    if (name !== 'chart') shade(1)
+    if (name !== 'chart' && name !== 'mist') shade(1)
     if (name === 'chart') {
       lamp.from = [...look.lamp]
       reels.overture?.play({ loop: true, fade: 1.4 })
@@ -1135,7 +1151,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     // The title card takes this long to leave. The harp can come in late.
     await pause(still ? 0 : 900)
     if (over || scene !== 'title') return
-    enter(table ? 'chart' : 'yours')
+    enter('chart')
   }
 
   // --- every frame -------------------------------------------------------
@@ -1163,7 +1179,8 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       const [x, y, span, pitch, yaw] = target
       // A held camera drifts after its mark instead of snapping to it.
       const k = still ? 1 : 1 - Math.exp(-dt * (scene === 'title' ? 60 : 5.5))
-      const goal = still ? { x: 0.5, y: s.all ? y : 0.5, span: roomy(1.04, s.all), pitch: 0, yaw: 0 } : { x, y, span: roomy(span, s.all), pitch, yaw }
+      const flat = still || !table
+      const goal = flat ? { x: 0.5, y: s.all ? y : 0.5, span: roomy(1.04, s.all), pitch: 0, yaw: 0 } : { x, y, span: roomy(span, s.all), pitch, yaw }
       for (const key in goal) view[key] = mix(view[key], goal[key], k)
     } else {
       const s = still ? 1 : ease((now - glide.at) / 1.45)
@@ -1186,6 +1203,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     if (table) table.draw(view, look, up, width, height)
     else plain()
     if (!still) fly(dt)
+    if (scene === 'rise') shade(clamp(0.68 + look.day * 0.32, 0.68, 1))
 
     troupe.set(places(clock), now)
     if (s.lines) {
@@ -1213,8 +1231,19 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     return { calm: [clamp((x / width - 0.86) * 1.5, -1, 1), clamp((y / height - 0.74) * 1.6, -1, 1)] }
   }
   function plain() {
+    const img = $('.plainMap')
+    const want = ['title', 'chart', 'ideas', 'mist', 'sweep'].includes(scene) ? 'art/chart.webp' : 'art/kingdom-wild.webp'
+    if (img.getAttribute('src') !== want) img.src = want
     const [a, b] = [spot(0, 0), spot(1, 1)]
-    Object.assign($('.plainMap').style, { left: a.x + 'px', top: a.y + 'px', width: b.x - a.x + 'px', height: b.y - a.y + 'px' })
+    Object.assign(img.style, { left: a.x + 'px', top: a.y + 'px', width: b.x - a.x + 'px', height: b.y - a.y + 'px' })
+    const veil = clamp((1 - (look.day ?? 1)) * 0.58 + (look.mist || 0) * 0.34 * (1 - swept.share * 0.7), 0, 0.76)
+    if (veil > 0.01) {
+      air.save()
+      air.globalCompositeOperation = 'destination-over'
+      air.fillStyle = look.mist > 0.1 ? `rgba(18,28,44,${veil.toFixed(3)})` : `rgba(10,6,4,${veil.toFixed(3)})`
+      air.fillRect(0, 0, width, height)
+      air.restore()
+    }
   }
 
   function measure() {
@@ -1239,7 +1268,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     pointer.seen = true
     pointer.at = now
     const needle = $('.needle')
-    if (scene === 'title' && needle) {
+    if (scene === 'title' && needle && !still) {
       const box = $('.needleBox').getBoundingClientRect()
       const turn = Math.atan2(e.clientX - box.left - box.width / 2, box.top + box.height / 2 - e.clientY)
       // Take the short way round.
@@ -1307,10 +1336,30 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       troupe.gather(),
       document.fonts?.load('700 24px Cinzel').catch(() => {}),
     ])
-    images = { ship, guild, wonders, quill: feather, lantern: light, sheets: cut.slice(0, sheets.length).every(Boolean) && cut.slice(0, sheets.length) }
+    let quillShadow = null
+    if (feather) {
+      const c = document.createElement('canvas')
+      const [w, h] = [feather.naturalWidth || feather.width || 240, feather.naturalHeight || feather.height || 480]
+      c.width = w + 16
+      c.height = h + 16
+      const s = c.getContext('2d')
+      s.drawImage(feather, 8, 8, w, h)
+      s.globalCompositeOperation = 'source-in'
+      s.fillStyle = '#180c06'
+      s.fillRect(0, 0, c.width, c.height)
+      quillShadow = c
+    }
+    images = { ship, guild, wonders, quill: feather, quillShadow, lantern: light, sheets: cut.slice(0, sheets.length).every(Boolean) && cut.slice(0, sheets.length) }
     if (inkArt && order && land && images.sheets) {
       try {
-        table = createTable($('.table'), { ink: inkArt, order, land, cutouts: [...images.sheets, wonders].filter(Boolean), crisp })
+        const tableCanvas = $('.table')
+        tableCanvas.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault()
+          table = null
+          tableCanvas.hidden = true
+          $('.plainMap').hidden = false
+        })
+        table = createTable(tableCanvas, { ink: inkArt, order, land, cutouts: [...images.sheets, wonders].filter(Boolean), crisp })
         table?.rehearse(width, height)
       } catch (err) {
         console.error(err)
@@ -1319,7 +1368,6 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
     if (!table) {
       $('.table').hidden = true
       $('.plainMap').hidden = false
-      swept.done = true
     }
   }
 

@@ -903,8 +903,14 @@ export function createTroupe({ wings, sound, load, still = false }) {
       wing.drawn = true
       c.clearRect(0, 0, canvas.width, canvas.height)
       for (const actor of wing.cast) {
-        const { who } = actor.poses.findLast(({ at }) => at <= now)
-        const { skin, front, size = 1, shift = 0, side } = roles[who]
+        const idx = actor.poses.findLastIndex(({ at }) => at <= now)
+        const { who, at: swapped } = actor.poses[idx]
+        const prev = idx > 0 ? roles[actor.poses[idx - 1].who] : null
+        const curr = roles[who]
+        const { skin, front, side } = curr
+        const swapK = prev ? ease((now - swapped) / BLEND) : 1
+        const size = prev ? (prev.size ?? 1) + ((curr.size ?? 1) - (prev.size ?? 1)) * swapK : curr.size ?? 1
+        const shift = prev ? (prev.shift || 0) + ((curr.shift || 0) - (prev.shift || 0)) * swapK : curr.shift || 0
         const { line } = actor
         // Done talking. Look around rather than freeze.
         if (line && now - line.began > (line.part?.seconds ?? 2) + 1.2 && !line.over) {

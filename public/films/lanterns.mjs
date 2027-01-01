@@ -1,8 +1,9 @@
 import { gold, pale, ink, aqua, copper, ember, slate, sea, mix, cycle, rise, noise } from './engraving.mjs'
 
-function lamp({ shape, box, line, glow, oval, flame, flow, fade, brass }, t) {
-  const air = rise(t, 4, 10),
-    draft = rise(t, 10, 14)
+function lamp({ shape, box, line, glow, oval, flame, flow, fade, brass, wash }, t) {
+  const curl = rise(t, 0.8, 5.2),
+    air = rise(t, 6, 10),
+    draft = rise(t, 11.4, 14.4)
   box(213, 267, 174, 16, brass(213, 174), gold)
   box(253, 212, 94, 54, brass(253, 94), gold)
   oval(300, 210, 72, 14, copper, gold)
@@ -10,17 +11,36 @@ function lamp({ shape, box, line, glow, oval, flame, flow, fade, brass }, t) {
     shape('M225 209 C183 162 236 134 236 99 V42 H364 V99 C364 134 417 162 375 209Z', '#73cddd18', aqua)
     line([244, 53, 244, 99, 225, 142], pale, 3)
   })
-  // Section through the ring. Air enters from the sides below the wick.
-  oval(300, 180, 42, 8, gold, pale)
-  oval(300, 180, 17, 5, ink, aqua)
-  shape('M249 239 H282 V181 H318 V239 H351 V255 H249Z', ink, gold)
-  glow(300, 138, 90 + 77 * draft, gold, 0.22 + 0.29 * draft)
+  // Beat 1 curls a flat wick ribbon into a hollow brass-sleeved cylinder.
+  const outerRx = mix(16, 42, curl)
+  oval(300, 180, outerRx, 8, gold, pale)
+  fade(curl, () => {
+    oval(300, 180, 17 * curl, 5 * curl, ink, aqua)
+    shape('M249 239 H282 V181 H318 V239 H351 V255 H249Z', ink, gold)
+  })
+  fade(1 - curl, () => box(284, 180, 32, 32, slate, pale))
+  glow(300, 134, 92 + 88 * draft, gold, 0.24 + 0.34 * draft)
+  // Cohesive tubular mantle flame when the chimney draft draws both streams upward.
+  fade(curl, () => {
+    const h = 58 + 46 * draft
+    shape(
+      `M260 181 Q258 ${181 - h * 0.72} 300 ${181 - h * 1.08} Q342 ${181 - h * 0.72} 340 181Z`,
+      wash(0, 181 - h, 0, 181, '#fff9be', '#ffc24d', '#ff6921cc'),
+      null,
+    )
+    shape(
+      `M278 181 Q282 ${181 - h * 0.56} 300 ${181 - h * 0.8} Q318 ${181 - h * 0.56} 322 181Z`,
+      '#fffbe0cc',
+      null,
+    )
+  })
   for (const s of [-1, 1]) {
-    box(288 + s * 29, 180, 24, 32, slate, pale)
-    flame(300 + 29 * s, 181, 56 + 42 * draft, t + s)
+    fade(curl, () => box(288 + s * 29, 180, 24, 32, slate, pale))
+    flame(300 + mix(0, 24, curl) * s, 181, 48 + 38 * draft, t + s)
     fade(air, () => {
+      // Outer air enters under the chimney gallery vents, never passing through the glass wall.
       flow(
-        [300 + 128 * s, 228, 300 + 73 * s, 187, 300 + 56 * s, 118, 300 + 49 * s, 51],
+        [300 + 114 * s, 224, 300 + 70 * s, 212, 300 + 50 * s, 182, 300 + 44 * s, 118, 300 + 38 * s, 51],
         t * (0.34 + draft * 0.2),
         8,
       )
@@ -65,6 +85,11 @@ function oxygen({ box, shape, line, bead, glow, at, brass, fade }, t) {
   }
   box(412, 159 + y, 86, 64, brass(412, 86), gold, 11)
   bead(455, 148 + y, 13, gold)
+  fade(rise(t, 12.2, 14.5), () => {
+    const pulse = 0.55 + 0.35 * Math.sin(t * 4)
+    glow(300, 41, 28, aqua, pulse * 0.55)
+    glow(455, 190 + y, 52, gold, pulse * 0.28)
+  })
   fade(rise(t, 2, 4) - rise(t, 10, 13), () => {
     shape('M41 127 L48 106 L146 201Z', '#ffc96166', gold, 1)
     glow(46, 115, 40, gold)
@@ -92,9 +117,9 @@ function soda({ box, shape, line, bead, vapor, glow, fade, at, flame }, t) {
   }
   fade(rise(t, 4, 8), () => {
     vapor(221, 65, 23, 37, t, pale)
-    for (let i = 0; i < 35; i++) {
-      const p = cycle(t * 0.13 + i / 35)
-      glow(219 + 306 * p, 51 + 102 * p * p + Math.sin(5 * t + i) * 9, 34, '#e1e88a', 0.25)
+    for (let i = 0; i < 14; i++) {
+      const p = cycle(t * 0.13 + i / 14)
+      glow(219 + 306 * p, 51 + 102 * p * p + Math.sin(5 * t + i) * 9, 38, '#e1e88a', 0.3)
     }
   })
   for (let i = 0; i < 5; i++)
@@ -103,13 +128,15 @@ function soda({ box, shape, line, bead, vapor, glow, fade, at, flame }, t) {
       line([0, 0, 0, -103], gold)
       for (const sign of [-1, 1])
         at(0, -46, sign * (0.6 + wilt * 1.5), () => {
-          shape('M0 0 Q-29 -32 0 -60 Q22 -42 0 0Z', wilt > 0.5 ? copper : '#8ac773', gold, 1)
+          shape('M0 0 Q-29 -32 0 -60 Q22 -42 0 0Z', '#8ac773', gold, 1)
+          fade(wilt, () => shape('M0 0 Q-29 -32 0 -60 Q22 -42 0 0Z', copper, gold, 1))
         })
     })
 }
 
 function condenser({ box, line, oval, bead, brass, flow, vapor, glow, fade }, t) {
-  const split = rise(t, 4, 8),
+  const split = rise(t, 6, 9),
+    condense = rise(t, 11, 13.5),
     stroke = (1 - Math.cos(t * 2)) * 0.5
   const piston = 90 + 104 * stroke
   const hot = split + (1 - split) * (1 - stroke)
@@ -132,14 +159,16 @@ function condenser({ box, line, oval, bead, brass, flow, vapor, glow, fade }, t)
     line(pipe, gold, 16)
     line(pipe, ink, 11)
     flow(pipe, t * 0.41, 12, pale)
-    glow(439, 205, 102, aqua, 0.3)
+    glow(439, 205, 102, aqua, 0.25 + 0.2 * condense)
     box(376, 142, 126, 132, sea, aqua, 14)
     box(393, 141, 92, 103, ink, pale, 10)
-    for (let i = 0; i < 9; i++) {
-      const p = cycle(t * 0.83 + i / 9)
-      bead(406 + noise(i) * 63, 155 + 73 * p * p, 2 + 2 * p, aqua)
-    }
-    oval(439, 230, 43, 8, aqua)
+    fade(condense, () => {
+      for (let i = 0; i < 9; i++) {
+        const p = cycle(t * 0.83 + i / 9)
+        bead(406 + noise(i) * 63, 155 + 73 * p * p, 2 + 2 * p, aqua)
+      }
+      oval(439, 230, 43, 8 * condense, aqua)
+    })
   })
 }
 
@@ -166,21 +195,23 @@ function bleach({ box, line, shape, oval, glow, at, wash, fade, flow }, t) {
   fade(change, () => {
     box(192, 185, 324, 88, slate, gold, 11)
     oval(354, 185, 162, 27, sea, aqua, 3)
+    // First sheet whitens in Beat 2 liquid bleach; the next two whiten as Tennant's cask pours in Beat 3.
+    const starts = [7.4, 13.0, 14.3]
     for (let i = 0; i < 3; i++) {
       const x = 239 + 89 * i
-      const clean = rise(t, 7 + i * 3, 8.3 + i * 3)
+      const clean = rise(t, starts[i], starts[i] + 1.5)
       box(x, 124, 71, 104, '#c3945c', gold)
       if (clean) box(x, 228 - 104 * clean, 71, 104 * clean, wash(x, 0, x + 71, 0, pale, '#fff', pale))
       for (let j = 1; j < 4; j++) line([x + 17 * j, 125, x + 17 * j, 227], '#62492c42', 1)
     }
     shape('M192 185 Q348 226 516 185 V257 Q357 304 192 257Z', '#167988bc', aqua)
-    fade(rise(t, 10, 12), () => {
-      at(117, 114, 0.83 * rise(t, 11, 13), () => {
+    fade(rise(t, 10.6, 12), () => {
+      at(117, 114, 0.83 * rise(t, 11.4, 13), () => {
         shape('M-35 -54 Q-46 -18 -35 35 H35 Q46 -18 35 -54Z', copper, gold)
         for (const y of [-41, 21]) line([-37, y, 37, y], ink, 6)
         oval(0, -54, 35, 8, pale, gold)
       })
-      fade(rise(t, 12.5, 13.5) - rise(t, 15, 16), () => flow([181, 103, 208, 132, 225, 183], t * 0.8, 10, pale, 3))
+      fade(rise(t, 12.2, 13) - rise(t, 15.2, 16.2), () => flow([181, 103, 208, 132, 225, 183], t * 0.8, 10, pale, 3))
     })
   })
 }
@@ -190,22 +221,25 @@ function pile({ box, oval, brass, line, flow, fade }, t) {
   const back = [484, 115, 484, 85, 540, 85, 540, 293, 157, 293, 157, 268]
   // Each cell has a wet separator between copper and zinc. Adjacent cells touch metal to metal.
   for (let i = 0; i < 15; i++) {
+    const appear = rise(t, i * 0.29, i * 0.29 + 0.45)
+    if (!appear) continue
     const y = 264 - i * 13 - 43 * (1 - rise(t, i * 0.29, i * 0.29 + 1.5))
-    if (t < i * 0.29) continue
     const fill = [brass(94, 126), aqua, slate][i % 3]
-    box(94, y - 10, 126, 12, fill)
-    oval(157, y - 10, 63, 9, fill, ink)
+    fade(appear, () => {
+      box(94, y - 10, 126, 12, fill)
+      oval(157, y - 10, 63, 9, fill, ink)
+    })
   }
   box(331, 131, 205, 143, '#28647c6b', aqua, 9)
   box(337, 166, 193, 100, sea, aqua)
-  fade(rise(t, 5, 8), () => {
+  fade(rise(t, 5.8, 8.2), () => {
     for (const x of [385, 484]) box(x - 5, 112, 10, 114, brass(x - 5, 10), pale)
     for (const path of [wire, back]) {
       line(path, gold, 5)
       flow(path, t * 0.35, 10, pale, 3)
     }
   })
-  fade(rise(t, 10, 12), () => {
+  fade(rise(t, 11.4, 13), () => {
     for (let i = 0; i < 24; i++) {
       const p = cycle(t * 0.5 + i / 24)
       oval((i % 3 ? 385 : 484) + 11 * Math.sin(t * 2 + i), 220 - 65 * p, 2 + 3 * p, 2 + 3 * p, null, pale, 1.3)

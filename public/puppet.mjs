@@ -114,14 +114,32 @@ vec2 ring(int e, vec2 p) {
   vec2 d = p - iris[e].xy;
   return vec2(c * d.x + s * d.y, -s * d.x + c * d.y) / iris[e].zw;
 }
+// The nose-bridge bar connecting the two spectacle rims.
+float bridge(vec2 p) {
+  vec2 d = rim[1].xy - rim[0].xy;
+  float L = length(d);
+  if (L < 1.) return 0.;
+  vec2 u = d / L, n = vec2(u.y, -u.x);
+  vec2 a = rim[0].xy + u * rim[0].z * .92 + n * 10.;
+  vec2 b = rim[1].xy - u * rim[1].z * .92 + n * 10.;
+  vec2 ab = b - a;
+  float t = clamp(dot(p - a, ab) / max(1., dot(ab, ab)), 0., 1.);
+  vec2 q = a + ab * t + n * 10. * sin(3.14159265 * t);
+  return 1. - smoothstep(4., 9., length(p - q));
+}
 // Skin with the spectacles taken off, for when it slides under them.
 vec4 bare(sampler2D s, vec4 k, vec2 p) {
-  if (hoop > 0.)
+  if (hoop > 0.) {
     for (int e = 0; e < 2; e++) {
       vec2 d = (p - rim[e].xy) / rim[e].zw;
       float r = length(d), mid = (1. + hoop) * .5;
       if (r > hoop - .09 && r < 1.1) p = rim[e].xy + d / r * (r < mid ? hoop - .1 : 1.12) * rim[e].zw;
     }
+    if (bridge(p) > .2) {
+      vec2 d = normalize(rim[1].xy - rim[0].xy);
+      p += vec2(d.y, -d.x) * 10.;
+    }
+  }
   return tex(s, k, p);
 }
 // The painted eyeball, with the iris anywhere, including parts the lids once hid.
@@ -197,12 +215,14 @@ vec4 face(vec2 p) {
     vec4 made = mix(lash, eyeball(e, p, top, low), ball);
     c = mix(plain, made, smoothstep(0., .02, shut + abs(lid[e].y) + abs(lid[e].z) + length(gaze[e])));
   }
-  if (hoop > 0.)
+  if (hoop > 0.) {
     for (int e = 0; e < 2; e++) {
       vec2 d = (p - rim[e].xy) / rim[e].zw;
       float r = length(d);
       c = mix(c, plain, smoothstep(hoop - .03, hoop + .01, r) * (1. - smoothstep(1.01, 1.05, r)));
     }
+    c = mix(c, plain, bridge(p));
+  }
   return c;
 }
 void main() {

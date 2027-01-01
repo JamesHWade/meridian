@@ -120,6 +120,21 @@ test('all 36 drawings move, survive every cut and reproduce a frame on rewind', 
     const a = drawing(id, 9)
     assert.notDeepEqual(drawing(id, 20), a, id)
     assert.deepEqual(drawing(id, 9), a, id)
+    // Reduced-motion opening and closing stills show the uncropped resting plate cleanly.
+    const openStill = drawing(id, 0, true)
+    assert.deepEqual(
+      openStill.filter(([op]) => op === 'drawImage' || op === 'translate'),
+      [['drawImage', 'plate', 0, 0, 600, 337.5]],
+      id + ' opening still should not crop or scatter sparks',
+    )
+    // Cutaway frames clip inside the gilded border and differentiate beats 1, 2 and 3.
+    const [b1, b2, b3] = [0, 1, 2].map((i) => drawing(id, cuts[i] + 0.1, true))
+    assert.ok(
+      b1.some(([op, x, y, w, h]) => op === 'roundRect' && x === 11 && y === 11 && w === 578 && h === 315.5),
+      id + ' cutaway must clip inside frame border',
+    )
+    assert.notDeepEqual(b1, b2, id + ' beat 1 and beat 2 stills should differ')
+    assert.notDeepEqual(b2, b3, id + ' beat 2 and beat 3 stills should differ')
   }
 })
 
@@ -237,4 +252,76 @@ test('a resumed film plays from the chosen second and a late decode cannot outli
   finish(true)
   await pending
   assert.deepEqual(starts, [0, 29.9])
+})
+
+test('with reduced motion, resizing the film canvas redraws the current still', (t) => {
+  const before = {
+    document: globalThis.document,
+    matchMedia: globalThis.matchMedia,
+    Image: globalThis.Image,
+    devicePixelRatio: globalThis.devicePixelRatio,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete globalThis[k]
+      else globalThis[k] = v
+    }
+  })
+  let draws = 0
+  const nothing = () => ({ addColorStop() {} })
+  const canvas = {
+    width: 1024,
+    height: 576,
+    clientWidth: 1024,
+    getContext() {
+      return new Proxy(
+        {
+          canvas,
+          drawImage() {
+            draws++
+          },
+        },
+        { get: (g, key) => (key in g ? g[key] : nothing) },
+      )
+    },
+  }
+  const play = {},
+    mute = {},
+    scrub = { setAttribute() {} },
+    caption = { setAttribute() {} }
+  const figure = {
+    setAttribute() {},
+    remove() {},
+    querySelectorAll: () => [play, mute],
+    querySelector: (s) => (s === 'canvas' ? canvas : s === 'input' ? scrub : s === 'p' ? caption : {}),
+  }
+  let createdImage
+  globalThis.document = { createElement: () => figure, addEventListener() {}, removeEventListener() {} }
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  globalThis.devicePixelRatio = 2
+  globalThis.Image = class {
+    constructor() {
+      createdImage = this
+    }
+  }
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  const dispose = mountFilm({ append() {} }, 'paper')
+  createdImage.onload()
+  assert.equal(draws, 1, 'initial still draws on load')
+  assert.equal(canvas.width, 1920)
+  // Seeking within the same caption without resizing skips redundant draws.
+  scrub.value = '0.5'
+  scrub.oninput()
+  assert.equal(draws, 1)
+  // Resizing clears the canvas bitmap and must force the current still to redraw.
+  canvas.clientWidth = 640
+  scrub.value = '0.8'
+  scrub.oninput()
+  assert.equal(canvas.width, 1280)
+  assert.equal(draws, 2, 'resized canvas redraws the current still')
+  dispose()
 })

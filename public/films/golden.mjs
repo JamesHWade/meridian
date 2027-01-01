@@ -113,7 +113,11 @@ function printing({ ctx, box, line, bead, brass, at, wash, fade, shape }, t) {
     })
   }
   fade(frame, () => {
-    for (let v = y; v > 48; v -= 7) line([284, v, 316, v - 5], gold, 4)
+    box(291, 51, 18, Math.max(4, y - 51), brass(291, 18), gold, 2)
+    for (let v = y; v > 52; v -= 7) line([286, v, 314, v - 5], pale, 3)
+    const lever = 258 + 84 * press
+    line([256, Math.min(y - 10, 82), lever, Math.min(y - 10, 82)], pale, 4)
+    bead(lever, Math.min(y - 10, 82), 5, gold)
     box(123, 36, 354, 17, copper, gold)
     box(135, y, 330, 15, brass(135, 330), pale)
     bead(300, y + 7, 5, ink)
@@ -214,37 +218,52 @@ function distillation({ shape, line, bead, oval, wash, flame, flow, fade, glow }
     const x = 151 + 39 * i
     flow([x, 157, x + 6, 128, x - 3, 101, 193 + i * 16, 66], t * 0.29 + i / 7, 4, pale, 2.2)
   }
-  fade(rise(t, 4, 7), () => {
-    glow(249, 78, 53, aqua, 0.4)
+  fade(rise(t, 5.2, 8), () => {
+    glow(249, 78, 53, aqua, 0.45)
+    for (let i = 0; i < 6; i++) {
+      const p = cycle(t * 0.4 + i / 6)
+      oval(195 + i * 11, 46 + p * 22, 2.5, 3.2, aqua)
+    }
     flow([218, 60, 270, 87, 434, 180], t * 0.25, 7, aqua, 3)
   })
   shape('M417 204 V227 C355 289 513 289 451 227 V204Z', '#40768170', aqua, 2)
   line([413, 204, 455, 204], gold, 4)
-  const fill = rise(t, 10, 18)
-  oval(434, 265 - 10 * fill, 26 * Math.sqrt(fill), 11 * fill, aqua)
-  fade(rise(t, 9, 11), () => bead(434, 181 + (82 - 20 * fill) * cycle(t * 0.92) ** 2, 4, pale))
+  const fill = rise(t, 11.4, 18)
+  if (fill) {
+    glow(434, 255, 44, aqua, 0.35 * fill)
+    oval(434, 265 - 10 * fill, 26 * Math.sqrt(fill), 11 * fill, aqua)
+  }
+  fade(rise(t, 10.8, 12.2), () => bead(434, 181 + (82 - 20 * fill) * cycle(t * 0.92) ** 2, 4, pale))
 }
 
-function lenses({ box, line, flame, glow, fade, oval, at }, t) {
+function lenses({ box, line, flame, glow, fade, oval, at, arrow }, t) {
   box(298, 50, 200, 236, '#03121f', gold)
+  line([118, 169, 490, 169], '#88e4d438', 1)
   box(292, 46, 12, 119, slate, gold)
   box(292, 173, 12, 118, slate, gold)
   box(490, 60, 8, 218, pale, gold)
+  for (let y = 76; y <= 262; y += 31) line([486, y, 490, y], gold, 1)
   box(107, 135, 26, 105, '#f8dfa0', pale)
   line([120, 135, 120, 125], ink, 4)
   flame(120, 127, 48, t)
   oval(120, 246, 44, 7, copper, gold)
-  glow(298, 169, 24, pale, 0.5)
-  // The pinhole maps each height to the other side of the optical axis.
+  glow(298, 169, 28, pale, 0.55)
+  // Top rays (gold) cross down during Beat 2; base rays (aqua) cross up during Beat 3.
   for (let i = 0; i < 10; i++) {
     const y = 84 + i * 17
-    const p = rise(t, 0.8 + i * 1.12, 4 + i * 1.12)
-    const color = i < 3 ? gold : aqua
-    line([120, y, mix(120, 490, p), mix(y, 169 + ((169 - y) * 190) / 180, p)], color, i % 3 ? 0.9 : 2)
+    const topHalf = i < 5
+    const start = topHalf ? 4.4 + i * 0.85 : 9.8 + (i - 5) * 0.85
+    const p = rise(t, start, start + 3.1)
+    if (!p) continue
+    const color = topHalf ? gold : aqua
+    const endX = mix(120, 490, p)
+    const endY = mix(y, 169 + ((169 - y) * 190) / 180, p)
+    if (i === 0 || i === 9) arrow(120, y, endX, endY, color, 2.1, 7)
+    else line([120, y, endX, endY], color, i % 3 ? 0.9 : 1.8)
   }
-  fade(rise(t, 11, 15) * 0.74, () =>
+  fade(rise(t, 12, 15.5) * 0.82, () =>
     at(484, 169, Math.PI, () => {
-      glow(0, 0, 92, pale, 0.3)
+      glow(0, 0, 96, pale, 0.34)
       box(-5, -36, 10, 111, '#f9d193', pale)
       flame(0, -40, 48, t)
     }),
