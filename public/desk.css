@@ -156,6 +156,7 @@ dialog.desk { width: min(1080px, 96vw); }
   border: solid var(--muted);
   border-width: 0 1.6px 1.6px 0;
   transform: rotate(-45deg);
+  transition: transform 0.18s ease;
 }
 .file[open] > summary::before, .deskFold[open] > summary::before { transform: rotate(45deg); }
 .path { overflow-wrap: anywhere; line-height: 1.3; }
@@ -308,4 +309,7 @@ dialog.cleared .inner { height: auto; }
   .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; flex-wrap: wrap; gap: 8px; }
   .writing .deskBody { flex: 1 1 60px; }
 }
-@media (prefers-reduced-motion: reduce) { .deskChecks .bare[aria-busy] svg { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) {
+  .deskChecks .bare[aria-busy] svg { opacity: 0.5; animation: none; }
+  .file > summary::before, .deskFold > summary::before { transition: none; }
+}

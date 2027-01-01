@@ -2,7 +2,7 @@
 // airship whistles, standing-wonder shows, gold coin arcs, tribute caravans,
 // and breaching whales. Pure sensory joy—zero fake rewards.
 
-import { atmosphereFor, maps } from './world.mjs'
+import { atmosphereFor, islands, maps } from './world.mjs'
 import { site } from './cities.mjs'
 import { reducedMotion, theatre } from './fx.mjs'
 
@@ -49,28 +49,9 @@ export function airshipSalute(stage, xPct, yPct) {
   if (!stage || reducedMotion()) return
   const layer = fxLayer(stage)
   if (!layer) return
-  for (let k = 0; k < 8; k++) {
-    const bit = document.createElement('i')
-    bit.className = 'fxMote'
-    bit.textContent = k % 2 ? '✦' : '✧'
-    bit.style.left = xPct + '%'
-    bit.style.top = yPct + '%'
-    layer.append(bit)
-    const a = (k / 8) * Math.PI * 2
-    const d = 28 + (k % 3) * 14
-    bit.animate?.(
-      [
-        { transform: 'translate(-50%,-50%) scale(0.3)', opacity: 0 },
-        { opacity: 1, offset: 0.2 },
-        {
-          transform: `translate(calc(-50% + ${Math.cos(a) * d}px), calc(-50% + ${Math.sin(a) * d + 12}px)) scale(0.6)`,
-          opacity: 0,
-        },
-      ],
-      { duration: 920 + k * 40, easing: 'ease-out' },
-    )
-    setTimeout(() => bit.remove(), 1300)
-  }
+  const show = theatre(layer, [xPct, yPct], Math.max(46, stage.offsetWidth * 0.044))
+  show.sparks(16, { low: -0.1, reach: 0.42, rise: 0.55, wait: 0.18 })
+  setTimeout(() => show.close(), 3400)
 }
 
 export function birdScatter(stage, xPct, yPct) {
@@ -79,7 +60,7 @@ export function birdScatter(stage, xPct, yPct) {
   if (!layer) return
   const show = theatre(layer, [xPct, yPct], Math.max(48, stage.offsetWidth * 0.045))
   show.doves(4)
-  setTimeout(() => show.close(), 3800)
+  setTimeout(() => show.close(), 4300)
 }
 
 // Standing wonder micro-animation right on the world map when clicked.
@@ -112,10 +93,11 @@ export function admireWonderFX(stage, index, at, sound) {
     layer.append(flare)
     setTimeout(() => flare.remove(), 1500)
   }
-  setTimeout(() => show.close(), 3900)
+  setTimeout(() => show.close(), 4300)
 }
 
 // Arc gleaming gold coins from a city up into the HUD gold resource counter.
+const coinStar = '<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M6 1l1.4 3.6L11 6 7.4 7.4 6 11 4.6 7.4 1 6l3.6-1.4Z"/></svg>'
 export function goldArc(stage, [xPct, yPct], targetEl, count = 4) {
   if (!stage || !targetEl || reducedMotion()) return
   const stageRect = stage.getBoundingClientRect()
@@ -129,7 +111,7 @@ export function goldArc(stage, [xPct, yPct], targetEl, count = 4) {
   for (let k = 0; k < n; k++) {
     const chip = document.createElement('span')
     chip.className = 'flyingCoin'
-    chip.textContent = '✦'
+    chip.innerHTML = coinStar
     chip.setAttribute('aria-hidden', 'true')
     document.body.append(chip)
     const midX = (startX + endX) / 2 + (k - (n - 1) / 2) * 32
@@ -166,6 +148,8 @@ export function unlockSparks(stage, fromSite, targetSites = [], sound = null) {
     setTimeout(() => halo.remove(), 1100)
     return
   }
+  const w = stage.offsetWidth || 1000
+  const h = stage.offsetHeight || 600
   targets.forEach(([bx, by], idx) => {
     const same = Math.hypot(bx - ax, by - ay) < 1
     if (same) {
@@ -179,16 +163,21 @@ export function unlockSparks(stage, fromSite, targetSites = [], sound = null) {
     }
     const spark = document.createElement('i')
     spark.className = 'unlockSpark'
+    spark.style.left = ax + '%'
+    spark.style.top = ay + '%'
     layer.append(spark)
-    const lift = idx % 2 ? -9 : 9
+    // Match routeMap's quadratic curve bend direction.
+    const lift = bx >= ax ? -6.7 : 6.7
+    const dx = ((bx - ax) / 100) * w
+    const dy = ((by - ay) / 100) * h
+    const bendPx = (lift / 100) * h
     const steps = Array.from({ length: 13 }, (_, k) => {
       const t = k / 12
-      const bend = 4 * t * (1 - t) * lift
+      const tx = dx * t
+      const ty = dy * t + 4 * t * (1 - t) * bendPx
       return {
-        left: ax + (bx - ax) * t + '%',
-        top: ay + (by - ay) * t + bend + '%',
         opacity: k === 0 ? 0 : k === 12 ? 0 : 1,
-        transform: `translate(-50%, -50%) scale(${k === 12 ? 1.5 : 0.7 + 0.45 * Math.sin(t * Math.PI)})`,
+        transform: `translate(calc(-50% + ${tx.toFixed(1)}px), calc(-50% + ${ty.toFixed(1)}px)) scale(${k === 12 ? 1.5 : (0.7 + 0.45 * Math.sin(t * Math.PI)).toFixed(2)})`,
       }
     })
     const delay = idx * 120
@@ -221,7 +210,7 @@ export function siegeLiftFX(stage, at) {
   const show = theatre(layer, at, unit)
   show.sparks(22, { low: -0.3, reach: 0.44, rise: 0.85, wait: 0.2 })
   show.doves(4)
-  setTimeout(() => show.close(), 3800)
+  setTimeout(() => show.close(), 4300)
 }
 
 // Send golden tribute caravans rolling from lit cities toward the capital.
@@ -233,6 +222,8 @@ export function sendCaravans(stage, region, litIds, pins) {
   if (!map) return
   const capital = map.sites[0]
   const row = pins[region] || []
+  const w = stage.offsetWidth || 1000
+  const h = stage.offsetHeight || 600
   litIds.forEach((id, n) => {
     const slot = row.indexOf(id)
     if (slot <= 0) return
@@ -240,15 +231,19 @@ export function sendCaravans(stage, region, litIds, pins) {
     const [x, y] = capital
     const dot = document.createElement('i')
     dot.className = 'caravanToken'
+    dot.style.left = a + '%'
+    dot.style.top = b + '%'
     layer.append(dot)
+    const dx = ((x - a) / 100) * w
+    const dy = ((y - b) / 100) * h
+    const bendPx = ((slot % 2 ? -5 : 5) / 100) * h
     const steps = Array.from({ length: 11 }, (_, k) => {
       const t = k / 10
-      const bend = 4 * t * (1 - t) * (slot % 2 ? -5 : 5)
+      const tx = dx * t
+      const ty = dy * t + 4 * t * (1 - t) * bendPx
       return {
-        left: a + (x - a) * t + '%',
-        top: b + (y - b) * t + bend + '%',
         opacity: k === 0 || k === 10 ? 0 : 1,
-        transform: `translate(-50%, -50%) scale(${k === 10 ? 0.5 : 1})`,
+        transform: `translate(calc(-50% + ${tx.toFixed(1)}px), calc(-50% + ${ty.toFixed(1)}px)) scale(${k === 10 ? 0.5 : 1})`,
       }
     })
     const anim = dot.animate?.(steps, { duration: 1200, delay: n * 130, easing: 'ease-in-out' })
@@ -263,20 +258,21 @@ const drifts = ['petal', 'mote', 'leaf', 'flake']
 export function seasonDrift(stage, season) {
   if (!stage || reducedMotion()) return
   const layer = fxLayer(stage)
+  const w = stage.offsetWidth || 1200
+  const h = stage.offsetHeight || 720
   for (let k = 0; k < 34; k++) {
     const bit = document.createElement('i')
     bit.className = 'drift ' + drifts[season]
-    layer.append(bit)
-    // Spread them evenly, with enough jitter to look like weather.
     const y = ((k * 37) % 100) - 12
     const fall = 16 + ((k * 13) % 22)
     const size = 0.7 + ((k * 7) % 10) / 12
+    bit.style.left = '-6%'
+    bit.style.top = y + '%'
+    layer.append(bit)
     const anim = bit.animate?.(
       [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-        left: -6 + 112 * t + '%',
-        top: y + fall * t + Math.sin(t * 9 + k) * 2.5 + '%',
         opacity: t === 0 || t === 1 ? 0 : 0.95,
-        transform: `rotate(${(k % 2 ? 1 : -1) * 540 * t}deg) scale(${size})`,
+        transform: `translate(${(1.12 * w * t).toFixed(1)}px, ${(((fall * t + Math.sin(t * 9 + k) * 2.5) / 100) * h).toFixed(1)}px) rotate(${(k % 2 ? 1 : -1) * 540 * t}deg) scale(${size})`,
       })),
       { duration: 3600 + ((k * 211) % 1500), delay: (k * 83) % 1700, fill: 'backwards', easing: 'linear' },
     )
@@ -288,7 +284,9 @@ export function seasonDrift(stage, season) {
 
 export function inWaterZone(regionIndex, xFrac, yFrac) {
   const atmo = atmosphereFor(regionIndex)
-  return (atmo?.water || []).some(([cx, cy, rx, ry]) => {
+  const isNamedRealm = typeof regionIndex === 'string' && regionIndex !== 'sea'
+  return (atmo?.water || []).some((raw) => {
+    const [cx, cy, rx, ry] = isNamedRealm ? [raw[0] + raw[2] / 2, raw[1] + raw[3] / 2, raw[2] / 2, raw[3] / 2] : raw
     const dx = (xFrac - cx) / Math.max(0.01, rx)
     const dy = (yFrac - cy) / Math.max(0.01, ry)
     return dx * dx + dy * dy <= 1.25
@@ -311,10 +309,12 @@ export function bindWorldToys({ stage, getGame, getState, sound, deeds }) {
     const pan = xPct / 50 - 1
 
     if (state.sea) {
+      // Avoid splashing dry land inside any island.
+      if (islands.some((p) => Math.hypot(xPct - p.x, yPct - p.y) < 6.5)) return
       // Deep-water whale zones on the Veiled Sea chart.
       const nearWhale =
-        (Math.hypot(xPct - 42, yPct - 48) < 12) ||
-        (Math.hypot(xPct - 68, yPct - 46) < 12) ||
+        Math.hypot(xPct - 42, yPct - 48) < 12 ||
+        Math.hypot(xPct - 68, yPct - 46) < 12 ||
         (yPct > 80 && xPct > 20 && xPct < 80)
       if (nearWhale) {
         whaleBreach(stage, xPct, yPct)
@@ -326,11 +326,23 @@ export function bindWorldToys({ stage, getGame, getState, sound, deeds }) {
       return
     }
 
-    // Check if the click poked an active city's airship/balloon/dragon kite.
+    if (state.athenaeum) {
+      if (inWaterZone('athenaeum', xPct / 100, yPct / 100)) {
+        waterRipple(stage, xPct, yPct)
+        sound?.play('splash', { pan })
+      } else {
+        birdScatter(stage, xPct, yPct)
+        sound?.play('flutter', { pan })
+      }
+      return
+    }
+
+    // Check if the click poked an active city's flying airship/balloon/dragon kite.
     const pins = game.pins[game.region] || []
     for (const id of pins) {
       if (!id || deeds(id) < 9) continue
       const place = site(game, id)
+      if (place.ship === 3) continue
       const [lx, ly] = place.lane
       if (Math.hypot(xPct - lx, yPct - (ly - 2.5)) < 5.2) {
         airshipSalute(stage, lx, ly - 2.5)

@@ -114,6 +114,9 @@ test('a later age raises a wonder where it stands, with its bonus still paying',
   G.settle(game)
   assert.deepEqual([G.rank(game, 0), G.count(game, 0)], [2, 4])
   assert.equal(G.build(game, 0), false)
+  // Upgrading a regional wonder preserves its regional painting through row 2 instead of swapping to Crownlands timber.
+  assert.match(W.portrait(6, { rank: 1, rising: true, row: 2 }), /wonders-coast\.webp/)
+  assert.match(W.portrait(3, { rank: 1, rising: true, row: 2 }), /wonders-reach\.webp/)
 })
 
 test('older saves keep their wonders on ground that suits them', () => {

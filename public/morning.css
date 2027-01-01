@@ -275,6 +275,10 @@ dialog .foot {
   color: #b9d2d8;
   font-size: 15px;
 }
+.slots small .crest {
+  width: 22px;
+  height: 26px;
+}
 .slots p {
   margin: 0;
   font-size: 15px;

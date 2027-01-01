@@ -136,14 +136,46 @@ test('a fading city keeps some of its lamps, a resting one fewer, and always the
   assert.equal(await lamps('fading'), fading)
 })
 
-test('a new district stays dark until its walls are up', async () => {
+test('a new district stays dark until its walls are up, then restores full occlusion', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const from = 11
   await light([shows(12, { from, since: 0.5 })], 'lit')
   const [fresh, old] = layer.children[0].children.filter((el) => el.tag === 'canvas')
   const { pieces } = shining(place, 12)
   assert.deepEqual(lightsOn(layer.children[0]), [cut(pieces.filter(([at]) => at > from)), cut(pieces.filter(([at]) => at <= from))])
-  assert.ok(parseFloat(fresh.style['--wait']) > 1)
+  const riseWait = parseFloat(fresh.style['--wait'])
+  assert.ok(riseWait > 1)
   assert.equal(parseFloat(old.style['--wait']), 0)
+  // The rising piece must not punch a dark silhouette out of existing lit buildings before its walls rise.
+  const oldCores = under(old).find((c) => c.drawn.some((d) => d.url === lightSheetOf(place)))
+  const freshCut = cut(pieces.filter(([at]) => at > from))
+  assert.ok(
+    !oldCores.drawn.some((d) => d.op === 'destination-out' && freshCut.includes(d.at.slice(0, 4).join())),
+    'rising walls must not occlude old lamps early',
+  )
+  // Once the new walls are up, full occlusion is restored so old windows stop shining through them.
+  t.mock.timers.tick(Math.round(riseWait * 1000))
+  assert.ok(old.names.has('dying'), 'unoccluded old lights retire once the walls finish rising')
+  t.mock.timers.tick(1500)
+  const settledCanvases = layer.children[0].children.filter((el) => el.tag === 'canvas')
+  assert.equal(settledCanvases.length, 2)
+  assert.ok(!settledCanvases.includes(old))
+  const settledCores = under(settledCanvases[1]).find((c) => c.drawn.some((d) => d.url === lightSheetOf(place)))
+  assert.ok(
+    settledCores.drawn.some((d) => d.op === 'destination-out' && freshCut.includes(d.at.slice(0, 4).join())),
+    'new walls occlude existing windows behind them after rising',
+  )
+  // If walls already finished rising before this draw, full occlusion applies immediately.
+  layer = new Element('div')
+  await light([shows(12, { from, since: 5 })], 'lit')
+  const [, doneOld] = layer.children[0].children.filter((el) => el.tag === 'canvas')
+  const doneCores = under(doneOld).find((c) => c.drawn.some((d) => d.url === lightSheetOf(place)))
+  assert.ok(doneCores.drawn.some((d) => d.op === 'destination-out' && freshCut.includes(d.at.slice(0, 4).join())))
+})
+
+test('a hosted lantern night on open land produces finite bounds without crashing', async () => {
+  await light([shows(0, { festival: true })], 'lit')
+  assert.ok(count(layer.children[0], 'skyLight') > 0)
 })
 
 test('a district a calling raised lights with its city, in front of it, once it is finished', async () => {
@@ -318,6 +350,18 @@ test('a garden picture that fails to load is asked for again', async () => {
   await evening([estate(0)])
   assert.equal(plots[0].children.length, 1)
   garden.stages = wanted
+})
+
+test('an Estate vacating a persistent pad clears both its windows and grass glow', async () => {
+  await evening([estate(3)])
+  assert.equal(alight(plots[0]).length, 1)
+  assert.equal(alight(pool(0)).length, 1)
+  await evening([null])
+  assert.equal(plots[0].children.length, 0, 'vacated pad must not leave floating lit windows')
+  assert.equal(pool(0).children.length, 0, 'vacated pad must not leave ground glow')
+  await evening([estate(3)])
+  assert.equal(alight(plots[0]).length, 1, 're-pinning the same Estate lights it again')
+  assert.equal(alight(pool(0)).length, 1)
 })
 
 test('with reduced motion the garden changes at once, and morning clears it', async () => {

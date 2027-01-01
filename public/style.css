@@ -173,15 +173,16 @@ summary {
   text-shadow: 0 2px 2px #03121e;
 }
 .meridianIcon {
-  border-radius: 22%;
   height: auto;
 }
 .brand img {
   width: clamp(38px, 3.4vw, 49px);
-  transition: 0.8s transform;
+  filter: drop-shadow(0 2px 4px #03121e88);
+  transition: transform 0.35s ease, filter 0.35s ease;
 }
 .brand:hover img {
-  transform: rotate(90deg);
+  transform: scale(1.06);
+  filter: brightness(1.1) drop-shadow(0 0 8px #ffd98288);
 }
 nav,
 .tools {
@@ -402,6 +403,7 @@ nav button:focus-visible {
 }
 #stage > img,
 #stage > canvas,
+#terrain,
 .light,
 #landmarks,
 #towns,
@@ -412,6 +414,14 @@ nav button:focus-visible {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+#terrain {
+  isolation: isolate;
+}
+@keyframes gust {
+  to {
+    translate: -4% 3%;
+  }
 }
 #world:after {
   content: '';
@@ -465,7 +475,6 @@ nav button:focus-visible {
   background: #b2dafa54;
   mix-blend-mode: screen;
 }
-#landmarks,
 #towns {
   isolation: isolate;
 }
@@ -1304,7 +1313,7 @@ dialog::backdrop {
 }
 @keyframes enter {
   from {
-    opacity: 0.5;
+    opacity: 0;
     transform: translateY(6px);
   }
 }
@@ -1925,6 +1934,10 @@ a.btn.gold {
   margin-top: 9px;
   gap: 6px;
 }
+.pinlist .crest {
+  width: 24px;
+  height: 28px;
+}
 .pinlist button {
   overflow-wrap: anywhere;
 }
@@ -2144,7 +2157,6 @@ dialog #save-error {
   }
   .site {
     scale: 1.12;
-    transform-origin: top left;
   }
   .plan {
     width: 374px;
@@ -2919,6 +2931,8 @@ body:has(#time) .routeList {
 }
 .fxRing {
   position: absolute;
+  left: 50%;
+  top: 50%;
   width: 64px;
   height: 64px;
   border-radius: 50%;
@@ -2966,24 +2980,29 @@ body:has(#time) .routeList {
   position: absolute;
   left: 50%;
   top: 50%;
-  font-size: 15px;
-  color: #fff5c6;
-  text-shadow: 0 0 6px #ffb300;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(#fffef2 0 22%, #ffdf84cc 48%, #ffb23000 76%);
   opacity: 0;
   pointer-events: none;
 }
+.fxMote.soft {
+  width: 9px;
+  height: 9px;
+}
 .fxBurst.grand .fxMote {
-  font-size: 17px;
-  text-shadow: 0 0 9px #ffbe2e;
+  width: 15px;
+  height: 15px;
 }
 @keyframes fxRingOut {
   0% {
     opacity: 0.92;
-    transform: scale(0.35);
+    transform: translate(-50%, -50%) scale(0.35);
   }
   100% {
     opacity: 0;
-    transform: scale(2.15);
+    transform: translate(-50%, -50%) scale(2.15);
   }
 }
 
@@ -3020,15 +3039,24 @@ body:has(#time) .routeList {
   transform: scale(0.88);
 }
 .craft.affordable {
+  border-color: #9af0d4;
   animation: craftInvite 3.2s ease-in-out infinite;
 }
 @keyframes craftInvite {
   0%,
   100% {
-    filter: brightness(1);
+    box-shadow:
+      var(--shadow),
+      inset 0 0 0 2px #0b1a23,
+      inset 0 0 0 3px #f3d59738,
+      0 0 0 #78f0cc00;
   }
   50% {
-    filter: brightness(1.14) drop-shadow(0 0 6px #78f0cc66);
+    box-shadow:
+      var(--shadow),
+      inset 0 0 0 2px #0b1a23,
+      inset 0 0 0 3px #a4f5db66,
+      0 0 11px #78f0cc66;
   }
 }
 .victory:hover {
@@ -3072,8 +3100,9 @@ body:has(#time) .routeList {
   width: 58px;
   height: 38px;
   transform: translate(-50%, -65%);
+  clip-path: inset(0 0 8% 0);
   pointer-events: none;
-  animation: whaleDive 1.8s cubic-bezier(0.22, 0.85, 0.36, 1) forwards;
+  animation: whaleDive 1.8s ease-in-out forwards;
 }
 .seaWhale svg {
   width: 100%;
@@ -3083,19 +3112,19 @@ body:has(#time) .routeList {
 @keyframes whaleDive {
   0% {
     opacity: 0;
-    transform: translate(-50%, 10%) scale(0.55) rotate(-14deg);
+    transform: translate(-50%, 6%) scale(0.62) rotate(-10deg);
   }
-  28% {
+  32% {
     opacity: 1;
-    transform: translate(-50%, -78%) scale(1.06) rotate(4deg);
+    transform: translate(-50%, -74%) scale(1.04) rotate(2deg);
   }
-  65% {
-    opacity: 1;
-    transform: translate(-50%, -62%) scale(0.98) rotate(12deg);
+  68% {
+    opacity: 0.96;
+    transform: translate(-50%, -58%) scale(0.98) rotate(11deg);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, 16%) scale(0.6) rotate(24deg);
+    transform: translate(-50%, 14%) scale(0.66) rotate(20deg);
   }
 }
 .mapSunFlare {
@@ -3178,7 +3207,15 @@ body:has(#time) .routeList {
   color: #fff6cf;
   border-color: #8cf2ce;
   background: radial-gradient(circle at 35% 25%, #288f6e, #103c36 75%);
-  animation: craftInvite 2.2s ease-in-out infinite;
+  animation: envoyGlow 2.2s ease-in-out infinite alternate;
+}
+@keyframes envoyGlow {
+  from {
+    box-shadow: 0 2px 5px #04111caa, 0 0 0 #78f0cc00;
+  }
+  to {
+    box-shadow: 0 2px 5px #04111caa, 0 0 10px #78f0cc99;
+  }
 }
 .sanctuaryBtn {
   height: 30px;
@@ -3228,17 +3265,14 @@ body:has(#time) .routeList {
   filter: drop-shadow(0 0 6px #ffd466);
 }
 .brand img.compassSpin {
-  animation: compassSpin 0.72s cubic-bezier(0.22, 1.25, 0.36, 1);
+  animation: compassSpin 0.72s cubic-bezier(0.22, 1.15, 0.36, 1);
 }
 @keyframes compassSpin {
   from {
-    transform: rotate(0deg) scale(1);
-  }
-  45% {
-    transform: rotate(210deg) scale(1.1);
+    transform: rotate(0deg);
   }
   to {
-    transform: rotate(360deg) scale(1);
+    transform: rotate(360deg);
   }
 }
 .site.focusing .plate {
@@ -3248,25 +3282,21 @@ body:has(#time) .routeList {
 .site.focusing::before {
   content: '';
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 78px;
-  height: 44px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
+  inset: -6px -8px;
+  border-radius: 12px 20px 20px 12px;
   border: 2px solid #ffe49499;
-  box-shadow: 0 0 18px #ffcb5c66;
+  box-shadow: 0 0 16px #ffcb5c66;
   pointer-events: none;
   animation: focusBeacon 2.8s ease-out infinite;
 }
 @keyframes focusBeacon {
   0% {
-    opacity: 0.8;
-    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.82;
+    transform: scale(0.96);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(1.65);
+    transform: scale(1.16, 1.38);
   }
 }
 .focusRing {
@@ -3285,7 +3315,7 @@ body:has(#time) .routeList {
   stroke: #ffd97a;
   stroke-width: 2.6;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.6s linear;
+  transition: stroke-dashoffset 1s linear;
 }
 .focusPresets {
   display: inline-flex;

@@ -1543,22 +1543,28 @@ export function couriers(stage, panel, sites) {
   const map = stage.getBoundingClientRect(),
     desk = panel.getBoundingClientRect()
   const from = [(100 * (desk.left + 50 - map.left)) / map.width, (100 * (desk.top + 18 - map.top)) / map.height]
+  const w = stage.offsetWidth || map.width || 1000
+  const h = stage.offsetHeight || map.height || 600
   sites.forEach((site, n) => {
     // Cities on another map lie beyond the edge of this one.
     const [x, y] = site ? [site[0], site[1] - 5] : [103, 18 + n * 9]
     const token = document.createElement('i')
     token.className = 'courierToken'
-    layer.append(token)
     const [a, b] = from
+    token.style.left = a + '%'
+    token.style.top = b + '%'
+    layer.append(token)
+    const dx = ((x - a) / 100) * w
+    const dy = ((y - b) / 100) * h
+    const liftPx = ((9 + n * 1.5) / 100) * h
     // A shallow arc reads as flight. The last step fades over the rooftops.
     const steps = Array.from({ length: 13 }, (_, k) => {
       const t = k / 12
-      const lift = 4 * t * (1 - t) * (9 + n * 1.5)
+      const tx = dx * t
+      const ty = dy * t - 4 * t * (1 - t) * liftPx
       return {
-        left: a + (x - a) * t + '%',
-        top: b + (y - b) * t - lift + '%',
         opacity: k === 0 || k === 12 ? 0 : 1,
-        transform: `translate(-50%, -50%) scale(${k === 12 ? 0.6 : 1})`,
+        transform: `translate(calc(-50% + ${tx.toFixed(1)}px), calc(-50% + ${ty.toFixed(1)}px)) scale(${k === 12 ? 0.6 : 1})`,
       }
     })
     const flight = token.animate(steps, { duration: 1500, delay: n * 190, easing: 'ease-in-out', fill: 'both' })

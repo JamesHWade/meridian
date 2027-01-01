@@ -179,7 +179,6 @@ button.morningTask:hover u { text-decoration: underline; text-underline-offset: 
 .courierRing {
   width: 46px;
   height: 46px;
-  margin: -23px 0 0 -23px;
   border: 2px solid #ffe494;
   border-radius: 50%;
   animation: fxRingOut 0.85s ease-out forwards;
@@ -204,4 +203,13 @@ button.morningTask:hover u { text-decoration: underline; text-underline-offset: 
   .morningAgent { display: grid; grid-template-columns: minmax(0, 5fr) repeat(2, minmax(0, 7fr)); }
   .morningAgent select { width: 100%; padding: 4px 2px 4px 6px; }
   .morningAgent small { grid-column: 1 / -1; margin: 0; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .morningRow.is-starting .crest {
+    animation: none;
+    filter: brightness(1.22) drop-shadow(0 0 4px #ffc95c99);
+  }
+  .courierRing {
+    display: none;
+  }
 }

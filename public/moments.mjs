@@ -58,14 +58,16 @@ function highlight(event, dialog) {
 
 function scene(event) {
   const flag = '<i class="pennant"></i>'
-  const image = (path) => `<img alt="" src="art/${path}.webp">`
+  const image = (path, cls = '') => `<img${cls ? ` class="${cls}"` : ''} alt="" src="art/${path}.webp">`
   switch (event.kind) {
     case 'market':
-      return image('town') + flag + '<i class="awning"></i><i class="awning"></i>'
-    case 'study':
-      return image('realms/' + realms.athenaeum.stages[event.tier]) + '<i class="windowLight"></i><i class="folio"></i>'
+      return image('town') + flag + '<i class="awning"></i><i class="awning second"></i>'
+    case 'study': {
+      const stage = realms.athenaeum.stages[event.tier]
+      return image('realms/' + stage) + image('realms/' + stage + '-lights', 'windowLights') + '<i class="folio"></i>'
+    }
     case 'seal':
-      return '<i class="wax"></i>' + image('realms/seal')
+      return image('realms/seal')
     case 'landfall':
       return image('isle-' + event.id) + '<i class="spindrift"></i>' + image('caravel') + flag
   }
@@ -91,12 +93,14 @@ export function createMoments(sound, dialog) {
   function clear() {
     clearTimeout(timer)
     clearTimeout(expiry)
+    card.classList.remove('leaving')
     card.remove()
     batch = []
     hidden = false
   }
   function mount() {
     if (!batch.length || !card.childElementCount) return
+    card.classList.remove('leaving')
     const content = dialog.open && dialog.querySelector('.inner > .content')
     if (content) content.before(card)
     else (dialog.open ? dialog : document.body).append(card)
@@ -104,7 +108,11 @@ export function createMoments(sound, dialog) {
   function expire() {
     if (card.matches(':focus-within, :hover') || card.querySelector('details[open]'))
       expiry = setTimeout(expire, 2000)
-    else clear()
+    else if (reducedMotion() || !card.isConnected) clear()
+    else {
+      card.classList.add('leaving')
+      expiry = setTimeout(clear, 260)
+    }
   }
   function present() {
     timer = null

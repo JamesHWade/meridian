@@ -48,7 +48,7 @@ export function spotFor(game, id, kind) {
 // ----------------------------------------------------------------- on the map
 
 const place = ([x, y, w], { foot }) =>
-  `left:${x}%;top:${y}%;width:${w}%;--foot:${round(foot * 100)}%;z-index:${Math.round(y * 10)}`
+  `left:${x}%;top:${y}%;width:${w}%;height:${round((w * WIDE) / HIGH)}%;--foot:${round(foot * 100)}%;z-index:${Math.round(y * 10)}`
 
 // Whether the masons are at work on this step now. An undone one is no longer theirs.
 const isRaising = (raising, id, kind, built) => raising?.id === id && raising.kind === kind && raising.built === built
@@ -63,8 +63,8 @@ export function mapDistricts(game, region, { raising = null, dream = null } = {}
       const now = face(kind, built, region)
       const busy = isRaising(raising, id, kind, built)
       const key = esc(`${id}|${kind}`)
-      // The old step stays until the new walls have hidden it.
-      const before = busy && built > 1 ? picture(face(kind, built - 1, region)) : ''
+      // The old step stays until the new walls have hidden it, then fades cleanly.
+      const before = busy && built > 1 ? picture(face(kind, built - 1, region), 'retiring') : ''
       html.push(
         `<span class="quarter ${busy ? 'busy' : ''}" data-key="quarter-${key}" data-step="${built}" style="${place(spot, now)}"><i class="shade"></i>${before}${picture(now, busy ? 'rising' : '')}</span>`,
       )
@@ -91,7 +91,7 @@ export const portraitDistricts = (game, id) => {
   return drawn(game, id)
     .map(({ calling: kind, built }) => {
       const now = face(kind, built, region)
-      return `<span class="quarter" style="${place(spotFor(game, id, kind), now)}">${picture(now)}</span>`
+      return `<span class="quarter" style="${place(spotFor(game, id, kind), now)}"><i class="shade"></i>${picture(now)}</span>`
     })
     .join('')
 }

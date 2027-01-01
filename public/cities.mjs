@@ -152,22 +152,25 @@ export function works([at, rank, x, y, w, h], wait) {
   return `<span class="works ${at === 1 ? 'first' : ''}" data-piece="w${at}" style="left:${round(((x + w / 2) / WIDE) * 100)}%;top:${round(((y + h * (high ? 0.76 : 0.87)) / HIGH) * 100)}%;width:${round((wide / WIDE) * 100)}%;--u:${scale}%;--delay:${wait}s"><em></em>${dust}${people}</span>`
 }
 
-function signSpan({ at, kind, n, spot }, { slot, boat }, cls, wait) {
+function signSpan({ at, kind, n, spot }, { slot, boat, tint = '' }, cls, wait) {
   const open = (name, css, body = '') =>
     `<span class="life ${name} ${cls}" data-piece="${kind + n}" style="${css};--delay:${wait}s">${body}</span>`
   if (kind === 'cart') {
     // There and back again, so the traveller never jumps between ends.
+    // cargo.webp cell (0,0) faces left and (0,1) faces right; align heading with outbound travel.
+    const dx = spot.at(-1)[0] - spot[0][0]
+    const flip = (boat ? dx < 0 : dx >= 0) ? -1 : 1
     const road = [...spot, ...[...spot].reverse().slice(1, -1)]
     return open(
       boat ? 'cart afloat' : 'cart',
-      `offset-path:polygon(${road.map(([x, y]) => round(x) + '% ' + round(y) + '%').join(',')});--trip:${boat ? 46 : 38 + n * 7}s`,
+      `offset-path:polygon(${road.map(([x, y]) => round(x) + '% ' + round(y) + '%').join(',')});--trip:${boat ? 46 : 38 + n * 7}s;--flip:${flip}`,
       '<b></b>',
     )
   }
   if (kind === 'banner')
     return open(
       'banner',
-      percent(spot) + `;--tint:${tints[slot]};--start:${-n * 0.7}s`,
+      percent(spot) + `;z-index:${Math.round(spot[1] * 10)};--tint:${tint || tints[slot]};--start:${-n * 0.7}s`,
       '<svg viewBox="0 0 22 40"><ellipse cx="4" cy="38.6" rx="4" ry="1.3" fill="#1e2a1866"/><path d="M4 38V3" stroke="#4d2f1b" stroke-width="2.6"/><path d="M3.6 38V3" stroke="#c08a4c" stroke-width="1.1"/><circle cx="4" cy="2.6" r="2" fill="#ffd76e" stroke="#6d4a16" stroke-width=".7"/><g><path d="M5 5c4-2.4 7 2.2 15-.4l-3.4 5.6L20 16c-7.6 2.6-11-1.8-15 .4z" fill="var(--tint)" stroke="#13222c" stroke-width=".8"/><path d="M5 6.4c4-2.2 7 2 13.6 0" stroke="#fff7" fill="none"/></g></svg>',
     )
   if (kind === 'doves')
@@ -204,7 +207,7 @@ function lanterns({ keep: [x, y, w] }, n, festival) {
 
 function flotilla({ keep: [x, y, w], lane, ship }, n, cls) {
   const flyer = (key, tile, [cx, cy, size], fly, born) =>
-    `<span class="flotilla${fly ? ' flies' : ' sails'} ${born ? cls : ''}" data-piece="${key}" style="left:${round(cx)}%;top:${round(cy)}%;width:${round(size)}%;height:${round(size * 1.62)}%"><b style="background-position:${(tile % 3) * 50}% ${tile >= 3 ? 100 : 0}%"></b></span>`
+    `<span class="flotilla${fly ? ' flies' : ' sails'} ${born ? cls : ''}" data-piece="${key}" style="left:${round(cx)}%;top:${round(cy)}%;width:${round(size)}%;height:${round(size * 1.62)}%${fly ? '' : `;z-index:${Math.round(cy * 10)}`}"><b style="background-position:${(tile % 3) * 50}% ${tile >= 3 ? 100 : 0}%"></b></span>`
   if (n < 9) return ''
   const theme = (Math.floor(n / 12) - 3) % 4
   const side = lane[0] > x ? -1 : 1
@@ -218,7 +221,7 @@ function flotilla({ keep: [x, y, w], lane, ship }, n, cls) {
 // Generate the same city for the world, the portrait and the scrubber. The
 // only input that changes it is the number of credited completions (plus an
 // optional hosted festival night on the live map).
-export function buildings(place, n, from = n, delay = 0, { festival = false } = {}) {
+export function buildings(place, n, from = n, delay = 0, { festival = false, tint = '' } = {}) {
   if (!n) return festival ? lights(place, n, true) : ''
   const { sheet, life, boat } = plan(place)
   const grew = n > from
@@ -233,7 +236,7 @@ export function buildings(place, n, from = n, delay = 0, { festival = false } = 
     if (grew) for (const p of now) if (p[0] > from) parts.push(works(p, wait(p[0])))
     parts.push(smoke(sheet, n))
   }
-  for (const l of life) if (l.at <= n) parts.push(signSpan(l, { slot: place.slot, boat }, arrives(l.at), wait(l.at)))
+  for (const l of life) if (l.at <= n) parts.push(signSpan(l, { slot: place.slot, boat, tint }, arrives(l.at), wait(l.at)))
   parts.push(flotilla(place, n, grew ? 'rising' : ''), lights(place, n, festival))
   return parts.join('')
 }

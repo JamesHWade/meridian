@@ -501,6 +501,15 @@ dialog.campaign.far {
   padding: 9px 7px 0;
   align-items: flex-end;
 }
+.site:has(.cityLevel) .pennants {
+  right: -12px;
+}
+@media (max-width: 680px) {
+  .site.low:has(.pips) .pennants {
+    right: -14px;
+    bottom: calc(100% + 22px);
+  }
+}
 .pennants .flag + .flag {
   margin-left: -9px;
 }
@@ -548,9 +557,9 @@ dialog.campaign.far {
 .standard .crest {
   position: absolute;
   left: 33px;
-  top: 14px;
-  width: 34px;
-  height: 40px;
+  top: 20px;
+  width: 30px;
+  height: 35px;
 }
 @keyframes raise {
   from {

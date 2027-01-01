@@ -61,6 +61,7 @@ function illustration(game, project, destinations) {
     const target = game.pins[region].indexOf(id)
     if (target < 0 || target === slot) return
     const [a, b] = sites[target]
+    lines.push(`<line class="casing" x1="${x}%" y1="${y}%" x2="${a}%" y2="${b}%"/>`)
     lines.push(`<line x1="${x}%" y1="${y}%" x2="${a}%" y2="${b}%"/>`)
     pins.push(marker(a, b, n + 1))
   })

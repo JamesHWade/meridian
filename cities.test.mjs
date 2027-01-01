@@ -104,6 +104,7 @@ test('new pieces rise only once and the festival changes without erasing the cit
   const p = site(game, 'tidepool')
   assert.match(buildings(p, 1, 0), /district rising tents/)
   assert.match(buildings(p, 12, 11), /class="works/)
+  assert.match(buildings(p, 12), /--flip:(?:-1|1)/, 'carts align heading with their road direction')
   // Only the new district moves. Its neighbours stay as they are.
   assert.equal((buildings(p, 12, 11).match(/district rising/g) || []).length, 1)
   assert.doesNotMatch(buildings(p, 12), /rising|works/)

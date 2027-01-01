@@ -12,6 +12,43 @@
 .wonder:is(:hover, :focus-visible) {
   z-index: 1200 !important;
 }
+/* Subtle sunlight glints on finished Observatory domes and Sunspire finials. */
+.wonder:not(.rising, .ghost, .actor).kind0::after,
+.wonder:not(.rising, .ghost, .actor).kind2::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  width: 24%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background:
+    radial-gradient(50% 6% at center, #fffef2, #fffef200),
+    radial-gradient(6% 50% at center, #fffef2, #fffef200),
+    radial-gradient(22% 22% at center, #fffbe0, #ffe08a00);
+  animation: wonderGlint 9.5s ease-in-out infinite;
+}
+.wonder:not(.rising, .ghost, .actor).kind2::after {
+  top: 12%;
+  width: 28%;
+  animation-delay: -4.2s;
+}
+#world.evening .wonder::after {
+  display: none;
+}
+@keyframes wonderGlint {
+  0%,
+  84%,
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35) rotate(-18deg);
+  }
+  92% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+}
 .figure {
   position: absolute;
   aspect-ratio: 1;
@@ -331,6 +368,10 @@
 .ghost .figure {
   filter: saturate(0.9) brightness(1.12) drop-shadow(0 0 3px #fff2b8) drop-shadow(0 0 9px #ffd66b);
   animation: ghost 2.4s ease-in-out infinite;
+}
+.ghost.upgrade .figure {
+  filter: saturate(0.95) brightness(1.06) drop-shadow(0 0 5px #ffe59c88);
+  animation: none;
 }
 @keyframes ghost {
   50% {
@@ -676,7 +717,18 @@ body.unveiling > #news {
 }
 @media (prefers-reduced-motion: reduce) {
   .proclaim,
-  .plaque {
+  .plaque,
+  .siteNote,
+  .ghost .figure,
+  .rays::before,
+  .gleam,
+  .flare {
     animation: none;
+  }
+  .wonder::after {
+    display: none;
+  }
+  .ghost .figure {
+    opacity: 0.85;
   }
 }

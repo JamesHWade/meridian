@@ -2,7 +2,7 @@ const paths = {
   sessions: 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 4 3 3-3 3m6-1h4',
   map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3Zm7-3v17m6-14v17',
   cities:
-    'M2 21h20M4 20V10h5V3l3-2 3 2v7h5v10M2 7v3h2m3-3v3m10-3v3m5-3v3h-2m-10 11v-5a2 2 0 0 1 4 0v5m-2-15v3',
+    'M2 21h20M4 20V10h5V3.5l3-1.7 3 1.7V10h5v10M2 7v3h2m3-3v3m10-3v3m5-3v3h-2m-10 11v-5a2 2 0 0 1 4 0v5m-2-15v3',
   tasks:
     'M8 4H5a1 1 0 0 0-1 1v16h16V5a1 1 0 0 0-1-1h-3M8 2h8v4H8ZM8 11l1 1 2-2m3 1h3m-9 5 1 1 2-2m3 1h3',
   quill: 'M3 21 16 8M6 18l1-7 7-7q3-3 8-2 1 5-3 9l-5 1 2 2-4 3Z',
@@ -22,7 +22,7 @@ const paths = {
   mute: 'M2 9h4l6-5v16l-6-5H2Zm14 1 6 6m0-6-6 6',
   pin: 'M12 22s8-8 8-13a8 8 0 0 0-16 0c0 5 8 13 8 13Zm3-13a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
   target:
-    'M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0M12 1v5m11 6h-5m-6 11v-5M1 12h5m8 0a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+    'M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0M12 1.8v4.5m10.2 5.7h-4.5M12 22.2v-4.5M1.8 12h4.5m7.7 0a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
   expand: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   collapse: 'M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6',
   hammer: 'm3 19 10-10 3 3L6 22Zm6-13 5-4 5 5-1 2 4 2-4 4-1-3Z',
@@ -40,8 +40,8 @@ const paths = {
   download: 'M3 15v6h18v-6M12 2v13m-5-5 5 5 5-5',
   archive: 'M3 3h18v4H3ZM5 7v14h14V7m-9 5h4',
   scroll:
-    'M5 17V6a3 3 0 0 1 3-3h12a2 2 0 0 1 2 2v3h-5m0 10V6q0-3 3-3M2 16h11v3a2 2 0 1 0 4 0v-3M2 16v3a2 2 0 0 0 2 2h11M9 8h4m-4 4h4',
-  star: 'm12 1 2.7 8.3L23 12l-8.3 2.7L12 23l-2.7-8.3L1 12l8.3-2.7Z',
+    'M5 16V6a3 3 0 0 1 3-3h12a2 2 0 0 1 2 2v3h-5m0 10V6q0-3 3-3M2 16h11v3a2 2 0 1 0 4 0v-3M2 16v3a2 2 0 0 0 2 2h11M9 8h4m-4 4h4',
+  star: 'm12 1.8 2.5 7.7L22.2 12l-7.7 2.5L12 22.2l-2.5-7.7L1.8 12l7.7-2.5Z',
   tree: 'M12 2 6 10h3l-5 7h16l-5-7h3ZM12 17v5',
   shield: 'M12 2 3 5v5q0 7 9 12 9-5 9-12V5ZM8 11l3 3 5-6',
   branch:
@@ -58,7 +58,7 @@ const paths = {
   sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10ZM12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4',
   moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z',
   cloud: 'M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 3.8 3.8 0 0 0 7 18Zm1 3-1 2m5-2-1 2m5-2-1 2',
-  sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9ZM19 3l.7 1.8L21.5 5.5l-1.8.7L19 8l-.7-1.8-1.8-.7 1.8-.7Z',
+  sparkle: 'M12 5l1.9 5.1L19 12l-5.1 1.9L12 19l-1.9-5.1L5 12l5.1-1.9ZM19 5l.7 1.8L21.5 7.5l-1.8.7L19 10l-.7-1.8-1.8-.7 1.8-.7Z',
   camera: 'M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Zm8 2.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7Z',
   palette: 'M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4.5A4.5 4.5 0 0 0 21 7.5 4.5 4.5 0 0 0 12 3Zm-4.5 7h.01M9.5 6.5h.01M14.5 6.5h.01',
   music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
@@ -71,7 +71,7 @@ const paths = {
   broom: 'M19 3 9 13m-5 4 4-4 3 3-4 4-3-1Zm4-1 5 5',
   globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20ZM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
   heart: 'M12 20s-7-4.5-9-8.5C1.5 8.5 3.8 5 7.2 5c2 0 3.6 1 4.8 2.6C13.2 6 14.8 5 16.8 5 20.2 5 22.5 8.5 21 11.5 19 15.5 12 20 12 20Z',
-  megaphone: 'M3 11v2a1 1 0 0 0 1 1h2l4 5h2l-2-5h2l7 3V7l-7 3H4a1 1 0 0 0-1 1Z',
+  megaphone: 'M4 10v2a1 1 0 0 0 1 1h2l4 5h2l-2-5h2l7 3V6l-7 3H5a1 1 0 0 0-1 1Z',
 }
 export function icon(name, size = 20) {
   return (
@@ -84,8 +84,9 @@ export function icon(name, size = 20) {
     '"/></svg>'
   )
 }
-export const meridianIcon = '<img class="meridianIcon" src="art/compass-192.png" width="192" height="192" alt="">'
-export const coin = '<span class="coin" aria-hidden="true">✦</span>'
+export const meridianIcon = '<img class="meridianIcon" src="art/compass.svg" width="80" height="80" alt="">'
+export const coin =
+  '<span class="coin" aria-hidden="true"><svg viewBox="0 0 12 12" width="11" height="11"><path fill="currentColor" d="M6 1l1.4 3.6L11 6 7.4 7.4 6 11 4.6 7.4 1 6l3.6-1.4Z"/></svg></span>'
 export const gem = '<span class="gem" aria-hidden="true"></span>'
 export function sun() {
   return (

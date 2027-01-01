@@ -64,10 +64,25 @@
 .bank6 {
   width: 37%;
 }
+.bank1::before {
+  animation-delay: -2s;
+}
+.bank2::before {
+  animation-delay: -5.5s;
+}
+.bank3::before {
+  animation-delay: -9s;
+}
+.bank4::before {
+  animation-delay: -12.5s;
+}
 .bank5::before,
 .bank6::after,
 .bank4::after {
   animation-delay: -8s;
+}
+.bank6::before {
+  animation-delay: -15s;
 }
 .bank4::after,
 .bank5::before {
@@ -84,11 +99,6 @@
     opacity: 0;
     translate: 0 -15%;
     scale: 1.08;
-  }
-}
-@keyframes gust {
-  to {
-    translate: -4% 3%;
   }
 }
 .paths {
@@ -170,9 +180,9 @@
   height: 7px;
   width: 7px;
   top: -4px;
-  left: 48%;
+  left: 50%;
   background: var(--gild);
-  transform: rotate(45deg);
+  transform: translateX(-50%) rotate(45deg);
 }
 .isle small {
   font-weight: 600;
@@ -242,20 +252,42 @@
 .vessel::before {
   content: '';
   position: absolute;
-  bottom: -12%;
-  left: -22%;
-  width: 131%;
-  height: 32%;
+  bottom: -10%;
+  left: -18%;
+  width: 128%;
+  height: 28%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, #1a4066 4%, #51f6e5aa 40%, #f4ffff99 50%, transparent 68%);
-  filter: blur(2px);
+  background: radial-gradient(ellipse, #09213a77 6%, #88c9dc44 38%, #f0fbff55 52%, transparent 72%);
+  filter: blur(1.5px);
   transform: rotate(4deg);
+}
+/* Warm stern lantern glow at evening. */
+.vessel::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  top: 56%;
+  width: 34%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(#fff8cf 0 14%, #ffd67a99 34%, #ffaa3400 72%);
+  mix-blend-mode: screen;
+  transition: opacity 1.3s ease;
+}
+.vessel.westbound::after {
+  left: auto;
+  right: 24%;
 }
 .vessel img {
   width: 100%;
   animation: swell 3.9s ease-in-out infinite alternate;
   filter: drop-shadow(0 5px 3px #041a2db5);
   transform-origin: 50% 78%;
+}
+.vessel.westbound img {
+  scale: -1 1;
 }
 @keyframes swell {
   from {
@@ -575,6 +607,7 @@
     min-height: 0;
     min-width: max(750px, calc((100dvh - 160px) * 1.55));
     top: calc(50% - 55px);
+    mask-image: linear-gradient(180deg, #000 0%, #000 90%, transparent 100%);
   }
   .seaZoom .bare {
     width: 31px;
@@ -594,8 +627,8 @@
 .driftBottle {
   position: absolute;
   z-index: 5;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   transform: translate(-50%, -50%) scale(var(--counter, 1));
   background: radial-gradient(circle at 35% 30%, #4b9fb8, #123e57 75%);
@@ -611,18 +644,18 @@
 }
 .bottleGlow {
   position: absolute;
-  inset: -6px;
+  inset: -4px;
   border-radius: 50%;
   border: 1.5px solid #9bf5ea88;
   animation: beacon 3.2s infinite ease-out;
 }
 @keyframes bottleBob {
   from {
-    margin-top: -3px;
+    translate: 0 -3px;
     rotate: -7deg;
   }
   to {
-    margin-top: 4px;
+    translate: 0 4px;
     rotate: 6deg;
   }
 }
@@ -731,10 +764,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .driftBottle,
-  .bottleGlow {
+  .bottleGlow,
+  .fog::before,
+  .fog::after,
+  .seaLine.sailing,
+  .destination .medallion::after,
+  .vessel img {
     animation: none;
   }
+  .fog.lift {
+    display: none;
+  }
 }
+
 @media (max-width: 360px) {
   .seaHeader {
     inset: 9px 6px auto;
@@ -750,12 +792,6 @@
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fog.lift {
-    display: none;
-  }
-}
-
 .seaRealms {
   position: absolute;
   top: calc(var(--pad) + 52px);
@@ -780,10 +816,40 @@
 .atlasRealms button { text-align: left; justify-content: start; white-space: normal; }
 .atlasRealms small { display: block; font-weight: 400; color: var(--muted); }
 @media (max-width: 560px) {
-  .seaRealms { top: 56px; }
+  @media (max-width: 360px) {
+  .seaHeader {
+    inset: 9px 6px auto;
+  }
+  .chartTitle strong {
+    font-size: 12px;
+  }
+  .seaHeader button {
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+  .chartTitle small {
+    display: none;
+  }
+}
+.seaRealms { top: 56px; }
   .seaRealms .frame { padding: 5px 9px; font-size: 14px; gap: 4px; }
   .atlasRealms { grid-template-columns: 1fr; }
 }
 @media (max-height: 500px) {
-  .seaRealms { top: 60px; }
+  @media (max-width: 360px) {
+  .seaHeader {
+    inset: 9px 6px auto;
+  }
+  .chartTitle strong {
+    font-size: 12px;
+  }
+  .seaHeader button {
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+  .chartTitle small {
+    display: none;
+  }
+}
+.seaRealms { top: 60px; }
 }

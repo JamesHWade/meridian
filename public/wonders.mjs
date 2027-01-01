@@ -38,19 +38,22 @@ export function figure(sheet, type, row = 0, cls = '', clip = '') {
 // their cell. The crane turns on the foot of its mast.
 const parts = [
   {
-    crane: [[0.45, 0.2], [0.8, 0.2], [0.8, 0.43], [0.68, 0.43], [0.68, 0.41], [0.45, 0.41]],
-    mast: [0.595, 0.405],
+    crane: [[0.46, 0.2], [0.8, 0.2], [0.8, 0.41], [0.66, 0.41], [0.66, 0.39], [0.46, 0.39]],
+    mast: [0.595, 0.395],
     scaffold: [[0.19, 0.36], [0.335, 0.36], [0.335, 0.89], [0.19, 0.89]],
+    flag: [[0.64, 0.5], [0.765, 0.5], [0.765, 0.685], [0.64, 0.685]],
   },
   {
-    crane: [[0.665, 0.2], [0.9, 0.2], [0.9, 0.445], [0.78, 0.445], [0.78, 0.37], [0.665, 0.37]],
-    mast: [0.7, 0.4],
+    crane: [[0.67, 0.2], [0.9, 0.2], [0.9, 0.415], [0.76, 0.415], [0.76, 0.36], [0.67, 0.36]],
+    mast: [0.7, 0.39],
     scaffold: [[0.04, 0.38], [0.195, 0.38], [0.195, 0.86], [0.04, 0.86]],
+    flag: [[0.53, 0.49], [0.69, 0.49], [0.69, 0.685], [0.53, 0.685]],
   },
   {
-    crane: [[0.575, 0.25], [0.8, 0.25], [0.8, 0.49], [0.71, 0.49], [0.71, 0.445], [0.575, 0.445]],
-    mast: [0.605, 0.44],
+    crane: [[0.58, 0.25], [0.8, 0.25], [0.8, 0.455], [0.7, 0.455], [0.7, 0.425], [0.58, 0.425]],
+    mast: [0.605, 0.43],
     scaffold: [[0.2, 0.34], [0.42, 0.34], [0.42, 0.61], [0.283, 0.64], [0.283, 0.86], [0.2, 0.86]],
+    flag: [[0.49, 0.51], [0.61, 0.51], [0.61, 0.695], [0.49, 0.695]],
   },
 ]
 const outline = (...shapes) =>
@@ -99,10 +102,10 @@ export function portrait(index, { rank, rising, row }, craneless = false) {
   const { crane, scaffold } = parts[type]
   const standing = figure(G.maps[regionOf(index)].wonderSheet, type)
   if (!rising) return standing
+  // A standing regional wonder keeps its own silhouette behind the scaffolding on Rank II/III upgrades.
+  if (rank) return standing + figure('works', type, 1, '', row && !craneless ? outline(scaffold, crane) : outline(scaffold))
   if (row === 2) return figure('works', type, row)
-  if (!rank) return figure('works', type, row, '', row && craneless ? outline(cell, crane) : '')
-  // A standing wonder keeps its place behind the scaffolding.
-  return standing + figure('works', type, 1, '', row && !craneless ? outline(scaffold, crane) : outline(scaffold))
+  return figure('works', type, row, '', row && craneless ? outline(cell, crane) : '')
 }
 
 const tasks = (n) => n + ' finished task' + (n === 1 ? '' : 's')
@@ -200,7 +203,7 @@ export function gives(game, index) {
 
 // The painted canvas over each crown, in the units of the falling sheet.
 const drapes = [
-  { from: 0.255, to: 0.75, hem: 0.36, top: [0.318, 0.232, 0.184, 0.16, 0.15, 0.154, 0.172, 0.203, 0.219, 0.211, 0.26] },
+  { from: 0.255, to: 0.745, hem: 0.36, top: [0.31, 0.232, 0.184, 0.16, 0.15, 0.154, 0.172, 0.203, 0.222, 0.24, 0.285] },
   { from: 0.125, to: 0.868, hem: 0.4, top: [0.38, 0.29, 0.262, 0.221, 0.18, 0.098, 0.125, 0.15, 0.25, 0.305, 0.38] },
   { from: 0.39, to: 0.612, hem: 0.39, top: [0.34, 0.24, 0.156, 0.129, 0.115, 0.107, 0.111, 0.123, 0.139, 0.24, 0.33] },
 ]
@@ -370,13 +373,18 @@ export function createWonders({ stage, sound, siting, game: state, onMap, save, 
       sound.play('stone', { last: true })
       for (const px of [-0.36, -0.12, 0.12, 0.36]) play.dust(px, 0.03, 4, 0.13)
       thump(actor, [{ translate: '0 0' }, { translate: '0 1.5%' }, { translate: '0 0' }], { duration: 240 })
-      if (rank) return actor.insertAdjacentHTML('beforeend', portrait(index, { rank, rising: true, row: 0 }))
-      actor.insertAdjacentHTML('beforeend', figure('works', type) + figure('works', type, 0, 'pennant'))
+      // The standing wonder is already mounted on Rank II/III upgrades; add only the finished scaffold.
+      if (rank) return actor.insertAdjacentHTML('beforeend', figure('works', type, 1, '', outline(parts[type].scaffold)))
+      const { flag } = parts[type]
+      actor.insertAdjacentHTML(
+        'beforeend',
+        figure('works', type, 0, '', outline(cell, flag)) + `<span class="flagRaise">${figure('works', type, 0, 'pennant', outline(flag))}</span>`,
+      )
       thump(
         actor.lastElementChild,
         [
-          { clipPath: 'inset(68% 0 33% 0)', transform: 'translateY(16%)' },
-          { clipPath: 'inset(0 0 33% 0)', transform: 'translateY(0)' },
+          { clipPath: 'inset(69% 0 31% 0)', transform: 'translateY(16%)' },
+          { clipPath: 'inset(0 0 0 0)', transform: 'translateY(0)' },
         ],
         { delay: 260, duration: 520, easing: 'cubic-bezier(.2,.9,.3,1.12)' },
       )
@@ -462,7 +470,8 @@ export function createWonders({ stage, sound, siting, game: state, onMap, save, 
     const low = spot(index).at[1] < 45
     const el = node('proclaim still' + (low ? ' low' : ''), banner(index), low ? world : document.querySelector('#news'))
     el.dataset.wonder = index
-    setTimeout(() => el.remove(), 6000)
+    setTimeout(() => el.classList.add('gone'), 5500)
+    setTimeout(() => el.remove(), 6050)
   }
 
   // The map holds its breath, the ropes go, and there it stands.
@@ -595,7 +604,7 @@ export function createWonders({ stage, sound, siting, game: state, onMap, save, 
       region: regionOf(index),
       find: () => G.openGrounds(state(), index),
       ghost: (ground) =>
-        `<div class="wonder ghost kind${typeOf(index)}" style="${placement(ground, index)}"><i class="ring"></i>${rank ? '' : `<i class="shade"></i>${portrait(index, { rank: 1 })}`}</div>`,
+        `<div class="wonder ghost kind${typeOf(index)}${rank ? ' upgrade' : ''}" style="${placement(ground, index)}"><i class="ring"></i><i class="shade"></i>${portrait(index, { rank: rank || 1 })}</div>`,
       says: (ground) => [`${name} at ${ground.name}`, rank ? 'Rises to rank ' + G.numeral(rank + 1) + ' where it stands' : ground.why],
       deed: () => ({ text: `Break ground · ${price} ${coin}` }),
       settle: (ground) => begin(index, ground.id),
