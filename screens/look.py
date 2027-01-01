@@ -132,6 +132,7 @@ SCREENS = {
     "bearing-why": {"act": "day", "press": ["[data-act=bearing-why]", ".whys summary"], "in": "bearing"},
     "map-bearing": {"act": "day", "press": ["[data-act=bearing-plan]"], "then": ("close", ""), "in": "bearing"},
     "bearing-planned": {"act": "day", "press": ["[data-act=bearing-plan]"], "in": "bearing"},
+    "bearing-together": {"act": "day", "press": ["[data-act=bearing-why]", "[data-act=bearing-together]"], "in": "bearing"},
     "bearing-first": {"act": "day", "weigh": "none", "in": "bearing"},
     "bearing-weighing": {"act": "day", "weigh": "weighing", "in": "bearing"},
     "bearing-failed": {"act": "bearing", "weigh": "failed", "in": "bearing late"},
