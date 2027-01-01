@@ -57,8 +57,10 @@ LONG = "the-very-long-lighthouse-keepers-almanac-and-tide-tables"
 FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}#90"})
 
 # Each screen: the button that opens it, what it opens, and what to press after.
+# `see` is something further down the page to scroll to.
 # `in` names the saves that have it, and `dusk` whether it shows the map.
-# `weigh` is where an agent has got to with today's bearing.
+# `weigh` is where an agent has got to with today's bearing, and `fill` with
+# drafted tasks.
 # `unseen` is a finished wonder to unveil, and `until` something to wait for.
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
@@ -141,6 +143,23 @@ SCREENS = {
     "weigh-list": {"act": "weigh", "press": [".weigh [data-fold=out] > summary", ".weigh .leaveOut summary"], "in": "bearing"},
     "weigh-sent": {"act": "weigh", "press": [".weigh [data-fold=sent] > summary"], "in": "bearing"},
     "settings-bearing": {"act": "settings", "id": "agents", "press": ["#bearingOptions summary"], "in": "bearing"},
+    "city-thin": {"act": "city", "id": "lanternfish", "see": "[data-act=draft-tasks]", "in": "thin"},
+    "day-thin": {"act": "day", "see": "#thin p", "in": "thin", "wait": 250},
+    "day-drafted": {"act": "day", "see": "#thin p", "fill": "ready", "in": "thin", "wait": 250},
+    "fill-ask": {"act": "draft-tasks", "id": {"late": LONG}, "in": "late", "wait": 150},
+    "fill-unread": {"act": "draft-tasks", "id": "brook", "in": "late", "wait": 150},
+    "fill-start": {"act": "draft-tasks", "id": "lanternfish", "in": "thin", "wait": 150},
+    "fill-reading": {"act": "draft-tasks", "id": "lanternfish", "fill": "reading", "in": "thin", "wait": 150},
+    "fill-drafts": {"act": "draft-tasks", "id": "lanternfish", "fill": "ready", "in": "thin", "wait": 150},
+    "fill-edit": {"act": "draft-tasks", "id": "lanternfish", "fill": "ready", "press": ["[data-act=fill-edit][data-id=d2]"], "in": "thin", "wait": 150},
+    "fill-decided": {"act": "draft-tasks", "id": "lanternfish", "fill": "decided", "in": "thin", "wait": 150},
+    "fill-question": {"act": "draft-tasks", "id": "lanternfish", "fill": "question", "in": "thin", "wait": 150},
+    "fill-nothing": {"act": "draft-tasks", "id": "lanternfish", "fill": "nothing", "in": "thin", "wait": 150},
+    "fill-failed": {"act": "draft-tasks", "id": "lanternfish", "fill": "failed", "in": "thin", "wait": 150},
+    "task-drafted": {"act": "task", "id": "task:d7", "in": "thin"},
+    "finish": {"act": "toggle", "id": "task:d7", "in": "thin"},
+    "finish-none": {"act": "toggle", "id": "task:d8", "in": "thin"},
+    "settings-drafts": {"act": "settings", "id": "agents", "see": "[data-act=fill-forget]", "in": "thin"},
     "review": {"act": "review"},
     "chronicle": {"act": "chronicle"},
     "wonders": {"act": "build"},
@@ -207,7 +226,7 @@ class Server(ThreadingHTTPServer):
         pass  # A page that closes early hangs up on its pictures.
 
 
-def answer(save: dict, path: str, body: dict | None, weigh: str = "") -> tuple[int, dict]:
+def answer(save: dict, path: str, body: dict | None, weigh: str = "", fill: str = "") -> tuple[int, dict]:
     """What the server would say, from the made-up save alone."""
     action = (body or {}).get("action", "")
     if path == "save":
@@ -236,6 +255,8 @@ def answer(save: dict, path: str, body: dict | None, weigh: str = "") -> tuple[i
         past = [d for d in kept["days"] if d["day"] != today]
         problem = "Claude Opus took more than 3 minutes, so it was stopped."
         return 200, {**kept, "days": past, **({} if weigh == "none" else {"state": weigh, "day": today, "agent": "opus", "error": problem if weigh == "failed" else ""})}
+    if path == "task-drafts":
+        return 200, {"runs": [save["fills"][fill]] if fill else []}
     if path == "drafts":
         return 200, {"drafts": [], "left": 5, "backends": save["passes"]}
     if path == "connections":
@@ -288,7 +309,7 @@ class Visit:
     def __init__(self, name, save, size, options):
         self.name, self.save, self.size, self.options = name, save, size, options
         self.fail, self.broken, self.hold, self.fresh = [], [], False, True
-        self.asked, self.unseen, self.weigh = 0.0, None, ""
+        self.asked, self.unseen, self.weigh, self.fill = 0.0, None, "", ""
         self.noise: list[str] = []
         self.held: list = []  # What a page that is still loading has asked for.
         width, height, zoom = SIZES[size]
@@ -317,14 +338,14 @@ class Visit:
             return route.abort("connectionrefused")
         if path in self.broken:
             return route.fulfill(status=500, body="Internal Server Error")
-        status, reply = answer(self.save, path, body, self.weigh)
+        status, reply = answer(self.save, path, body, self.weigh, self.fill)
         if self.unseen and "game" in reply:
             reply["game"] = {**reply["game"], "shown": {self.unseen: 0}}
         route.fulfill(status=status, json=reply)
 
     def load(self, screen):
         self.fail, self.broken, self.hold = screen.get("fail", []), screen.get("broken", []), screen.get("hold", False)
-        self.unseen, self.weigh = screen.get("unseen"), screen.get("weigh", "")
+        self.unseen, self.weigh, self.fill = screen.get("unseen"), screen.get("weigh", ""), screen.get("fill", "")
         # A new address without a new page would keep the last screen's state.
         self.page.goto("about:blank")
         self.page.goto(desk["origin"] + "/" + screen.get("hash", ""), wait_until="commit" if self.hold else "load")
@@ -373,6 +394,8 @@ class Visit:
             self.press(*screen["then"])
         if "until" in screen:
             self.page.wait_for_selector(screen["until"])
+        if "see" in screen:
+            self.page.locator(screen["see"]).first.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
         if self.options.motion:
             self.page.wait_for_timeout(600)  # Let what fades finish fading.
         self.page.evaluate("document.fonts.ready")
@@ -494,7 +517,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="screens to open, as names or patterns. All of them if left out")
     parser.add_argument("--sizes", type=lambda v: v.split(","), default=list(SIZES), help="some of " + ",".join(SIZES))
-    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted, follies, paid. Add -dusk to any but new for the evening")
+    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted, follies, paid, bearing, thin. Add -dusk to any but new for the evening")
     parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "meridian-screens"))
     parser.add_argument("--long", action="store_true", help="also save each page at its full height")
     parser.add_argument("--focus", action="store_true", help="also walk through each screen with the Tab key")

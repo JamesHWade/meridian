@@ -11,6 +11,7 @@ import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { tidyGroups } from './groups.mjs'
 import { tidyBearing } from './bearing.mjs'
+import { tidyTaskDrafts } from './task-drafts.mjs'
 import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
@@ -380,6 +381,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   if (game.dailyAgent !== undefined) game.dailyAgent = tidyDailyAgent(game.dailyAgent)
   if (game.drafter !== undefined) game.drafter = tidyDrafter(game.drafter)
   if (game.bearing !== undefined) game.bearing = tidyBearing(game.bearing)
+  if (game.taskDrafts !== undefined) game.taskDrafts = tidyTaskDrafts(game.taskDrafts)
   const playReport = tidyPlayReport(game.playReport)
   if (playReport) game.playReport = playReport
   else delete game.playReport
@@ -685,7 +687,7 @@ export const count = (game, type) =>
 export const stones = (game) => game.built.reduce((sum, i) => sum + rank(game, i), 0)
 // Upkeep recurs, so each errand carries its own receipt.
 const receipt = (t) => t.receipt || t.id
-const credited = (e, t) =>
+export const credited = (e, t) =>
   e.kind === 'complete' && (e.task === receipt(t) || !!e.links?.includes(receipt(t)))
 
 // A city pays in full for three tasks a day, then half, then a token. Agents

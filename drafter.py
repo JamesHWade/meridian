@@ -112,7 +112,7 @@ OWNERS = {
 }
 
 _ISSUE_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d{1,9})")
-_MODEL_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
+MODEL_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}")
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Characters a reader can't see. They could hide text from the person approving it.
 _UNSEEN_RE = re.compile(
@@ -167,7 +167,7 @@ class _Draft:
 
 
 @dataclass(frozen=True)
-class _Reply:
+class Reply:
     text: str
     cost: float | None = None
     ran_on: str = ""
@@ -270,7 +270,7 @@ def compose(record: str, issue: str | None, stance: str) -> str:
     return "\n\n".join(parts)
 
 
-def _envelope(command: agent_commands.Command, stdout: bytes, stderr: str) -> _Reply:
+def _envelope(command: agent_commands.Command, stdout: bytes, stderr: str) -> Reply:
     try:
         raw = json.loads(stdout.decode("utf-8", "replace"))
     except ValueError:
@@ -292,7 +292,7 @@ def _envelope(command: agent_commands.Command, stdout: bytes, stderr: str) -> _R
         for name, row in (usage.items() if isinstance(usage, Mapping) else ())
         if isinstance(row, Mapping)
     }
-    return _Reply(
+    return Reply(
         raw["result"],
         float(cost)
         if isinstance(cost, (int, float)) and not isinstance(cost, bool)
@@ -301,7 +301,54 @@ def _envelope(command: agent_commands.Command, stdout: bytes, stderr: str) -> _R
     )
 
 
-def _tidy(value: object, limit: int, allowed: str) -> str:
+def ask(
+    draft: Any,
+    command: agent_commands.Command,
+    path: Path,
+    prompt: str,
+    *,
+    lock: threading.RLock,
+    timeout: float,
+) -> Reply:
+    """Run Claude Code once in this folder. Setting ``draft.stopped`` ends it."""
+    # Saved memories are about the player, not the task.
+    environment = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    with lock:
+        if draft.stopped:
+            raise DraftError("Stopped.")
+        try:
+            process = subprocess.Popen(
+                arguments(command, draft.model),
+                cwd=path,
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            raise DraftError(f"Could not start {command.name}. Check its installation.") from exc
+        draft.process = process
+    try:
+        stdout, stderr = process.communicate(prompt.encode(), timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        local_agents.stop(process)
+        process.communicate()
+        raise DraftError(
+            f"{command.name} took more than {round(timeout / 60) or 1} minutes, so it was stopped."
+        ) from exc
+    if len(stdout) > MAX_REPLY:
+        raise DraftError(f"{command.name} answered with more than Meridian allows.")
+    return _envelope(command, stdout, stderr[:16_384].decode("utf-8", "replace"))
+
+
+def halt(draft: Any) -> None:
+    draft.stopped = True
+    if draft.process and draft.process.poll() is None:
+        local_agents.stop(draft.process)
+
+
+def tidy(value: object, limit: int, allowed: str) -> str:
     text = _UNSEEN_RE.sub("", value if isinstance(value, str) else "")
     # The agent is told the account's email address. Keep it out of the brief
     # unless the task itself has it.
@@ -330,17 +377,17 @@ def read_reply(text: str, allowed: str = "") -> tuple[str, list[str], list[str]]
     def lines(name: str) -> list[str]:
         rows = raw.get(name)
         found = [
-            " ".join(_tidy(row, MAX_LINE, allowed).split())
+            " ".join(tidy(row, MAX_LINE, allowed).split())
             for row in (rows if isinstance(rows, list) else [])
         ]
         return [row for row in found if row][:MAX_LINES]
 
     if len(raw["prompt"]) > MAX_PROMPT:
         raise DraftError("The draft was too long to send, so nothing was changed.")
-    return _tidy(raw["prompt"], MAX_PROMPT, allowed), lines("choices"), lines("questions")
+    return tidy(raw["prompt"], MAX_PROMPT, allowed), lines("choices"), lines("questions")
 
 
-def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
+def text_field(body: Mapping[str, Any], name: str, limit: int) -> str:
     value = body.get(name)
     if value is None:
         return ""
@@ -384,7 +431,7 @@ class Drafter:
         if action == "start":
             return {"draft": self.start(body, projects), "left": self.left()}
         if action == "stop":
-            self.stop(_text(body, "task", 500))
+            self.stop(text_field(body, "task", 500))
             return {"drafts": self.rows(), "left": self.left()}
         raise ValueError("Unknown draft action.")
 
@@ -422,24 +469,24 @@ class Drafter:
         os.replace(fresh, self.count)
 
     def start(self, body: Mapping[str, Any], projects: list[dict]) -> dict[str, Any]:
-        task, key = _text(body, "task", 500), _text(body, "key", 100)
-        record = _text(body, "record", MAX_RECORD)
+        task, key = text_field(body, "task", 500), text_field(body, "key", 100)
+        record = text_field(body, "record", MAX_RECORD)
         if not (task and key and record):
             raise ValueError("Choose a task to draft.")
-        model = _text(body, "model", 128) or DEFAULT_MODEL
-        if not _MODEL_RE.fullmatch(model):
+        model = text_field(body, "model", 128) or DEFAULT_MODEL
+        if not MODEL_RE.fullmatch(model):
             raise ValueError("Choose a valid model ID.")
-        project = _text(body, "project", 500)
+        project = text_field(body, "project", 500)
         path = t3_projects.checkout(self.root, projects, project)
         repo = next((p.get("repo") for p in projects if p.get("id") == project), "")
-        command = self._commands().get(_text(body, "backend", 40) or "claude")
+        command = self._commands().get(text_field(body, "backend", 40) or "claude")
         if command is None or command.protocol not in PROTOCOLS:
             raise ValueError("Choose an agent that can write briefs.")
         if command.state != "ready":
             raise DraftError(command.unavailable_message())
         automatic = body.get("automatic") is True
         # Read every field before anything is spent or replaced.
-        details = (record, _text(body, "url", 500), str(repo or ""), _text(body, "stance", 20))
+        details = (record, text_field(body, "url", 500), str(repo or ""), text_field(body, "stance", 20))
         with self._lock:
             if self._closed:
                 raise DraftError("Meridian is closing.")
@@ -453,7 +500,7 @@ class Drafter:
             if automatic:
                 self._spend()
             if held:
-                self._halt(held)
+                halt(held)
             draft = _Draft(task, key, model, automatic)
             self._drafts.pop(task, None)
             self._drafts[task] = draft
@@ -471,19 +518,13 @@ class Drafter:
         with self._lock:
             draft = self._drafts.pop(task, None)
             if draft:
-                self._halt(draft)
+                halt(draft)
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
             for draft in self._drafts.values():
-                self._halt(draft)
-
-    @staticmethod
-    def _halt(draft: _Draft) -> None:
-        draft.stopped = True
-        if draft.process and draft.process.poll() is None:
-            local_agents.stop(draft.process)
+                halt(draft)
 
     def _work(
         self,
@@ -501,7 +542,9 @@ class Drafter:
                 draft.state = "reading"
             try:
                 issue = self._issue(url, repo, path) if url and repo else None
-                reply = self._ask(draft, command, path, compose(record, issue, stance))
+                reply = ask(
+                    draft, command, path, compose(record, issue, stance), lock=self._lock, timeout=self._timeout
+                )
                 found = read_reply(reply.text, record + (issue or ""))
             except DraftError as exc:
                 self._finish(draft, error=str(exc))
@@ -511,46 +554,11 @@ class Drafter:
                 partial = bool(_ISSUE_RE.fullmatch(url)) and not issue
                 self._finish(draft, reply=reply, found=found, partial=partial)
 
-    def _ask(
-        self, draft: _Draft, command: agent_commands.Command, path: Path, prompt: str
-    ) -> _Reply:
-        # Saved memories are about the player, not the task.
-        environment = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-        with self._lock:
-            if draft.stopped:
-                raise DraftError("Stopped.")
-            try:
-                process = subprocess.Popen(
-                    arguments(command, draft.model),
-                    cwd=path,
-                    env=environment,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    start_new_session=True,
-                )
-            except OSError as exc:
-                raise DraftError(
-                    f"Could not start {command.name}. Check its installation."
-                ) from exc
-            draft.process = process
-        try:
-            stdout, stderr = process.communicate(prompt.encode(), timeout=self._timeout)
-        except subprocess.TimeoutExpired as exc:
-            local_agents.stop(process)
-            process.communicate()
-            raise DraftError(
-                f"{command.name} took more than {round(self._timeout / 60) or 1} minutes, so it was stopped."
-            ) from exc
-        if len(stdout) > MAX_REPLY:
-            raise DraftError(f"{command.name} answered with more than Meridian allows.")
-        return _envelope(command, stdout, stderr[:16_384].decode("utf-8", "replace"))
-
     def _finish(
         self,
         draft: _Draft,
         *,
-        reply: _Reply | None = None,
+        reply: Reply | None = None,
         found: tuple[str, list[str], list[str]] | None = None,
         partial: bool = False,
         error: str = "",

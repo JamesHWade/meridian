@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as G from './public/game.mjs'
+import { applyActivity } from './public/arrivals.mjs'
+import { rules } from './public/rules.mjs'
+import * as F from './public/task-drafts.mjs'
+
+const NOW = Date.now()
+const HOUR = 3600e3
+const draft = (fields = {}) => ({
+  id: 'd1', title: 'Warn when a lamp has had no oil check', why: 'Nothing records one yet.', done: ['A late lamp is named.', 'A checked one isn’t.'],
+  file: 'ROADMAP.md', quote: 'Warn a keeper after 30 days.', size: 'half a day', tracked: true, ...fields,
+})
+const lantern = { id: 'lantern', name: 'Lantern', repo: 'player/lantern', path: '/made-up/lantern' }
+function realm({ kept = [], tasks = [], projects = [lantern] } = {}) {
+  const inventory = { projects, tasks, closed: [] }
+  const game = G.migrate({}, inventory)
+  for (const t of kept) game.copies[t.id] = t
+  return { game, inventory, tasks: () => G.catalog(inventory, game).tasks }
+}
+const keep = (fields = {}, at = NOW - HOUR, id = 'task:kept') => F.taskFrom(draft(fields), { id, project: 'lantern', model: 'opus', at })
+const merge = (number, time = NOW, fields = {}) => ({
+  kind: 'pr', project: 'lantern', repo: 'player/lantern', number, title: 'Warn about late lamps', url: `https://github.com/player/lantern/pull/${number}`,
+  at: new Date(time).toISOString(), personal: true, host: 'github', ...fields,
+})
+
+test('a kept draft is an ordinary task that pays nothing until it is finished', () => {
+  const { game, tasks } = realm()
+  const before = game.gold
+  game.copies['task:kept'] = keep()
+  const t = tasks().get('task:kept')
+  assert.equal(game.gold, before)
+  assert.equal(t.status, 'todo')
+  assert.equal(t.source, 'manual')
+  assert.deepEqual(t.checklist, [{ text: 'A late lamp is named.', done: false }, { text: 'A checked one isn’t.', done: false }])
+  assert.match(t.notes, /“Warn a keeper after 30 days\.” \(ROADMAP\.md\)/)
+  assert.equal(G.plan(game, t), true)
+})
+
+test('the pull request that did the work finishes the task without paying twice', () => {
+  const { game, inventory, tasks } = realm({ kept: [keep()] })
+  applyActivity(game, inventory, [merge(7)])
+  const paid = game.gold
+  const t = tasks().get('task:kept')
+  assert.equal(F.asksWhich(game, t, lantern), true)
+  const [pull] = F.pullsFor(game, t)
+  assert.equal(F.finishWith(game, t, pull.task), true)
+  assert.equal(game.gold, paid)
+  const done = tasks().get('task:kept')
+  assert.equal(done.status, 'done')
+  assert.equal(done.mergedPR, 7)
+  assert.equal(done.finished, pull.time)
+  assert.equal(G.earned(game).length, 1)
+
+  // Opened again and finished again, it still has nothing left to pay.
+  G.change(game, done, { status: 'todo', finished: null })
+  const again = tasks().get('task:kept')
+  assert.equal(F.asksWhich(game, again, lantern), false)
+  assert.equal(G.reward(game, again), 0)
+  G.complete(game, again)
+  assert.equal(game.gold, paid)
+  // And so does reading the journal again.
+  applyActivity(game, inventory, [merge(7)])
+  assert.equal(game.gold, paid)
+})
+
+test('a planned draft earns its planned bonus once, however many tasks share the pull request', () => {
+  const { game, inventory, tasks } = realm({ kept: [keep(), keep({ id: 'd2' }, NOW - HOUR, 'task:other')] })
+  for (const id of ['task:kept', 'task:other']) assert.equal(G.plan(game, tasks().get(id)), true)
+  applyActivity(game, inventory, [merge(7)])
+  const paid = game.gold
+  const [pull] = F.pullsFor(game, tasks().get('task:kept'))
+  F.finishWith(game, tasks().get('task:kept'), pull.task)
+  assert.equal(game.gold, paid + rules.planned)
+  F.finishWith(game, tasks().get('task:other'), pull.task)
+  assert.equal(game.gold, paid + rules.planned)
+  assert.deepEqual(pull.links, ['task:kept', 'task:other'])
+})
+
+test('only pull requests merged in that city after the draft was kept are offered', () => {
+  const other = { id: 'moth', name: 'Moth', repo: 'player/moth' }
+  const { game, inventory, tasks } = realm({ kept: [keep()], projects: [lantern, other] })
+  applyActivity(game, inventory, [merge(5, NOW - 2 * HOUR), merge(6), merge(8, NOW, { project: 'moth', repo: 'player/moth', url: 'https://github.com/player/moth/pull/8' })])
+  const t = tasks().get('task:kept')
+  assert.deepEqual(F.pullsFor(game, t).map((e) => e.task), ['gh:player/lantern#6'])
+  assert.equal(F.finishWith(game, t, 'gh:player/lantern#5'), false)
+  assert.equal(F.finishWith(game, t, 'gh:player/moth#8'), false)
+  assert.equal(tasks().get('task:kept').status, 'todo')
+})
+
+test('only drafted tasks with a code host ask which pull request', () => {
+  const { game, tasks } = realm({ kept: [keep(), { id: 'task:mine', project: 'lantern', source: 'manual', title: 'Mine', status: 'todo' }] })
+  assert.equal(F.asksWhich(game, tasks().get('task:mine'), lantern), false)
+  assert.equal(F.asksWhich(game, tasks().get('task:kept'), { id: 'lantern', name: 'Lantern' }), false)
+  assert.equal(F.asksWhich(game, tasks().get('task:kept'), { id: 'lantern', host: { kind: 'azure', key: 'dev.azure.com/org/project/lantern' } }), true)
+  // A blocked task can't be finished this way either.
+  G.change(game, tasks().get('task:kept'), { status: 'blocked' })
+  assert.equal(F.finishWith(game, tasks().get('task:kept'), 'gh:player/lantern#6'), false)
+})
+
+test('the finish page lists the pull requests, or says there are none', () => {
+  const { game, inventory, tasks } = realm({ kept: [keep()] })
+  const show = (more) => F.finishPage(game, tasks().get('task:kept'), { place: 'Lantern', pay: 85, check: 'ready', ...more })
+  assert.match(show(), /No pull request of yours has merged in Lantern/)
+  assert.match(show(), /Check again/)
+  assert.match(show({ check: 'running' }), /disabled>Checking…/)
+  assert.doesNotMatch(show({ check: '' }), /data-act="watch"/)
+  assert.match(show(), /It had no pull request · \+85 gold/)
+  applyActivity(game, inventory, [merge(7, NOW, { title: '<b>Lamps</b>' })])
+  assert.match(show(), /<strong>#7 · &lt;b&gt;Lamps&lt;\/b&gt;<\/strong>/)
+})
+
+test('the agent hears open, finished and dropped titles, and no private notes', () => {
+  const issue = (n, fields = {}) => ({ id: `gh:player/lantern#${n}`, project: 'lantern', source: 'github', title: 'Issue ' + n, status: 'todo', notes: 'SECRET', ...fields })
+  const { game, inventory, tasks } = realm({
+    tasks: [issue(1), issue(2, { status: 'done' }), issue(3, { project: 'moth' })], kept: [{ ...keep(), memo: 'SECRET' }], projects: [lantern, { id: 'moth', name: 'Moth' }],
+  })
+  applyActivity(game, inventory, [merge(7)])
+  F.setAside(game, 'lantern', draft({ id: 'x', title: 'Count the matches' }), 'dropped')
+  F.setAside(game, 'lantern', draft({ id: 'y', title: 'Trim the wick' }), 'issue')
+  F.setAside(game, 'moth', draft({ id: 'z', title: 'Not here' }), 'dropped')
+  const sent = F.titlesFor(game, tasks(), 'lantern')
+  assert.deepEqual(sent.open.toSorted(), ['Issue 1', 'Warn when a lamp has had no oil check'])
+  assert.deepEqual(sent.finished, ['Merged #7 · Warn about late lamps', 'Issue 2'])
+  assert.deepEqual(sent.dropped, ['Trim the wick', 'Count the matches'])
+  assert.doesNotMatch(JSON.stringify(sent), /SECRET|Not here/)
+})
+
+test('a GitHub issue carries the reason, the quote and the finish line', () => {
+  const url = new URL(F.issueUrl('player/lantern', draft({ title: 'Warn & name "late" lamps #1' })))
+  assert.equal(url.origin + url.pathname, 'https://github.com/player/lantern/issues/new')
+  assert.equal(url.searchParams.get('title'), 'Warn & name "late" lamps #1')
+  assert.equal(url.searchParams.get('body'), 'Nothing records one yet.\n\nFrom `ROADMAP.md`:\n\n> Warn a keeper after 30 days.\n\n## Done when\n\n- [ ] A late lamp is named.\n- [ ] A checked one isn’t.')
+  const quiet = F.issueUrl('player/lantern', draft({ tracked: false, file: 'notes/private.txt' }))
+  assert.doesNotMatch(decodeURIComponent(quiet), /private\.txt|30 days/)
+  assert.equal(F.issueUrl('dev.azure.com/org/project/repo', draft()), '')
+  assert.equal(F.issueUrl('', draft()), '')
+})
+
+test('the save keeps consent and what was turned down, and mends the rest', () => {
+  const { game, inventory } = realm()
+  assert.equal(game.taskDrafts, undefined)
+  assert.equal(F.agreedTo(game), false)
+  F.agree(game, 'sonnet')
+  F.setAside(game, 'lantern', draft(), 'dropped')
+  const back = G.migrate(JSON.parse(JSON.stringify(game)), inventory)
+  assert.equal(F.agreedTo(back), true)
+  assert.equal(F.fillModel(back), 'sonnet')
+  assert.deepEqual(back.taskDrafts.gone, [{ id: 'd1', project: 'lantern', title: draft().title, how: 'dropped' }])
+  // Agreeing here is not agreeing to drafted briefs.
+  assert.equal(back.drafter, undefined)
+  for (const raw of [null, [], 'x', 3]) assert.equal(F.tidyTaskDrafts(raw), undefined)
+  assert.deepEqual(F.tidyTaskDrafts({ agreed: 'yes', model: '--bad flag', gone: [null, { title: 'x' }, { project: 'a', title: '' }] }), { agreed: false, gone: [] })
+  F.bringBack(back, 'd1')
+  assert.deepEqual(back.taskDrafts.gone, [])
+})
+
+test('forgetting drops only what was dropped', () => {
+  const { game } = realm()
+  F.setAside(game, 'lantern', draft(), 'dropped')
+  F.setAside(game, 'lantern', draft({ id: 'd2' }), 'issue')
+  assert.match(F.fillSettings(game), /remembers 1 draft you dropped/)
+  F.forgetDropped(game)
+  assert.deepEqual(game.taskDrafts.gone.map((g) => g.id), ['d2'])
+  assert.doesNotMatch(F.fillSettings(game), /remembers/)
+})
+
+test('the morning names one thin project that the player works in', () => {
+  const task = (id, project) => [id, { id, project, source: 'github', status: 'todo' }]
+  const tasks = new Map([...['a1', 'a2', 'a3'].map((id) => task(id, 'busy')), task('b1', 'one'), task('c1', 'two'), task('c2', 'two'),
+    ['e', { id: 'e', project: 'one', source: 'errand', status: 'todo' }], ['d', { id: 'd', project: 'one', source: 'github', status: 'done' }]])
+  const days = { busy: 0, one: 9, two: 1, old: 45, unknown: null }
+  const pick = (ids, can = () => true) => F.thinnest(ids, { tasks, can, days: (id) => days[id] })
+  assert.deepEqual(pick(Object.keys(days)), { id: 'one', open: 1, days: 9 })
+  assert.equal(pick(Object.keys(days), (id) => id !== 'one').id, 'two')
+  // An abandoned project and one nobody has looked at are left alone.
+  assert.equal(pick(['busy', 'old', 'unknown']), null)
+  assert.match(F.thinLine({ id: 'one', open: 1 }, 'Lantern', 0), /Lantern is down to its last task\..*Draft some more/)
+  assert.match(F.thinLine({ id: 'one', open: 0 }, 'Lantern', 0), /Lantern has no open tasks\..*Draft some</)
+  assert.match(F.thinLine({ id: 'one', open: 2 }, 'Lantern', 3), /Three drafted tasks for Lantern are waiting\./)
+  assert.equal(F.thinLine(null, '', 0), '')
+})
+
+const page = (run, game, tasks, more = {}) => F.fillPage(run, { game, tasks, project: 'lantern', place: 'Lantern', ownRepo: 'player/lantern', model: 'opus', ...more })
+const ready = (fields = {}) => ({ project: 'lantern', model: 'opus', state: 'ready', seconds: 12, cost: 0.06, ranOn: '', tasks: [draft()], question: '', leftOut: 0, error: '', ...fields })
+
+test('the first visit explains what is read before anything runs', () => {
+  const { game, tasks } = realm()
+  const html = page(undefined, game, tasks(), { unread: 'Lantern’s issues haven’t been read, so a draft may repeat one.' })
+  assert.match(html, /Claude Opus will read Lantern and suggest up to three tasks/)
+  assert.match(html, /can’t change files, run commands or look outside the project/)
+  assert.match(html, /titles of this project’s open, finished and dropped tasks/)
+  assert.match(html, /haven’t been read/)
+  F.agree(game, 'opus')
+  assert.doesNotMatch(page(undefined, game, tasks()), /can’t change files/)
+})
+
+test('each draft can be kept, sent to GitHub, edited or dropped, and undone', () => {
+  const { game, tasks } = realm()
+  const run = ready({ leftOut: 2 })
+  let html = page(run, game, tasks())
+  for (const act of ['fill-keep', 'fill-edit', 'fill-drop']) assert.match(html, new RegExp(`data-act="${act}" data-id="d1"`))
+  assert.match(html, /data-fill-issue="d1"[^>]*href="https:\/\/github\.com\/player\/lantern\/issues\/new\?/)
+  assert.match(html, /two left out because they were repeats/)
+  assert.match(html, /about 6¢ at API prices/)
+  // A repository the player doesn't own, or one on Azure DevOps.
+  assert.doesNotMatch(page(run, game, tasks(), { ownRepo: '' }), /GitHub issue/)
+  assert.match(page(ready({ tasks: [draft({ tracked: false })] }), game, tasks()), /an issue leaves the quote out/)
+
+  game.copies['task:kept'] = keep()
+  assert.deepEqual(F.undecided(game, run), [])
+  html = page(run, game, tasks())
+  assert.match(html, /Kept in Meridian/)
+  assert.match(html, /data-act="fill-undo"/)
+  assert.doesNotMatch(html, /data-act="fill-keep"/)
+  assert.equal(F.undoKeep(game, tasks(), draft()), true)
+  assert.equal(game.copies['task:kept'], undefined)
+  assert.equal(F.undecided(game, run).length, 1)
+
+  F.setAside(game, 'lantern', draft(), 'dropped')
+  assert.match(page(run, game, tasks()), /Dropped/)
+  F.setAside(game, 'lantern', draft(), 'issue')
+  assert.match(page(run, game, tasks()), /Opened on GitHub/)
+})
+
+test('undo stops once the kept task has a life of its own', () => {
+  const { game, tasks } = realm({ kept: [keep()] })
+  G.change(game, tasks().get('task:kept'), { memo: 'Ask Ana first' })
+  assert.doesNotMatch(page(ready(), game, tasks()), /data-act="fill-undo"/)
+  assert.equal(F.undoKeep(game, tasks(), draft()), false)
+  assert.ok(game.copies['task:kept'])
+})
+
+test('a question, an empty answer, a failure and a wait each say what to do next', () => {
+  const { game, tasks } = realm()
+  const asked = page(ready({ tasks: [], question: 'What is <Lantern> for?' }), game, tasks(), { answer: 'Keepers & lamps' })
+  assert.match(asked, /What is &lt;Lantern&gt; for\?/)
+  assert.match(asked, />Keepers &amp; lamps<\/textarea>/)
+  assert.match(asked, /Answer and try again/)
+  assert.match(page(ready({ tasks: [] }), game, tasks()), /Lantern’s files don’t ask for anything more\./)
+  assert.match(page({ project: 'lantern', model: 'opus', state: 'failed', error: 'Claude Code isn’t installed.', tasks: [] }, game, tasks()), /isn’t installed.*Try again/s)
+  assert.match(page({ project: 'lantern', model: 'opus', state: 'reading', tasks: [] }, game, tasks()), /Reading Lantern….*Stop/s)
+})
+
+test('what an agent wrote is shown as text', () => {
+  const { game, tasks } = realm()
+  const nasty = '<img src=x onerror=alert(1)>"'
+  const run = ready({ tasks: [draft({ title: nasty, why: nasty, done: [nasty, nasty], file: nasty, quote: nasty })], question: nasty })
+  for (const html of [page(run, game, tasks()), page(run, game, tasks(), { editing: 'd1' })]) {
+    assert.doesNotMatch(html, /<img/)
+    assert.doesNotMatch(html, /="[^"]*onerror=alert\(1\)>"/)
+  }
+})
+
+test('the keeper polls while an agent reads, holds edits and reports a failed start', async () => {
+  const replies = [{ runs: [{ project: 'lantern', model: 'opus', state: 'reading', seconds: 1, tasks: [] }] }, { runs: [ready()] }]
+  const asked = []
+  let drawn = 0
+  const fills = F.createFills({ every: 5, changed: () => drawn++, ask: async (action, job) => (asked.push([action, job]), replies.shift()) })
+  await fills.start({ project: 'lantern', model: 'opus', open: [] })
+  assert.equal(fills.get('lantern').state, 'reading')
+  await new Promise((done) => setTimeout(done, 40))
+  assert.equal(fills.get('lantern').state, 'ready')
+  assert.deepEqual(asked.map(([a]) => a), ['start', 'list'])
+  assert.ok(drawn >= 3)
+  fills.edit('d1', { title: 'My words', why: '', done: [] })
+  assert.equal(fills.draft('d1').draft.title, 'My words')
+  assert.equal(fills.draft('d1').draft.quote, draft().quote)
+  assert.equal(fills.draft('nope'), null)
+
+  const down = F.createFills({ changed() {}, ask: async () => { throw new Error('Restart Meridian to draft tasks.') } })
+  await down.start({ project: 'lantern', model: 'opus' })
+  assert.equal(down.get('lantern').error, 'Restart Meridian to draft tasks.')
+  await down.stop('lantern')
+  assert.equal(down.get('lantern'), undefined)
+})

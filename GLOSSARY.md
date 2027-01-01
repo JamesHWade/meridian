@@ -12,6 +12,10 @@ _Avoid_: Working session, round
 The one outcome most worth working toward in a **Turn**, chosen from everything open. An agent names it, or Meridian works it out from the links between tasks. It pays nothing.
 _Avoid_: Recommendation, goal, quest
 
+**Drafted task**:
+A task that an agent suggested from a line in the project’s own files. It joins the backlog only when the player keeps it.
+_Avoid_: Generated task, idea
+
 **Session**:
 One agent's conversation about a piece of work.
 _Avoid_: Turn, working session

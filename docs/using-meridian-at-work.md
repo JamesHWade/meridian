@@ -14,13 +14,13 @@ Meridian runs locally at `http://127.0.0.1:7842` with Python’s standard librar
 
 Game data lives in Git-ignored `.private/` or your `--data` folder.
 
-- `save.json` and `save.json.bak`: progress, custom tasks and projects, edits, local *My notes*, verdicts and outcomes, batch metadata, city callings, example PR titles, roadmap verdicts and heading hashes, sent session IDs. **Weekly play report** (**Settings → Saves and exports**, off by default) keeps up to 52 weeks of local counts in `playReport` (workdays, morning duration buckets, decrees, verdicts and screen visits). No names or exact times. Switching it off deletes the counts.
+- `save.json` and `save.json.bak`: progress, custom tasks and projects, edits, dropped drafts, local *My notes*, verdicts and outcomes, batch metadata, city callings, example PR titles, roadmap verdicts and heading hashes, sent session IDs. **Weekly play report** (**Settings → Saves and exports**, off by default) keeps up to 52 weeks of local counts in `playReport` (workdays, morning duration buckets, decrees, verdicts and screen visits). No names or exact times. Switching it off deletes the counts.
 - `activity.json`: your merged PRs, closed issues and work items, matched `.scratch` ticket snapshots, host account names, poll times, and a bounded `teammates` list (up to 5 recent merged PRs per shared project, 30 total, with author identities stripped) for Review desk fallback when none of your own work is waiting. Teammate verdicts stay local in `save.json` and never enter the Chronicle, weekly play reports, advisor passes, or daily-agent runs.
 - `projects.json`: project ID to folder path and remote key map.
 - `github.json`, `azure.json`, `signals.json`, `correspondents.json`: caches of open GitHub issue excerpts, Azure DevOps work item excerpts and team scopes, repository health/package/outreach signals, and vault task/inquiry metadata.
 - `portfolio.json`, `cloudflare.json`, `story-packs/`: optional user config and private story packs.
 - `bearings.json`: your last 14 bearings, until you clear them.
-- `drafts.json`: a daily count of drafted briefs. Draft text stays in memory.
+- `drafts.json`: a daily count of drafted briefs. Drafts stay in memory.
 - `agent-sessions.json`: routing IDs, timestamps, and SHA-256 brief hashes for direct CLI sessions (live messages stay in memory).
 - `server.log`, `server-error.log`: written only by the macOS launcher (`Play Meridian.command`).
 
@@ -48,24 +48,24 @@ Without `--watch`, `--tailscale`, or `--cloudflare`, Meridian makes no automatic
 
 Every AI feature is off until you use it or turn it on, and Meridian holds no AI keys. For the Daily agent, advisor passes and **Suggest themes**, built-in CLIs (`claude`, `codex`, `copilot`) run in an empty temp folder with tools disabled or denied (custom commands too, with their own permissions), never receive *My notes*, local paths, or raw Obsidian prose, and include an offline **Practice** option.
 
-- **Coding sessions** (`claude`, `codex`, `copilot`, `t3` on `127.0.0.1`, or a custom command in `~/.config/meridian/agents.json`, including [inhouse_agent.py](../integrations/inhouse_agent.py)): nothing runs until you start a session or approve Morning dispatch. Meridian sends the reviewed brief (without *My notes*) and runs the agent in the checkout or a T3 worktree, sending code and context to your provider. Build mode can edit files; Scout, Second opinion, and vault sessions enforce or request read-only tools (vaults allow only `claude`, `codex`, `copilot`, or **Copy brief**, which only fills your clipboard).
-- **Drafted briefs**: off until you ask for one or choose **Ahead of Morning dispatch** in **Settings → Agents** (up to six a day). `claude` reads the project's checkout. It can't change it, leave it, or open `.git`, `.env` files, keys and likely credentials, and it loads no personal settings, hooks or memories. The files it opens, the task and its issue with comments (read with `gh`) go to your Claude provider.
+- **Coding sessions** (`claude`, `codex`, `copilot`, `t3` on `127.0.0.1`, or a custom command in `~/.config/meridian/agents.json`, including [inhouse_agent.py](../integrations/inhouse_agent.py)): nothing runs until you start a session or approve Morning dispatch. Meridian sends the reviewed brief (without *My notes*) and runs the agent in the checkout or a T3 worktree, sending code and context to your provider. Build mode can edit files; Scout, Second opinion, and vault sessions enforce or request read-only tools (vaults allow only `claude`, `codex`, `copilot`, or **Copy brief**).
+- **Drafted briefs and tasks**: off until you ask, or choose **Ahead of Morning dispatch** for briefs (up to six a day). `claude` reads the project's checkout. It can't change it, leave it, or open `.git`, `.env` files, keys and likely credentials, and it loads no personal settings, hooks or memories. The files it opens go to your Claude provider. A brief adds the task and its issue with comments (read with `gh`), and drafting tasks adds that project's open, finished and dropped titles. **Open as a GitHub issue** only fills in GitHub's page.
 - **Today’s bearing**: off until you press **Ask once** or choose **Ready each morning** (once a day). Sends open tasks' titles, states, links, finish lines and first lines, league names, each roadmap's next step, and 14 days of planned and finished tasks. Leaves out *My notes*, code, paths and web addresses. You see the list first. `claude` gets no tools. `codex` is read-only but could open other files, so it never runs by itself.
 - **Daily agent**: off by default in **Settings → Agents**. Runs at most once a day, plus once when a city hits 12, 24, or 36 completions to classify merged batches, link repairs, and suggest city callings. Sends merged PR titles, linked tasks, bounded changed paths/diffs and earlier same-project batch titles.
-- **On-demand advisor passes and Suggest themes**: advisor passes start off and run only when clicked, after a preview of what's sent. **Suggest themes** (**Tasks → Suggest themes**) shows an **Exact preview** (anonymized refs, masked paths/backticks) before calling `claude`.
+- **On-demand advisor passes and Suggest themes**: advisor passes start off and run only when clicked, after a preview. **Suggest themes** shows an **Exact preview** (anonymized refs, masked paths/backticks) before calling `claude`.
 - **Optional desktop bridge** (`integrations/meridian-mcp.mjs`): off unless registered in a desktop AI app. Talks only to `127.0.0.1` over standard input/output and returns quest and brief data to that app.
 
 ## How to turn off every outside connection
 
 1. **Run from a terminal without `--watch`, `--tailscale`, or `--cloudflare`**: `python3 server.py --open` on macOS/Linux or `py -3 server.py --open` on Windows (or pass `--no-watch` to `Play Meridian.sh` / `Play Meridian.cmd`). On macOS, skip `Play Meridian.command`; stop any job with `launchctl remove com.jameshwade.meridian.local` and turn off Tailscale Serve with `tailscale serve --https=7842 off`.
 2. **Skip manual remote buttons**: do not click **Refresh issues**, **Refresh work items**, **Check now** / **Check again**, or GitHub/Azure DevOps PR and batch views on the Review desk. Meridian then makes zero outside calls.
-3. **Keep AI and outreach off**: leave **Daily agent** and **On-demand advisor passes** off, do not draft briefs, ask for a bearing, dispatch coding sessions, run **Suggest themes** or register `integrations/meridian-mcp.mjs`, and omit `outreach` and `.private/cloudflare.json`.
-4. **Limiting traffic to GitHub or Azure DevOps**: adding `"outreach": { "osv": false, "hn": false }` to `.private/portfolio.json` disables OSV.dev and Hacker News during `--watch`, which still checks public package registries as above. For strictly work-host traffic, leave `--watch` off and refresh by hand, or run a separate `--root` and `--data` instance for work repos only.
+3. **Keep AI and outreach off**: leave **Daily agent** and **On-demand advisor passes** off, do not draft briefs or tasks, ask for a bearing, dispatch coding sessions, run **Suggest themes** or register `integrations/meridian-mcp.mjs`, and omit `outreach` and `.private/cloudflare.json`.
+4. **Limiting traffic to GitHub or Azure DevOps**: adding `"outreach": { "osv": false, "hn": false }` to `.private/portfolio.json` disables OSV.dev and Hacker News during `--watch`, which still checks public package registries. For strictly work-host traffic, leave `--watch` off and refresh by hand, or run a separate `--root` and `--data` instance for work repos.
 
 ## How to delete everything Meridian saved
 
-1. Stop Meridian (`Ctrl+C`, or `launchctl remove com.jameshwade.meridian.local` on macOS; run `tailscale serve --https=7842 off` if shared).
+1. Stop Meridian (`Ctrl+C`, or the macOS commands above).
 2. Delete `.private/` or your `--data` folder and any `meridian-YYYY-MM.jsonl` files in `STUDIO_USAGE_DIR`.
-3. If used, delete `~/.config/meridian/agents.json`, delete `.cache/` inside Meridian, and remove `meridian` from your desktop app's MCP config.
-4. Clear browser site data (`localStorage`) for `http://127.0.0.1:7842` (and any Tailscale or Cloudflare hostname used).
+3. If used, delete `~/.config/meridian/agents.json` and Meridian's `.cache/`, and remove `meridian` from your desktop app's MCP config.
+4. Clear browser site data for `http://127.0.0.1:7842` (and any Tailscale or Cloudflare hostname used).
 5. Delete the Meridian folder to uninstall. Your Git repos, vaults, `gh`/`az` logins, and coding agents' transcripts stay untouched.

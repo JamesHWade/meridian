@@ -65,6 +65,27 @@ const cleanPrNumbers = (list) => [
   ...new Set((Array.isArray(list) ? list : []).filter((n) => Number.isSafeInteger(n) && n > 0)),
 ]
 
+// This pull request finished this task too. It has paid already, so the task
+// adds only its planned bonus, and one pull request earns that once.
+export function creditPull(game, receipt, t, finished = false) {
+  receipt.links ||= []
+  const slot = G.slotFor(game, receipt.time)
+  if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
+    receipt.planned = true
+    if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
+      receipt.decree ||= 'harbor'
+      receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
+    } else {
+      receipt.gold += rules.planned
+      game.gold += rules.planned
+    }
+  }
+  if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
+  // It may finish a plan whose day has already settled.
+  if (slot.rec) slot.rec.owed = true
+  G.strike(game, slot, receipt)
+}
+
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
 export function applyActivity(game, inventory, events, tickets = []) {
@@ -314,23 +335,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
     if (s.done) {
       if (!finished) Object.assign(change, { status: 'done', finished: receipt.time })
       if (game.timer?.id === t.id) game.timer = null
-      receipt.links ||= []
-      // One PR can finish multiple tickets. It pays the planned bonus once.
-      const slot = G.slotFor(game, receipt.time)
-      if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
-        receipt.planned = true
-        if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
-          receipt.decree ||= 'harbor'
-          receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
-        } else {
-          receipt.gold += rules.planned
-          game.gold += rules.planned
-        }
-      }
-      if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
-      // It may finish a plan whose day has already settled.
-      if (slot.rec) slot.rec.owed = true
-      G.strike(game, slot, receipt)
+      creditPull(game, receipt, t, finished)
     }
     G.change(game, t, change)
   }

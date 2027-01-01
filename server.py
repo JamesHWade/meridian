@@ -43,6 +43,7 @@ if __package__:
         story_packs,
         survey,
         tailnet,
+        task_drafts,
         themes,
         usage,
     )
@@ -66,6 +67,7 @@ else:
     import story_packs
     import survey
     import tailnet
+    import task_drafts
     import themes
     import usage
     from desktop_inbox import desktop_claim
@@ -534,6 +536,7 @@ class MeridianServer(ThreadingHTTPServer):
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         self.daily_agent_guard = daily_agent.RunGuard()
         self.drafter = drafter.Drafter(self.state.root, self.state.data)
+        self.task_drafts = task_drafts.TaskDrafts(self.state.root)
         self.bearings = bearing.Bearings(self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
@@ -549,6 +552,7 @@ class MeridianServer(ThreadingHTTPServer):
     def server_close(self):
         self.sessions.local.close()
         self.drafter.close()
+        self.task_drafts.close()
         self.bearings.close()
         super().server_close()
 
@@ -916,6 +920,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/advisor",
             "/api/daily-agent",
             "/api/drafts",
+            "/api/task-drafts",
             "/api/bearing",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
@@ -934,6 +939,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/advisor",
                 "/api/daily-agent",
                 "/api/drafts",
+                "/api/task-drafts",
                 "/api/bearing",
             )
             and (
@@ -1047,6 +1053,9 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/drafts":
                 projects = self.app.state.inventory_response()["projects"]
                 self._json(HTTPStatus.OK, self.app.drafter.handle(body, projects))
+            elif path == "/api/task-drafts":
+                projects = self.app.state.inventory_response()["projects"]
+                self._json(HTTPStatus.OK, self.app.task_drafts.handle(body, projects))
             elif path == "/api/bearing":
                 self._json(HTTPStatus.OK, self.app.bearings.handle(body))
             elif path == "/api/activity":
@@ -1103,6 +1112,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/advisor": "Could not run the advisor pass.",
                 "/api/daily-agent": "Could not run the daily agent.",
                 "/api/drafts": "Could not draft this brief.",
+                "/api/task-drafts": "Could not draft tasks.",
                 "/api/bearing": "Could not weigh your tasks.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)

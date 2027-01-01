@@ -24,6 +24,7 @@ import {
   agreed, askPanel, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, daysSince, dueNow, LIST, notYet,
   openWork as weighable, recentDays, standout, tidyBearing, today as bearingOf, toPlan, turnLine,
 } from './bearing.mjs'
+import * as Fill from './task-drafts.mjs'
 import { createDrafts, draftConsent, draftNote, draftOffer, draftPanel, draftRequest, draftSettings, fitted, MODELS, modelName, tidyDrafter, validModel } from './drafts.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import {
@@ -88,6 +89,7 @@ import {
   kindLabel,
   linkedTasks,
   openBatches,
+  projectHost,
   settleBatches,
   teammateBatches,
   verdictPayout,
@@ -928,7 +930,7 @@ async function loadStoryPacks(silent = true) {
 function settled(allowReview = false) {
   const editing =
     dialog.open &&
-    !['settings', 'chronicle', 'town', 'report', 'review', 'estate', 'estates', 'task'].includes(state.page)
+    !['settings', 'chronicle', 'town', 'report', 'review', 'estate', 'estates', 'task', 'finish'].includes(state.page)
   return !document.hidden && (!editing || allowReview) && !undoGame && !busy && !saveBlock
 }
 
@@ -1388,6 +1390,84 @@ const drafting = {
 function showDrafts() {
   draftWatcher?.()
   if ($('#morning')) morning.draw()
+}
+
+// Tasks that an agent drafts for a project with few left.
+const fills = Fill.createFills({ ask: Fill.fillRequest, changed: () => showFill() })
+let fillModel = ''
+let fillEditing = ''
+let fillAnswers = {}
+// An agent needs a copy of the project on this computer.
+const canFill = (p) => !!(p?.path && !p.offline && !p.watchport && isRevealed(game, 'sessions'))
+const isThin = (id) => Fill.openIn(tasks, id).length <= Fill.THIN
+function thinNow() {
+  // Drafts the player hasn't decided on come before any other thin project.
+  const held = [...projects.values()].find((p) => canFill(p) && Fill.undecided(game, fills.get(p.id)).length)
+  if (held) return Fill.thinLine({ id: held.id }, projectName(held.id), Fill.undecided(game, fills.get(held.id)).length)
+  const unread = (p) => inventory.errors?.[p.id] || ((p.repo || p.host?.work) && !inventory.synced?.[p.id])
+  const day = G.slotFor(game).day
+  const thin = Fill.thinnest([...projects.keys()], {
+    tasks,
+    can: (id) => {
+      const p = projects.get(id)
+      const run = fills.get(id)
+      // It already looked, and there was nothing more to decide.
+      const dry = run?.state === 'ready' && !run.question && !Fill.undecided(game, run).length
+      return canFill(p) && !!locationOf(id) && light.get(id)?.stance !== 'foreign' && !unread(p) && !dry
+    },
+    days: (id) => daysSince(survey?.cities?.[id]?.mine, day),
+  })
+  return thin ? Fill.thinLine(thin, projectName(thin.id)) : ''
+}
+function fillHtml(id) {
+  const p = projects.get(id)
+  const own = p?.repo && projectHost(p) === 'github' && light.get(id)?.stance === 'sovereign'
+  const unread = (p?.repo || p?.host?.work) && (inventory.errors?.[id] || !inventory.synced?.[id])
+  return Fill.fillPage(fills.get(id), {
+    game, tasks, project: id, place: projectName(id),
+    ownRepo: own ? p.repo : '',
+    model: fillModel || Fill.fillModel(game),
+    editing: fillEditing,
+    answer: fillAnswers[id] || '',
+    unread: unread ? `${projectName(id)}’s ${p.host?.kind === 'azure' ? 'work items haven’t' : 'issues haven’t'} been read, so a draft may repeat one.` : '',
+  })
+}
+function showFill(focus = '') {
+  if (state.page === 'day' && $('#thin')) $('#thin').innerHTML = thinNow()
+  const box = state.page === 'drafted' && $('#fill')
+  if (!box) return
+  const held = box.contains(document.activeElement) && document.activeElement
+  const back = held && [held.dataset.act, held.dataset.id]
+  const wasReading = !!box.querySelector('.reading')
+  box.innerHTML = fillHtml(state.id)
+  const run = fills.get(state.id)
+  if (wasReading && !['waiting', 'reading'].includes(run?.state)) {
+    const n = run?.tasks?.length
+    $('#fillSays').textContent = !run ? '' : run.state === 'failed' ? run.error : n ? `${count(n, 'drafted task')} ready.` : run.question || 'Nothing more to add.'
+  }
+  const target = focus
+    ? box.querySelector(focus)
+    : back && (back[0] ? box.querySelector(`[data-act="${back[0]}"][data-id="${CSS.escape(back[1] || '')}"]`) : null)
+  if (target) target.focus({ preventScroll: !focus })
+  else if (held || focus) (box.querySelector('h2, button') || box).focus({ preventScroll: true })
+}
+function startFill(id) {
+  const model = fillModel || Fill.fillModel(game)
+  Fill.agree(game, model)
+  save()
+  fillEditing = ''
+  return fills.start({ project: id, model, ...Fill.titlesFor(game, tasks, id), ...(fillAnswers[id]?.trim() ? { answer: fillAnswers[id].trim() } : {}) })
+}
+function keepDraft(id) {
+  const found = fills.draft(id)
+  if (!found || Object.values(game.copies).some((t) => t.drafted?.id === id)) return
+  const task = Fill.taskFrom(found.draft, { id: 'task:' + crypto.randomUUID(), project: found.project, model: found.run.model, at: Date.now() })
+  game.copies[task.id] = task
+  save()
+  renderWorld()
+  sound.play('plan')
+  showFill(`#draft-${id}`)
+  notify('Kept in ' + projectName(found.project) + '. It pays when you finish it.')
 }
 
 // Today's bearing. The server asks the agent and keeps the answers. This builds
@@ -2299,6 +2379,7 @@ async function poll(action) {
           }
         }
       }
+      showFinish()
       const badge = $('.watchLink')
       if (badge && (action || priorStatus !== hostWatch.activityText(watch))) badge.outerHTML = watchLink()
       nextPoll = setTimeout(() => poll(), watch.running ? 2500 : 20000)
@@ -3097,6 +3178,8 @@ function openDay(said = null) {
   bearingWhy = false
   go('day', '', true)
   offerDispatch()
+  // Drafts from before a reload may still be waiting.
+  if (isRevealed(game, 'sessions')) fills.pull()
 }
 function dayPage() {
   const limit = planLimit(game)
@@ -3122,6 +3205,7 @@ function dayPage() {
       note: dispatchNote,
       bearing: bearingHtml(daySlots),
       course: view,
+      thin: thinNow(),
       limit,
       fourthSlotHtml: fourthSlotControls(),
     }),
@@ -3983,6 +4067,8 @@ const POPUP_PAGES = new Set([
   'azure-teams',
   'bearing',
   'weigh',
+  'drafted',
+  'finish',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
@@ -4397,6 +4483,17 @@ function show() {
   if (key === 'bearing')
     return page('Today’s bearing', `<div id="bearing">${bearingHtml()}</div><p id="bearingSays" class="unseen" role="status"></p>${bearingHtml() ? '' : empty('No task stands out today. Plan what you like.', button('pick', 'Browse tasks', 'secondary'))}`, 'wide', G.date(game))
   if (key === 'weigh') return weighPage()
+  if (key === 'drafted') {
+    if (!canFill(projects.get(id))) return back()
+    page('Draft tasks for ' + projectName(id), `<div id="fill">${fillHtml(id)}</div><p id="fillSays" class="unseen" role="status"></p>`, 'detail')
+    fills.pull()
+    return
+  }
+  if (key === 'finish') {
+    const t = tasks.get(id)
+    if (!t?.drafted || t.status === 'done') return back()
+    return page('Which pull request finished this?', `<div id="finish">${(finishShown = finishHtml(t))}</div>`, 'detail', t.title)
+  }
   if (key === 'build') return buildPage()
   if (key === 'age') return agePage()
   if (key === 'review') return eveningPage()
@@ -5136,7 +5233,7 @@ function listPage(key, id) {
     ${notesDrawer(id)}
     ${roadPanel(p, roads.get(id), state.road === id || state.stack.at(-1)?.scope === 'roadmap', button, esc, advisorButton(game, 'roadmap', 'Check drift & gaps', id))}
     ${p.path || p.repo || p.host?.work ? sourcesView(p) : ''}
-    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), isRevealed(game, 'sessions') && p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', isRevealed(game, 'sessions') && p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo || p.host?.work ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : p.host?.kind === 'azure' ? 'Refresh work items' : 'Refresh issues'), 'secondary', id) : '', p.host?.kind === 'azure' && p.host?.work ? button('azure-teams', 'Team work items', 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
+    ${row(button('new', i('plus', 16) + 'New task', 'gold', id), canFill(p) && (isThin(id) || fills.get(id)) ? button('draft-tasks', 'Draft tasks', 'secondary', id, 'Draft tasks for ' + projectName(id)) : '', isRevealed(game, 'sessions') && p.path ? button('cleanup', 'Repo cleanup', 'secondary', id, 'Draft a cleanup for an agent') : '', isRevealed(game, 'sessions') && p.path ? button('sessions', i('sessions', 16) + 'Sessions', 'secondary', id) : '', p.repo || p.host?.work ? button('sync', i('repeat', 16) + (busy ? 'Refreshing…' : p.host?.kind === 'azure' ? 'Refresh work items' : 'Refresh issues'), 'secondary', id) : '', p.host?.kind === 'azure' && p.host?.work ? button('azure-teams', 'Team work items', 'secondary', id) : '', locationOf(id) ? ib('locate', 'map', 'Find on map', id) : '')}
     ${ambiguousBanner(azurePending, projects, projectLabel)}
     `
     : (work ? portfolioPanel(work) : '') + ambiguousBanner(azurePending, projects, projectLabel)
@@ -5385,6 +5482,7 @@ function taskRow(t, picking = false, note = '') {
         t.due && `<span class="${t.due <= G.today() && !done ? 'due' : ''}">Due ${esc(shortDate(t.due))}</span>`,
         isErrand(t) ? [esc(t.hint), num(G.reward(game, t)) + ' gold'] : t.source === 'github' || t.source === 'azure' ? esc(t.ref) : t.source === 'local' ? esc(t.ref.split('/')[1]) : '',
         t.unassigned && 'Unassigned',
+        t.drafted && 'Drafted by Claude',
         done || t.archived ? '' : buildHold(t) || (locked ? '' : laneTag(t)),
         t.unlocks.length && 'Unlocks ' + t.unlocks.length,
         note && esc(note),
@@ -5594,7 +5692,7 @@ function taskPage(t) {
     : ''
   const azureHref = t.source === 'azure' ? azureUrl(t.url) : ''
   const siblings = azureSiblingCities(t, projects)
-  const details = `<div class="meta">${chip(statuses[t.status])}${t.source === 'azure' && t.workItemType ? chip(t.workItemType) : ''}${t.source === 'azure' && t.sourceState ? chip(t.sourceState) : ''}${chip(t.source === 'azure' && t.sourcePriority ? 'P' + t.sourcePriority : ({ high: 'High', low: 'Low' }[t.priority] || t.priority || 'Normal') + ' priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + shortDate(t.due)) : ''}${planned ? chip('This turn') : ''}</div>
+  const details = `<div class="meta">${chip(statuses[t.status])}${t.source === 'azure' && t.workItemType ? chip(t.workItemType) : ''}${t.source === 'azure' && t.sourceState ? chip(t.sourceState) : ''}${chip(t.source === 'azure' && t.sourcePriority ? 'P' + t.sourcePriority : ({ high: 'High', low: 'Low' }[t.priority] || t.priority || 'Normal') + ' priority')}${t.role ? chip(t.role) : ''}${t.due ? chip('Due ' + shortDate(t.due)) : ''}${planned ? chip('This turn') : ''}${t.drafted ? chip('Drafted by Claude') + (t.drafted.size ? chip('About ' + t.drafted.size) : '') : ''}</div>
     <div class="subtle path">${sourceLink(t)}${mergedHref ? ` · <a href="${esc(mergedHref)}" target="_blank" rel="noreferrer">Merged #${esc(t.mergedPR)}${leaves(14)}</a>` : ''}${t.missing ? ' · Saved copy, no longer in the current import' : ''}</div>
     ${t.source === 'azure' && t.unassigned ? `<div class="azureReadOnlyNote"><span>Unassigned in Azure DevOps. Adding it to your day never changes it there.</span>${azureHref ? `<a class="link" href="${esc(azureHref)}" target="_blank" rel="noreferrer">Open in Azure DevOps${leaves(13)}</a>` : ''}</div>` : ''}
     ${pullLinks(t)}
@@ -5977,6 +6075,10 @@ function renderDraftSettings() {
   const box = $('#draftOptions')
   if (box?.isConnected) box.innerHTML = draftSettings(game.drafter, draftBackends)
 }
+function renderFillSettings() {
+  const box = $('#fillOptions')
+  if (box?.isConnected) box.innerHTML = Fill.fillSettings(game)
+}
 function renderDailyAgentSettings() {
   const box = $('#dailyAgentOptions')
   if (!box?.isConnected) return
@@ -6272,6 +6374,7 @@ function settings(key) {
     renderBearingSettings()
     bearings.pull()
     renderDraftSettings()
+    renderFillSettings()
     renderDailyAgentSettings()
     renderAdvisorSettings()
     // The lists above grow once agents answer. Keep the part that was asked for in view.
@@ -6547,14 +6650,54 @@ function waiveErrand(id) {
     : 'Left alone. It returns if the problem goes away and comes back.'
   notify(msg, button('undo', 'Undo', 'text'), prior)
 }
-function toggle(t, { stayDesk = false } = {}) {
+let finishShown = ''
+const finishHtml = (t) => Fill.finishPage(game, t, {
+  place: projectName(t.project), pay: G.reward(game, t),
+  check: watch.paused || !watch.enabled ? '' : watch.running ? 'running' : 'ready',
+})
+// A check can bring the pull request while this page is open.
+function showFinish() {
+  const box = dialog.open && state.page === 'finish' && $('#finish')
+  const t = tasks.get(state.id)
+  if (!box || !t || finishHtml(t) === finishShown) return
+  const held = box.contains(document.activeElement)
+  box.innerHTML = finishShown = finishHtml(t)
+  if (held) box.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+// After the page that asks which pull request did the work, go where finishing
+// the task would have led without it.
+function leaveFinish(next) {
+  restorePanel()
+  if (state.page === 'desk') showDesk(next)
+  else if (state.page === 'task') back()
+}
+function finishBy(key) {
+  const cut = key.lastIndexOf('|')
+  const t = tasks.get(key.slice(0, cut))
+  const next = t ? nextOnDesk(t.id) : ''
+  const prior = structuredClone(game)
+  if (!t || !Fill.finishWith(game, t, key.slice(cut + 1))) return show()
+  const bonus = game.gold - prior.gold
+  save()
+  renderWorld()
+  leaveFinish(next)
+  sound.play('complete', { gold: bonus })
+  notify('Task complete' + (bonus ? ` · +${bonus} gold for planning it` : '. Its pull request had already paid you.'), button('undo', 'Undo', 'text'), prior)
+}
+function toggle(t, { stayDesk = false, alone = false } = {}) {
   if (!t) return
   if (t.status === 'blocked') return go('task', t.id)
   if (t.source === 'notes') return notify('Check this item off in Obsidian, then press Rescan notes.')
   if (isErrand(t)) return inspect(t)
+  if (!alone && Fill.asksWhich(game, t, projects.get(t.project))) {
+    go('finish', t.id)
+    // Its pull request may have merged since the last look.
+    if (!Fill.pullsFor(game, t).length && watch.enabled && !watch.paused && !watch.running) poll('check')
+    return
+  }
   // The result message owns one undo. A new action invalidates it before saving.
   const prior = structuredClone(game)
-  const next = stayDesk ? nextOnDesk(t.id) : ''
+  const next = stayDesk || alone ? nextOnDesk(t.id) : ''
   const was = t.status === 'done'
   const before = G.level(game, t.project)
   if (was) {
@@ -6577,7 +6720,11 @@ function toggle(t, { stayDesk = false } = {}) {
     else if (grew) sound.play('levelUp')
     else sound.play('complete', { gold: earned })
   }
-  if (stayDesk) {
+  if (alone) {
+    save()
+    renderWorld()
+    leaveFinish(next)
+  } else if (stayDesk) {
     save()
     renderWorld()
     showDesk(next)
@@ -7447,6 +7594,51 @@ async function handle(a, id, control) {
         $('#bearingOptions select')?.focus({ preventScroll: true })
         notify('Past bearings cleared.')
       }, (err) => notify(err.message))
+    case 'draft-tasks':
+      fillModel = fillEditing = ''
+      return go('drafted', id)
+    case 'fill-go':
+      return startFill(id)
+    case 'fill-stop':
+      return fills.stop(id)
+    case 'fill-keep':
+      return keepDraft(id)
+    case 'fill-plan': {
+      if (t && game.plan.length >= planLimit(game)) return go('swap', id)
+      if (!t || !G.plan(game, t)) return showFill()
+      sound.play('plan')
+      save()
+      renderWorld()
+      showFill(`#draft-${t.drafted.id}`)
+      return notify('Added to turn ' + game.turn)
+    }
+    case 'fill-edit':
+      fillEditing = id
+      return showFill(id ? '[data-form="fill-edit"] input' : `[data-act="fill-edit"][data-id="${CSS.escape(control.dataset.from || '')}"]`)
+    case 'fill-drop': {
+      const found = fills.draft(id)
+      if (!found) return
+      Fill.setAside(game, found.project, found.draft, 'dropped')
+      save()
+      return showFill(`#draft-${id}`)
+    }
+    case 'fill-undo': {
+      const found = fills.draft(id)
+      if (!found || !Fill.undoKeep(game, tasks, found.draft)) Fill.bringBack(game, id)
+      save()
+      renderWorld()
+      return showFill(`#draft-${id}`)
+    }
+    case 'fill-forget':
+      Fill.forgetDropped(game)
+      save()
+      renderFillSettings()
+      $('.setupNav [aria-current]')?.focus({ preventScroll: true })
+      return notify('Forgotten. Claude may suggest those tasks again.')
+    case 'finish-with':
+      return finishBy(id)
+    case 'finish-alone':
+      return toggle(t, { alone: true })
     case 'review':
       return openEvening()
     case 'close-day':
@@ -7816,6 +8008,15 @@ document.addEventListener('click', (e) => {
       return
     }
   }
+  const issue = e.target.closest('[data-fill-issue]')
+  if (issue) {
+    const found = fills.draft(issue.dataset.fillIssue)
+    if (!found) return
+    Fill.setAside(game, found.project, found.draft, 'issue')
+    save()
+    // Let the link open before its card changes.
+    return void setTimeout(() => showFill(`#draft-${found.draft.id}`))
+  }
   const el = e.target.closest('[data-act]')
   if (el && !el.disabled) handle(el.dataset.act, el.dataset.id, el)
   else if (e.target === dialog) dismissModal()
@@ -7870,6 +8071,7 @@ dialog.addEventListener('toggle', (e) => {
   if (fold) weigh.open[e.target.open ? 'add' : 'delete'](fold)
 }, true)
 dialog.addEventListener('input', (e) => {
+  if ('fillAnswer' in e.target.dataset) fillAnswers[state.id] = e.target.value
   if (e.target.dataset.weigh === 'aim') weighAim(e.target)
   if (e.target.id === 'note' && state.page === 'review') keepNote()
   if (e.target.id === 'findMember') {
@@ -7902,6 +8104,7 @@ dialog.addEventListener('change', (e) => {
   if (el.hasAttribute('data-map-name')) return nameOnMap(el)
   if (el.hasAttribute('data-calling')) return chooseCalling(el.dataset.calling, el.value)
   if (el.dataset.weigh) return weighChoice(el)
+  if ('fillModel' in el.dataset) return void (fillModel = el.value)
   if ('bearingWhen' in el.dataset || 'bearingAim' in el.dataset) {
     const now = tidyBearing(game.bearing) || tidyBearing({})
     if ('bearingAim' in el.dataset) now.aim = el.value
@@ -8036,6 +8239,14 @@ dialog.addEventListener('submit', (e) => {
   }
   const data = Object.fromEntries(new FormData(el))
   if (el.dataset.form === 'connection') return editConnection(el, data)
+  if (el.dataset.form === 'fill-edit') {
+    const title = data.title.trim()
+    if (!title) return notify('Please enter a task title.')
+    const done = data.done.split('\n').map((x) => x.trim()).filter(Boolean)
+    fills.edit(id, { title, why: data.why.trim(), done })
+    fillEditing = ''
+    return showFill(`#draft-${id}`)
+  }
   if (el.dataset.form === 'azure-city') {
     const city = String(data.city || '').trim()
     if (!city || !projects.has(city) || !chooseCity(game, id, city))
