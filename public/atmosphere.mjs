@@ -27,7 +27,9 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
   let [disposed, paused] = [false, false]
 
   const glintsPerZone = atmo.glintsPerZone || 4
-  atmo.water.forEach((zone) => {
+  atmo.water.forEach((raw) => {
+    // Named realms store water zones as [left, top, width, height]; regions and sea use [cx, cy, rx, ry].
+    const zone = isNamedRealm ? [raw[0] + raw[2] / 2, raw[1] + raw[3] / 2, raw[2] / 2, raw[3] / 2] : raw
     for (let i = 0; i < glintsPerZone; i++) {
       const a = random() * TAU
       const radius = Math.sqrt(random())
@@ -80,6 +82,7 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
     canvas.width = Math.round(width * ratio)
     canvas.height = Math.round(height * ratio)
     context.setTransform?.(ratio, 0, 0, ratio, 0, 0)
+    if (!reduced()) draw(elapsed * 1000)
   }
   const now = () => globalThis.performance?.now?.() || Date.now()
   const raf = globalThis.requestAnimationFrame
@@ -94,6 +97,7 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
 
   const draw = (time) => {
     context.clearRect(0, 0, width, height)
+    if (reduced()) return
     context.save()
     context.lineCap = 'round'
     context.strokeStyle = palette.glint
@@ -113,10 +117,11 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
     context.save()
     context.fillStyle = palette.mote
     for (const mote of motes) {
-      mote.x += (mote.vx * (time - (mote.last ?? time))) / 1000
-      mote.y += (mote.vy * (time - (mote.last ?? time))) / 1000
+      const dt = (time - (mote.last ?? time)) / 1000
+      mote.x += mote.vx * dt
+      mote.y += mote.vy * dt
       mote.last = time
-      mote.angle += mote.spin * 0.002
+      mote.angle += mote.spin * dt * 0.16
       if (mote.y < -0.04) mote.y = 1.04
       if (mote.y > 1.04) mote.y = -0.04
       if (mote.x < -0.04) mote.x = 1.04
@@ -130,7 +135,11 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
         context.save()
         context.translate(x, y)
         context.rotate(mote.angle)
-        context.fillRect(-size, -size * 0.35, size * 2, size * 0.7)
+        context.beginPath()
+        context.moveTo(-size * 1.25, 0)
+        context.quadraticCurveTo(0, -size * 0.72, size * 1.25, 0)
+        context.quadraticCurveTo(0, size * 0.72, -size * 1.25, 0)
+        context.fill()
         context.restore()
       } else {
         context.beginPath()
@@ -141,27 +150,28 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
     context.restore()
 
     context.save()
-    context.strokeStyle = '#fff9d9'
-    context.lineWidth = Math.max(0.55, unit * 0.0012)
-    context.lineCap = 'round'
+    context.fillStyle = '#fff9d9'
     for (const sparkle of sparkles) {
       const pulse = Math.max(0, Math.sin(time * 0.001 * sparkle.speed + sparkle.phase))
       if (pulse < 0.06) continue
       const x = sparkle.x * width
       const y = sparkle.y * height
-      const radius = unit * sparkle.size * (0.7 + pulse)
-      context.globalAlpha = 0.08 + pulse * 0.25
+      const r = unit * sparkle.size * (0.75 + pulse * 0.95)
+      const w = r * 0.24
+      context.globalAlpha = 0.08 + pulse * 0.26
       context.beginPath()
-      context.moveTo(x - radius, y)
-      context.lineTo(x + radius, y)
-      context.moveTo(x, y - radius)
-      context.lineTo(x, y + radius)
-      context.stroke()
+      context.moveTo(x, y - r)
+      context.quadraticCurveTo(x + w * 0.4, y - w * 0.4, x + r, y)
+      context.quadraticCurveTo(x + w * 0.4, y + w * 0.4, x, y + r)
+      context.quadraticCurveTo(x - w * 0.4, y + w * 0.4, x - r, y)
+      context.quadraticCurveTo(x - w * 0.4, y - w * 0.4, x, y - r)
+      context.fill()
     }
     context.restore()
 
     context.save()
     context.strokeStyle = '#fffdf5'
+    context.lineCap = 'round'
     context.lineWidth = Math.max(0.55, unit * 0.0011)
     const seconds = time / 1000
     for (const flock of flocks) {
@@ -175,11 +185,12 @@ export function animate(canvas, regionIndex = 0, seasonIndex = 0) {
         const bx = (x + (i - 1) * 0.012 + Math.sin(seconds * 0.4 + i) * 0.002) * width
         const by = (y + (i % 2) * 0.009) * height
         const span = unit * (0.006 + i * 0.0007)
-        const wing = Math.sin(seconds * 5.2 + flock.phase + i * 0.8) * unit * 0.004
+        const wing = Math.sin(seconds * 5.2 + flock.phase + i * 0.8) * unit * 0.0038
+        const arch = -Math.abs(wing) * 0.35 - unit * 0.0008
         context.beginPath()
         context.moveTo(bx - span, by + wing)
-        context.quadraticCurveTo(bx - span * 0.35, by, bx, by)
-        context.quadraticCurveTo(bx + span * 0.35, by, bx + span, by - wing)
+        context.quadraticCurveTo(bx - span * 0.42, by + arch, bx, by)
+        context.quadraticCurveTo(bx + span * 0.42, by + arch, bx + span, by + wing)
         context.stroke()
       }
     }

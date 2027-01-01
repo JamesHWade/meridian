@@ -637,6 +637,8 @@ test('town painter renders harbor star pennant, defense embers, and hover halos,
 
   // World-toys FX functions degrade cleanly when no DOM stage is available.
   assert.doesNotThrow(() => unlockSparks(null, [20, 30], [[50, 40]]))
+  assert.equal(inWaterZone('athenaeum', 0.22, 0.515), true, 'Athenaeum water rectangle center hits water')
+  assert.equal(inWaterZone('athenaeum', 0.1, 0.2), false, 'Athenaeum dry lawn misses water')
   assert.doesNotThrow(() => siegeLiftFX(null, [20, 30]))
 })
 

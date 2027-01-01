@@ -46,11 +46,23 @@ export function picture(id, region, cls = '') {
 // there are few pieces, so moving the map stays quick. Places are in percent of
 // the cell, and the same in every region.
 const glint = (x, y, wait) => `<i class="glint" style="left:${x}%;top:${y}%;--wait:${wait}s"></i>`
-const petal = (x, y, wait) => `<i class="petal" style="left:${x}%;top:${y}%;--wait:${wait}s"></i>`
+const petal = (x, y, wait, tint) => `<i class="petal" style="left:${x}%;top:${y}%;--wait:${wait}s;--petal:${tint}"></i>`
+const petalByRegion = [
+  { tint: '#ff9db0', spots: [[24, 47], [63, 50], [86, 44]] },
+  { tint: '#c5a3f0', spots: [[26, 44], [58, 46], [82, 42]] },
+  { tint: '#e94d84', spots: [[34, 42], [62, 46], [80, 40]] },
+]
 const stir = {
   sundial: () => glint(56.6, 38.5, 0),
-  fountain: () => glint(28.9, 58, 0) + glint(71.2, 58, -2.6) + glint(50, 9, -4.9),
-  tree: () => petal(24, 47, 0) + petal(63, 50, -4.2) + petal(86, 44, -8.1),
+  fountain: () =>
+    '<i class="spray top"></i><i class="spray basin"></i>' +
+    glint(28.9, 58, 0) +
+    glint(71.2, 58, -2.6) +
+    glint(50, 9, -4.9),
+  tree: (region) => {
+    const { tint, spots } = petalByRegion[region] || petalByRegion[0]
+    return spots.map(([x, y], k) => petal(x, y, [0, -4.2, -8.1][k], tint)).join('')
+  },
   // The lantern hangs in the open ring. It's drawn on its own and swings.
   gate: (region) => picture('gate', region, 'lantern'),
 }

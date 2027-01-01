@@ -43,6 +43,8 @@ test('the first district keeps its site when a second one is begun', () => {
 test('the map shows the districts of its own region, and they move with their city', () => {
   const game = world([forge(3), library(1)])
   assert.equal(count(mapDistricts(game, 0), 'class="quarter'), 2)
+  assert.match(mapDistricts(game, 0), /height:[\d.]+%/, 'districts stretch with the 1619x971 map')
+  assert.match(portraitDistricts(game, city), /class="shade"/, 'portrait districts keep their ground shadow')
   assert.equal(mapDistricts(game, 1), '')
   const moved = { ...game, pins: [pins[0].with(0, null), pins[1].with(0, city), pins[2]] }
   assert.equal(mapDistricts(moved, 0), '')

@@ -144,6 +144,18 @@ test('a new district stays dark until its walls are up', async () => {
   assert.deepEqual(lightsOn(layer.children[0]), [cut(pieces.filter(([at]) => at > from)), cut(pieces.filter(([at]) => at <= from))])
   assert.ok(parseFloat(fresh.style['--wait']) > 1)
   assert.equal(parseFloat(old.style['--wait']), 0)
+  // The rising piece must not punch a dark silhouette out of existing lit buildings before its walls rise.
+  const oldCores = under(old).find((c) => c.drawn.some((d) => d.url === lightSheetOf(place)))
+  const freshCut = cut(pieces.filter(([at]) => at > from))
+  assert.ok(
+    !oldCores.drawn.some((d) => d.op === 'destination-out' && freshCut.includes(d.at.slice(0, 4).join())),
+    'rising walls must not occlude old lamps early',
+  )
+})
+
+test('a hosted lantern night on open land produces finite bounds without crashing', async () => {
+  await light([shows(0, { festival: true })], 'lit')
+  assert.ok(count(layer.children[0], 'skyLight') > 0)
 })
 
 test('a district a calling raised lights with its city, in front of it, once it is finished', async () => {

@@ -8,7 +8,8 @@ import {
   folly, footingOf, giveUp, layFooting, markTold, moveFolly, news, openSpots, prospect, putAway, raiseFolly,
 } from './follies.mjs'
 import { WHEEL, described, ghost, middle, titleOf, togo } from './folly-view.mjs'
-import { reducedMotion } from './fx.mjs'
+import { reducedMotion, theatre } from './fx.mjs'
+import { inWaterZone, waterRipple } from './world-toys.mjs'
 import { coin } from './icons.mjs'
 import { num } from './say.mjs'
 import { maps } from './world.mjs'
@@ -125,6 +126,18 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
     const pan = spot.at[0] / 50 - 1
     sound.play('stone', { last: true })
     if (reducedMotion()) return sound.play('milestone')
+    focus(id, spot, { zoom: 1.55, ms: 850 })
+    if (inWaterZone(spot.region, spot.at[0] / 100, spot.at[1] / 100)) {
+      waterRipple(stage, spot.at[0], spot.at[1], { grand: true })
+      setTimeout(() => waterRipple(stage, spot.at[0], spot.at[1], { grand: true }), 420)
+    } else {
+      const layer = stage.querySelector('#fx')
+      if (layer) {
+        const show = theatre(layer, spot.at, Math.max(54, stage.offsetWidth * 0.068))
+        for (const px of [-0.34, 0, 0.34]) show.dust(px, 0.02, 5, 0.14)
+        setTimeout(() => show.close(), 2400)
+      }
+    }
     setTimeout(() => sound.play('milestone', { pan }), 900)
     risen = setTimeout(() => {
       rising = ''

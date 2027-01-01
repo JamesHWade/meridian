@@ -30,7 +30,7 @@ const PANELS = '#hud :is(.frame, .guide, .fox, .season, .endturn, .medal), #focu
 const NEWS = '#news > :not(#notice), .foxSays'
 const NOTICE = '#notice' // Gone within seconds, whatever the player does.
 const NAMES = '#towns .plate:has(.crest)' // An empty plot has none.
-const SIGHTS = '#landmarks .folly' // What the player raised only to look at.
+const SIGHTS = '#landmarks :is(.folly, .wonder)' // What the player raised to look at.
 const boxes = (which) =>
   [...document.querySelectorAll(which)].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
 const under = (r, panels, x, y) =>
@@ -112,14 +112,19 @@ export function glide(to, { zoom: near = 1, ms = 900, lift = 0 } = {}) {
       }
     : to)
   heading = goal.y
+  const fromFx = from.x / from.scale
+  const fromFy = from.y / from.scale
+  const goalFx = goal.x / goal.scale
+  const goalFy = goal.y / goal.scale
   let start
   const step = (now) => {
     start ??= now
     const t = Math.min(1, (now - start) / Math.max(1, ms))
     const ease = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
     scale = from.scale + (goal.scale - from.scale) * ease
-    x = from.x + (goal.x - from.x) * ease
-    y = from.y + (goal.y - from.y) * ease
+    // Interpolate world-space focus so deep zoom tracks travel in a straight visual line.
+    x = (fromFx + (goalFx - fromFx) * ease) * scale
+    y = (fromFy + (goalFy - fromFy) * ease) * scale
     paint()
     flight = t < 1 ? requestAnimationFrame(step) : 0
   }
@@ -259,7 +264,13 @@ export function camera(node) {
     if (!moved) return
     if (touches.size === 2) {
       const d = distance()
-      if (dist) zoom(d / dist)
+      if (dist) {
+        const [a, b] = [...touches.values()]
+        const box = viewport.getBoundingClientRect()
+        const px = (a.x + b.x) / 2 - box.left - box.width / 2
+        const py = (a.y + b.y) / 2 - box.top - box.height / 2
+        zoom(d / dist, px, py)
+      }
       dist = d
     } else {
       held = true
@@ -283,7 +294,8 @@ export function camera(node) {
   )
   new ResizeObserver(() => {
     // How much taller the map is drawn than it was painted, for its width.
-    stage.style.setProperty('--tall', ((stage.offsetHeight / stage.offsetWidth) * 1619) / 971)
+    const ratio = viewport.classList?.contains('atSea') || viewport.classList?.contains('inAthenaeum') ? 1672 / 941 : 1619 / 971
+    stage.style.setProperty('--tall', (stage.offsetHeight / stage.offsetWidth) * ratio)
     held || phone() ? paint() : open()
   }).observe(viewport)
   paint()

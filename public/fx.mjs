@@ -41,8 +41,7 @@ export function createFx() {
     const sparks = grand ? 22 : 14
     for (let k = 0; k < sparks; k++) {
       const mote = document.createElement('b')
-      mote.className = 'fxMote'
-      mote.textContent = k % 3 === 0 ? '✧' : '✦'
+      mote.className = 'fxMote' + (k % 3 === 0 ? ' soft' : '')
       node.append(mote)
       const angle = (k / sparks) * Math.PI * 2 + (k % 2 ? 0.14 : -0.08)
       const dist = (grand ? 64 : 44) + (k % 4) * 16
@@ -58,7 +57,7 @@ export function createFx() {
         { duration: (grand ? 1200 : 920) + k * 24, easing: 'cubic-bezier(0.18, 0.84, 0.32, 1)' },
       )
     }
-    setTimeout(() => node.remove(), grand ? 2250 : 1800)
+    setTimeout(() => node.remove(), Math.max(grand ? 2250 : 1800, label ? 2350 : 0))
   }
 
   function cheerFox(root = globalThis.document) {
@@ -192,6 +191,7 @@ function sheet({ top, hem, left, right }) {
       if (c < cols) tie(index(c, r), index(c + 1, r))
       if (r < rows) tie(index(c, r), index(c, r + 1))
       if (c < cols && r < rows) tie(index(c, r), index(c + 1, r + 1))
+      if (c > 0 && r < rows) tie(index(c, r), index(c - 1, r + 1))
     }
   let age = 0
   return {

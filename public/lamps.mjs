@@ -97,23 +97,40 @@ function lay({ canvas }, [left, top, w, h], [wide, high]) {
 }
 
 // One still picture of the lights that `shows` keeps, and what they fall on.
-function paint({ pieces, sheet, lights, ground, lamps, raised, box: [left, top, w, h], shows, keep, veils }) {
+function paint({ pieces, sheet, lights, ground, lamps, raised, box: [left, top, w, h], shows, occludes = () => true, keep, veils }) {
   const each = (draw) => pieces.forEach((p) => draw(p, p[6], p[7], p[4], p[5], p[2] - left, p[3] - top, p[4], p[5]))
   const cut = ({ cell: [x, y, wide, high], box: at }, { width, height }) =>
     [x * width, y * height, wide * width, high * height, at[0] - left, at[1] - top, at[2], at[3]]
   const cores = board(w, h)
   each((p, ...at) => {
-    withOp(cores, 'destination-out', () => cores.drawImage(sheet, ...at))
+    if (occludes(p[0])) withOp(cores, 'destination-out', () => cores.drawImage(sheet, ...at))
     if (shows(p[0])) cores.drawImage(lights, ...at)
   })
   for (const d of raised) {
     withOp(cores, 'destination-out', () => cores.drawImage(d.picture, ...cut(d, d.picture)))
     if (d.shines && shows(0)) cores.drawImage(d.shines, ...cut(d, d.shines))
   }
-  // Lamps go out a street corner at a time.
+  // Lamps go out softly a corner at a time rather than punching hard grid squares.
   if (keep < 1)
     withOp(cores, 'destination-out', () => {
-      for (let y = 0; y < h; y += 13) for (let x = 0; x < w; x += 13) if (order(x + left, y + top) >= keep) cores.fillRect(x, y, 13, 13)
+      const step = 15
+      for (let y = 0; y < h + step; y += step) {
+        const shift = ((y / step) % 2) * (step / 2)
+        for (let x = -shift; x < w + step; x += step) {
+          if (order(x + left, y + top) < keep) continue
+          const cx = x + step / 2,
+            cy = y + step / 2,
+            r = step * 0.78
+          const mask = cores.createRadialGradient(cx, cy, r * 0.25, cx, cy, r)
+          mask.addColorStop(0, 'rgb(0 0 0 / 1)')
+          mask.addColorStop(0.62, 'rgb(0 0 0 / 0.85)')
+          mask.addColorStop(1, 'rgb(0 0 0 / 0)')
+          cores.fillStyle = mask
+          cores.beginPath()
+          cores.arc(cx, cy, r, 0, Math.PI * 2)
+          cores.fill()
+        }
+      }
     })
   for (const [x, y] of lamps) {
     cores.fillStyle = '#ffe9b0'
@@ -148,6 +165,7 @@ const veilOver = ([x, y, wide, high, thick = 1], [across, down] = [WIDE, HIGH]) 
 function boxOf(pieces, lamps, raised) {
   const across = [...pieces.flatMap((p) => [p[2], p[2] + p[4]]), ...raised.flatMap(({ box: [x, , w] }) => [x, x + w]), ...lamps.map(([x]) => (x / 100) * WIDE)]
   const down = [...pieces.flatMap((p) => [p[3], p[3] + p[5]]), ...raised.flatMap(({ box: [, y, , h] }) => [y, y + h]), ...lamps.map(([, y]) => (y / 100) * HIGH)]
+  if (!across.length || !down.length) return [0, 0, 1, 1]
   const [left, top] = [Math.max(0, Math.min(...across) - SPILL), Math.max(0, Math.min(...down) - SPILL)]
   return [left, top, Math.min(WIDE, Math.max(...across) + SPILL) - left, Math.min(HIGH, Math.max(...down) + SPILL) - top].map(Math.round)
 }
@@ -228,10 +246,10 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
     // A picture is missing, so try again the next time the map is drawn.
     if (!ground) return void (plot.dataset.drawn = '')
     const burning = lamps.filter((l) => order(l.n, index) < keep)
-    const light = (shows, delay) => {
+    const light = (shows, delay, occludes = () => true) => {
       const spots = burning.filter((l) => shows(l.at))
       if (spots.length || pieces.some((p) => shows(p[0])))
-        fresh.push([paint({ pieces, sheet, lights, ground, raised, lamps: spots.map((l) => l.spot), box, shows, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
+        fresh.push([paint({ pieces, sheet, lights, ground, raised, lamps: spots.map((l) => l.spot), box, shows, occludes, keep, veils: over.map((veil) => veilOver(veil)) }), delay])
       spots.forEach((l) => {
         const [el] = elements(l.html)
         el.classList.toggle('flickering', l.n % 4 === 0)
@@ -239,9 +257,9 @@ async function lightCity(plot, game, { id, n, from, since, festival }, index, { 
       })
     }
     const wait = was === 'misted' || was === 'fading' ? PARTING : 0
-    // New districts are dark until their walls are up.
+    // New districts are dark until their walls are up, and do not hide existing windows early.
     if (from < n) light((at) => at > from, Math.max(0, WALLS + (n - from > 1 ? 1.9 : 0) - since))
-    light((at) => at <= from, wait)
+    light((at) => at <= from, wait, (at) => at <= from)
     elements(lanterns).forEach((el, k) => order(k, index) < keep && fresh.push([el, wait]))
   }
   relight(plot, fresh, reduced)
@@ -297,7 +315,7 @@ export function lightGarden(layer, plots, estates, { veils = [], reduced = false
   const [hall, ...sites] = layer.children
   return Promise.all([
     lightHall(hall, veils, reduced),
-    ...estates.map((estate, n) => lightEstate(sites[n].lastElementChild, plots[n], estate, reduced)),
+    ...estates.map((estate, n) => lightEstate(sites[n].lastElementChild, plots[n], estate, veils, reduced)),
   ])
 }
 
@@ -323,7 +341,7 @@ async function lightHall(plot, veils, reduced) {
   relight(plot, fresh, reduced)
 }
 
-async function lightEstate(ground, plot, estate, reduced) {
+async function lightEstate(ground, plot, estate, veils, reduced) {
   if (!estate || !plot) return bare(ground)
   const { id, tier, stage, at } = estate
   const shown = JSON.stringify([id, tier])
@@ -331,7 +349,8 @@ async function lightEstate(ground, plot, estate, reduced) {
   if (plot.dataset.of !== shown) [plot, ground].forEach(bare)
   plot.dataset.of = shown
   const keep = share[stage] ?? 0
-  const key = keep ? shown + stage : ''
+  const near = veils.filter(([vx, vy, vw, vh]) => Math.abs(vx - at[0]) < vw / 2 + 12 && Math.abs(vy - at[1]) < vh / 2 + 18)
+  const key = keep ? shown + stage + (near.length ? JSON.stringify(near) : '') : ''
   if ((plot.dataset.drawn || '') === key) return
   plot.dataset.drawn = key
   if (!keep) return [plot, ground].forEach((spot) => relight(spot, [], reduced))
@@ -355,8 +374,6 @@ async function lightEstate(ground, plot, estate, reduced) {
   windows.drawImage(building, 0, 0)
   withOp(windows, 'source-in', () => windows.drawImage(walls.canvas, -ROOM, -ROOM))
   relight(plot, [[windows.canvas, 0]], reduced)
-  // The camera draws the map larger but not the building, so the grass around
-  // it can only lend its color.
   const grass = board(whole, whole)
   const across = whole * GRASS
   const left = (at[0] / 100) * painting.width - across / 2
@@ -364,5 +381,26 @@ async function lightEstate(ground, plot, estate, reduced) {
   grass.drawImage(painting, left, top, across, across, 0, 0, whole, whole)
   const soft = halves(grass.canvas, 4).at(-1)
   const pool = lamplit(cores, (g) => g.drawImage(soft, 0, 0, whole, whole))
+  if (near.length) {
+    const scaleX = whole / Math.max(1, across)
+    withOp(pool, 'destination-out', () => {
+      for (const [vx, vy, vw, vh, thick = 1] of near) {
+        const cx = ((vx / 100) * painting.width - left) * scaleX
+        const cy = ((vy / 100) * painting.height - top) * scaleX
+        const rx = ((vw / 200) * painting.width) * scaleX
+        const ry = ((vh / 200) * painting.height) * scaleX
+        const fade = pool.createRadialGradient(0, 0, 0, 0, 0, 1)
+        fade.addColorStop(0.48, `rgb(0 0 0 / ${thick})`)
+        fade.addColorStop(1, 'rgb(0 0 0 / 0)')
+        pool.save()
+        pool.translate(cx, cy)
+        pool.scale(rx, ry)
+        pool.fillStyle = fade
+        pool.fillRect(-1, -1, 2, 2)
+        pool.restore()
+      }
+    })
+  }
+  if (ground.style?.setProperty) ground.style.setProperty('--tier', String(tier))
   relight(ground, [[pool.canvas, 0]], reduced)
 }

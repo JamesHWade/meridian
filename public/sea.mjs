@@ -18,14 +18,18 @@ const pace = (lap) =>
     ? 'Each city you finish something in brings you one league closer, once a day.'
     : 'Each merged PR, closed issue or completed task takes you one league closer.'
 
-// The art is a 16:9 chart. Routes and the moving ship use the same coordinates.
-function leg(n) {
+// The art is a 16:9 chart (1672×941). Routes and the moving ship use the same coordinates.
+const CHART_W = 1672
+const CHART_H = 941
+export function leg(n) {
   const p = islands[n],
     [x, y] = islands[p.from].port,
     [u, v] = p.port
   const bend = (n % 2 ? 1 : -1) * 3
+  const sx = (v0) => +((v0 / 100) * CHART_W).toFixed(1)
+  const sy = (v0) => +((v0 / 100) * CHART_H).toFixed(1)
   return {
-    path: `M${x} ${y} Q${(x + u) / 2} ${(y + v) / 2 + bend} ${u} ${v}`,
+    path: `M${sx(x)} ${sy(y)} Q${sx((x + u) / 2)} ${sy((y + v) / 2 + bend)} ${sx(u)} ${sy(v)}`,
     at: (t) => [x + (u - x) * t, y + (v - y) * t + 2 * bend * t * (1 - t)],
   }
 }
@@ -63,8 +67,25 @@ export function shoreLights(game, reveal = []) {
 // day the last evening's stay where they are and fade out with the dusk.
 export function lightShores(layer, game, reveal, { evening, reduced = false }) {
   if (!layer || !evening) return
-  morphChildren(layer, shoreLights(game, reveal))
+  const kindling = new Set(reveal)
+  if (!reduced && layer.children) {
+    for (const el of layer.children) {
+      if (el.classList?.contains?.('kindling')) {
+        const id = Number(el.dataset?.key?.replace('lights-', ''))
+        if (Number.isInteger(id)) kindling.add(id)
+      }
+    }
+  }
+  morphChildren(layer, shoreLights(game, [...kindling]))
   if (reduced) return
+  if (layer.children) {
+    for (const el of layer.children) {
+      if (el.classList?.contains?.('kindling') && !el.dataset?.kindlingBound) {
+        if (el.dataset) el.dataset.kindlingBound = '1'
+        el.addEventListener?.('animationend', () => el.classList.remove('kindling'), { once: true })
+      }
+    }
+  }
   // One that is still loading stays dark, then fades in. A new island has its own wait.
   const loading = [...layer.querySelectorAll('img:not(.kindling)')].filter((img) => !img.complete)
   return Promise.all(
@@ -105,28 +126,34 @@ export function ocean(game, button) {
     )
   })
   const [sx, sy] = target ? leg(target).at(miles / islands[target].miles) : islands[6].port
-  // Keep the floating drift bottle in clear open water, away from island markers.
-  let bx = Math.max(12, Math.min(88, sx + (sx > 55 ? -9 : 9)))
-  let by = Math.max(16, Math.min(84, sy + (sy > 55 ? -9 : 10)))
+  const headingLeft = target ? islands[target].port[0] < islands[islands[target].from].port[0] : false
+  // Keep the floating drift bottle in clear open water, away from islands, labels, and fog banks.
+  let bx = Math.max(12, Math.min(88, sx + (sx > 55 ? -10 : 10)))
+  let by = Math.max(16, Math.min(84, sy + (sy > 55 ? -10 : 11)))
   const clearOfIslands = (x, y) =>
     islands.every((p, n) => {
-      const my = ports.has(n) ? (n === 0 ? 58 : n % 2 ? 31 : 74) : p.y
-      return Math.hypot(x - p.x, y - my) > 9.5
+      const known = ports.has(n)
+      const my = known ? (n === 0 ? 58 : n % 2 ? 31 : 74) : p.y
+      const clearLabel = Math.hypot(x - p.x, y - my) > 10.5
+      const clearLand = Math.hypot(x - p.x, y - p.y) > (known ? 11 : 16.5)
+      return clearLabel && clearLand
     })
   if (!clearOfIslands(bx, by)) {
-    for (const [dx, dy] of [
-      [-11, -11],
-      [11, -11],
-      [-11, 11],
-      [11, 11],
-      [0, -13],
-      [0, 13],
+    for (const [cx, cy] of [
+      [sx - 12, sy - 11],
+      [sx + 12, sy - 11],
+      [sx - 12, sy + 12],
+      [sx + 12, sy + 12],
+      [42, 48],
+      [66, 48],
+      [50, 82],
+      [34, 78],
     ]) {
-      const cx = Math.max(12, Math.min(88, sx + dx))
-      const cy = Math.max(16, Math.min(84, sy + dy))
-      if (clearOfIslands(cx, cy)) {
-        bx = cx
-        by = cy
+      const nx = Math.max(12, Math.min(88, cx))
+      const ny = Math.max(16, Math.min(84, cy))
+      if (clearOfIslands(nx, ny)) {
+        bx = nx
+        by = ny
         break
       }
     }
@@ -140,8 +167,8 @@ export function ocean(game, button) {
     `data-key="drift-bottle" style="left:${bx}%;top:${by}%"`,
   )
   return (
-    `<svg data-key="sea-paths" class="paths" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${routes.join('')}</svg>
-   <div data-key="vessel" class="vessel" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
+    `<svg data-key="sea-paths" class="paths" aria-hidden="true" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none">${routes.join('')}</svg>
+   <div data-key="vessel" class="vessel${headingLeft ? ' westbound' : ''}" data-target="${target || 0}" data-miles="${miles}" style="left:${sx}%;top:${sy}%"><img draggable="false" alt="" src="art/caravel.webp"></div>` +
     bottle +
     marks.join('')
   )

@@ -4,6 +4,8 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+.structures {
   isolation: isolate;
 }
 #growth {
@@ -17,6 +19,15 @@
 #growth .district {
   filter: saturate(0.92);
 }
+#growth [data-leaving='yes'],
+.structures [data-leaving='yes'] {
+  animation: pieceFade 0.55s 1.95s ease-out forwards;
+}
+@keyframes pieceFade {
+  to {
+    opacity: 0;
+  }
+}
 .district,
 .life,
 .smoke,
@@ -27,9 +38,9 @@
   pointer-events: none;
 }
 .district.rising {
-  mask: linear-gradient(#0000 34%, #000 41%) 0 0 / 100% 300% no-repeat;
+  mask: linear-gradient(#0000 30%, #000 44%) 0 0 / 100% 300% no-repeat;
   animation:
-    raiseWalls 2s calc(var(--delay) + 0.25s) linear both,
+    raiseWalls 2s calc(var(--delay) + 0.25s) ease-out both,
     settle 0.5s calc(var(--delay) + 1.55s) ease-out;
   transform-origin: 50% 92%;
 }
@@ -216,7 +227,7 @@
   }
 }
 .cart {
-  width: 2.1%;
+  width: 1.55%;
   aspect-ratio: 1;
   offset-rotate: 0deg;
   offset-anchor: 50% 88%;
@@ -231,11 +242,10 @@
   position: absolute;
   inset: 0;
   background: url(art/cargo.webp) 0 0 / 300% 200%;
-  filter: drop-shadow(0 1px 1px #1c261788);
-  animation: homeward var(--trip) steps(1) infinite;
+  animation: homeward var(--trip) ease-in-out infinite;
 }
 .cart.afloat {
-  width: 3%;
+  width: 2.75%;
 }
 .cart.afloat b {
   background-position: 0 100%;
@@ -254,18 +264,32 @@
   }
 }
 @keyframes homeward {
-  0% {
-    transform: none;
+  0%,
+  45% {
+    transform: scaleX(var(--flip, 1));
+    opacity: 1;
   }
-  48% {
-    transform: scaleX(-1);
+  47.5% {
+    transform: scaleX(var(--flip, 1));
+    opacity: 0.72;
   }
-  98% {
-    transform: none;
+  48.5%,
+  95% {
+    transform: scaleX(calc(var(--flip, 1) * -1));
+    opacity: 1;
+  }
+  97.5% {
+    transform: scaleX(calc(var(--flip, 1) * -1));
+    opacity: 0.72;
+  }
+  99%,
+  100% {
+    transform: scaleX(var(--flip, 1));
+    opacity: 1;
   }
 }
 .banner {
-  width: 1.3%;
+  width: 0.9%;
   transform: translate(-18%, -96%);
 }
 .banner svg {
@@ -285,13 +309,22 @@
     transform: skewY(6deg) scaleX(1.05);
   }
 }
+/* Streetlamps only glow after dusk (in #cityLights or evening film replays). */
 .streetlamp {
+  display: none;
   width: 1.5%;
   aspect-ratio: 1;
   margin: -0.75% 0 0 -0.75%;
   border-radius: 50%;
   background: radial-gradient(#fffbe0 0 9%, #ffdf82f2 18%, #ffb7376b 40%, #ff9b1f00 68%);
   animation: glimmer 3.4s var(--start) ease-in-out infinite alternate;
+}
+#cityLights .streetlamp,
+.film.evening .streetlamp {
+  display: block;
+}
+.film.evening .streetlamp {
+  z-index: 178;
 }
 .streetlamp.rising {
   animation:
@@ -314,6 +347,9 @@
   aspect-ratio: 2;
   translate: -50% -50%;
 }
+#world.evening .doves {
+  display: none;
+}
 .doves i {
   position: absolute;
   inset: 0;
@@ -321,24 +357,30 @@
   offset-path: ellipse(50% 46% at 50% 50%);
   offset-rotate: 0deg;
   inset: auto;
-  width: 9%;
+  width: 8.5%;
   aspect-ratio: 2;
 }
 .doves i::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: #fffef2;
-  clip-path: polygon(0 20%, 24% 0, 50% 58%, 76% 0, 100% 20%, 60% 74%, 50% 100%, 40% 74%);
-  animation: wings 0.42s ease-in-out infinite alternate;
+  background: #fffef2d8;
+  clip-path: polygon(0 28%, 26% 6%, 50% 54%, 74% 6%, 100% 28%, 62% 70%, 50% 96%, 38% 70%);
+  animation: wings 0.44s ease-in-out infinite alternate;
 }
 .doves i:nth-child(2) {
   animation-delay: -1.1s;
-  width: 7.6%;
+  width: 7.2%;
+}
+.doves i:nth-child(2)::before {
+  animation-delay: -0.17s;
 }
 .doves i:nth-child(3) {
   animation-delay: -1.9s;
-  width: 8.2%;
+  width: 7.8%;
+}
+.doves i:nth-child(3)::before {
+  animation-delay: -0.31s;
 }
 @keyframes circle {
   from {
@@ -350,7 +392,7 @@
 }
 @keyframes wings {
   to {
-    transform: scaleY(0.3);
+    transform: scaleY(0.32);
   }
 }
 .smoke {
@@ -365,6 +407,9 @@
   border-radius: 50%;
   background: radial-gradient(#fffd 5%, #f3f1eb90 40%, #eceae200 70%);
   animation: puff 4.6s calc(var(--start) + 0s) ease-out infinite;
+}
+.smoke.fire i {
+  background: radial-gradient(#ffe5a3cc 5%, #d9b89488 38%, #c7b6a200 70%);
 }
 .smoke i:nth-child(2) {
   animation-delay: calc(var(--start) - 1.5s);
@@ -391,24 +436,27 @@
   z-index: 170;
   transform: translate(-50%, -94%);
 }
+.flotilla.flies {
+  z-index: 980;
+}
 .flotilla b {
   position: absolute;
   inset: 0;
   background: url(art/guild.webp) 0 0 / 300% 200% no-repeat;
 }
 .flotilla.flies b {
-  filter: drop-shadow(2px 8px 4px #0824337d);
   animation: flight 12s ease-in-out infinite alternate;
 }
 .flotilla.sails b {
   animation: crossing 10s ease-in-out infinite alternate;
 }
-.flotilla.sails::before {
+.flotilla.sails b::after {
   content: '';
   position: absolute;
-  inset: 76% 0 -2%;
+  inset: 78% 4% -2%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, #102633 2%, #8ae9d5 32%, #fff9 45%, transparent 69%);
+  background: radial-gradient(ellipse, #0c223355 8%, #b9e8ea44 38%, #ffffff38 52%, transparent 72%);
+  pointer-events: none;
 }
 .flotilla.rising {
   animation: comeToLife 0.9s calc(var(--delay, 0s) + 0.2s) cubic-bezier(0.22, 0.83, 0.37, 1.21) backwards;
@@ -435,6 +483,7 @@
 
 /* The next district, imagined on the ground where it will stand. */
 .daydream {
+  filter: saturate(0.75) brightness(1.12) drop-shadow(0 0 3px #fff2b8) drop-shadow(0 0 8px #ffd66b);
   animation: daydream 5s ease-in-out infinite;
 }
 @keyframes daydream {
@@ -445,22 +494,29 @@
   }
   50%,
   82% {
-    opacity: 0.9;
+    opacity: 0.82;
   }
 }
 .skyLight {
   position: absolute;
   z-index: 180;
-  width: 0.72%;
-  height: 1.62%;
-  border: 1px solid #8d423088;
-  background: radial-gradient(ellipse at 50% 58%, #fffbc2 14%, #ffae32 52%, #dc3e19);
+  width: 0.68%;
+  height: 1.5%;
+  border: 1px solid #96482b55;
+  background: radial-gradient(ellipse at 50% 56%, #fff9d2cc 14%, #f5b352cc 54%, #c9582e99);
   border-radius: 48% / 40%;
-  box-shadow:
-    0 0 5px 1px #ffdf67,
-    0 0 15px #f90;
+  opacity: 0.72;
   animation: driftLight 4s var(--start) ease-in-out alternate infinite;
   filter: hue-rotate(var(--tone));
+}
+#cityLights .skyLight,
+.film.evening .skyLight {
+  opacity: 1;
+  border-color: #8d423088;
+  background: radial-gradient(ellipse at 50% 58%, #fffbc2 14%, #ffae32 52%, #dc3e19);
+  box-shadow:
+    0 0 5px 1px #ffdf67,
+    0 0 14px #f90;
 }
 @keyframes driftLight {
   to {
@@ -572,7 +628,7 @@ dialog.film {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: 148;
+  z-index: 175;
   background: linear-gradient(#141b5ccc, #2a1f5fa8 60%, #16245cb8);
   opacity: 0;
   transition: opacity 2.2s;
@@ -907,11 +963,10 @@ dialog.film {
   }
 }
 
-/* A calling's district stands on open ground beside its city. The box is as wide
-   as the painted cell, and left and top name the ground under it. */
+/* A calling's district stands on open ground beside its city. The box stretches
+   with the painted map, and left and top name the ground under it. */
 .quarter {
   position: absolute;
-  aspect-ratio: 1;
   transform: translate(-50%, calc(var(--foot) * -1));
   pointer-events: none;
 }
@@ -928,11 +983,19 @@ dialog.film {
   filter: saturate(0.95);
 }
 .face.rising {
-  mask: linear-gradient(#0000 34%, #000 41%) 0 0 / 100% 300% no-repeat;
+  mask: linear-gradient(#0000 30%, #000 44%) 0 0 / 100% 300% no-repeat;
   animation:
-    raiseWalls 2s 0.6s linear both,
+    raiseWalls 2s 0.6s ease-out both,
     settle 0.5s 1.9s ease-out;
   transform-origin: 50% 92%;
+}
+.face.retiring {
+  animation: retireStep 0.45s 1.85s ease-out forwards;
+}
+@keyframes retireStep {
+  to {
+    opacity: 0;
+  }
 }
 .crew {
   position: absolute;
@@ -942,6 +1005,7 @@ dialog.film {
 }
 /* The finished district, imagined on the ground where it would stand. */
 .quarter.dream {
+  filter: saturate(0.75) brightness(1.12) drop-shadow(0 0 3px #fff2b8) drop-shadow(0 0 8px #ffd66b);
   animation: dreamt 1.6s ease-in-out infinite alternate;
 }
 @keyframes dreamt {
@@ -1005,11 +1069,15 @@ dialog.film {
 }
 
 .lamplight {
+  display: none;
   position: absolute;
-  z-index: 149;
+  z-index: 176;
   transform: translate(-50%, -95%);
   background: radial-gradient(ellipse, #ffef712b 10%, #ff971d1e 43%, transparent 71%);
   pointer-events: none;
+}
+.film.evening .lamplight {
+  display: block;
 }
 .skyLight:before,
 .skyLight:after {

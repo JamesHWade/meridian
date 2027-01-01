@@ -90,7 +90,7 @@ import {
 } from './batches.mjs'
 import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
-import { lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
+import { leg, lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
 import { camera, home, zoom, center, glide, isAt, settle, view as mapView } from './camera.mjs'
 import { applySurvey, errandCheck, frontier, keepItems, keptOf, lights, noteStanding, postures, realmLight, standingOn, unwaive, upstreamPerils, waive, waivedList } from './upkeep.mjs'
@@ -2211,28 +2211,76 @@ function shipCenter() {
 
 function seaWorld() {
   const entering = scene !== 'sea'
+  const season = G.season(game)
   if (entering) {
     cleanup?.()
     stage.innerHTML = seaStage
-    cleanup = animate(stage.querySelector('canvas'), 'sea', 0)
+    cleanup = animate(stage.querySelector('canvas'), 'sea', season)
     scene = 'sea'
   }
   const previous = $('.vessel')
-  const prevPos = previous ? { left: previous.style.left, top: previous.style.top } : null
-  morphChildren($('#veil'), veil(game, pendingLandfalls))
+  const prevState = previous
+    ? {
+        left: previous.style.left,
+        top: previous.style.top,
+        target: Number(previous.dataset.target || 0),
+        miles: Number(previous.dataset.miles || 0),
+      }
+    : null
+  const veilEl = $('#veil')
+  const lifting = new Set(pendingLandfalls)
+  if (!reducedMotion()) {
+    for (const el of veilEl.children) {
+      if (el.classList.contains('lift')) {
+        const idx = Number(el.dataset.key?.replace('fog-', ''))
+        if (Number.isInteger(idx)) lifting.add(idx)
+      }
+    }
+  }
+  morphChildren(veilEl, veil(game, [...lifting]))
+  for (const el of veilEl.querySelectorAll('.fog.lift')) {
+    if (el.dataset.liftBound) continue
+    el.dataset.liftBound = '1'
+    el.addEventListener(
+      'animationend',
+      (e) => {
+        if (e.animationName === 'part') el.remove()
+      },
+      { once: true },
+    )
+  }
   drawShoreLights()
   morphChildren($('#ocean'), ocean(game, button))
   const vessel = $('.vessel')
   if (
-    prevPos &&
+    prevState &&
     vessel &&
-    (prevPos.left !== vessel.style.left || prevPos.top !== vessel.style.top) &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
+    (prevState.left !== vessel.style.left || prevState.top !== vessel.style.top) &&
+    !reducedMotion()
   ) {
-    vessel.animate([prevPos, { left: vessel.style.left, top: vessel.style.top }], {
-      duration: 1200,
-      easing: 'ease-in-out',
-    })
+    const nextTarget = Number(vessel.dataset.target || 0)
+    const nextMiles = Number(vessel.dataset.miles || 0)
+    const sameLeg = nextTarget > 0 && nextTarget === prevState.target && nextMiles > prevState.miles
+    if (sameLeg) {
+      const curve = leg(nextTarget)
+      const totalMiles = islands[nextTarget].miles
+      const t0 = prevState.miles / totalMiles
+      const t1 = nextMiles / totalMiles
+      const steps = Array.from({ length: 9 }, (_, k) => {
+        const [px, py] = curve.at(t0 + ((t1 - t0) * k) / 8)
+        return { left: px + '%', top: py + '%' }
+      })
+      vessel.animate(steps, { duration: 1200, easing: 'ease-in-out' })
+    } else if (!(prevState.target === 0 && nextTarget === 1 && nextMiles === 0)) {
+      // Skip cross-island teleport glide when resetting to Voyage N+1 at Port Meridian.
+      vessel.animate(
+        [
+          { left: prevState.left, top: prevState.top },
+          { left: vessel.style.left, top: vessel.style.top },
+        ],
+        { duration: 950, easing: 'ease-in-out' },
+      )
+    }
   }
   morphChildren($('#hud'), seaControls(game, button, ib, bubble(state.says)))
   fx.syncCounters($('#hud'))
@@ -2313,22 +2361,29 @@ function routeMap(next) {
       harmonyPaths.push(`<path d="${arc}" class="harmonyLine"/>`)
     }
   }
-  const paths = new Set()
+  const paths = []
+  const seenRoutes = new Set()
   let idx = 0
   for (const [from, to] of routes()) {
     if (!state.routes && (from !== next || !next?.unlocks.includes(to.id))) continue
     const a = pins.indexOf(from.project),
       b = pins.indexOf(to.project)
     if (a < 0 || b < 0) continue
+    const pairKey = `${a}->${b}`
+    if (seenRoutes.has(pairKey)) continue
+    seenRoutes.add(pairKey)
     const [[x, y], [u, v]] = [sites[a], sites[b]]
     const arc = `M${x * 10} ${y * 6} Q${(x + u) * 5} ${(y + v) * 3 + (a < b ? -80 : 80)} ${u * 10} ${v * 6}`
     const dur = (2.6 + (idx++ % 4) * 0.45).toFixed(2)
-    paths.add(
-      `<path d="${arc}" class="base"/><path d="${arc}" class="trail"/><circle class="routeSpark" r="4.4"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${arc}"/></circle>`,
+    paths.push(
+      `<path d="${arc}" class="base" vector-effect="non-scaling-stroke"/><path d="${arc}" class="trail" vector-effect="non-scaling-stroke" marker-end="url(#routeArrow)"/><circle class="routeSpark" r="4.4"><animateMotion dur="${dur}s" repeatCount="indefinite" path="${arc}"/></circle>`,
     )
   }
-  if (!paths.size && !supplyPaths.length && !harmonyPaths.length && !state.routes) return ''
-  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${harmonyPaths.join('')}${supplyPaths.join('')}${[...paths].join('')}</svg>`
+  if (!paths.length && !supplyPaths.length && !harmonyPaths.length && !state.routes) return ''
+  const defs = paths.length
+    ? '<defs><marker id="routeArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1.5L8.5 5L1 8.5Z" fill="#ffe39a" stroke="#281c11" stroke-width="0.9"/></marker></defs>'
+    : ''
+  return `<svg data-key="routes" class="lines ${state.routes ? '' : 'preview'}" aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none">${defs}${harmonyPaths.join('')}${supplyPaths.join('')}${paths.join('')}</svg>`
 }
 
 function routePage() {
@@ -3052,7 +3107,7 @@ function drawLamps() {
   clearTimeout(lampsOut)
   if (!layer) return
   const garden = String(scene).startsWith('athenaeum')
-  const plots = garden ? pads.map((_, s) => $(`[data-key="est-${s}"] .estateLamps`)) : []
+  const plots = garden ? pads.map((_, s) => $(`#estateLights [data-pad="${s}"] .estateLamps`)) : []
   if (!$('#world').classList.contains('evening')) {
     // Morning fades them out first.
     if (layer.firstChild) lampsOut = setTimeout(() => clearLights(layer, plots), 1400)
@@ -3101,20 +3156,54 @@ const drawShoreLights = () =>
   lightShores($('#shoreLights'), game, pendingLandfalls, { evening: $('#world').classList.contains('evening'), reduced: reducedMotion() })
 // What each of the garden's pads shows: nothing, or an Estate and how it stands.
 let pads = []
+const gardenMistDrawn = new Map()
+const estateThick = { misted: 1, fading: 0.5 }
 // Where the mist lies over the garden, as the middle, width, height and
 // thickness of a bank.
 const gardenBanks = () =>
   pads
-    .map((pad) => [pad, { misted: 1, fading: 0.5 }[pad?.stage]])
+    .map((pad) => [pad, estateThick[pad?.stage]])
     .filter(([, thick]) => thick)
     .map(([{ at: [x, y] }, thick]) => [x, y - 6, 22, ((22 / 1.55) * 1672) / 941, thick])
 function drawAthenaeumMist() {
   const layer = $('#mist')
-  const html = gardenBanks()
-    .map(([x, y, wide, , thick]) => `<span class="mistBank" style="left:${x}%;top:${y}%;width:${wide}%;--thick:${thick}"></span>`)
-    .join('')
-  if (layer.innerHTML !== html) layer.innerHTML = html
+  if (!layer || dialog.open || !!opening || document.hidden) return
+  const reduced = reducedMotion()
+  const old = new Map([...layer.children].map((bank) => [bank.dataset.city, bank]))
+  for (const [slot, pad] of pads.entries()) {
+    if (!pad) continue
+    const id = pad.id
+    const stage = pad.stage
+    const was = gardenMistDrawn.get(id)
+    gardenMistDrawn.set(id, stage)
+    const lifting = !reduced && !estateThick[stage] && estateThick[was]
+    const bank = old.get(id)
+    if (bank && bank.dataset.slot === String(slot) && estateThick[was] === estateThick[stage] && (!reduced || estateThick[stage])) {
+      old.delete(id)
+      continue
+    }
+    if (!estateThick[stage] && !lifting) continue
+    const next = document.createElement('span')
+    next.dataset.city = id
+    next.dataset.slot = String(slot)
+    const [x, y] = pad.at
+    next.style.cssText = `left:${x}%;top:${y - 6}%;width:22%;--thick:${lifting || estateThick[stage]}`
+    next.className = 'mistBank'
+    if (lifting) {
+      next.classList.add('parting')
+      const finish = (event) => {
+        if (event.animationName === 'unveil') next.remove()
+      }
+      next.addEventListener('animationend', finish)
+      next.addEventListener('animationcancel', finish)
+    } else if (!reduced && was !== stage) next.classList.add('rolling')
+    layer.append(next)
+  }
+  for (const bank of old.values()) bank.remove()
 }
+
+// World-space Estate width (%) scaled by stage tier and depth on the garden canvas.
+const estateWidth = (tier, y) => +([7.2, 8.2, 9.2, 10.1, 11.0][tier] * (0.9 + y * 0.0022)).toFixed(2)
 
 function athenaeumWorld() {
   const estates = estatesOf(game, correspondents)
@@ -3125,8 +3214,9 @@ function athenaeumWorld() {
   const entering = scene !== key
   if (entering) {
     cleanup?.()
-    stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground('realms/' + realms.athenaeum.art)}<div id="estates" aria-hidden="true"></div><div class="light season${idx}"></div><canvas aria-hidden="true"></canvas><div id="mist" aria-hidden="true"></div><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="estateLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), 'athenaeum', idx)
+    gardenMistDrawn.clear()
     scene = key
   }
   const { sites, stages } = realms.athenaeum
@@ -3137,6 +3227,29 @@ function athenaeumWorld() {
     const standing = id && standings.get(id)
     return standing ? { id, at, tier: Math.min(standing.stage.tier, stages.length - 1), stage: light.get(id)?.stage || 'lit' } : null
   })
+  // Render Estate buildings in world space so zoom, seasons, mist, and dusk all compose naturally.
+  morphChildren(
+    $('#estates'),
+    pads
+      .map((pad, s) => {
+        if (!pad) return ''
+        const [x, y] = pad.at
+        const building = `art/realms/${stages[pad.tier]}.webp`
+        const w = estateWidth(pad.tier, y)
+        return `<span data-key="est-b-${s}" data-pad="${s}" data-estate="${esc(pad.id)}" class="estateBuilding ${pad.stage}" style="left:${x}%;top:${y - 1.5}%;--w:${w}%;z-index:${Math.max(1, Math.round(y))}"><img src="${building}" alt="" draggable="false"></span>`
+      })
+      .join(''),
+  )
+  morphChildren(
+    $('#estateLights'),
+    sites
+      .map(([x, y], s) => {
+        const pad = pads[s]
+        const w = estateWidth(pad ? pad.tier : 2, y)
+        return `<span data-key="est-l-${s}" data-pad="${s}" class="estateLampSlot" style="left:${x}%;top:${y - 1.5}%;--w:${w}%;z-index:${Math.max(1, Math.round(y))}"><span class="estateLamps" data-own aria-hidden="true"></span></span>`
+      })
+      .join(''),
+  )
   drawAthenaeumMist()
   const plan = taskList()
   const next = G.nextMove(game, tasks)
@@ -3162,7 +3275,6 @@ function athenaeumWorld() {
         const el = light.get(est.id)
         const mood = el ? R.mood(el) : ''
         const errands = errandsOf(est.id)
-        const building = `art/realms/${stages[pads[s].tier]}.webp`
         const estEnvoys = team().filter((e) => e.project === est.id)
         const returnedEnvoy = estEnvoys.find((e) => phases[e.phase].yours)
         const envoyBadge = returnedEnvoy
@@ -3178,7 +3290,6 @@ function athenaeumWorld() {
         const peek = `<span class="peek"><b>${esc(standing.stage.name)} · ${count(standing.openTasks.length, 'open item')}</b><span>${esc(nextHint)} · ${count(standing.studyDays, 'study-day')}</span>${mood ? '<span>' + esc(mood) + '</span>' : ''}${standing.openTasks[0] ? '<span>' + esc(standing.openTasks[0].title) + '</span>' : ''}</span>`
         const label = `${plateLabel(game, est.id, est.name)} · ${standing.stage.name} · ${count(standing.openTasks.length, 'open item')}${errands.length ? ' · ' + count(errands.length, 'errand') : ''}${mood ? ' · ' + mood : ''}`
         return `<div data-key="est-${s}" data-estate="${esc(est.id)}" class="site estateSite ${lead ? 'inPlay' : ''} ${focusing ? 'focusing' : ''} ${el?.stage || ''} ${y > 78 ? 'low' : ''}" style="left:${x}%;top:${y}%;z-index:${Math.max(1, Math.round(y))}">
-          <span class="estateBuilding" style="--art:url(${building});--down:${y / 100}"><img src="${building}" alt="" draggable="false"><i class="estateDusk"></i><span class="estateLamps" data-own aria-hidden="true"></span></span>
           ${button(
             'estate',
             `${peek}<span class="plate">${crest(est.id, 20)}${plateName(game, est.id, est.name)}<span class="count">${standing.openTasks.length}</span></span><span class="stageTag">${esc(standing.stage.name)}</span>`,
@@ -3253,7 +3364,7 @@ function renderWorld(remember = true) {
   const entering = scene?.[0] !== key[0]
   if (scene !== key) {
     cleanup?.()
-    stage.innerHTML = `${ground(land(region))}<div id="growth" aria-hidden="true"></div><div id="landmarks"></div><div class="light season${idx}"></div><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><canvas aria-hidden="true"></canvas><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
+    stage.innerHTML = `${ground(land(region))}<div id="terrain"><div id="growth" aria-hidden="true"></div><div id="landmarks"></div></div><div class="light season${idx}"></div><canvas aria-hidden="true"></canvas><div id="mist" aria-hidden="true"></div><div id="siege" aria-hidden="true"></div><div id="dusk"></div><div id="cityLights" aria-hidden="true"></div><div id="towns"></div><div id="fx" aria-hidden="true"></div>`
     cleanup = animate(stage.querySelector('canvas'), region, idx)
     scene = key
   }
@@ -3446,7 +3557,7 @@ const charts = () => ({
   crest,
   dispatchButton,
   advisorBtn: advisorButton(game, 'connect', 'Spot connections'),
-  tint: (id) => colors[style(id)],
+  tint: (id) => (id && cityProfile(game, id).color) || colors[style(id)],
   placed: (id) => slots().includes(id),
   land: (id) => land(slots().includes(id) ? Math.floor(slots().indexOf(id) / 6) : game.region),
 })
@@ -4277,7 +4388,13 @@ function foreignPage() {
   const ports = foreignPorts(projects, light, inventory?.portfolio, survey, signals, game)
   const courtTotal = ports.reduce((sum, p) => sum + p.waitingAtCourt.length, 0)
   const repliesTotal = ports.reduce((sum, p) => sum + p.needsReply.length, 0)
-  const sites = ports.map((p) => ({ name: p.name, tier: p.embassy.tier, stage: p.embassy.name, watchport: p.watchport }))
+  const sites = ports.map((p) => ({
+    name: p.name,
+    tier: p.embassy.tier,
+    stage: p.embassy.name,
+    watchport: p.watchport,
+    needsReply: p.needsReply.length,
+  }))
   const cards = ports
     .map((port, index) => {
       const forkNote = port.fork
@@ -4312,7 +4429,7 @@ function foreignPage() {
     .join('')
   return page(
     'Foreign Shores',
-    realmMap('foreign', sites) +
+    realmMap('foreign', sites, { evening: $('#world').classList.contains('evening') }) +
       advisorBar('wren', D.pages.foreign(ports.length)) +
       row(button('connections', inventory.portfolio?.watchports?.length ? 'Manage watchports' : 'Follow a repository', 'secondary', 'watchport')) +
       (cards ? `<div class="realmList">${cards}</div>` :

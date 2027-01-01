@@ -16,7 +16,7 @@ import {
 } from './cities.mjs'
 import { icon } from './icons.mjs'
 import { leaves, shortDate } from './say.mjs'
-import { isFestivalActive } from './delight.mjs'
+import { cityProfile, isFestivalActive } from './delight.mjs'
 
 const level = (n) => 1 + Math.floor(n / 3)
 const empty = { projects: [] }
@@ -71,6 +71,7 @@ export function homecoming(game, account) {
         drawn.set(id, n)
         return buildings(site(game, id), n, was, 0.35 + index * 0.11, {
           festival: isFestivalActive(game, id, n),
+          tint: cityProfile(game, id).color || '',
         })
       })
       .join('')
@@ -106,11 +107,12 @@ export function homecoming(game, account) {
         if (!id) continue
         if (!wait) drawn.set(id, n)
         const place = site(game, id)
+        const tint = cityProfile(game, id).color || ''
         grow(
           plot,
           wait
-            ? buildings(place, was, was, 0, { festival: fest })
-            : buildings(place, n, was, 0.1 + index * 0.08, { festival: fest }),
+            ? buildings(place, was, was, 0, { festival: fest, tint })
+            : buildings(place, n, was, 0.1 + index * 0.08, { festival: fest, tint }),
         )
         if (!wait && n > was) onBuild?.({ id, n, was, place })
       }

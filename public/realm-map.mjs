@@ -16,20 +16,21 @@ export function siteBadge(key, site, index) {
 
 // The list is authoritative. The painting is a shortcut to its first five
 // entries, including the ports with outstanding replies first.
-export function realmMap(key, entries) {
+export function realmMap(key, entries, { evening = false } = {}) {
   const { sites, atmosphere } = realms[key]
-  const water = atmosphere.water.map(([x, y, w, h]) =>
-    `<i class="glimmer" style="left:${100*x}%;top:${100*y}%;width:${100*w}%;height:${100*h}%"></i>`).join('')
+  const water = atmosphere.water.map(([x, y, w, h], n) =>
+    `<i class="glimmer" style="left:${100 * x}%;top:${100 * y}%;width:${100 * w}%;height:${100 * h}%;animation-delay:-${(n * 1.3).toFixed(1)}s"></i>`).join('')
   const stars = atmosphere.sparkles.map(([x, y], n) =>
-    `<i class="sunFleck" style="left:${100*x}%;top:${100*y}%;animation-delay:-${n * 0.7}s"></i>`).join('')
+    `<i class="sunFleck" style="left:${100 * x}%;top:${100 * y}%;animation-delay:-${(n * 0.7).toFixed(1)}s"></i>`).join('')
   const pins = entries.slice(0, sites.length).map((entry, n) => {
     const [x, y] = sites[n]
     // Like Wonders, nearer buildings have a larger footprint. The inset
     // maps are about twice as close to the ground as the coding regions.
     const span = (10 + y * 0.05).toFixed(1)
-    const title = `${n + 1}. ${entry.name} · ${entry.watchport ? 'Watchport · ' : ''}${entry.stage}`
+    const urgent = entry.needsReply ? ' · Needs your reply' : ''
+    const title = `${n + 1}. ${entry.name} · ${entry.watchport ? 'Watchport · ' : ''}${entry.stage}${urgent}`
     return button('realm-site', marker(key, entry, true) + `<b>${n + 1}</b><span>${esc(entry.name)}</span>`,
-      'realmMarker', n, title, `style="left:${x}%;top:${y}%;--span:${span}%"`)
+      'realmMarker' + (entry.needsReply ? ' needsReply' : ''), n, title, `style="left:${x}%;top:${y}%;--span:${span}%"`)
   }).join('')
-  return `<div class="realmMap">${landscape(key)}${water}${stars}${pins}</div>`
+  return `<div class="realmMap realm-${esc(key)}${evening ? ' evening' : ''}">${landscape(key)}${water}${stars}${pins}</div>`
 }

@@ -26,7 +26,7 @@
   margin-right: 8px;
   border-radius: 50%;
   background: #7fd6c6;
-  animation: draftPulse 1.1s ease-in-out infinite alternate;
+  animation: draftPulse 1.6s ease-in-out infinite alternate;
 }
 @keyframes draftPulse { from { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .draftPanel.busy [role='status']::before { animation: none; } }
