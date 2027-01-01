@@ -46,6 +46,7 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     ...G.maps.map((m, region) => `${land(region)}.webp`),
     ...G.maps.flatMap((m) => [m.districtSheet, m.follySheet].flatMap((sheet) => [`${sheet}.webp`, `${sheet}-lights.webp`])),
     ...pins.flat().flatMap((id) => [sheetOf, lightSheetOf].map((sheet) => sheet(site({ pins }, id))?.slice(4))),
+    'follies-wheel-lights.webp',
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
     ...['crownlands', 'skyreach', 'coast', 'blossom', 'citadel', 'harbor'].flatMap((r) => [
@@ -314,6 +315,7 @@ test('each region paints every folly and a footing, with lights that fit over th
   for (const { follySheet } of G.maps)
     for (const file of [follySheet, follySheet + '-lights']) assert.deepEqual(size(file + '.webp'), { alpha: true, wide: 3 * 512, high: 2 * 512 }, file)
   assert.equal(FOLLIES.length, 5, 'the sixth cell is the footing')
+  for (const file of ['follies-wheel', 'follies-wheel-lights']) assert.deepEqual(size(file + '.webp'), { alpha: true, wide: 4 * 512, high: G.maps.length * 512 }, file)
 })
 
 test('calling district sheets and dusk light masks cover all three regions and six callings with clean transparency', () => {

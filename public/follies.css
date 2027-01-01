@@ -117,8 +117,88 @@
     transform: rotate(7deg);
   }
 }
-.folly.rising :is(.glint, .petal) {
-  display: none;
+/* The wheel. Its rims are painted face-on and laid at the angle of the piers. A
+   gondola goes around on two swings, one across and one up, and hangs straight. */
+:is(.turning, .wheelLamps) {
+  --turn: 60s;
+}
+.turning .part {
+  position: absolute;
+  inset: 0;
+  background: url(art/follies-wheel.webp) 0 calc(var(--row) * 50%) / 400% 300% no-repeat;
+}
+.turning .pier {
+  background-position-x: 66.667%;
+}
+.turning .rim {
+  --lay: translate(5.37%, -14.55%) matrix(0.5425, -0.1415, 0, 0.6651, 0, 0);
+  left: var(--nudge);
+  width: 100%;
+  background-position-x: 33.333%;
+  animation: spin var(--turn) linear infinite;
+}
+.turning .far {
+  --lay: translate(-2.44%, -17.19%) matrix(0.5425, -0.1415, 0, 0.6651, 0, 0);
+  filter: brightness(0.78);
+}
+@keyframes spin {
+  from {
+    transform: var(--lay) rotate(0);
+  }
+  to {
+    transform: var(--lay) rotate(1turn);
+  }
+}
+.gondola {
+  position: absolute;
+  left: calc(45.31% + var(--nudge));
+  top: 33.06%;
+  width: 12.5%;
+  height: 14.453%;
+  animation:
+    carry calc(var(--turn) / 2) calc(var(--turn) * (-0.75 - var(--n) / 8)) cubic-bezier(0.364, 0, 0.636, 1) infinite alternate,
+    lift calc(var(--turn) / 2) calc(var(--turn) * (-0.5 - var(--n) / 8)) cubic-bezier(0.364, 0, 0.636, 1) infinite alternate;
+}
+.turning .gondola {
+  background: url(art/follies-wheel.webp) calc(77.419% + var(--n) * 3.2258%) calc(14.979% + var(--row) * 35.021%) / 3200% 2075.68% no-repeat;
+}
+@keyframes carry {
+  from {
+    translate: 179.7% -40.5%;
+  }
+  to {
+    translate: -179.7% 40.5%;
+  }
+}
+@keyframes lift {
+  from {
+    transform: translateY(190.5%);
+  }
+  to {
+    transform: translateY(-190.5%);
+  }
+}
+/* In the evening each gondola's lamp goes around above the wash. None shines
+   through the pier in front. */
+.wheelLamps {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, calc(var(--foot) * -1));
+  mask:
+    linear-gradient(#000 0 0),
+    url(art/follies-wheel.webp) 66.667% calc(var(--row) * 50%) / 400% 300% no-repeat;
+  mask-composite: exclude;
+}
+.wheelLamps .gondola::after {
+  content: '';
+  position: absolute;
+  left: 50.6%;
+  top: 56%;
+  width: 105%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(#fffbe0 0 8%, #ffdf82d0 17%, #ffb73748 36%, #ff9b1f00 66%);
 }
 /* In the evening there's no sun on the sundial, and the lit lantern on the
    picture above the wash hangs still, so this one does too. */

@@ -7,7 +7,7 @@ import { button } from './dom.mjs'
 import {
   folly, footingOf, giveUp, layFooting, markTold, moveFolly, news, openSpots, prospect, putAway, raiseFolly,
 } from './follies.mjs'
-import { described, ghost, middle, titleOf, togo } from './folly-view.mjs'
+import { WHEEL, described, ghost, middle, titleOf, togo } from './folly-view.mjs'
 import { reducedMotion } from './fx.mjs'
 import { coin } from './icons.mjs'
 import { num } from './say.mjs'
@@ -22,6 +22,21 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
   let lifted = ''
   let rising = ''
   let risen = 0
+  // The wheel stands still until the parts it turns with are here.
+  let parts = null
+  function turning(wanted) {
+    if (reducedMotion()) return false
+    if (wanted && !parts) {
+      const img = new Image()
+      parts = { ready: false }
+      img.src = WHEEL
+      img.decode().then(() => {
+        parts.ready = true
+        draw()
+      }, () => (parts = null))
+    }
+    return !!parts?.ready
+  }
 
   const marker = (id) => stage.querySelector(`[data-key="folly-${id}"]`)
   const focus = (id, spot, options) => glide(middle(id, spot), options)
@@ -68,7 +83,7 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
       find,
       ghost: (s) => {
         const { art = id, dream } = plan(id, moving)
-        return ghost(art, s, { dream })
+        return ghost(art, s, { dream, turning: turning(id === 'wheel') })
       },
       says: (s) => {
         const { more } = plan(id, moving)
@@ -144,6 +159,8 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
     return true
   }
 
+  const shown = () => ({ lifted, rising, turning: turning(prospect(state(), 'wheel').state === 'standing') })
+
   function act(name, id) {
     if (name === 'folly') describe(id)
     else if (name === 'folly-site') survey(id)
@@ -153,5 +170,5 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
     else return false
     return true
   }
-  return { act, tell, hasNews: () => !!news(state()), shown: () => ({ lifted, rising }) }
+  return { act, tell, hasNews: () => !!news(state()), shown }
 }

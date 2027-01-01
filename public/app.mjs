@@ -2940,6 +2940,7 @@ function drawLandmarks() {
   if (!layer) return
   const districts = mapDistricts(game, game.region, { raising: masons, dream })
   morphChildren(layer, W.landmarks(game, game.region) + districts + F.mapFollies(game, game.region, follies.shown()))
+  F.inStep(layer)
 }
 // The district the masons are at work on, and one the player asked to see.
 let masons = null
@@ -3059,11 +3060,11 @@ function drawLamps() {
   lightCities(layer, game, $('#growth').shown || [], {
     stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
     raisedIn: (id) => litDistricts(game, id, masons),
-    follies: F.litFollies(game, game.region, Object.values(follies.shown())),
+    follies: F.litFollies(game, game.region, follies.shown()),
     veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
     hidden: F.footprints(game, game.region),
     reduced,
-  })
+  }).then(() => F.inStep(layer))
 }
 
 // A siege lifts once, so an open page holds the last look until the map is back.

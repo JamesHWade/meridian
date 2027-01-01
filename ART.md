@@ -690,6 +690,95 @@ References: `public/art/lemon.webp`, `public/art/coast.webp`, and each matching 
 - **Library** (`4`): Whitewashed marble and pale limestone classical Mediterranean basilica library with cobalt-azure upper roofs, terracotta cloister roofs, cobalt-and-gold octagonal reading-lantern cupola with a golden spire finial, fluted four-column marble portico with a carved golden open-book pediment, tall glowing arched windows, slender cypresses, potted lemon trees and magenta bougainvillea.
 - **Academy** (`5`): Ochre-sandstone and whitewashed marble scholars' tower with ornate arches, vivid cobalt-azure gilded dome, azure-and-gold sun banners and a gleaming golden brass armillary sphere finial, adjoined to a vaulted faceted brass-and-glass botanical conservatory dome lit by warm hanging lamps, marble portico steps, magenta bougainvillea, potted lemon trees and dark cypresses.
 
+## Follies
+
+Eighteen paintings—five grand map ornaments and one waiting footing in each region's architecture—packed into three `1536 × 1024` transparent WebP sheets (3 columns × 2 rows of `512 × 512` cells, quality 92), paired with three `*-lights.webp` sheets of the same size and layout (quality 90 with alpha, 24–28 KB each) and a turning-wheel pair (`public/art/follies-wheel.webp` and `public/art/follies-wheel-lights.webp`, `2048 × 1536`).
+
+| Region | Folly sheet | Dusk lights sheet |
+| --- | --- | --- |
+| The Crownlands | `public/art/follies-crownlands.webp` | `public/art/follies-crownlands-lights.webp` |
+| The Skyreach | `public/art/follies-skyreach.webp` | `public/art/follies-skyreach-lights.webp` |
+| The Azure Coast | `public/art/follies-coast.webp` | `public/art/follies-coast-lights.webp` |
+| Turning Starlight Wheel (all regions) | `public/art/follies-wheel.webp` | `public/art/follies-wheel-lights.webp` |
+
+Cells run left to right across the two rows: top row `0` Great Sundial, `1` Cascade Fountain, `2` Lantern Tree; bottom row `3` Moon Gate, `4` Starlight Wheel, `5` Footing. Every piece brings its own regional footing—a sandstone-and-emerald surf islet in The Crownlands, a floating slate crag with dangling roots and no surf in The Skyreach, and a golden-ochre limestone sea stack with surf in The Azure Coast—so any folly can stand in any region and changes its look when moved. In all 18 cells the ground is horizontally centered and its lowest painted pixel sits on row `485` (`486 / 512`), and each region's bare footing matches the median ground width of its five finished pieces so a completed folly replaces its footing without a jump.
+
+Each piece was painted at `1024 × 1024` with Nano Banana 3 (`image-generator`) on flat `#FFFFFF`, flood-filled from the borders, cleared inside open spokes, portals, filigree and dangling roots, stripped of white lantern halos, white-decontaminated along a 3-pixel edge, and surf-feathered along coastal waterlines. Before packing, each cell was checked for solid-paint pinholes and detached specks under 15 px, then graded into the map palette (saturation `1.22–1.26`, contrast `1.08–1.09`, brightness `0.94–0.95`, with darkest charcoal ink lines lifted 22% toward deep slate-indigo) so the sheets match the painted ships and wonders at map scale without needing a live CSS filter. On the Skyreach footing, 130 px of bare straight flagpole was trimmed out before packing so its finial sits at `78.7%` of cell height, matching The Crownlands (`77.3%`) and The Azure Coast (`81.2%`).
+
+**The lights.** Nothing was generated for the evening sheets. Brightness thresholds pick up sunlit marble, pale paving and yellow silk canopies right beside a lamp, so every flame, globe, lantern, hanging star, gondola lamp and pier lantern was traced by hand as a tight polygon or ellipse drawn strictly to its glass or flame in cell coordinates:
+
+1. **Rasterize each shape** at 4× supersampling, downsample to `512 × 512`, and blur the mask by `0.95 px` so edges stay soft rather than jagged.
+2. **Take the painted pixels inside the mask**, weighting alpha slightly by luminance so painted dark mullions still read inside lantern glass, and lift the glass and flame color gently toward warm gold.
+3. **Leave cell `5` (footing) completely empty** on all three regional sheets, and check every lamp at 3× side by side (day vs dusk).
+
+**The turning Starlight Wheel.** `public/art/follies-wheel.webp` (`2048 × 1536`, quality 92) and `public/art/follies-wheel-lights.webp` (`2048 × 1536`, quality 90) hold three regional rows (row `0` Crownlands, row `1` Skyreach, row `2` Azure Coast) by four `512 × 512` columns:
+
+- **Column `0` (stand back):** the islet, circular terrace, rear sandstone A-frame pier, rear turrets and horizontal axle bar, foot-locked at `486 / 512` and pixel-aligned to cell `4`. Empty in the light sheet.
+- **Column `1` (spoked rim):** the ornate brass spoked wheel rim alone, painted face-on as a true circle centered at `(256, 256)` with outer ring radius `212 px`, no gondolas and even warm brass lighting. Empty in the light sheet.
+- **Column `2` (stand front):** the near sandstone A-frame archway pier, front turrets and pennants, front pier hanging lanterns, Skyreach pier wisteria, Coast hanging arch lantern and projecting brass hub cap, aligned 1:1 with column `0`. Its light sheet holds only the fixed front pier, turret and arch lamps.
+- **Column `3` (gondolas):** all eight gondolas in a single horizontal row (`8 × 64 px` slots centered vertically at `y = 256`, native 1:1 scale at `74 px` tall) in each region's clockwise color order from 12 o'clock, each topped with a brass pivot ring. Its light sheet holds only the glowing glass lantern inside each gondola.
+
+[follies.css](public/follies.css) has the geometry: the angle the face-on rim is laid at, the hub of each rim and the place a gondola hangs from. The Skyreach's hub sits 5 px farther right than the other two. The game draws column `0`, the rim a little darker, the eight gondolas, the rim again and column `2` on top. At the start of a turn this matches cell `4`, which is what the game shows with reduced motion and until the parts have loaded. In the evening the two stands light from the light sheet, and each gondola's lamp is a small glow that travels above the evening wash, so the gondolas in the light sheet aren't used.
+
+### Shared style rules
+
+- Elevated three-quarter architectural miniature angle looking down ~24° (matching `calling-crownlands.webp` and `wonders.webp`).
+- Warm sunlight from upper left, luminous pale stone, saturated regional accents, deep teal-indigo shadows, and warm amber flames or lit glass inside every lantern and brazier.
+- Compact regional footing occupying ~18–24% of piece height (`~30%` on bare footings); no circular coaster plinth, no cast shadow on the backdrop, and no text, letters, numerals, real flags or people.
+- Isolated on flat `#FFFFFF` with ~6–7% clear margin on all sides (and flat `#FFFFFF` inside open portals, gnomon filigree, wheel spokes and gondola frames).
+
+### The Crownlands (`public/art/follies-crownlands.webp`)
+
+References: `public/art/calling-crownlands.webp`, `public/art/kingdom.webp`.
+
+- **Great Sundial** (`0`): Low warm-sandstone and emerald-turf coastal islet with roses and thin pale-aqua surf. Circular creamy-limestone compass terrace inlaid with turquoise-teal stone bands, gold rays and sun-and-crescent geometric inlays (no numerals or letters), four low bronze corner braziers with glowing flames, and a tall 45° pierced gilded-brass scrollwork gnomon fin.
+- **Cascade Fountain** (`1`): Matching sandstone-and-turf surf islet carrying an octagonal scalloped creamy-limestone basin brimming with turquoise water, four bronze rim braziers, and three carved white-marble and gilded-bronze sea-horses spiraling around a fluted gilded spire topped by a golden sunburst spout, with painted turquoise-and-cream water arcs cascading down two scalloped bowls and spilling over one front mossy ledge.
+- **Lantern Tree** (`2`): Matching sandstone-and-turf surf islet with a low curved limestone moon-wall terrace, stone benches and four low stone path lamps framing a gnarled specimen tree under a wide coral-pink and rose cherry blossom canopy hung with tiers of glowing golden-amber silk-and-glass lanterns with crimson tassels.
+- **Moon Gate** (`3`): Matching sandstone-and-turf surf islet with curved landing steps, a freestanding circular carved limestone portal ring open to flat white in the center, a turquoise-teal tiled saddle roof with upturned gilded eaves and twin teal-capped pinnacle turrets flying crimson-and-gold pennants, climbing pink roses on the left curve, one large glowing hanging brass lantern inside the arch, and two small step lanterns.
+- **Starlight Wheel** (`4`): Matching sandstone-and-turf surf islet with a curved flagstone terrace, rosebushes, twin arched sandstone-and-oak trestle piers capped with teal-roofed lantern turrets and crimson pennants, and a tall three-quarter-angled gilded-brass spoked pleasure wheel with a central sunburst hub and eight hanging pavilion gondolas with scalloped silk canopies alternating in turquoise-teal, saffron-gold and royal crimson, each lit by an interior amber lantern.
+- **Footing** (`5`): Bare sandstone-and-emerald surf islet at matching ground width with a marked circular flagstone-and-pegs plot, four stacked cut limestone blocks on the left, one small rope-bound oak crate on the right, and a tall wooden surveyor's pole rising to ~75% of canvas height flying a wide forked crimson-and-gold pennant with a simple gold compass star (no scaffolding, crane, text or people).
+
+### The Skyreach (`public/art/follies-skyreach.webp`)
+
+References: `public/art/calling-skyreach.webp`, `public/art/reach.webp`, and each matching Crownlands folly for angle, scale and silhouette. Every piece stands on a floating craggy slate-gray alpine rock islet with emerald turf, lavender tufts and dangling mossy roots—no water or surf.
+
+- **Great Sundial** (`0`): Floating slate rock islet with lavender and emerald hedges, pale alpine-limestone dial inlaid with amethyst-violet and periwinkle stone bands and gilded compass rays (no numerals), towering pierced gilded-brass gnomon fin, and four warm glowing spherical glass-and-copper corner globe lanterns.
+- **Cascade Fountain** (`1`): Floating slate rock islet with twin carved stairs, octagonal pale-limestone basin trimmed in amethyst-violet stone scrollwork and copper moldings, four copper-topped corner post lanterns, three leaping white-marble and gilded-copper sea-horses beneath a sunburst spout, and turquoise water plumes cascading over amethyst-tinted bowls and spilling over the front rock lip into thin air.
+- **Lantern Tree** (`2`): Floating slate rock islet with a curved limestone terrace, warm terracotta-copper coping and four post lanterns around a pale gnarled alpine tree crowned with dense lavender-violet and lilac wisteria blossoms hung with glowing oval paper lanterns and six-pointed faceted brass star lanterns with violet tassels.
+- **Moon Gate** (`3`): Floating slate rock islet with lavender and stone landing steps, pale alpine-limestone circular portal trimmed in copper, amethyst-and-periwinkle scalloped slate roof with gilded crescent-and-star finial, twin amethyst-spired turrets flying violet-and-gold pennants, cascading purple wisteria on the left curve, one hanging six-pointed amber star lantern with tiny wind-chimes inside the circle, and two copper step lanterns.
+- **Starlight Wheel** (`4`): Floating slate rock islet with lavender, trailing roots, arched pale-limestone piers draped in purple wisteria with amethyst-tiled turrets and violet pennants, and the same three-quarter gilded-brass spoked wheel carrying eight hanging gondolas alternating in wisteria-amethyst, sky-cerulean and saffron-gold canopies with glowing interior lanterns.
+- **Footing** (`5`): Bare floating slate rock islet with alpine turf, lavender, dangling roots, marked circular flagstone-and-pegs plot, cut stone blocks, one small crate, and a tall surveyor's flagpole flying a wide forked royal-violet and burnished-gold banner with a compass star (no scaffolding, crane, text or people).
+
+### The Azure Coast (`public/art/follies-coast.webp`)
+
+References: `public/art/calling-coast.webp`, `public/art/coast.webp`, and each matching Crownlands folly for angle, scale and silhouette. Every piece stands on a sun-baked golden-ochre limestone sea stack with golden grass, cypresses, potted dwarf lemon trees, magenta bougainvillea and thin pale-azure surf.
+
+- **Great Sundial** (`0`): Ochre sea-stack surf islet with golden grass, cypresses, terracotta-potted lemon trees and bougainvillea; sun-warmed marble dial inlaid with cobalt-azure and turquoise mosaic tile rings and gilded rays (no numerals), tall pierced gilded-brass gnomon fin, terracotta-coped steps, and four domed pierced-brass corner harbor lanterns.
+- **Cascade Fountain** (`1`): Ochre sea-stack surf islet with terracotta-capped steps, potted lemon trees and bougainvillea; octagonal basin clad in terracotta brick coping and cobalt-and-white ceramic tile inlay with four bronze rim braziers, three white-marble and burnished-bronze sea-horses around a sunburst spire, and turquoise water plumes spilling over the front ochre ledge into the sea.
+- **Lantern Tree** (`2`): Ochre sea-stack surf islet with cypresses, terracotta amphorae, stone quay steps and a curved blue-tiled terrace wall with four brass post lanterns framing a gnarled Mediterranean tree bursting with vivid magenta bougainvillea blossoms and small citrus fruit, hung with fifteen glowing pierced-brass Moorish lanterns.
+- **Moon Gate** (`3`): Ochre sea-stack surf islet with marble landing steps, cypresses and potted lemon trees; whitewashed marble and ochre-sandstone circular portal inlaid with cobalt-azure tile mosaic, curved terracotta barrel-tile roof topped by a ribbed cobalt-and-gold dome cupola with gilded sunburst finial and twin cobalt-domed turrets flying cobalt-and-gold pennants, magenta bougainvillea cascading from a terracotta urn, one pierced-brass hanging harbor lantern inside the circle, and two brass step lanterns.
+- **Starlight Wheel** (`4`): Ochre sea-stack surf islet with golden grass, cypresses, potted lemon trees and bougainvillea; sandstone A-frame piers edged in blue-and-white tile mosaic with cobalt-domed turrets, blue pennants and a hanging brass arch lantern, carrying the three-quarter gilded-brass spoked wheel with eight hanging gondolas in terracotta-coral, Mediterranean cobalt and sunlit saffron canopies, each with a glowing lantern.
+- **Footing** (`5`): Bare golden-ochre sea-stack surf islet with golden grass, small potted olive/lemon shrub, cypress, marked circular flagstone-and-pegs plot, cut limestone blocks, one small crate, and a tall surveyor's flagpole with a pierced gilded sunburst finial flying a wide forked crimson-rose and gold sun banner (no scaffolding, crane, text or people).
+
+### Turning Starlight Wheel parts (`public/art/follies-wheel.webp`)
+
+- **Face-on spoked rim (Col `1`):** Referencing the Crownlands Starlight Wheel, painted dead-on flat frontal as a true circle centered in `1024 × 1024` on flat `#FFFFFF` (~84% canvas diameter): double engraved outer brass ring with eight finials at exact 45° spacing, inner concentric filigree ring, eight tapered spokes with symmetrical tension wires, simple symmetrical center hub ring, even warm brass lighting, no gondolas, stand or island. Graded per region when packed.
+- **Wheelless stands (Col `0` and Col `2`):** One local edit per region directly from its Starlight Wheel painting, removing only the circular brass wheel, spokes, sunburst rays and all eight gondolas while preserving the exact pixel positions of the islet, terrace, front A-frame pier, rear A-frame pier and turrets, leaving only a plain horizontal brass axle bar across the two pier apexes on flat `#FFFFFF`. Each aligned stand was then split cleanly into Col `0` (everything behind the wheel) and Col `2` (near A-frame pier, front turrets, flags, hanging front lanterns and front hub cap).
+- **Gondola rows (Col `3`):** One `1024 × 1024` sheet per region referencing that region's Starlight Wheel, showing its three canopy colors side by side in a single aligned horizontal row on flat `#FFFFFF`, each identically proportioned with a brass top pivot ring, scalloped canopy, brass corner posts, open bench basket and glowing interior glass lantern. Packed into all eight clockwise slots at `74 px` native height.
+
+### Painted boats removed from the maps
+
+Two small painted boats sat right on open water folly spots and were painted out in both the atlas and `-wild` variants alike, keeping `1619 × 971`, opaque WebP encoding (`quality=95` for `kingdom.webp` and `coast.webp`, `quality=94` for `kingdom-wild.webp` and `coast-wild.webp`), and matching file sizes:
+
+- **`public/art/kingdom.webp` and `public/art/kingdom-wild.webp`:** Removed the sailboat near `(38%, 84%)` (`256 × 256` crop `(487, 687, 743, 943)`), replacing sails, hull, reflection and wake with matching rippled turquoise-teal bay water while leaving nearby rocks, surf and cliffs untouched.
+- **`public/art/coast.webp` and `public/art/coast-wild.webp`:** Removed the sailing ship near `(67%, 58%)` (`256 × 256` crop `(956, 435, 1212, 691)`), replacing sails, hull and white trailing wake with matching sunlit deep-azure sea water while leaving the nearby stone sea arch, caves, piers and cliffs untouched.
+
+Prompt shape used for each boat removal (given its `256 × 256` map crop):
+
+```text
+Precise local inpainting edit of this 256x256 crop from a painted fantasy world map. Remove ONLY the sailing ship in the center—its sails, masts, wooden hull, water reflection and entire trailing white foam wake—and fill that area seamlessly with matching open rippled sea water in the exact same brushwork, wave rhythm, sunlight and turquoise-azure water gradient as the surrounding sea. Leave every rock, cliff, beach, arch, pier, shore foam and border pixel 100% unchanged.
+```
+
 ## Evening in the regions
 
 Eighteen light sheets, one for each city, named after its district sheet: [kingdom-0-lights.webp](public/art/kingdom-0-lights.webp) to `kingdom-5-lights.webp`, `reach-0-lights.webp` to `reach-5-lights.webp` and `coast-0-lights.webp` to `coast-5-lights.webp` (quality 80 with alpha, 8 to 22 KB each, 212 KB together). The game asks for a city’s sheet the first time that city lights up in the evening, so a player who never closes a day never downloads one.

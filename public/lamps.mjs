@@ -185,20 +185,24 @@ export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [],
   ])
 }
 
-// A folly's lamps, and the water or the rock they fall on. Without a folly the
-// plot goes dark.
+// A folly's lamps, and the water or the rock they fall on. Its `parts` are drawn
+// from back to front, and `moving` holds the lamps that travel. Without a folly
+// the plot goes dark.
 async function lightFolly(plot, game, folly, { veils = [], reduced }) {
-  const box = folly && boxOf([], [], [folly])
+  const box = folly && boxOf([], [], folly.parts)
   const over = folly ? veils.filter(reaches(box)) : []
   const key = folly ? JSON.stringify([game.region, folly, over]) : ''
   if ((plot.dataset.drawn || '') === key) return
   plot.dataset.drawn = key
   if (!folly) return relight(plot, [], reduced)
-  const [ground, sheet, lights] = await Promise.all([`art/${land(game.region)}.webp`, folly.sheet, folly.lights].map(picture)).catch(() => [])
+  const [ground, raised] = await Promise.all([
+    picture(`art/${land(game.region)}.webp`),
+    Promise.all(folly.parts.map(async (p) => ({ ...p, picture: await picture(p.sheet), shines: await picture(p.lights) }))),
+  ]).catch(() => [])
   if (plot.dataset.drawn !== key) return
   if (!ground) return void (plot.dataset.drawn = '')
-  const raised = [{ ...folly, picture: sheet, shines: lights }]
-  relight(plot, [[paint({ pieces: [], ground, raised, lamps: [], box, shows: () => true, keep: 1, veils: over.map((veil) => veilOver(veil)) }), 0]], reduced)
+  const still = paint({ pieces: [], ground, raised, lamps: [], box, shows: () => true, keep: 1, veils: over.map((veil) => veilOver(veil)) })
+  relight(plot, [still, ...elements(folly.moving || '')].map((el) => [el, 0]), reduced)
 }
 
 async function lightCity(plot, game, { id, n, from, since, festival }, index, { stage, raisedIn, veils, reduced }) {

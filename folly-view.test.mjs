@@ -55,7 +55,7 @@ test('the one being moved leaves its old spot while the player chooses', () => {
   raiseFolly(game, 'sundial', 'archbay')
   assert.doesNotMatch(F.mapFollies(game, 0, { lifted: 'tree' }), /folly-tree/)
   assert.match(F.mapFollies(game, 0, { lifted: 'tree' }), /folly-sundial/)
-  assert.deepEqual(F.litFollies(game, 0, ['tree']).map((f) => f.id), ['sundial'])
+  assert.deepEqual(F.litFollies(game, 0, { lifted: 'tree' }).map((f) => f.id), ['sundial'])
   assert.match(F.ghost('tree', spotOf('veilpool')), /follies-skyreach/)
 })
 
@@ -97,7 +97,7 @@ test('no folly at any spot stands on ground a wonder could take', () => {
   for (const spot of spots)
     for (const { id } of FOLLIES) {
       const game = { ...realm(), follies: { [id]: { spot: spot.id, day: '' } } }
-      const [x, y, wide, high] = F.litFollies(game, spot.region)[0].box
+      const [x, y, wide, high] = F.litFollies(game, spot.region)[0].parts[0].box
       for (const ground of maps[spot.region].grounds)
         for (const type of [0, 1, 2]) {
           const plinth = (span(ground, type) / 100) * 1619
@@ -119,4 +119,29 @@ test('a city’s lights stay off a folly and a footing in front of it', () => {
   assert.equal(prints.length, 2)
   for (const [x, y, wide, high] of prints) assert.ok([x, y, wide, high].every(Number.isFinite) && wide > 7 && high > 12)
   assert.deepEqual(F.footprints(game, 1), [])
+})
+
+test('the wheel turns in the style of its region once its parts are here, and its lamps go with it', () => {
+  const game = realm({ gold: 1e5 })
+  raiseFolly(game, 'wheel', 'archbay')
+  const still = F.mapFollies(game, 0)
+  assert.ok(still.includes('follies-crownlands') && !still.includes('gondola'))
+  const gondolas = (html) => html.match(/class="gondola"/g)?.length
+  assert.equal(gondolas(F.mapFollies(game, 0, { turning: true })), 8)
+  assert.equal(gondolas(F.mapFollies(game, 0, { turning: true, rising: 'wheel' })), undefined, 'it rises in one piece')
+  assert.match(F.litFollies(game, 0)[0].parts[0].lights, /follies-crownlands-lights/)
+  assert.equal(F.litFollies(game, 0)[0].moving, undefined)
+  const rows = ['archbay', 'veilpool', 'crescentbay'].map((spot, region) => {
+    game.follies.wheel.spot = spot
+    const map = F.mapFollies(game, region, { turning: true })
+    const [lit] = F.litFollies(game, region, { turning: true })
+    assert.equal(lit.parts.length, 2, 'what stands behind the wheel and in front of it')
+    assert.equal(gondolas(lit.moving), 8)
+    const [row] = map.match(/--row:\d/)
+    assert.ok(lit.moving.includes(row))
+    for (const { cell } of lit.parts) assert.equal(cell[1], region / 3)
+    return row
+  })
+  assert.equal(new Set(rows).size, 3)
+  assert.deepEqual(F.litFollies(game, 2, { turning: true, rising: 'wheel' }), [], 'its lamps wait until it stands')
 })

@@ -54,7 +54,26 @@ const stir = {
   // The lantern hangs in the open ring. It's drawn on its own and swings.
   gate: (region) => picture('gate', region, 'lantern'),
 }
-const lively = (id, region) => picture(id, region) + (stir[id]?.(region) ?? '')
+const lively = (id, region, turning) => (id === 'wheel' && turning ? wheel(region) : picture(id, region) + (stir[id]?.(region) ?? ''))
+
+// The wheel comes in parts so that it can turn: what stands behind it, a rim on
+// each side of eight gondolas, and the pier in front. follies.css has the angle
+// it was painted at. Its sheet has a row for each region's style.
+export const WHEEL = 'art/follies-wheel.webp'
+const styles = ['follies-crownlands', 'follies-skyreach', 'follies-coast']
+const GONDOLAS = [0, 1, 2, 3, 4, 5, 6, 7]
+const rowOf = (region) => Math.max(0, styles.indexOf(maps[region].follySheet))
+// The Skyreach's hub was painted a little to the right of the other two.
+const wheelStyle = (region) => `--row:${rowOf(region)};--nudge:${rowOf(region) === 1 ? 0.98 : 0}%`
+const hung = (cls) => GONDOLAS.map((n) => `<i class="${cls}" style="--n:${n}"></i>`).join('')
+const wheel = (region) =>
+  `<span class="face turning" style="${wheelStyle(region)}"><i class="part"></i><i class="part rim far"></i>${hung('gondola')}<i class="part rim"></i><i class="part pier"></i></span>`
+// Everything that turns does it by the page's clock, so the lamps above the
+// evening wash stay with the gondolas beneath it.
+const TURNS = new Set(['spin', 'carry', 'lift'])
+export function inStep(el) {
+  for (const a of el.getAnimations?.({ subtree: true }) ?? []) if (TURNS.has(a.animationName)) a.startTime = 0
+}
 
 const place = ([x, y], wide) => `left:${x}%;top:${y}%;width:${wide}%;--foot:${round(FOOT * 100)}%;z-index:${Math.round(y * 10)}`
 const raisedOn = (day) => (day ? 'Raised ' + dateOf(day) : 'Raised some time ago')
@@ -62,8 +81,9 @@ export const described = ({ id, spot, day }) => `${titleOf(id)}${spot ? ' at ' +
 export const togo = ({ short, left }) => (short ? `${num(short)} gold to go` : `Ready for ${num(left)} gold`)
 
 // Every folly in a region, and the footing. `lifted` is the one the player is
-// moving, which stands only where it might go, and `rising` the newest.
-export function mapFollies(game, region, { lifted = '', rising = '' } = {}) {
+// moving, which stands only where it might go, and `rising` the newest. The
+// wheel is `turning` once its parts are here.
+export function mapFollies(game, region, { lifted = '', rising = '', turning = false } = {}) {
   return standingIn(game, region)
     .filter(({ id }) => id !== lifted)
     .map((view) => {
@@ -72,7 +92,7 @@ export function mapFollies(game, region, { lifted = '', rising = '' } = {}) {
       const art = laid ? 'footing' : id
       return button(
         laid && !view.short ? 'folly-site' : 'folly',
-        `${laid ? picture(art, region) : lively(id, region)}${laid ? `<span class="togo" style="bottom:${round((1 - FLAG) * 100)}%">${togo(view)}</span>` : ''}`,
+        `${laid || id === rising ? picture(art, region) : lively(id, region, turning)}${laid ? `<span class="togo" style="bottom:${round((1 - FLAG) * 100)}%">${togo(view)}</span>` : ''}`,
         `folly ${laid ? 'laid' : id}${laid && !view.short ? ' enough' : ''}${id === rising ? ' rising' : ''}`,
         id,
         laid ? `Footing for ${titleOf(id).replace('The', 'the')} at ${spot.name} · ${togo(view)}` : described(view),
@@ -84,8 +104,8 @@ export function mapFollies(game, region, { lifted = '', rising = '' } = {}) {
 
 // How one would look at a spot the player is trying. `dream` shows a folly that
 // this payment alone won't raise.
-export const ghost = (id, spot, { dream = false } = {}) =>
-  `<div class="folly ghost ${dream ? 'dream' : ''}" style="${place(spot.at, wideOf(id))}">${dream ? picture(id, spot.region) : lively(id, spot.region)}</div>`
+export const ghost = (id, spot, { dream = false, turning = false } = {}) =>
+  `<div class="folly ghost ${dream ? 'dream' : ''}" style="${place(spot.at, wideOf(id))}">${dream ? picture(id, spot.region) : lively(id, spot.region, turning)}</div>`
 
 // The middle of a folly, rather than its foot, and the burst when it rises.
 export const middle = (id, { at: [x, y] }) => [x, y - ((wideOf(id) * WIDE) / HIGH) * 0.45]
@@ -94,21 +114,24 @@ const boxOf = (id, { at: [x, y] }) => {
   const wide = (wideOf(id) / 100) * WIDE
   return [(x / 100) * WIDE - wide / 2, (y / 100) * HIGH - wide * FOOT, wide, wide].map(Math.round)
 }
-// What the evening lights need: each folly's picture, its lights, and its box on
-// the map in the units of the painting. A footing has no lamps.
-export const litFollies = (game, region, hidden = []) =>
+// What the evening lights need: the pictures each folly is made of, with their
+// lights and their box on the map in the units of the painting. `moving` is the
+// lamps that travel, which are the gondolas' while the wheel turns. A footing has
+// no lamps.
+const withLights = (name) => ({ sheet: `art/${name}.webp`, lights: `art/${name}-lights.webp` })
+export const litFollies = (game, region, { lifted = '', rising = '', turning = false } = {}) =>
   standingIn(game, region)
-    .filter(({ id, state }) => state === 'standing' && !hidden.includes(id))
+    .filter(({ id, state }) => state === 'standing' && ![lifted, rising].includes(id))
     .map(({ id, spot }) => {
+      const box = boxOf(id, spot)
+      if (id === 'wheel' && turning)
+        return {
+          id,
+          parts: [0, 2].map((col) => ({ ...withLights('follies-wheel'), cell: [col / 4, rowOf(region) / styles.length, 1 / 4, 1 / styles.length], box })),
+          moving: `<span class="wheelLamps" style="${place(spot.at, wideOf(id))};${wheelStyle(region)}">${hung('gondola')}</span>`,
+        }
       const cell = cellOf(id)
-      const { follySheet } = maps[region]
-      return {
-        id,
-        sheet: `art/${follySheet}.webp`,
-        lights: `art/${follySheet}-lights.webp`,
-        cell: [(cell % COLS) / COLS, Math.floor(cell / COLS) / ROWS, 1 / COLS, 1 / ROWS],
-        box: boxOf(id, spot),
-      }
+      return { id, parts: [{ ...withLights(maps[region].follySheet), cell: [(cell % COLS) / COLS, Math.floor(cell / COLS) / ROWS, 1 / COLS, 1 / ROWS], box }] }
     })
 // The room each folly takes, as the middle, width and height. A city's lights
 // stay off it.
