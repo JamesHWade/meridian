@@ -43,6 +43,7 @@ if __package__:
         survey,
         tailnet,
         themes,
+        usage,
     )
     from .desktop_inbox import desktop_claim
     from .starts import refuse_second
@@ -64,6 +65,7 @@ else:
     import survey
     import tailnet
     import themes
+    import usage
     from desktop_inbox import desktop_claim
     from starts import refuse_second
 
@@ -504,6 +506,7 @@ class MeridianServer(ThreadingHTTPServer):
         root: str | os.PathLike[str] = DEFAULT_ROOT,
         data: str | os.PathLike[str] = DEFAULT_DATA,
         static_root: str | os.PathLike[str] | None = None,
+        usage_dir: str | os.PathLike[str] | None = None,
         scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
         fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]]
         | Any
@@ -531,6 +534,7 @@ class MeridianServer(ThreadingHTTPServer):
         self.drafter = drafter.Drafter(self.state.root, self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
+        self.usage = usage.configured(usage_dir, self.static_root)
         super().__init__(server_address, handler_class)
 
     @property
@@ -894,6 +898,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
 
     def _api_post(self, path: str) -> None:
         if path not in (
+            "/api/usage",
             "/api/refresh",
             "/api/save",
             "/api/activity",
@@ -911,6 +916,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
         if not self._same_origin() or (
+            path == "/api/usage" and not self.headers.get("Origin")
+        ) or (
             path == "/api/connections"
             and (not self.headers.get("Origin") or self.headers.get("X-Meridian-Connections") != "1")
         ) or (
@@ -934,7 +941,14 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         if body is None:
             return
         try:
-            if path == "/api/connections":
+            if path == "/api/usage":
+                if self.app.usage is None:
+                    self._error(HTTPStatus.NOT_FOUND, "not found")
+                elif not self.app.usage.record(body):
+                    self._error(HTTPStatus.BAD_REQUEST, "invalid usage events")
+                else:
+                    self._send_bytes(HTTPStatus.NO_CONTENT, b"")
+            elif path == "/api/connections":
                 try:
                     result = self.app.state.connections(body, local=not self._proxied())
                 except connections.SetupError as exc:
@@ -1107,6 +1121,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
         except OSError:
             self._error(HTTPStatus.NOT_FOUND, "not found", head_only=head_only)
             return
+        if self.app.usage and target.name == "index.html":
+            body = body.replace(b"<body>", b"<body data-usage>", 1)
         content_type = WEB_TYPES.get(target.suffix.lower())
         if not content_type:
             content_type = (
@@ -1161,6 +1177,7 @@ def create_server(
     root: str | os.PathLike[str] = DEFAULT_ROOT,
     data: str | os.PathLike[str] = DEFAULT_DATA,
     static_root: str | os.PathLike[str] | None = None,
+    usage_dir: str | os.PathLike[str] | None = None,
     scanner: Callable[[Path], Mapping[str, Any]] | Any | None = None,
     fetcher: Callable[[list[Mapping[str, Any]]], Mapping[str, Any]] | Any | None = None,
     gate: Any | None = None,
@@ -1172,6 +1189,7 @@ def create_server(
         root=root,
         data=data,
         static_root=static_root,
+        usage_dir=usage_dir,
         scanner=scanner,
         fetcher=fetcher,
         gate=gate,
@@ -1259,6 +1277,7 @@ def main(argv: list[str] | None = None) -> None:
             port=args.port,
             root=args.root,
             data=args.data,
+            usage_dir=os.environ.get("STUDIO_USAGE_DIR"),
             gates=gates,
         )
     except OSError as exc:

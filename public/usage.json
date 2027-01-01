@@ -1,0 +1,40 @@
+{
+  "pages": {
+    "world": "/map", "prologue": "/prologue", "task": "/tasks/:id", "dispatch": "/sessions/:id",
+    "morning_report": "/morning-report", "council": "/council", "morning_plan": "/plan-day",
+    "close_day": "/close-day", "review_desk": "/review", "morning_dispatch": "/dispatch",
+    "sessions": "/sessions", "tasks": "/tasks", "turn_plan": "/turn", "projects": "/projects",
+    "city_panel": "/projects/:id", "city_streets": "/city/:id", "atlas": "/atlas", "routes": "/routes",
+    "campaigns": "/campaigns", "leagues": "/leagues", "wonders": "/wonders",
+    "breakthroughs": "/breakthroughs", "explore": "/explore", "athenaeum": "/knowledge",
+    "foreign": "/foreign", "chronicle": "/chronicle", "advisor": "/advisor",
+    "settings": "/settings", "guide": "/guide", "other": "/other"
+  },
+  "actions": {
+    "world": "map:home", "city": "map:open-project", "town": "map:visit-city",
+    "explore": "map:explore", "athenaeum": "map:knowledge", "foreign": "map:foreign",
+    "projects": "map:projects", "tasks": "map:tasks", "sessions": "map:sessions",
+    "chronicle": "map:chronicle", "settings": "map:settings", "guide": "map:guide",
+    "regions": "map:atlas", "travel": "map:travel", "routes": "map:routes",
+    "prev": "map:previous", "next": "map:next", "home": "map:recenter", "sound": "game:sound",
+    "back": "panel:back", "close": "panel:close", "new-project": "project:new",
+    "build": "map:wonders", "breakthroughs": "map:breakthroughs", "growth": "map:growth",
+    "report": "day:report", "council": "day:council", "proclaim": "day:decree",
+    "day": "day:plan", "begin-day": "day:start", "review": "day:review", "close-day": "day:close",
+    "new": "task:new", "pick": "task:pick", "task": "task:open", "edit": "task:edit",
+    "plan": "task:plan", "unplan": "task:unplan", "toggle": "task:toggle", "focus": "task:focus",
+    "stop": "task:stop-focus", "suggest": "turn:suggest", "edit-plan": "turn:edit",
+    "dispatch": "agent:draft", "desk": "agent:review", "morning": "agent:dispatch",
+    "advisor": "agent:advisor", "sync": "project:refresh", "rescan": "projects:rescan",
+    "watch": "chronicle:check", "retry": "save:retry", "reload": "game:reload",
+    "begin": "guide:begin", "quiet": "guide:quiet", "skip": "lead:skip",
+    "plant": "guide:choose", "intro-open": "guide:open", "intro-next": "guide:next",
+    "session:new": "session:new", "session:view": "session:open", "session:send": "session:send",
+    "morning:approve": "dispatch:approve", "morning:dismiss": "dispatch:dismiss",
+    "desk:complete": "review:complete", "desk:send-followup": "review:reply",
+    "town:board": "city:board", "town:sanctuary": "city:sanctuary",
+    "form:task": "task:save", "form:new-project": "project:save"
+  },
+  "leads": ["report", "council", "day", "desk", "task", "pick", "review", "begin"],
+  "failures": ["load", "save"]
+}
