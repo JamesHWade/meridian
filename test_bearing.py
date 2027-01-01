@@ -372,6 +372,32 @@ def test_an_early_failure_is_quiet_and_leaves_the_page_its_turn(world):
     assert len(world.settled()["days"]) == 1
 
 
+def test_a_list_that_failed_early_waits_for_the_player_or_for_new_work(world):
+    held(world)
+    world.says(stdout="{}", code=1)
+    for day in ("2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22"):
+        world.day = day
+        world.bearings = world.make()
+        world.bearings.ahead()
+        # A page that was left open keeps the list up to date.
+        held(world, day=day)
+        world.bearings.ahead()
+    assert len(world.calls()) == 1, "days away can't cost a try each"
+    held(world, day="2026-03-23", mark="new work")
+    world.day = "2026-03-23"
+    world.bearings.ahead()
+    assert len(world.calls()) == 2
+    # An answer clears it, so the same list can be read early again.
+    world.says()
+    world.ask(automatic=True, mark="new work")
+    world.settled()
+    world.bearings.handle({"action": "fate", "day": "2026-03-23", "fate": "away", "reason": ""})
+    held(world, day="2026-03-24", mark="new work")
+    world.day = "2026-03-24"
+    world.bearings.ahead()
+    assert len(world.calls()) == 4
+
+
 def test_the_page_may_replace_an_early_bearing_once(world):
     held(world)
     world.day = "2026-03-19"

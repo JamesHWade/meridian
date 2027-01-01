@@ -471,7 +471,7 @@ class Bearings:
         try:
             raw = json.loads(self.file.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {"version": 1, "automatic": "", "ahead": "", "days": []}
+            return {"version": 1, "automatic": "", "ahead": "", "tried": "", "days": []}
         except (OSError, ValueError):
             return None
         if not isinstance(raw, dict) or not isinstance(raw.get("days"), list):
@@ -480,7 +480,7 @@ class Bearings:
             row for row in raw["days"]
             if isinstance(row, dict) and isinstance(row.get("day"), str) and isinstance(row.get("answer"), dict)
         ]  # fmt: skip
-        asked = {name: raw[name] if isinstance(raw.get(name), str) else "" for name in ("automatic", "ahead")}
+        asked = {name: raw[name] if isinstance(raw.get(name), str) else "" for name in ("automatic", "ahead", "tried")}
         return {"version": 1, **asked, "days": days}
 
     def _write(self, kept: dict[str, Any]) -> None:
@@ -612,7 +612,9 @@ class Bearings:
             same = last is not None and last.get("mark") == held["mark"] and last.get("fate") != "away"
             unread = same and bool(last.get("ahead")) and last["day"] == held["day"]
             late = (dt.date.fromisoformat(today) - dt.date.fromisoformat(held["day"])).days
-            if not same and late > HELD_DAYS:
+            # A list that was tried early and got no answer isn't tried again while the
+            # player is away. It waits for them, or for a change in the work.
+            if not same and (late > HELD_DAYS or kept["tried"] == held["mark"]):
                 return
             if same:
                 # Nothing is sent. A bearing that nobody has opened moves to today,
@@ -621,7 +623,7 @@ class Bearings:
                 kept["days"][: 1 if unread else 0] = [row if unread else {**row, "kept": True}]
             else:
                 # Count it before it runs, so a crash can't ask again and again.
-                kept["ahead"] = today
+                kept["ahead"], kept["tried"] = today, held["mark"]
                 run = self._run = _Run(today, "opus", True, self._clock(), ahead=held["at"])
             self._write(kept)
             self._replace(self.next, {**held, "day": today})
@@ -665,7 +667,7 @@ class Bearings:
             # The list for tomorrow names past bearings too. The page leaves a new one.
             self.next.unlink(missing_ok=True)
             # Nothing runs by itself again today.
-            self._write({"version": 1, "automatic": self._day(), "ahead": "", "days": []})
+            self._write({"version": 1, "automatic": self._day(), "ahead": "", "tried": "", "days": []})
 
     def stop(self, *, asked: bool = False) -> None:
         with self._lock:
@@ -693,7 +695,7 @@ class Bearings:
             with self._lock:
                 if run.stopped:
                     return
-                kept = self._read() or {"version": 1, "automatic": self._day(), "ahead": "", "days": []}
+                kept = self._read() or {"version": 1, "automatic": self._day(), "ahead": "", "tried": "", "days": []}
                 kept["days"] = [row for row in kept["days"] if row["day"] != run.day]
                 kept["days"].append(
                     {
@@ -704,7 +706,7 @@ class Bearings:
                         "answer": answer,
                     }
                 )  # fmt: skip
-                self._write(kept)
+                self._write({**kept, "tried": ""})
                 self._run = None
         except BearingError as exc:
             self._fail(run, str(exc))

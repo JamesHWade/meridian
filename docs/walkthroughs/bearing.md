@@ -145,7 +145,7 @@ Choose the one that did the work, and the task clears without paying for it twic
 
 **Several days away.** One bearing waits for you, however long you’re gone. It isn’t sent again each night. It never counts the days you missed.
 
-**The agent can’t be reached.** A failure overnight is never shown. The agent gets another try when you open Meridian. If that fails too, the card from step 1 stays, with **Claude didn’t answer** and **Try again**.
+**The agent can’t be reached.** A failure overnight is never shown. The agent gets another try when you open Meridian, and none while you’re away unless the work changes. If that fails too, the card from step 1 stays, with **Claude didn’t answer** and **Try again**.
 
 **A source wasn’t read.** The card names it. An unread project never counts as an empty one.
 
