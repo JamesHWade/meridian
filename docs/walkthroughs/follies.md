@@ -32,7 +32,7 @@ Every folly shows its picture and price from the start, including the ones the p
 
 Press a folly and the map opens, the same way it does for a wonder. The folly stands there as it will look, and flags mark the other open spots.
 
-![The Lantern Tree at Falls Strait, before paying](follies/choose.webp)
+![The Lantern Tree at Whale Cove, before paying](follies/choose.webp)
 
 The left and right arrows try each spot, and the region arrows try another region. Enter pays, and Escape leaves without spending anything.
 
