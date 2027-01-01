@@ -21,7 +21,7 @@ import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, draftable, draftedBrief, draftKey, reach, reviewBrief, scoutBrief, taskRecord, turnBrief } from './brief.mjs'
 import {
-  agreed, askPanel, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, daysSince, dueNow, LIST,
+  agreed, askPanel, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, daysSince, dueNow, LIST, notYet,
   openWork as weighable, recentDays, standout, tidyBearing, today as bearingOf, toPlan, turnLine,
 } from './bearing.mjs'
 import { createDrafts, draftConsent, draftNote, draftOffer, draftPanel, draftRequest, draftSettings, fitted, MODELS, modelName, tidyDrafter, validModel } from './drafts.mjs'
@@ -7438,8 +7438,7 @@ async function handle(a, id, control) {
       return sendTogether({
         id: crypto.randomUUID(), name: groupName(entry.answer.outcome), outcome: entry.answer.outcome,
         rows: ready.map((r) => r.id),
-        later: course(game, tasks, entry).rows.filter((r) => r.task && !ready.includes(r) && r.now !== 'done')
-          .map((r) => ({ id: r.id, why: r.now === 'waiting' ? 'Waiting for another task' : 'Not ready to send', follows: r.now === 'waiting' })),
+        later: notYet(course(game, tasks, entry), ready),
       })
     }
     case 'bearing-clear':

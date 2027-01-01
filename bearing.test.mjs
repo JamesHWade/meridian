@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  askPanel, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, follow, LIST, pace, recentDays,
+  askPanel, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, follow, LIST, notYet, pace, recentDays,
   standout, tidyBearing, toPlan, turnLine,
 } from './public/bearing.mjs'
 import * as G from './public/game.mjs'
@@ -104,6 +104,21 @@ test('finished, archived and private work is never listed, and what is left out 
   assert.equal('waitsFor' in less.sent.tasks.find((x) => x.title === 'Accept crew lists'), false)
 })
 
+test('a project that is left out leaves the history too, even once its work has left the backlog', (t) => {
+  clock(t)
+  const world = realm()
+  const errand = 'errand:kite/siege'
+  world.game.history = turn('2026-03-17', 1, [errand, commas], [{ task: errand + '@9', title: 'Broke the siege of Kite', origin: 'errand' }])
+  const gone = { id: 'gh:player/kite#9', title: 'Mend the kite', project: 'Kite', part: 'first', why: '' }
+  const past = [entry({ day: '2026-03-17' }, { outcome: 'Kite flies again', tasks: [gone] })]
+  const sent = (out) => JSON.stringify(buildList({ ...world, day: DAY, past, out }).sent.recent)
+  assert.match(sent([]), /siege of Kite.*Kite flies again/)
+  assert.doesNotMatch(sent(['kite']), /Kite/)
+  assert.match(sent(['kite']), /commas/, 'the rest of that day stays')
+  assert.doesNotMatch(sent([gone.id]), /flies/, 'one task left out takes its bearing with it')
+  assert.match(sent(['lantern']), /Kite flies again/)
+})
+
 test('the last days count what was planned, not everything that was finished', (t) => {
   clock(t)
   const { game, tasks } = realm()
@@ -163,6 +178,17 @@ test('a bearing follows the tasks as they change', (t) => {
   assert.deepEqual([view.rows[0].now, view.done, view.state], ['done', 1, 'open'])
   assert.equal(course(game, tasks, { ...now, fate: 'away' }), null)
   assert.equal(course(game, tasks, null), null)
+})
+
+test('sending a bearing together lists each task once, as going or as not yet', (t) => {
+  clock(t)
+  const { game, tasks } = realm()
+  const ready = course(game, tasks, entry()).rows.filter((r) => r.can)
+  const later = notYet(course(game, tasks, entry()), ready)
+  assert.deepEqual(ready.map((r) => r.id), [commas, quote])
+  assert.deepEqual(later, [{ id: accept, why: 'Waiting for another task', follows: true }])
+  tasks.get(quote).status = 'done'
+  assert.deepEqual(notYet(course(game, tasks, entry()), []).map((r) => r.id), [commas, accept], 'finished work isn’t listed')
 })
 
 test('an errand in a bearing counts only if it was done since', (t) => {
@@ -239,7 +265,9 @@ test('Meridian asks by itself only after the player agreed to this list', (t) =>
   assert.equal(due({ when: 'asked' }), '')
   assert.equal(due({ agreed: LIST - 1 }), '')
   assert.equal(due({}, { ...status, automatic: false }), '')
-  assert.equal(due({}, { ...status, state: 'failed' }), '')
+  assert.equal(due({}, { ...status, state: 'weighing', day: DAY }), '')
+  assert.equal(due({}, { ...status, state: 'failed', day: DAY }), '', 'it tries once a day')
+  assert.equal(due({}, { ...status, state: 'failed', day: '2026-03-17' }), 'ask', 'yesterday’s failure is over')
   assert.equal(due({}, { ...status, days: [entry()] }), '')
   const last = entry({ day: '2026-03-17' })
   assert.equal(due({}, { ...status, days: [last] }), 'keep')

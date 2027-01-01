@@ -89,7 +89,7 @@ export function recentDays(game, tasks, { before = '9999', limit = DAYS } = {}) 
       const t = tasks.get(id) || game.copies?.[id]
       const project = win?.project || t?.project || ''
       const hidden = win?.origin === 'notes' || win?.estate || (t ? isPrivate(game, t) : G.isEstate(game, project))
-      return { id, title: win?.title || t?.title || 'A task that is no longer listed', finished: !!win, hidden: !!hidden }
+      return { id, project, title: win?.title || t?.title || 'A task that is no longer listed', finished: !!win, hidden: !!hidden }
     })
     const others = wins.filter((e) => !(rec.plan || []).some((id) => finishes(e, id))).length
     return { day: rec.day, planned: planned.filter((p) => !p.hidden), others }
@@ -142,7 +142,10 @@ function asOf({ ref, planned, ...row }) {
 // task, and never leaves this computer.
 export function buildList({ game, tasks, projects, leagues = [], roads = () => '', lastWorked = () => null, unread = [], past = [], slots = 3, day, out = [], aim = '' }) {
   const left = new Set(out)
+  // A task can leave the backlog, so its receipt or its bearing also says where it was.
+  const leftOut = (id, project) => [id, project, tasks.get(id)?.project].some((x) => left.has(x))
   const name = (id) => clean(projects.get(id)?.name || String(id).replace(/^watchport:/, ''), 120) || 'A project'
+  const leftNames = new Set(out.map(name))
   const work = openWork(game, tasks).filter((t) => !left.has(t.id) && !left.has(t.project) && clean(t.title, 300))
   const ref = new Map(work.map((t, n) => [t.id, 'T' + (n + 1)]))
   const refs = (ids) => [...new Set((ids || []).map((id) => ref.get(id)).filter(Boolean))]
@@ -187,9 +190,11 @@ export function buildList({ game, tasks, projects, leagues = [], roads = () => '
     leagues: unions.map((l) => ({ name: l.name, members: l.members })),
     projects: about,
     recent: recentDays(game, tasks, { before: day }).map((d) => {
-      const entry = past.find((p) => p.day === d.day && p.answer?.outcome)
-      // A project that is left out stays out of the history as well.
-      const planned = d.planned.filter((p) => !left.has(p.id) && !left.has(tasks.get(p.id)?.project))
+      // What is left out stays out of the history as well. A bearing's outcome can
+      // name any of its tasks.
+      const entry = past.find((p) => p.day === d.day && p.answer?.outcome &&
+        !p.answer.tasks.some((row) => leftOut(row.id) || leftNames.has(row.project)))
+      const planned = d.planned.filter((p) => !leftOut(p.id, p.project))
       return {
         day: weekdayOf(d.day),
         planned: planned.slice(0, 8).map((p) => ({ title: clean(p.title, 300) || 'A task', finished: p.finished, ...(p.carried ? { carriedDays: p.carried } : {}) })),
@@ -277,12 +282,19 @@ export function course(game, tasks, entry) {
   return view.state === 'open' || view.state === 'done' ? view : null
 }
 export const toPlan = (view) => view.rows.filter((r) => r.can && !r.planned)
+// The rest of a bearing when `ready` goes to agents as one group.
+export const notYet = (view, ready) =>
+  view.rows
+    .filter((r) => r.task && r.now !== 'done' && !ready.some((x) => x.id === r.id))
+    .map((r) => ({ id: r.id, why: r.now === 'waiting' ? 'Waiting for another task' : 'Not ready to send', follows: r.now === 'waiting' }))
 
 // Ask by itself only once a day, only after the player has seen this list, and
 // not when nothing has changed since the last one.
 export function dueNow(game, status, { day, list }) {
   const kept = tidyBearing(game.bearing)
-  if (kept?.when !== 'morning' || !agreed(game) || !status || status.state !== 'idle') return ''
+  if (kept?.when !== 'morning' || !agreed(game) || !status) return ''
+  // A failure only counts on the day it happened.
+  if (status.state !== 'idle' && !(status.state === 'failed' && status.day !== day)) return ''
   // With so few tasks ready, they're simply the plan.
   if (today(status.days, day) || list.ready <= list.sent.slots) return ''
   const [last] = status.days
