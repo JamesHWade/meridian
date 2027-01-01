@@ -334,6 +334,9 @@ test('painted flags, advisors, square props, hero props, and wonder dusk lights 
   for (const sheet of ['wonders', 'wonders-reach', 'wonders-coast']) {
     assert.deepEqual(size(sheet + '-lights.webp'), size(sheet + '.webp'), sheet + '-lights')
   }
+  const campaignsCss = fs.readFileSync(path.join('public', 'campaigns.css'), 'utf8')
+  const reduced = campaignsCss.slice(campaignsCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+  assert.match(reduced, /:is\(\.pennants,\s*\.standard,\s*\.trek \.finish\) \.flag i\s*\{[^}]*animation:\s*none/)
 })
 
 test('each region paints every folly and a footing, with lights that fit over them', () => {

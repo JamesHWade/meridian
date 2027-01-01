@@ -644,7 +644,7 @@ dialog.campaign.far {
 @media (prefers-reduced-motion: reduce) {
   .standard,
   .pennants .flag,
-  .flag i {
+  :is(.pennants, .standard, .trek .finish) .flag i {
     animation: none;
   }
 }
