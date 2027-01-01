@@ -311,9 +311,38 @@ export function dueNow(game, status, { day, list, tasks, arriving = false }) {
   return status.automatic ? 'ask' : ''
 }
 
-// Once the player has been here, the server holds tomorrow's list. Until then it
-// still holds today's, whether or not the morning brought a report.
-export const firstVisit = ({ held }, day) => typeof held === 'string' && !!held && held <= day
+// Who is at the page, and whether they have only just arrived. What changed before
+// they arrived is news to an early bearing. What they do afterwards isn't.
+export function createVisit() {
+  // `just` is null until the server has said. `waits` is for an early run that was
+  // still going when the backlog was compared with it.
+  let on = '', just = null, waits = false
+  return {
+    wake(day) {
+      if (on !== day) [just, waits] = [null, false]
+      on = day
+    },
+    // An empty room never wakes, so nothing is asked there.
+    here: (day) => on === day,
+    just: () => !!just,
+    // Once the player has been here, the server holds tomorrow's list. Until then
+    // it still holds today's, whether or not the morning brought a report.
+    hear(status, day) {
+      if (just === null && status) just = typeof status.held === 'string' && !!status.held && status.held <= day
+    },
+    // The refreshed backlog was held against the bearing as it stands.
+    compared(status) {
+      waits = status?.state === 'weighing'
+      if (just && !waits) just = false
+    },
+    // True once, when the run it waited for has ended.
+    again(status) {
+      const ended = waits && status?.state !== 'weighing'
+      if (ended) waits = false
+      return ended
+    },
+  }
+}
 
 // The morning the server should get ready for. While the player is here that's
 // tomorrow. On a page left open overnight it's today, until the server has looked.

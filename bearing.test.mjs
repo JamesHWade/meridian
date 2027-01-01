@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, firstVisit, follow, holdFor, LIST,
+  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, createVisit, dueNow, fateOf, follow, holdFor, LIST,
   nextMorning, notYet, pace, recentDays, standout, tidyBearing, toPlan, turnLine,
 } from './public/bearing.mjs'
 import * as G from './public/game.mjs'
@@ -343,12 +343,62 @@ test('an early bearing is read again only if the night overtook it', (t) => {
   assert.equal(due(), 'ask')
 })
 
+// What the server says, in the order the page might hear it.
+const said = (held, state = 'idle') => ({ held, state })
 test('the player has just arrived while the server still holds today’s list', () => {
-  assert.equal(firstVisit({ held: DAY }, DAY), true)
-  assert.equal(firstVisit({ held: '2026-03-15' }, DAY), true, 'after days away')
-  assert.equal(firstVisit({ held: '2026-03-19' }, DAY), false, 'they have been here and left tomorrow’s')
-  assert.equal(firstVisit({ held: '' }, DAY), false)
-  assert.equal(firstVisit({ held: true }, DAY), false, 'a server from before this')
+  const just = (held) => {
+    const visit = createVisit()
+    visit.wake(DAY)
+    assert.equal(visit.just(), false, 'nothing is known yet')
+    visit.hear(said(held), DAY)
+    return visit.just()
+  }
+  assert.equal(just(DAY), true)
+  assert.equal(just('2026-03-15'), true, 'after days away')
+  assert.equal(just('2026-03-19'), false, 'they have been here and left tomorrow’s')
+  assert.equal(just(''), false)
+  assert.equal(just(true), false, 'a server from before this')
+})
+
+test('arriving is over once the refreshed backlog was compared with a finished bearing', () => {
+  const visit = createVisit()
+  visit.wake(DAY)
+  assert.equal(visit.here(DAY), true)
+  assert.equal(visit.here('2026-03-19'), false)
+  visit.hear(null, DAY)
+  visit.compared(null)
+  visit.hear(said(DAY), DAY)
+  assert.equal(visit.just(), true, 'a server that was slow to answer changes nothing')
+  visit.hear(said('2026-03-19'), DAY)
+  assert.equal(visit.just(), true, 'nor does leaving tomorrow’s list first')
+  assert.equal(visit.again(said(DAY)), false)
+  visit.compared(said(DAY))
+  assert.equal(visit.just(), false)
+  visit.wake(DAY)
+  visit.hear(said(DAY), DAY)
+  assert.equal(visit.just(), false, 'looking back at the page isn’t arriving')
+  visit.wake('2026-03-19')
+  visit.hear(said('2026-03-19'), '2026-03-19')
+  assert.equal(visit.just(), true)
+})
+
+test('arriving while an early run is going waits for its answer', () => {
+  const visit = createVisit()
+  visit.wake(DAY)
+  const going = said(DAY, 'weighing')
+  visit.hear(going, DAY)
+  visit.compared(going)
+  assert.equal(visit.just(), true)
+  assert.equal(visit.again(going), false)
+  assert.equal(visit.again(said(DAY)), true, 'compare again as soon as it ends')
+  assert.equal(visit.again(said(DAY)), false, 'once')
+  visit.compared(said(DAY))
+  assert.equal(visit.just(), false)
+  // A new day forgets what the last one was waiting for.
+  visit.wake('2026-03-19')
+  visit.compared(going)
+  visit.wake('2026-03-20')
+  assert.equal(visit.again(said('2026-03-20')), false)
 })
 
 test('the mark changes with the work and not with the day', (t) => {
