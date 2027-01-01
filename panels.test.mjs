@@ -48,11 +48,11 @@ test('extracted modal panels render expected content, escaping, and audio contro
     watchHtml: '<div>watch</div>',
   })
   assert.equal(settingsTitle, 'Settings')
-  assert.ok(settingsMuted.includes('Sound off'))
-  assert.ok(settingsMuted.includes('data-act="music"'))
-  assert.ok(settingsMuted.includes('data-act="ambience"'))
-  assert.ok(settingsMuted.includes('disabled'))
-  assert.match(settingsMuted, /data-act="reveal-all"[^>]*aria-pressed="false"[^>]*>.*?Show everything/s)
+  const set = (html, act) => html.match(new RegExp(`data-act="${act}"[^>]*>`))[0]
+  assert.match(set(settingsMuted, 'sound'), /role="switch" aria-checked="false"/)
+  for (const act of ['music', 'ambience'])
+    assert.match(set(settingsMuted, act), /aria-checked="true" disabled/, 'nothing plays while all sound is off')
+  assert.doesNotMatch(set(settingsMuted, 'reveal-all'), /disabled/)
 
   game.sound = true
   game.reveal = { all: true, shown: [], introduced: [], starter: '' }
@@ -64,10 +64,11 @@ test('extracted modal panels render expected content, escaping, and audio contro
     projectName,
     watchHtml: '',
   })
-  assert.ok(settingsOn.includes('Sound on'))
-  assert.ok(settingsOn.includes('Music on'))
-  assert.ok(settingsOn.includes('Ambience on'))
-  assert.match(settingsOn, /data-act="reveal-all"[^>]*aria-pressed="true" disabled[^>]*>.*?Everything shown/s)
+  for (const act of ['sound', 'music', 'ambience']) {
+    assert.match(set(settingsOn, act), /aria-checked="true"/)
+    assert.doesNotMatch(set(settingsOn, act), /disabled/)
+  }
+  assert.match(settingsOn, /data-act="reveal-all"[^>]*disabled[^>]*>.*?Everything shown/s)
 
   const [buildTitle, buildBody] = P.buildPanel({ game })
   assert.equal(buildTitle, 'Build wonders')

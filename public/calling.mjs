@@ -166,7 +166,7 @@ export function callingNews(looks, projectName = (id) => id) {
 // Why a city has no calling yet, and what would give it one.
 function waitingFor(game, id, done) {
   if (!dailyAgentEnabled(game))
-    return `Pick one yourself, or turn on the daily agent and it suggests one at ${DAILY_MILESTONES[0]} completions. ${button('settings', 'Daily agent settings', 'text', 'agents')}`
+    return `Pick one yourself, or turn on the daily agent and it suggests one at ${DAILY_MILESTONES[0]} completions. ${button('settings', 'Daily agent settings', 'text', 'agents/dailyAgentOptions')}`
   const left = DAILY_MILESTONES[0] - done
   if (left > 0) return `The daily agent suggests one at ${DAILY_MILESTONES[0]} completions, with ${left} to go. You can pick one now.`
   if (pendingCityMilestone(game, id, done) && game.batches?.some((b) => b.project === id))

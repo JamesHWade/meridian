@@ -455,7 +455,7 @@ test('a city without a calling says what would give it one', () => {
   const off = world({ done: 4, on: false, ran: 0 })
   assert.match(view(off), /No calling yet/)
   assert.match(view(off), /Pick one yourself/)
-  assert.match(view(off), /data-act="settings" data-id="agents"/)
+  assert.match(view(off), /data-act="settings" data-id="agents\/dailyAgentOptions"/)
   assert.match(view(off), /<option value="" selected>No calling</)
 
   assert.match(view(world({ done: 9, ran: 0 })), /3 to go/)

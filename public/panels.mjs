@@ -5,7 +5,7 @@ import { batchDeskId, kindLabel } from './batches.mjs'
 import * as G from './game.mjs'
 import { canUndoLayout } from './layout.mjs'
 import { destinations } from './destinations.mjs'
-import { projectsSetup, issueStatus } from './setup.mjs'
+import { checksSetup, gameSetup, projectsSetup } from './setup.mjs'
 import { icon as i, coin, gem } from './icons.mjs'
 import { esc, button, empty, ib } from './dom.mjs'
 import { kinds } from './errands.mjs'
@@ -20,7 +20,6 @@ import * as D from './dialogue.mjs'
 import { advisorBar, aside, gallery, hall } from './cast.mjs'
 import { playReportEnabled, playReportSettingsView } from './play-report.mjs'
 import * as R from './realm.mjs'
-import { allRevealed } from './reveal.mjs'
 import * as W from './wonders.mjs'
 import { section as follySection } from './folly-view.mjs'
 
@@ -357,93 +356,28 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
       'Field guide',
     ]
   }
-  const imported = inventory.tasks.filter((t) => t.source === 'github').length
-  const azureImported = inventory.tasks.filter((t) => t.source === 'azure').length
-  const hasAzure = inventory.projects.some((p) => p.host?.kind === 'azure' && p.host?.work)
   const sections = {
-    play: 'Gameplay and sound', projects: 'Projects and realms', agents: 'Agents',
-    refresh: 'GitHub and refresh', saves: 'Saves and exports',
+    play: 'Gameplay and sound', projects: 'Projects and realms', refresh: 'Checks and refresh',
+    agents: 'Agents', saves: 'Saves and exports',
   }
   const current = Object.hasOwn(sections, setup.section) ? setup.section : 'play'
   const section = (id) => `<section class="setupSection" ${current === id ? '' : 'hidden'}><h2>${sections[id]}</h2>`
-  const ambienceOn = game.ambience !== false
-  const musicOn = game.music !== false
   return [
     'Settings',
     `<div role="navigation" class="setupNav" aria-label="Settings sections">${Object.entries(sections).map(([id, title]) =>
       button('settings-section', title, 'secondary', id, '', current === id ? 'aria-current="true"' : '')
     ).join('')}${button('guide', i('book', 16) + 'How to play', 'text')}</div>
-    ${section('play')}
-    <p>These preferences travel with your local save.</p>
-    ${row(
-      button('sound', i(game.sound ? 'sound' : 'mute', 16) + (game.sound ? 'Sound on' : 'Sound off'), 'secondary'),
-      button(
-        'music',
-        i(musicOn ? 'sound' : 'mute', 16) + (musicOn ? 'Music on' : 'Music off'),
-        'secondary',
-        '',
-        'Gentle regional and seasonal soundtrack when sound is on',
-        game.sound ? '' : 'disabled',
-      ),
-      button(
-        'ambience',
-        i(ambienceOn ? 'sound' : 'mute', 16) + (ambienceOn ? 'Ambience on' : 'Ambience off'),
-        'secondary',
-        '',
-        'Gentle breeze and harbor soundscape when sound is on',
-        game.sound ? '' : 'disabled',
-      ),
-      button(
-        'chatter',
-        i('sessions', 16) + (game.chatter !== false ? 'Chatter on' : 'Chatter off'),
-        'secondary',
-        '',
-        'Whether the council speaks up on its own',
-      ),
-      button(
-        'peril',
-        i('shield', 16) + (game.peril === 'cozy' ? 'Peril: Cozy' : 'Peril: Standard'),
-        'secondary',
-        '',
-        'Standard pauses tribute during raids and sieges; Cozy keeps visuals and bounties without reducing tribute',
-      ),
-      button(
-        'reveal-all',
-        i('eye', 16) + (allRevealed(game) ? 'Everything shown' : 'Show everything'),
-        'secondary',
-        '',
-        allRevealed(game)
-          ? 'Every destination and map control is visible'
-          : 'Reveal every destination, HUD control, and map city immediately',
-        allRevealed(game) ? 'aria-pressed="true" disabled' : 'aria-pressed="false"',
-      ),
-    )}
-    ${storyPacksHtml}
-    </section>
+    ${section('play')}${gameSetup(game)}${storyPacksHtml}</section>
     ${section('projects')}${projectsSetup(game, inventory, { ...setup, busy })}</section>
+    ${section('refresh')}${checksSetup(inventory, { ...setup, watchHtml, stageHtml, sources, busy, projectName })}</section>
     ${section('agents')}
+    <h3>New sessions</h3>
     <p>Choose the default for new Sessions and Morning dispatch in this browser. Changing it leaves existing assignments alone and starts no session.</p>
     <div id="agentOptions" aria-live="polite">Checking destinations…</div>
     ${button('check-agents', 'Check destinations', 'secondary')}
     <div id="draftOptions"></div>
-    <div id="dailyAgentOptions" aria-live="polite"></div>
     <div id="advisorOptions" aria-live="polite"></div>
-    </section>
-    ${section('refresh')}
-    ${watchHtml}
-    ${stageHtml}
-    <details class="extras"><summary>What gets checked?</summary>
-    <p>Meridian checks GitHub every five minutes while the launcher runs. A merged PR you authored or merged and each issue you close earn one reward apiece. The first check covers 24 hours. Projects on Azure DevOps are checked at the same time through the Azure command-line tool: completed pull requests you wrote or completed and completed work items earn rewards, without paying twice when a merged pull request already paid for a linked work item. The watch only reads.</p>
-    <p>Signals check Dependabot alerts, CI status, stale PRs and issues, local lockfiles via OSV.dev, and (for public repositories only) CRAN/PyPI/npm/crates.io stats. Private repository names are never sent to public registries. Configure optional blog RSS feeds, Bluesky, Mastodon or ORCID/DOIs under <code>"outreach"</code> in <code>.private/portfolio.json</code>.</p>
-    </details>
-    <h3>Project sources</h3>
-    ${issueStatus(inventory, imported, azureImported)}
-    ${busy ? '<p>Refreshing projects…</p>' : row(button('rescan', 'Rescan local', 'secondary'), button('sync-all', i('repeat', 16) + (hasAzure ? 'Refresh mapped work' : 'Refresh mapped issues'), 'secondary'), hasAzure ? button('azure-teams', 'Team work items', 'secondary') : '')}
-    <p>${inventory.tasks.length - imported - azureImported} open tickets in .scratch folders${hasAzure ? `, ${imported} open GitHub issues and ${azureImported} open Azure DevOps work items` : ` and ${imported} open GitHub issues`}, from ${inventory.projects.length} local projects.</p>
-    <p>Meridian reads .scratch every two minutes while it is in view. It uses the newest copy it finds in your folder or on the shared branch from your last fetch. Open GitHub issues for mapped projects you own${hasAzure ? ' and Azure DevOps work items' : ''} refresh about once an hour, up to the first 100 for each.</p>
-    ${sources ? `<details class="extras"><summary>Open work by project</summary>${sources}</details>` : ''}
-    <p>To find errands, Meridian runs read-only Git commands in your checkouts when you open the game, return to its window and every two minutes while it is in view. It never fetches, so it only knows what your last fetch or pull saw. It also reads each project’s roadmap. Copied briefs can include file names, branch names and lines from the roadmap.</p>
-    ${inventory.truncated.length ? `<p>Latest 100 only · ${esc(inventory.truncated.map(projectName).join(', '))}</p>` : ''}
+    <div id="dailyAgentOptions" aria-live="polite"></div>
     </section>
     ${section('saves')}
     <h3>Local save</h3><p>Progress saves automatically on this computer. The default save folder is .private in the Meridian checkout. Downloads can contain private task notes.</p>

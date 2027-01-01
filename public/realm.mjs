@@ -316,7 +316,7 @@ export function harborStanding(standing, project, button, esc) {
   </section>`
 }
 
-export function worldStageBox(realm, signals, button, esc, note = '') {
+export function worldStageBox(realm, signals, button, esc, note = '', { log = true } = {}) {
   const status = signals?.running
     ? 'Checking security, packages & outreach…'
     : signals?.checked
@@ -336,6 +336,6 @@ export function worldStageBox(realm, signals, button, esc, note = '') {
     ${signals?.errors?.length ? `<p class="due">Some signals are unavailable. Check the host connection and retry.</p>` : ''}
     <div class="row">
       ${button('signals', i('repeat', 15) + (signals?.running ? 'Checking…' : 'Check signals'), 'small', '', '', signals?.running ? 'disabled' : '')}
-      ${button('dispatch-form', i('megaphone', 15) + 'Log a dispatch', 'small')}
+      ${log ? button('dispatch-form', i('megaphone', 15) + 'Log a dispatch', 'small') : ''}
     </div></div>`
 }
