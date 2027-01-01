@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import { dayOf } from './public/calendar.mjs'
 import {
   FOLLIES, footingOf, giveUp, isOpen, layFooting, markTold, moveFolly, news, openSpots, prospect, putAway, raiseFolly, spots, standingIn,
 } from './public/follies.mjs'
@@ -12,7 +13,6 @@ import { maps } from './public/world.mjs'
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.now()
 const inv = { projects: [{ id: 'tidepool', name: 'Tidepool', repo: 'harbor/tidepool' }], tasks: [] }
-const dayOf = (time) => new Date(time - new Date(time).getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 const win = (n, ago, gold) => ({ kind: 'complete', project: 'tidepool', task: 't-' + n, title: 'Task ' + n, time: NOW - ago * DAY, day: dayOf(NOW - ago * DAY), turn: 1, gold })
 // A realm with one wonder, whose usual day earns 200 gold.
 function realm({ gold = 10000, built = [0], days = [100, 300, 200] } = {}) {

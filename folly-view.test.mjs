@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
+import { dayOf } from './public/calendar.mjs'
 import * as F from './public/folly-view.mjs'
 import { FOLLIES, layFooting, putAway, raiseFolly, spotOf, spots } from './public/follies.mjs'
 import { buildPanel } from './public/panels.mjs'
@@ -11,9 +12,8 @@ const inv = { projects: [{ id: 'tidepool', name: 'Tidepool', repo: 'harbor/tidep
 // A usual day here is 200 gold.
 function realm(more) {
   const time = Date.now() - 24 * 60 * 60 * 1000
-  const day = new Date(time - new Date(time).getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   const game = Object.assign(G.initial(inv), { gold: 10000, built: [0], ...more })
-  game.history = [{ kind: 'complete', project: 'tidepool', task: 't', title: 'Task', time, day, turn: 1, gold: 200 }]
+  game.history = [{ kind: 'complete', project: 'tidepool', task: 't', title: 'Task', time, day: dayOf(time), turn: 1, gold: 200 }]
   return game
 }
 const section = (game) => buildPanel({ game })[1].split('id="follies"')[1]
