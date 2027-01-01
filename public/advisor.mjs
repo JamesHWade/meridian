@@ -201,7 +201,7 @@ export function previewView(preview, { selectableProjects = [], chosenProjects =
     ${unavailableMsg}
     <div class="row advActions">
       <button type="button" class="gold" data-adv="run" ${busy || unavailable || noSelection ? 'disabled' : ''}>${i('compass', 16)}${esc(runLabel)}</button>
-      ${button('settings', 'Change agent in Settings', 'text', 'agents')}
+      ${button('settings', 'Change agent in Settings', 'text', 'agents/advisorOptions')}
     </div>
   </div>`
 }

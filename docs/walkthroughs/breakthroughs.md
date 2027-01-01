@@ -69,7 +69,7 @@ Prices for the three gold purchases scale with your recent daily income (so quie
 
 ## 7. Private story packs
 
-Teams, classes, or groups can add local stories in `.private/story-packs/` (ignored by Git). Packs are read-only JSON plus local artwork images and may reuse existing Meridian unlocks, but cannot define rules or run code. Meridian validates every pack on load, reports any problem in plain words under **Settings → Breakthroughs**, and never lets a broken pack stop the game. Removing a pack keeps earned progress and unlocks while hiding its stories.
+Teams, classes, or groups can add local stories in `.private/story-packs/` (ignored by Git). Packs are read-only JSON plus local artwork images and may reuse existing Meridian unlocks, but cannot define rules or run code. Meridian validates every pack on load, reports any problem in plain words under **Settings → Gameplay and sound**, and never lets a broken pack stop the game. Removing a pack keeps earned progress and unlocks while hiding its stories.
 
 ## 8. Phone, keyboard, screen reader, and reduced motion
 

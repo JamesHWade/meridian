@@ -621,7 +621,7 @@ The agent can suggest up to three themes or none. Each cites tasks from at least
 
 ## Where the backlog comes from
 
-Every project can keep open work in `.scratch` tickets alongside its host (GitHub issues or Azure DevOps work items), and Meridian counts both. A city's panel shows how many tickets and hosted items it has. **Settings → GitHub and refresh → Open work by project** lists them all, with notes on where they were read and what was left out.
+Every project can keep open work in `.scratch` tickets alongside its host (GitHub issues or Azure DevOps work items), and Meridian counts both. A city's panel shows how many tickets and hosted items it has. **Settings → Checks and refresh → Open work by project** lists them all, with notes on where they were read and what was left out.
 
 **`.scratch` tickets** are the files at `.scratch/<feature>/issues/NN-name.md`. Meridian reads them again every two minutes while it is in view.
 
@@ -647,11 +647,11 @@ Meridian finds each project through its `origin`. Every five minutes the watch c
 Open **Work items** assigned to you become tasks with their title, link, acceptance criteria, due date, priority, custom state name, parent/child campaigns, and predecessor blockers. Meridian reads each project's state categories (`Proposed`, `InProgress`, `Resolved`, `Completed`, `Removed`), so custom states like "Ready for QA" behave accurately. Comments and attachments are never read.
 
 - **Multiple repositories in one Azure DevOps project.** Meridian uses linked pull requests, branches, and commits to match a work item to its city. When that isn't clear, Meridian asks you to choose a city once and remembers your choice in your save.
-- **Unassigned team work items.** Open **Team work items** from **Tasks**, an Azure DevOps city panel, or **Settings → GitHub and refresh** to choose teams from your Azure DevOps projects. Their unassigned work items appear in a separate read-only list. Adding one to your day keeps it in Meridian only and never changes or assigns it in Azure DevOps; use **Open in Azure DevOps** to assign it there.
+- **Unassigned team work items.** Open **Team work items** from **Tasks**, an Azure DevOps city panel, or **Settings → Projects and realms** to choose teams from your Azure DevOps projects. Their unassigned work items appear in a separate read-only list. Adding one to your day keeps it in Meridian only and never changes or assigns it in Azure DevOps; use **Open in Azure DevOps** to assign it there.
 
 On the review desk, open and completed Azure DevOps pull requests show their description, build and policy evaluations, pull request statuses, reviewers' votes and changed files ranked with the same rules as GitHub. When the commits are already in your local checkout, Meridian reads inline diffs locally without fetching or running hooks; otherwise each file links directly to Azure DevOps. Reviewing, voting and completing stay in Azure DevOps.
 
-**Settings → GitHub and refresh** and **Chronicle** say what to do if the tool is missing, your sign-in has expired or you don't have access. The game stays playable, and the next check that works picks up what was missed. A repository Meridian can’t read keeps its own place, so it doesn’t hold up the others. Followed repositories in one Azure DevOps project are read from a shared list, though, which raises no error for one you can’t read. Such a repository looks quiet, so what it completed meanwhile may not be picked up later. Personal access tokens aren't used. Azure DevOps Server isn't supported, because the tool's sign-in works only with the cloud service.
+**Settings → Checks and refresh** and **Chronicle** say what to do if the tool is missing, your sign-in has expired or you don't have access. The game stays playable, and the next check that works picks up what was missed. A repository Meridian can’t read keeps its own place, so it doesn’t hold up the others. Followed repositories in one Azure DevOps project are read from a shared list, though, which raises no error for one you can’t read. Such a repository looks quiet, so what it completed meanwhile may not be picked up later. Personal access tokens aren't used. Azure DevOps Server isn't supported, because the tool's sign-in works only with the cloud service.
 
 **Other hosts.** Projects on other Git hosts play as local ones: commits, `.scratch` tickets and sessions count, and you mark tasks done yourself. The city's panel says what is missing. The watch keeps a separate sign-in and place in the journal for each host it can read, so a problem with one never holds up another.
 
@@ -671,7 +671,7 @@ In **Settings → Projects and realms**, choose **Add watchport** or **Connect a
 - **Obsidian vaults** appear by name if Obsidian knows about them on the host. Select one from the list, even on your phone. To connect another Markdown folder, open Meridian locally on the host and paste the folder’s full path or a path like `~/Documents/Notes`. Meridian reads notes without editing them. A personal study needs no vault.
 - To stop following a repository or disconnect a vault, open **Manage watchports** or **Manage vaults**, expand its name and confirm. This removes that connection and any custom settings for it. Your files stay where they are.
 
-The same Settings section lets you review suggested leagues. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
+The same Settings section lets you review suggested leagues. **Settings → Checks and refresh** says when Meridian last looked at each source and can look again now. **Settings → Agents** sets the default for new Sessions and Morning dispatch in this browser. It leaves existing assignments alone.
 
 Every checkout directly under `~/Projects` is a project, and a new game settles the first 18 on the maps. An optional `.private/portfolio.json` changes how they appear. Git ignores it, so nothing about your own projects belongs in the game's code.
 

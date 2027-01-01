@@ -140,9 +140,9 @@ test('the hall shows both speakers, and chatter off leaves it empty', () => {
   game.turn++
   assert.doesNotMatch(council(), /exchange/)
   const settings = () => P.settingsPanel({ key: '', game, inventory: { tasks: [], projects: [], errors: {}, truncated: [] }, projectName: name, watchHtml: '' })[1]
-  assert.match(settings(), /data-act="chatter"[^>]*>.*?Chatter on/s)
+  assert.match(settings(), /data-act="chatter"[^>]*aria-checked="true"/)
   game.chatter = false
-  assert.match(settings(), /Chatter off/)
+  assert.match(settings(), /data-act="chatter"[^>]*aria-checked="false"/)
 })
 
 test('remarks take turns, and nobody speaks up twice in ten minutes', () => {

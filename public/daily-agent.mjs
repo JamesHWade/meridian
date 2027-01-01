@@ -781,8 +781,8 @@ export function dailyAgentSettingsView(
 
   const sortedBatches = (game?.batches || []).filter((b) => VALID_BATCH_KINDS.has(b.kind)).slice(0, 10)
   const sortedHtml = sortedBatches.length
-    ? `<div class="dailySection">
-        <h4>Sorted batches &amp; repair links</h4>
+    ? `<details class="extras dailySection" data-fold="daily-sorted"${sortedBatches.some((b) => b.id === disputingId) ? ' open' : ''}>
+        <summary>Sorted batches &amp; repair links · ${sortedBatches.length}</summary>
         <ul class="dailySorted">${sortedBatches
           .map((b) => {
             const target = b.repairOf ? findBatch(game, b.repairOf.batchId) : null
@@ -807,7 +807,7 @@ export function dailyAgentSettingsView(
             </li>`
           })
           .join('')}</ul>
-      </div>`
+      </details>`
     : ''
 
   const costLine = current.offline
@@ -817,12 +817,13 @@ export function dailyAgentSettingsView(
   return `<div class="dailySetup">
     <h3>Daily agent</h3>
     <p>Names each merged batch’s kind of work (release, feature, repair, test or security, writing, research and data, or not sure) and links a repair batch to the earlier batch it fixed with a one-line reason you can dispute. At 12, 24 and 36 completions, those kinds also suggest the city’s calling, which you can change in the city’s panel.</p>
+    ${cfg.enabled ? '<details class="extras" data-fold="daily-terms"><summary>What it reads, when it runs and what it costs</summary>' : ''}
     <dl class="dailyDisclosures">
       <div><dt>What it reads</dt><dd>Merged pull request titles, linked issue or task titles, and bounded changed file paths and diffs for batches being sorted, plus earlier batch titles in the same project. Private task memos, Obsidian notes, and local checkout paths stay out. Diffs, prompts, and transcripts are never saved to <code>save.json</code> or <code>activity.json</code>. A suggested calling saves up to three pull request titles as its examples.</dd></div>
       <div><dt>Which agent runs it</dt><dd><strong>${safeText(current.name)}</strong>${cfg.model && current.supportsModel ? ` · <code>${esc(cfg.model)}</code>` : ''} — strict read-only mode in an empty temporary folder with tools disabled. It cannot edit files, run project code, or write to GitHub or Azure DevOps.</dd></div>
       <div><dt>Cadence &amp; cost</dt><dd>Runs at most once a day, plus once when a city reaches 12, 24 or 36 completions. ${esc(costLine)}</dd></div>
       <div><dt>How to stop it</dt><dd>Off by default. Turn it off below at any time to stop all future runs immediately. Meridian stays fully playable with the daily agent off, offline, or failing.</dd></div>
-    </dl>
+    </dl>${cfg.enabled ? '</details>' : ''}
     <div class="advisorFields">
       <label>Daily agent runner
         <select data-daily-backend>${options}</select>

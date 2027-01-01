@@ -33,12 +33,12 @@ const hostile = [
 ]
 
 const TAGS = new Set(
-  'article b button code dd div dl dt form h3 h4 input label li option p path section select small span strong summary svg ul'.split(
+  'article b button code dd details div dl dt form h3 h4 input label li option p path section select small span strong summary svg ul'.split(
     ' ',
   ),
 )
 const ATTRS = new Set(
-  'class type name value maxlength placeholder checked disabled role title data-act data-id data-daily-backend data-daily-model data-daily-dispute data-daily-dispute-form data-daily-dispute-cancel data-daily-restore selected viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height aria-hidden aria-label'.split(
+  'class type name value maxlength placeholder checked disabled open role title data-act data-id data-fold data-daily-backend data-daily-model data-daily-dispute data-daily-dispute-form data-daily-dispute-cancel data-daily-restore selected viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height aria-hidden aria-label'.split(
     ' ',
   ),
 )

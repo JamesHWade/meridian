@@ -243,7 +243,8 @@ test('playing well with others awards one-time world milestones and supports man
     projectName: (id) => id,
     watchHtml: '',
   })
-  assert.match(settingsBody, /Peril: Standard/)
+  assert.match(settingsBody, /data-id="standard"[^>]*aria-pressed="true"/)
+  assert.match(settingsBody, /data-id="cozy"[^>]*aria-pressed="false"/)
 })
 
 test('handoff keeps secrets and human replies with you, while dispatch prioritizes critical CVEs and skips guest alerts', () => {

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentOptions, issueStatus, projectsSetup, lastRefresh } from './public/setup.mjs'
+import { agentOptions, checksSetup, issueStatus, projectsSetup, lastRefresh } from './public/setup.mjs'
+import * as R from './public/realm.mjs'
+import { button, esc } from './public/dom.mjs'
 import { settingsPanel } from './public/panels.mjs'
 import { connectionPanel, connectionRequest } from './public/connections.mjs'
 
@@ -25,6 +27,47 @@ test('all setup routes work without integrations and show only safe source summa
   assert.match(render(['obsidian']), /Vault scanned · No estates found/)
   assert.match(lastRefresh('2020-01-01', 1000), /Stale/)
   assert.match(issueStatus({ projects: [], synced: { x: '2020-01-01' } }, 0), /0 open GitHub issues/)
+})
+
+// What each section of Settings holds, by the name of its heading.
+const sectionsOf = (html) => Object.fromEntries(html.split('<section class="setupSection"').slice(1).map((part) => [part.match(/<h2>(.*?)<\/h2>/)[1], part]))
+
+test('each control in Settings has one home, whatever the code host', () => {
+  const quay = { id: 'quay', name: 'Quay', host: { kind: 'azure', work: 'fjord/tide' } }
+  const inventory = { projects: [quay], tasks: [], errors: {}, truncated: [] }
+  const feed = { providers: ['obsidian'], estates: [] }
+  const box = R.worldStageBox({}, {}, button, esc, '', { log: false })
+  const [, html] = settingsPanel({ game: {}, inventory, watchHtml: 'WATCH', stageHtml: box, setup: { feed } })
+  const sections = sectionsOf(html)
+  assert.deepEqual(Object.keys(sections), ['Gameplay and sound', 'Projects and realms', 'Checks and refresh', 'Agents', 'Saves and exports'])
+  const home = {
+    'Gameplay and sound': ['sound', 'music', 'ambience', 'chatter', 'reveal-all'],
+    'Projects and realms': ['projects', 'azure-teams', 'leagues', 'foreign', 'athenaeum', 'new-project'],
+    'Checks and refresh': ['sync-all', 'rescan', 'rescan-notes', 'signals'],
+    Agents: ['check-agents'],
+    'Saves and exports': ['export', 'csv', 'play-report-toggle'],
+  }
+  for (const [name, acts] of Object.entries(home))
+    for (const act of acts)
+      for (const [other, part] of Object.entries(sections))
+        assert.equal(part.split(`data-act="${act}"`).length - 1, other === name ? 1 : 0, `${act} in ${other}`)
+  assert.match(sections['Checks and refresh'], /WATCH/)
+  assert.doesNotMatch(html, /dispatch-form/, 'logging a dispatch is something to do, not a setting')
+  assert.match(R.worldStageBox({}, {}, button, esc), /dispatch-form/, 'the Chronicle still offers it')
+})
+
+test('an empty or failed scan offers another from Projects, and no vault means no notes to rescan', () => {
+  const empty = { projects: [], tasks: [], errors: {}, truncated: [] }
+  const some = { ...empty, projects: [{ id: 'a' }] }
+  const feed = { providers: [], estates: [] }
+  const projects = (inventory, setup = {}) => projectsSetup({}, inventory, { feed, ...setup })
+  assert.match(projects(empty), /data-act="rescan"/)
+  assert.match(projects(some, { failed: true }), /Scan unavailable.*data-act="rescan"/s)
+  assert.doesNotMatch(projects(some), /data-act="rescan"|azure-teams/)
+  assert.doesNotMatch(checksSetup(empty, { feed }), /rescan-notes/)
+  assert.match(checksSetup(empty, {}), /Vault unavailable.*rescan-notes/s)
+  assert.match(checksSetup(some, { feed, failed: true }), /Scan unavailable/)
+  assert.match(checksSetup(some, { feed, busy: true }), /data-act="rescan"[^>]*disabled[^>]*>Refreshing…/)
 })
 
 test('realm settings lead back to the same controls after adding a source', () => {

@@ -1128,6 +1128,57 @@
 .setupSection select { max-width: 100%; }
 .setupSection .extras { overflow-x: auto; }
 .setupSection p + .row, .setupSection p + button { margin-top: 8px; }
+.setupSection h3 + .prefs { margin-top: 8px; }
+.prefs { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.pref {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 14px;
+  border-radius: 0;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.pref + .pref { border-top: 1px solid var(--line); }
+button.pref:hover { background: #40607342; }
+.pref > span { flex: 1; min-width: 0; }
+.pref strong { display: block; color: var(--bright); font-size: 16px; }
+.pref small { display: block; margin-top: 1px; color: #c3d0d5; font-size: 14px; font-weight: 400; line-height: 1.4; }
+.pref > b { width: 26px; color: #c3d0d5; font-size: 14px; text-align: right; }
+.pref .choice { display: flex; flex: none; gap: 6px; }
+.knob {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border: 1px solid #8ca3ad;
+  border-radius: 12px;
+  background: #091b29;
+}
+.knob::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #a9bcc4;
+  transition: transform 0.16s;
+}
+[aria-checked='true'] > .knob { border-color: var(--gold); background: #bd945655; }
+[aria-checked='true'] > .knob::after { background: #ffe0a0; transform: translateX(18px); }
+.setupSection :is(.watchBox, .advisorSetup, .btSettingsPacks) h3 { margin-top: 0; }
+#agentOptions { margin: 10px 0; }
+.checks { display: grid; gap: 10px; margin: 10px 0 14px; }
+.checks .subtle p { margin: 0; }
+.checks + .extras, .extras + .extras { margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { .knob::after { transition: none; } }
+@media (max-width: 680px) { div.pref { flex-wrap: wrap; } div.pref > span { flex-basis: 100%; } }
 .playReportSetup {
   margin-top: 20px;
   padding-top: 16px;

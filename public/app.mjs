@@ -5408,9 +5408,15 @@ function regionPage(key, id) {
   )
   page(...P.regionPanel({ key, id, game, projectName: projectLabel, previews }))
 }
-function stageControls() {
+function stageControls(options) {
   const older = staleRefresh(signals.lastSuccess, 3600000, signals.errors?.length > 0)
-  return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc, older)
+  return R.worldStageBox(realmStanding(projects, survey, signals, game, light), signals, button, esc, older, options)
+}
+// Drawing a panel again must not close what the player opened in it.
+function keepFolds(root, draw) {
+  const open = [...root.querySelectorAll('details[data-fold][open]')].map((d) => d.dataset.fold)
+  draw()
+  for (const fold of open) root.querySelector(`details[data-fold="${fold}"]`)?.setAttribute('open', '')
 }
 function dispatchFormPage(projectId = '') {
   page(
@@ -5658,14 +5664,16 @@ function renderDraftSettings() {
 function renderDailyAgentSettings() {
   const box = $('#dailyAgentOptions')
   if (!box?.isConnected) return
-  box.innerHTML = dailyAgentSettingsView(game, dailyAgentBackends, {
-    day: G.slotFor(game).day,
-    projects: [...projects.values()],
-    deeds,
-    busy: dailyAgentBusy,
-    error: dailyAgentError,
-    disputingId: dailyAgentDisputing,
-    projectName,
+  keepFolds(box, () => {
+    box.innerHTML = dailyAgentSettingsView(game, dailyAgentBackends, {
+      day: G.slotFor(game).day,
+      projects: [...projects.values()],
+      deeds,
+      busy: dailyAgentBusy,
+      error: dailyAgentError,
+      disputingId: dailyAgentDisputing,
+      projectName,
+    })
   })
 }
 async function loadDestinations() {
@@ -5920,14 +5928,14 @@ function settings(key) {
   const focus = activeEl?.dataset?.act || ''
   const focusId = activeEl?.dataset?.id || ''
   const focusWeek = !!activeEl?.hasAttribute?.('data-play-report-week')
-  page(...P.settingsPanel({
+  keepFolds(dialog, () => page(...P.settingsPanel({
       key,
       game,
       inventory,
       busy,
       projectName,
       watchHtml: watchControls(),
-      stageHtml: stageControls(),
+      stageHtml: stageControls({ log: false }),
       sources: backlogTable({ projects, tasks, inventory, viewer: watch.viewer, mapped: slots().filter(Boolean) }),
       storyPacksHtml: storyPacksSettingsBox({
         packs: btCatalog.packs || [],
@@ -5942,13 +5950,14 @@ function settings(key) {
         playReportFormat: state.playReportFormat,
         playReportToday: G.slotFor(game).day,
       },
-    }))
+    })))
   if (key !== 'settings') return
   if (state.id === 'agents') {
     renderDraftSettings()
     renderDailyAgentSettings()
     renderAdvisorSettings()
-    loadDestinations()
+    // The lists above grow once agents answer. Keep the part that was asked for in view.
+    loadDestinations().then(() => document.activeElement?.closest('#advisorOptions, #dailyAgentOptions') === document.activeElement && document.activeElement?.scrollIntoView())
   }
   if (focus === 'settings-section') $('.setupNav [aria-current]')?.focus()
   else if (focusWeek) dialog.querySelector('[data-play-report-week]')?.focus({ preventScroll: true })
@@ -6585,6 +6594,16 @@ async function handle(a, id, control) {
       site?.focus({ preventScroll: true })
       return site?.scrollIntoView({ block: 'center' })
     }
+    case 'settings': {
+      // A link can name one part of a section, such as the daily agent.
+      const [section, part] = id.split('/')
+      go('settings', section)
+      const box = part && document.getElementById(part)
+      if (!box) return
+      box.tabIndex = -1
+      box.focus({ preventScroll: true })
+      return box.scrollIntoView()
+    }
     case 'settings-section':
       state.id = id
       show()
@@ -7062,7 +7081,8 @@ async function handle(a, id, control) {
       notify('Checking security, packages and outreach signals…')
       return pollSignals('check', id ? [id] : null)
     case 'peril':
-      game.peril = game.peril === 'cozy' ? 'standard' : 'cozy'
+      if (id === (game.peril === 'cozy' ? 'cozy' : 'standard')) return
+      game.peril = id === 'cozy' ? 'cozy' : 'standard'
       update()
       return notify(
         game.peril === 'cozy'
