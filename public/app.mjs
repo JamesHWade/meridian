@@ -712,7 +712,7 @@ function matters() {
   const { target, missing } = voyage(game)
   return {
     back: showSessions ? yours(team()) : 0,
-    siege: siegeTask && { id: siegeTask.id, city: projectName(siegeTask.project) },
+    siege: siegeTask && { id: siegeTask.id, city: projectName(siegeTask.project), stuck: !!siegeTask.stuck },
     age: showWonders && road.ready ? road.next : '',
     done: plan.filter((t) => t.status === 'done').length,
     planned: plan.length,
@@ -1038,7 +1038,7 @@ function reckon(force = false, { announce = true } = {}) {
     return announce ? [] : { cleared: [], landed: [] }
   const turned = G.roll(game)
   const followed = followVerdicts()
-  const { posted, cleared, changed } = applySurvey(
+  const { posted, cleared, changed, shipped } = applySurvey(
     game,
     survey,
     projects,
@@ -1090,6 +1090,12 @@ function reckon(force = false, { announce = true } = {}) {
         button('chronicle', 'Chronicle', 'small'),
         null,
         remark('renown'),
+      )
+    } else if (shipped.length) {
+      const cities = [...new Set(shipped.map((id) => projectName(game.errands[id].project)))]
+      notify(
+        cities.length > 1 ? `Fixes have shipped for ${count(cities.length, 'city', 'cities')}` : 'A fix has shipped for ' + cities[0],
+        shipped.length > 1 ? button('needs', 'See them', 'small') : button('task', 'Defend', 'small', shipped[0]),
       )
     } else if (posted.some((id) => game.errands?.[id]?.kind === 'cve' && game.errands[id].critical)) {
       const siegeId = posted.find((id) => game.errands?.[id]?.kind === 'cve' && game.errands[id].critical)
@@ -4910,15 +4916,22 @@ function upkeep(p) {
   const standing = `<div class="standing ${l.stage} ${pos?.state && pos.state !== 'calm' ? pos.state : ''}"><div><strong>${R.mood(l)}${pos?.label ? ' · ' + esc(pos.label) : ''}</strong>${stanceNote}</div>${R.spark(city?.weeks)}${R.stancePicker(p.id, l, option)}${R.rhythmPicker(p.id, l, option)}</div>`
   if (city?.error) return standing + `<p class="subtle">${esc(city.error)}. Its errands are on hold.</p>`
   const list = sorted.filter((t) => isErrand(t) && t.project === p.id)
-  const kept = waivedList(game, p.id)
-  const keptHtml = kept.length
+  const aside = waivedList(game, p.id)
+  const lookouts = aside.filter((w) => w.lookout)
+  const kept = aside.filter((w) => !w.lookout)
+  const lookoutHtml = lookouts.length
+    ? `<details class="extras waivedBox" open><summary>On lookout (${lookouts.length})</summary><p class="subtle">The errand comes back when a fix ships.</p><ul class="waivedList">${lookouts
+        .map((w) => `<li><span>${esc(w.label)}</span>${button('unwaive', 'Bring it back', 'text', w.id + '|' + w.key)}</li>`)
+        .join('')}</ul></details>`
+    : ''
+  const keptHtml = lookoutHtml + (kept.length
     ? `<details class="extras waivedBox"><summary>Left alone (${kept.length})</summary><ul class="waivedList">${kept
         .map(
           (w) =>
             `<li><span>${esc(w.label)}</span>${button('unwaive', 'Watch again', 'text', w.key ? w.id + '|' + w.key : w.id)}</li>`,
         )
         .join('')}</ul></details>`
-    : ''
+    : '')
   const upstreamAlerts = upstreamPerils(inventory?.supplyLines || [], posture).get(p.id) || []
   const upstreamBanner = upstreamAlerts.length
     ? `<div class="defenseBanner strained"><div><strong>${i('branch', 15)} Supply line strained</strong><span>${upstreamAlerts
@@ -4931,9 +4944,11 @@ function upkeep(p) {
       ? `<div class="defenseBanner ${pos.state}"><div><strong>${i(pos.tier >= 3 ? 'flame' : 'shield', 16)} ${esc(pos.label)}</strong><span>${
           game.peril === 'cozy'
             ? 'Cozy peril mode keeps tribute flowing. Defend for a bonus bounty.'
-            : pos.tier >= 3
-              ? 'Tribute is paused until this threat is cleared or dismissed.'
-              : 'Tribute is halved while the walls are strained.'
+            : defenseTask.stuck
+              ? 'No fix has shipped yet. Tribute is paused until you post a lookout or find a way around it.'
+              : pos.tier >= 3
+                ? 'Tribute is paused until this threat is cleared or dismissed.'
+                : 'Tribute is halved while the walls are strained.'
         }</span></div>${button('task', 'Inspect defense', 'small', defenseTask.id)}</div>`
       : ''
   if (list.length)
@@ -5158,6 +5173,7 @@ function errandPage(t) {
     .slice(0, 3)
   const gold = G.reward(game, t)
   const goldText = gold ? ` · +${gold} gold` : ''
+  const offerLookout = t.stuck && !!check?.stuck?.length && !check.ready && !check.removed
   const closeout = check?.ready
     ? row(
         button('verify-errand', i('check', 16) + 'Complete' + goldText, 'gold', t.id),
@@ -5167,7 +5183,9 @@ function errandPage(t) {
       )
     : check?.removed > 0 && check.canKeep
       ? row(button('keep-all', 'Keep remaining & complete' + goldText, 'gold', t.id))
-      : ''
+      : offerLookout
+        ? row(button('lookout', i('eye', 16) + 'Post a lookout', 'gold', t.id))
+        : ''
   page(
     t.title,
     `<div class="standing">${R.errandBadge(t.kind, done)}<p>${esc(t.notes)}</p>
@@ -5198,8 +5216,14 @@ function errandPage(t) {
                 return `<li><span>${esc(item.text)}</span>${
                   href ? linkButton(href, 'Open note', 'secondary small', { away: false }) : ''
                 }${
-                  item.key && check?.canKeep
-                    ? button('keep', 'Keep', 'text', t.id + '|' + item.key, 'Leave this item alone in future surveys')
+                  item.key && check?.canKeep && !(offerLookout && items.length === 1)
+                    ? button(
+                        'keep',
+                        item.stuck ? 'Post a lookout' : 'Keep',
+                        'text',
+                        t.id + '|' + item.key,
+                        item.stuck ? 'Set this aside until a fix ships' : 'Leave this item alone in future surveys',
+                      )
                     : ''
                 }</li>`
               })
@@ -5214,7 +5238,9 @@ function errandPage(t) {
             : t.kind === 'secret'
               ? 'Meridian reads the repository and GitHub’s alerts, and pays you once neither shows a secret. Use Check now to re-verify immediately.'
               : 'Meridian reads the repository when you come back to this window and pays you once Git confirms the work.'
-      }${check?.canKeep ? ' Use Keep on any item you mean to leave alone so it does not come back.' : ''}</p>
+      }${check?.stuck?.length ? ' A lookout pays nothing. It sets an advisory aside, and the errand comes back when a fix ships.' : ''}${
+        check?.canKeep && check.stuck?.length !== check.remainingCount ? ' Use Keep on any item you mean to leave alone so it does not come back.' : ''
+      }</p>
       ${row(
         focusButton(t),
         kErrand ? button('estate', 'Go to Estate', 'text', t.project) : button('city', 'Go to project', 'text', t.project),
@@ -6140,7 +6166,7 @@ function keepErrand(id, keys = null) {
   const stayDesk = state.page === 'desk'
   const next = stayDesk ? nextOnDesk(id) : ''
   const prior = structuredClone(game)
-  const { cleared, waived, kept, changed } = isKnowledgeErrand(t)
+  const { cleared, waived, kept, lookouts = 0, changed } = isKnowledgeErrand(t)
     ? keepKnowledgeErrandItems(game, id, keys, correspondents, Date.now(), tasks)
     : keepItems(
         game,
@@ -6173,20 +6199,37 @@ function keepErrand(id, keys = null) {
     announceCleared(cleared, landed, prior)
     return false
   }
+  const watching = lookouts && `Lookout posted for ${count(lookouts, 'advisory', 'advisories')}. ${lookouts === 1 ? 'It comes' : 'They come'} back when a fix ships.`
   if (waived) {
     if (stayDesk) showDesk(next)
     else if (state.page === 'task') back()
     else if (dialog.open) show()
     notify(
-      `Left ${count(kept, 'item')} alone. They won’t come back unless new ones appear.`,
+      watching || `Left ${count(kept, 'item')} alone. They won’t come back unless new ones appear.`,
       button('undo', 'Undo', 'text'),
       prior,
     )
     return false
   }
   if (!stayDesk && dialog.open) show()
-  notify(`Kept ${keys?.[0] ? itemName(t.kind, keys[0]) : count(kept, 'item')}. It won’t be flagged again.`, button('undo', 'Undo', 'text'), prior)
+  notify(watching || `Kept ${keys?.[0] ? itemName(t.kind, keys[0]) : count(kept, 'item')}. It won’t be flagged again.`, button('undo', 'Undo', 'text'), prior)
   return true
+}
+// Everything here without a fix goes on lookout, including what the page didn't list.
+function postLookout(id) {
+  const check = errandCheck(
+    game,
+    id,
+    survey,
+    projects,
+    watch.viewer,
+    Date.now(),
+    signals,
+    inventory?.portfolio,
+    inventory?.supplyLines ?? null,
+    inventory?.supplyUnread ?? null,
+  )
+  return check?.stuck?.length ? keepErrand(id, check.stuck) : show()
 }
 function waiveErrand(id) {
   const t = tasks.get(id)
@@ -6543,6 +6586,8 @@ async function handle(a, id, control) {
       return verifyErrand(id)
     case 'keep-all':
       return keepErrand(id, null)
+    case 'lookout':
+      return postLookout(id)
     case 'keep': {
       const cut = id.indexOf('|')
       if (cut < 0) return

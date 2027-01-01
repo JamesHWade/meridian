@@ -107,6 +107,8 @@ SCREENS = {
     "tasks-across": {"act": "tasks", "press": [".portfolio summary"], "in": "late"},
     "pick": {"act": "pick", "in": "week late"},
     "task": {"act": "task", "id": {"new": "gh:player/tidepool#3", "week": "gh:player/tidepool#15", "late": f"gh:player/{LONG}#90"}},
+    "siege": {"act": "task", "id": "errand:quartz/cve", "in": "late"},
+    "siege-lookout": {"act": "lookout", "id": "errand:quartz/cve", "then": ("city", "quartz"), "in": "late"},
     "task-edit": {"act": "edit", "id": {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}#90"}, "in": "week late"},
     "task-new": {"act": "new"},
     "project-new": {"act": "new-project"},

@@ -523,6 +523,15 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   } else if ('waived' in game) {
     delete game.waived
   }
+  // A lookout means nothing unless its advisory is also set aside.
+  const lookouts = {}
+  for (const [id, keys] of Object.entries(game.lookouts || {})) {
+    const aside = game.waived?.[id]
+    const clean = Array.isArray(keys) && Array.isArray(aside) ? aside.filter((key) => keys.includes(key)) : []
+    if (clean.length) lookouts[id] = clean
+  }
+  if (Object.keys(lookouts).length) game.lookouts = lookouts
+  else delete game.lookouts
   const groups = tidyGroups(game.groups, game.envoys)
   if (groups) game.groups = groups
   else delete game.groups

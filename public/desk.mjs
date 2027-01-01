@@ -577,7 +577,7 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
               noteHref ? `<a class="btn text" href="${esc(noteHref)}">Open note</a>` : ''
             }${
               item.key && check.canKeep
-                ? `<button type="button" class="text" data-desk="keep" data-key="${esc(item.key)}" title="Leave this item alone in future surveys">Keep</button>`
+                ? `<button type="button" class="text" data-desk="keep" data-key="${esc(item.key)}" title="${item.stuck ? 'Set this aside until a fix ships' : 'Leave this item alone in future surveys'}">${item.stuck ? 'Post a lookout' : 'Keep'}</button>`
                 : ''
             }</li>`
           })

@@ -27,7 +27,7 @@ function errand(t, project, city, kept, signal, extraContext = null) {
     'Source: ' + sourceLabel,
     seen.length && 'Seen:\n' + seen.map((line) => '- ' + line).join('\n'),
     'Done when: ' + t.clears,
-    kinds[t.kind]?.advice && 'Approach: ' + kinds[t.kind].advice,
+    kinds[t.kind]?.advice && 'Approach: ' + (t.stuck ? kinds[t.kind].stuck : kinds[t.kind]).advice,
   ]
     .filter(Boolean)
     .join('\n')

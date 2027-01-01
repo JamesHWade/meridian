@@ -143,9 +143,11 @@ export const kinds = {
         ? 'Lift CVE siege · ' + count(e.left, 'advisory', 'advisories')
         : 'Patch ' + count(e.left, 'security advisory', 'security advisories'),
     story: (e) =>
-      e.critical
-        ? 'A critical vulnerability has laid siege to the walls. Tribute halts until it is patched.'
-        : 'Raiders are testing weak stones in your dependencies. Patch them to steady the walls.',
+      e.shipped?.length
+        ? 'The fix your lookout was waiting for has shipped. Upgrade to steady the walls.'
+        : e.critical
+          ? 'A critical vulnerability has laid siege to the walls. Tribute halts until it is patched.'
+          : 'Raiders are testing weak stones in your dependencies. Patch them to steady the walls.',
     reason: (e) =>
       (e.critical ? 'Critical CVE · ' : e.high ? 'High CVE · ' : 'CVE · ') +
       count(e.left, 'alert'),
@@ -156,6 +158,14 @@ export const kinds = {
     clears: () => 'No unwaived vulnerability alerts remain in Dependabot or lockfiles.',
     advice:
       'Upgrade the affected dependencies to at least their first patched versions, refresh the lockfile, run the test suite, and open a draft pull request.',
+    // What the errand says while no release fixes anything it lists.
+    stuck: {
+      title: (e) => (e.critical ? 'Hold off a CVE siege · ' : 'Hold off a raid · ') + count(e.left, 'advisory', 'advisories') + ', no fix yet',
+      story: () => 'No release fixes this yet. Post a lookout and Meridian brings the errand back when one does, or find a way around it now.',
+      clears: 'The advisory is gone from Dependabot and the lockfiles, because a fix shipped or the package was removed or replaced.',
+      advice:
+        'No patched release is listed for any of these, so an upgrade alone won’t help. Find out whether this project uses the affected code, and say how you know. Then give the cheapest way to remove or replace the package, and any setting or check that limits the risk until a fix ships. Don’t dismiss the alert.',
+    },
   },
   secret: {
     icon: 'key',
@@ -379,18 +389,22 @@ export function bounty(e, now) {
 // Errands share the plan, focus timer and briefs with every other task.
 export function errandTask(id, e, now) {
   const kind = kinds[e.kind]
+  // Nothing here can be fixed by upgrading, so the errand asks for something else.
+  const stuck = e.kind === 'cve' && !e.done && e.left > 0 && (e.unfixed || 0) >= e.left
+  const said = stuck ? kind.stuck : kind
   return {
     id,
     project: e.project,
     source: 'errand',
     kind: e.kind,
     ...(e.estate ? { estate: true } : {}),
+    ...(e.kind === 'cve' ? { stuck } : {}),
     tier: e.kind === 'cve' ? (e.critical ? 4 : 3) : kind.tier || 0,
     defense: DEFENSE_KINDS.has(e.kind),
-    title: e.done ? kind.done(e, e.done) : kind.title(e),
-    notes: kind.story(e, e.done || now),
+    title: e.done ? kind.done(e, e.done) : said.title(e),
+    notes: said.story(e, e.done || now),
     hint: kind.reason(e, e.done || now),
-    clears: kind.clears(e),
+    clears: stuck ? said.clears : kind.clears(e),
     receipt: id + '@' + e.at,
     bounty: bounty(e, e.done || now),
     status: e.done ? 'done' : 'todo',
@@ -403,22 +417,27 @@ export function errandTask(id, e, now) {
   }
 }
 
+// An empty version can also mean that nobody could look, so a source has to say
+// that there is no fix.
+export const noFix = (v) => !v.fixed && v.unfixed === true
+
 // Merge Dependabot + OSV vulnerabilities for a project without double-counting.
 export function mergedVulns(signal) {
   if (!signal) return []
-  const list = []
-  const seen = new Set()
+  const seen = new Map()
   const add = (v) => {
     if (!v || !v.id) return
     const key = `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
-    if (seen.has(key)) return
-    seen.add(key)
-    list.push({ ...v, key })
+    const twin = seen.get(key)
+    if (!twin) return seen.set(key, { ...v, key })
+    // Either source can be first to hear about a fix.
+    if (!twin.fixed && v.fixed) twin.fixed = v.fixed
+    if (v.unfixed) twin.unfixed = true
   }
   for (const v of signal.github?.alerts || []) add(v)
   for (const v of signal.osv?.vulns || []) add(v)
   const rank = { CRITICAL: 4, HIGH: 3, MODERATE: 2, LOW: 1 }
-  return list.sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0))
+  return [...seen.values()].sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0))
 }
 
 // A saved key names one item for the game. This is the same item for a person.
@@ -808,7 +827,8 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
     return {
       items: shown.map((v) => ({
         key: v.key,
-        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : ''}${v.manifest ? ' · ' + v.manifest : ''}${v.summary ? ' — ' + v.summary : ''}`,
+        ...(noFix(v) ? { stuck: true } : {}),
+        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : noFix(v) ? ' (no fix yet)' : ''}${v.manifest ? ' · ' + v.manifest : ''}${v.summary ? ' — ' + v.summary : ''}`,
       })),
       extra: Math.max(0, open.length - shown.length),
     }

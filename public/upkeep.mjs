@@ -16,6 +16,7 @@ import {
   evidenceItems,
   kinds,
   mergedVulns,
+  noFix,
   supplyAccounted,
   supplyDriftEntries,
   supplyInconclusiveKeys,
@@ -74,6 +75,17 @@ const ALLIED_DUTY_KINDS = new Set(['review_duty', 'assigned_duty', 'own_pr_stale
 export function keptOf(game, id) {
   const entry = game?.waived?.[id]
   return Array.isArray(entry) && entry.length ? new Set(entry) : null
+}
+
+// A lookout sets an advisory aside only until a release fixes it. Its key is
+// kept like any other and listed here too, which is how a fix brings it back.
+const lookoutsOf = (game, id) => game?.lookouts?.[id] || []
+function setLookouts(game, id, keys) {
+  if (keys.length) (game.lookouts ||= {})[id] = [...new Set(keys)]
+  else if (game.lookouts) {
+    delete game.lookouts[id]
+    if (!Object.keys(game.lookouts).length) delete game.lookouts
+  }
 }
 
 // Without a GitHub account to go by, the most common owner is probably you.
@@ -455,6 +467,7 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
     const critical = open.some((v) => v.severity === 'CRITICAL')
     const high = open.some((v) => v.severity === 'HIGH')
     return {
+      stuck: open.filter(noFix).map((v) => v.key),
       count: open.length + unlisted,
       rawCount: list.length + unlisted,
       critical,
@@ -566,6 +579,7 @@ function findingFor(kind, city, light, view, now) {
           n: view.count,
           critical: !!view.critical,
           high: !!view.high,
+          ...(view.stuck.length ? { unfixed: view.stuck.length } : {}),
           seen: view.items,
           raw: view.rawCount,
         }
@@ -701,7 +715,8 @@ export function applySurvey(
 ) {
   const allProjects = withWatchports(projects, portfolio)
   const posted = [],
-    cleared = []
+    cleared = [],
+    shipped = []
   let changed = false
   const errands = (game.errands ||= {})
   const waived = (game.waived ||= {})
@@ -760,6 +775,23 @@ export function applySurvey(
           }
         }
       }
+      // A fix calls its lookout home, and the errand is posted again below.
+      const lookouts = awake && kind === 'cve' ? lookoutsOf(game, id) : []
+      let home = []
+      if (lookouts.length) {
+        const fixed = new Set(mergedVulns(signal).filter((v) => v.fixed).map((v) => v.key))
+        const aside = Array.isArray(waived[id]) ? waived[id] : []
+        home = lookouts.filter((key) => aside.includes(key) && fixed.has(key))
+        const still = lookouts.filter((key) => aside.includes(key) && !fixed.has(key))
+        if (home.length) {
+          waived[id] = aside.filter((key) => !home.includes(key))
+          if (!waived[id].length) delete waived[id]
+        }
+        if (still.length !== lookouts.length) {
+          setLookouts(game, id, still)
+          changed = true
+        }
+      }
       const kept = keptOf(game, id)
       const view = errandView(kind, city, kept, signal, now, ctx)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
@@ -801,7 +833,8 @@ export function applySurvey(
             }
           } else {
             const extraChanged =
-              (kind === 'cve' && (!!e.critical !== !!view.critical || !!e.high !== !!view.high)) ||
+              (kind === 'cve' &&
+                (!!e.critical !== !!view.critical || !!e.high !== !!view.high || (e.unfixed || 0) !== view.stuck.length)) ||
               (kind === 'cran' && e.status !== view.status) ||
               (kind === 'conflicts' && e.state !== view.state)
             if (e.left !== view.count || (ITEM_KINDS.has(kind) && e.removed !== removed) || extraChanged) {
@@ -810,6 +843,8 @@ export function applySurvey(
               if (kind === 'cve') {
                 e.critical = !!view.critical
                 e.high = !!view.high
+                e.unfixed = view.stuck.length
+                if (e.shipped) e.shipped = e.shipped.filter((key) => view.items.includes(key))
               }
               if (kind === 'cran') e.status = view.status
               if (kind === 'conflicts') e.state = view.state
@@ -828,9 +863,13 @@ export function applySurvey(
         posted.push(id)
         changed = true
       }
+      if (home.length && errands[id] && !errands[id].done) {
+        errands[id].shipped = home
+        shipped.push(id)
+      }
     }
   }
-  return { posted, cleared, changed }
+  return { posted, cleared, changed, shipped }
 }
 
 // Read-only live status of an open errand for the Review desk and errand page.
@@ -900,6 +939,7 @@ export function errandCheck(
     items,
     extra,
     canKeep: ITEM_KINDS.has(e.kind) && view.count > 0,
+    stuck: view.stuck || [],
     complete: view.complete,
     reward,
     clears: t.clears,
@@ -940,6 +980,7 @@ export function keepItems(
     if (removed > 0) {
       const entry = clearErrand(game, id, e, now, e.kind === 'idle' || removed < e.n ? removed : null, supplyLines)
       waived[id] = true
+      setLookouts(game, id, [])
       return { cleared: [entry], waived: false, kept: view.count, changed: true }
     }
     waive(game, id)
@@ -949,12 +990,16 @@ export function keepItems(
   if (!chosen.length) return { cleared: [], waived: false, kept: 0, changed: false }
   const merged = [...new Set([...(Array.isArray(waived[id]) ? waived[id] : []), ...chosen])]
   waived[id] = merged
+  // Nobody can act on one without a fix, so keeping it always means waiting.
+  const waiting = chosen.filter((key) => view.stuck?.includes(key))
+  if (waiting.length) setLookouts(game, id, [...lookoutsOf(game, id), ...waiting])
+  const lookouts = waiting.length
   if (Array.isArray(e.seen)) e.seen = e.seen.filter((k) => !chosen.includes(k))
   const after = errandView(e.kind, city, new Set(merged), signal, now, ctx)
   const removed = removedCount(e, after)
   if (after.count === 0 && removed === 0) {
     dropErrand(game, id)
-    return { cleared: [], waived: true, kept: chosen.length, changed: true }
+    return { cleared: [], waived: true, kept: chosen.length, lookouts, changed: true }
   }
   if (after.count > 0) {
     if (e.raw == null) e.raw = e.n
@@ -966,7 +1011,7 @@ export function keepItems(
     }
   }
   const { cleared } = applySurvey(game, survey, projects, viewer, now, signals, portfolio, supplyLines, supplyUnread)
-  return { cleared, waived: false, kept: chosen.length, changed: true }
+  return { cleared, waived: false, kept: chosen.length, lookouts, changed: true }
 }
 
 // Leave a finding alone. For item-based errands, remember the exact items
@@ -992,6 +1037,7 @@ export function waive(game, id, city = null, signal = null, supply = null) {
   } else {
     waived[id] = true
   }
+  if (waived[id] === true) setLookouts(game, id, [])
   dropErrand(game, id)
   return true
 }
@@ -1002,11 +1048,13 @@ export function unwaive(game, id, key = '') {
   if (key && Array.isArray(entry)) {
     const next = entry.filter((x) => x !== key)
     if (next.length === entry.length) return false
+    setLookouts(game, id, lookoutsOf(game, id).filter((x) => x !== key))
     if (next.length) game.waived[id] = next
     else delete game.waived[id]
     return true
   }
   delete game.waived[id]
+  setLookouts(game, id, [])
   return true
 }
 
@@ -1019,7 +1067,11 @@ export function waivedList(game, project) {
     if (!kinds[kind]) continue
     if (entry === true) rows.push({ id, kind, key: '', label: waivedLabels[kind] })
     else if (Array.isArray(entry))
-      for (const key of entry) rows.push({ id, kind, key, label: `${keptItemLabels[kind]} · ${itemName(kind, key)}` })
+      for (const key of entry) {
+        const lookout = lookoutsOf(game, id).includes(key)
+        const label = lookout ? `${itemName(kind, key)} · no fix yet` : `${keptItemLabels[kind]} · ${itemName(kind, key)}`
+        rows.push({ id, kind, key, label, ...(lookout ? { lookout } : {}) })
+      }
   }
   return rows
 }

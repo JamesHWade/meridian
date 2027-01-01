@@ -24,6 +24,7 @@ export function handoff(t) {
   if (hold) return lane('self', hold)
   if (t.source === 'errand') {
     if (t.kind === 'beacon') return lane('self', 'You choose where it lives')
+    if (t.stuck) return lane('scout', 'No fix yet, so look for a way around it')
     if (t.kind === 'secret') return lane('self', 'Rotate credentials yourself first')
     if (t.kind === 'prs' || t.kind === 'issues') return lane('self', 'Replies and merges stay with you')
     return lane('send', t.defense ? 'Signals verify the fix' : 'The survey checks the result')
