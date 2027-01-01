@@ -159,6 +159,7 @@ SCREENS = {
     "task-drafted": {"act": "task", "id": "task:d7", "in": "thin"},
     "finish": {"act": "toggle", "id": "task:d7", "in": "thin"},
     "finish-none": {"act": "toggle", "id": "task:d8", "in": "thin"},
+    "finish-many": {"act": "toggle", "id": "task:d9", "press": [".whichPull summary"], "see": ".whichPull summary", "in": "thin"},
     "settings-drafts": {"act": "settings", "id": "agents", "see": "[data-act=fill-forget]", "in": "thin"},
     "review": {"act": "review"},
     "chronicle": {"act": "chronicle"},

@@ -411,6 +411,8 @@ function thin(save) {
   const tidepool = keep(draft('d7', 'Show the tide on the lock screen'), 'tidepool', NOW - 2 * DAY)
   keep(draft('d8', 'Name the marsh birds'), 'saltmarsh', NOW - HOUR / 2)
   keep(older[0], 'lanternfish', NOW - HOUR)
+  // Kept long ago, in a busy city. Many pull requests have merged there since.
+  keep(draft('d9', 'Count acorns by the sack'), 'acorn', NOW - 300 * DAY)
   game.plan = [tidepool]
   game.taskDrafts = { agreed: true, model: 'opus', gone: [{ id: 'd5', project: 'lanternfish', title: older[1].title, how: 'issue' }, { id: 'd6', project: 'lanternfish', title: older[2].title, how: 'dropped' }] }
   const run = (state, fields = {}) => ({ project: 'lanternfish', model: 'opus', state, seconds: 14, ranOn: 'claude-opus-5-6', cost: 0.06, tasks: [], question: '', leftOut: 0, error: '', ...fields })
