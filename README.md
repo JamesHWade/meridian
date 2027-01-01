@@ -80,7 +80,7 @@ Play on one computer at a time. Saves from two copies cannot be merged.
 
 ## Play while working
 
-The launcher starts a read-only GitHub watch through your existing `gh` login. Its first check looks back 24 hours. It checks every five minutes while Meridian runs, including when no tab is open. It resumes from the previous check after a restart, with overlap for indexing delays. The game reads the local journal on open, on returning to the tab and periodically while playing. Changes wait for open editors and undo prompts. Use **Chronicle** to check now, pause or resume and open the original PRs and issues. Run without `--watch` for a session without automatic network requests.
+The launcher starts a read-only GitHub watch through your existing `gh` login. Its first check looks back 24 hours. It checks every five minutes while Meridian runs, including when no tab is open. It’s also what gets [Today’s bearing](#todays-bearing) ready overnight, if you chose that. It resumes from the previous check after a restart, with overlap for indexing delays. The game reads the local journal on open, on returning to the tab and periodically while playing. Changes wait for open editors and undo prompts. Use **Chronicle** to check now, pause or resume and open the original PRs and issues. Run without `--watch` for a session without automatic network requests.
 
 - A PR you authored that merges, a PR you merged or an issue you closed earns gold, one renown for the project and one league. The GitHub account must match the journal. A PR and a separate issue it closes each count once. An issue closed by a teammate clears matching work without earning you a reward. Replays and manually reopening a completed item earn nothing.
 - For merged PRs, Meridian checks the paths changed against known Markdown tickets. It reads matching files from GitHub’s default branch. Matching project, path and title let completed checks follow their text. A completed status or a fully checked list finishes the ticket. Linked tickets count toward the turn plan, with one planned bonus per PR. Renamed or ambiguous tickets are left alone. You can still change the result locally.
@@ -591,13 +591,14 @@ After that, the button names work waiting for your review, then your next planne
 
 - **You see the list first.** It holds each open task’s title, state, links, finish line and first lines, your leagues, what each roadmap says comes next, and what you planned and finished in the last 14 days. You can leave out any project or task, and say what you’re aiming for. Private notes, code, file paths, web addresses and conversations stay on this computer.
 - **It fits your days.** The agent compares what you planned with what you finished, and proposes less when days usually run short. Work that other agents finished doesn’t count.
-- **To have it waiting for you,** tick **Have this ready each morning**, or set **Settings → Agents → Today’s bearing** to **Ready each morning**. It then runs at most once a day, when you open Meridian. If nothing has changed since the last one, that one stays and nothing is sent. With three or fewer tasks ready, they’re simply the plan.
+- **To have it waiting for you,** tick **Have this ready each morning**, or set **Settings → Agents → Today’s bearing** to **Ready each morning**. Opus then reads the list just after 4 a.m., when a new day starts, as you last left it. The last line of the bearing says how old the list was. If nothing has changed since the last one, that one stays and nothing is sent. Days away cost nothing more. With three or fewer tasks ready, they’re simply the plan.
+- **Overnight news counts.** If the first task was finished or held up while you were away, Opus reads the new list once more when you open Meridian. It also runs then if it couldn’t at 4 a.m., because the computer was off or Meridian wasn’t running with `--watch`.
 - **You can turn it down.** Under **See why**, say that it’s not important, not ready or wrong. The next bearing is told.
 - **During the day,** the turn panel keeps **Bearing · 1 of 3 done** and offers the next task once it’s ready.
 
 **Claude Opus** runs in an empty temporary folder with no tools, so it sees only the list. **GPT Astra** answers only when you ask, because Codex can’t be kept from reading other files on this computer. Both use your own account and may cost money. A long list takes Opus about 15 seconds and would cost about 30¢ at API prices. Meridian drops anything in the answer that your tasks don’t bear out, such as a link nobody recorded.
 
-Following a bearing pays nothing extra. The last 14 are kept in `.private/bearings.json`, and Settings can clear them.
+Following a bearing pays nothing extra. The last 14 are kept in `.private/bearings.json`, and Settings can clear them. The list for the next morning is in `.private/next-bearing.json` until you turn **Ready each morning** off.
 
 ### Fill a thin backlog
 

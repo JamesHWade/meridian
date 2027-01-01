@@ -43,7 +43,7 @@ Below the cards, one line names a project that has two open tasks or fewer and t
 >
 > **What are you aiming for?** *(optional)* Crews can move between the harbor and the market before the spring fair.
 >
-> ☐ Have this ready each morning. Once a day, when you open Meridian.
+> ☐ Have this ready each morning, before I arrive.
 >
 > **Ask once** · Not now
 
@@ -63,14 +63,16 @@ Your aim stays until you change it. It matters most when few tasks have due date
 
 ![Plan the day with an outcome, three leagues and their parts, another choice, and three task cards marked First, Alongside and After](bearing/plan.webp)
 
-If you chose **Have this ready each morning**, the agent starts when you open Meridian and works while you read the report and choose a decree. The morning has no extra step.
+If you chose **Have this ready each morning**, the bearing is there when you arrive. The morning has no extra step and no wait.
+
+The day starts at 4 a.m. Just after that, Meridian sends the list as you last left it, with everything you finished the day before. The page doesn’t need to be open, but Meridian has to be running.
 
 - **The outcome** is one sentence, with the reason under it.
 - **The leagues** each have a part: one leads, another helps and another can wait.
 - **Enough for today** says what would make it a good day, as something you can check.
 - **The cards** show what to do first, what can go alongside and what comes after. **Plan these** adds the ones that are ready.
 - **Or instead** names the best other choice and when it would be better.
-- **The last line** says who read what, when, and what was missing.
+- **The last line** says who read what, how old the list was and what was missing.
 
 ### How much it proposes
 
@@ -82,7 +84,7 @@ Meridian already saves each day’s plan and what was finished, so this works fr
 
 ### While you wait
 
-If you get there before the agent finishes, you see the card from step 1 and **Weighing everything…**. The answer appears in the card when it arrives. Your task cards don’t move until you press **Plan these**.
+You only wait if the bearing couldn’t be ready: the computer was off, the agent couldn’t be reached or the night overtook it. Then the agent starts when you open Meridian and works while you read the report. If you get there before it finishes, you see the card from step 1 and **Weighing everything…**. The answer appears in the card when it arrives. Your task cards don’t move until you press **Plan these**.
 
 On a phone, the card comes first and the tasks follow.
 
@@ -139,9 +141,11 @@ Choose the one that did the work, and the task clears without paying for it twic
 
 **A quiet day.** If nothing has changed since yesterday, the same bearing stays and nothing is sent. If everything is waiting, Tolliver says what would free the most. With three or fewer tasks ready, they’re simply the plan.
 
-**Several days away.** You get one bearing for today. It says what changed, such as **The import is finished, so the round trip can be tested**. It never counts the days you missed.
+**The night overtook it.** If the first task was finished or held up while you were away, the agent reads the new list once more when you open Meridian. Other changes wait until you choose **Ask again**.
 
-**The agent can’t be reached.** The card from step 1 stays, with **Claude didn’t answer** and **Try again**.
+**Several days away.** One bearing waits for you, however long you’re gone. It isn’t sent again each night. It never counts the days you missed.
+
+**The agent can’t be reached.** A failure overnight is never shown. The agent gets another try when you open Meridian. If that fails too, the card from step 1 stays, with **Claude didn’t answer** and **Try again**.
 
 **A source wasn’t read.** The card names it. An unread project never counts as an empty one.
 
@@ -155,7 +159,7 @@ Opus at medium effort is the default. You can choose Astra for **Ask once**. Cod
 
 ## How this differs from what’s approved
 
-- [Finding a day’s work across projects](portfolio-themes.md) kept suggestions in **Tasks**, ran them only on request and never saved them. This puts a card in **Plan the day**, can run once a day if you turn it on and keeps the day’s answer. **Suggest themes** stays as it is.
+- [Finding a day’s work across projects](portfolio-themes.md) kept suggestions in **Tasks**, ran them only on request and never saved them. This puts a card in **Plan the day**, can run by itself if you turn it on and keeps the day’s answer. **Suggest themes** stays as it is.
 - This replaces **Ask advisor** in **Plan the day** and the turn panel. The advisor’s other questions stay.
 - A task you write yourself and the pull request that finishes it can both pay today. Drafted tasks would make that more common, so they ask which pull request did the work. Tasks you write yourself don’t change.
 - **Open as a GitHub issue** starts with GitHub. On Azure DevOps, drafts stay in Meridian until we’ve checked that its new work item page can be filled in the same way.
@@ -163,9 +167,9 @@ Opus at medium effort is the default. You can choose Astra for **Ask once**. Cod
 ## Costly to change later
 
 - **The name.** “Bearing” would go in the glossary.
-- **When it runs.** At most once a day by itself, and only after you turn it on.
+- **When it runs.** Only after you turn it on. Once just after 4 a.m., and once more when you arrive if that failed or the night overtook it.
 - **What is sent.** Adding to the list later means asking again.
-- **Where it’s kept.** The day’s bearing and 14 days of what you did with it stay on this computer, beside the save. The titles of dropped drafts are in the save itself. Settings can clear both. The history of your days is already in the save.
+- **Where it’s kept.** The day’s bearing and 14 days of what you did with it stay on this computer, beside the save. So does the list for the next morning, until you turn that off. The titles of dropped drafts are in the save itself. Settings can clear both. The history of your days is already in the save.
 - **Where drafted tasks live.** One kept in Meridian stays in the save, and other tools can’t see it. An issue is visible to anyone who can see the repository.
 
 ## Checks

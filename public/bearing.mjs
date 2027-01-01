@@ -3,7 +3,7 @@
 // the tasks as they are now, and draws both. The server runs the agent.
 //
 // A bearing pays nothing and decides nothing. It only points at tasks.
-import { dayEnd, dayOf } from './calendar.mjs'
+import { dayAfter, dayEnd, dayOf } from './calendar.mjs'
 import { face } from './cast.mjs'
 import { few } from './dialogue.mjs'
 import { button, esc } from './dom.mjs'
@@ -12,7 +12,7 @@ import { buildHold } from './handoff.mjs'
 import { callHost } from './host.mjs'
 import { icon as i } from './icons.mjs'
 import { count, num, timeOf } from './say.mjs'
-import { finishersOf, finishes, isRecord } from './turns.mjs'
+import { finishersOf, finishes, isRecord, turnOver } from './turns.mjs'
 
 // What the list holds. Raise this when it holds something new, and the player is
 // shown the new list before it's sent by itself again.
@@ -288,20 +288,42 @@ export const notYet = (view, ready) =>
     .filter((r) => r.task && r.now !== 'done' && !ready.some((x) => x.id === r.id))
     .map((r) => ({ id: r.id, why: r.now === 'waiting' ? 'Waiting for another task' : 'Not ready to send', follows: r.now === 'waiting' }))
 
-// Ask by itself only once a day, only after the player has seen this list, and
-// not when nothing has changed since the last one.
-export function dueNow(game, status, { day, list }) {
-  const kept = tidyBearing(game.bearing)
-  if (kept?.when !== 'morning' || !agreed(game) || !status) return ''
+// Nothing runs by itself until the player has chosen that and seen this list.
+const byItself = (game) => tidyBearing(game.bearing)?.when === 'morning' && agreed(game)
+// With so few tasks ready, they're simply the plan.
+const worthAsking = (list) => list.ready > list.sent.slots
+
+// The server usually has the bearing ready before the player arrives. The page
+// asks when it doesn't, at most once a day, and not when nothing has changed.
+// It also asks if the first task was finished or held up overnight.
+export function dueNow(game, status, { day, list, tasks, arriving = false }) {
+  if (!byItself(game) || !status || !worthAsking(list)) return ''
   // A failure only counts on the day it happened.
   if (status.state !== 'idle' && !(status.state === 'failed' && status.day !== day)) return ''
-  // With so few tasks ready, they're simply the plan.
-  if (today(status.days, day) || list.ready <= list.sent.slots) return ''
+  const entry = today(status.days, day)
+  if (entry) {
+    const stale = arriving && entry.ahead && entry.fate !== 'away' && follow(game, tasks, entry)
+    return stale && stale.state !== 'quiet' && !stale.first.can && status.automatic ? 'ask' : ''
+  }
   const [last] = status.days
   if (last && last.day < day && last.mark === list.mark && last.fate !== 'away')
     return 'keep'
   return status.automatic ? 'ask' : ''
 }
+
+// The morning the server should get ready for. While the player is here that's
+// tomorrow. On a page left open overnight it's today, until the server has looked.
+// After that the list stays as it is until they're back.
+export const nextMorning = (status, day, here) =>
+  here ? dayAfter(day) : status.ahead && !today(status.days, day) ? day : ''
+// The game as that morning will find it, with the day in play written down.
+export function asOfMorning(game, day) {
+  const then = structuredClone(game)
+  if (then.day && then.day < day) turnOver(then)
+  return then
+}
+// What the server keeps for that morning. Nothing, if it shouldn't ask.
+export const holdFor = (game, made, job) => (byItself(game) && worthAsking(made) ? job : {})
 
 // ---------------------------------------------------------------------------
 // The server.
@@ -391,9 +413,15 @@ const sources = (unread) => {
   return ' Not read: ' + (places.length > 3 ? count(places.length, 'project') : list(places.map(esc))) + '.'
 }
 function credit(entry) {
+  const read = `${esc(agentName(entry.agent))} read ${count(entry.tasks, 'task')} in ${count(entry.projects, 'project')}`
+  // It was read before the player arrived, so say how old the list was.
+  if (entry.ahead) {
+    const left = new Date(entry.ahead).toLocaleDateString('en-US', { weekday: 'long' })
+    return `${read} before you arrived, as they stood on ${esc(left)} at ${esc(timeOf(entry.ahead))}.${sources(entry.unread)}`
+  }
   const kept = entry.kept ? 'Nothing has changed since, so this still stands. ' : ''
   const when = entry.kept ? 'on ' + weekdayOf(dayOf(entry.at)) : 'at ' + timeOf(entry.at)
-  return `${kept}${esc(agentName(entry.agent))} read ${count(entry.tasks, 'task')} in ${count(entry.projects, 'project')} ${esc(when)}.${sources(entry.unread)}`
+  return `${kept}${read} ${esc(when)}.${sources(entry.unread)}`
 }
 
 const holds = {
@@ -526,7 +554,7 @@ export function askPanel({ made, draft, agents, groups, days, projectName }) {
       <pre tabindex="0" aria-label="The list">${esc(JSON.stringify(made.sent, null, 1))}</pre></details>
     <div class="weighActs">
       <label>Agent<select data-weigh="agent">${Object.entries(names).map(([id, label]) => `<option value="${id}" ${id === draft.agent ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      ${draft.agent === 'opus' ? `<label class="inline"><input type="checkbox" data-weigh="daily" ${draft.daily ? 'checked' : ''}><span>Have this ready each morning. Once a day, when you open Meridian.</span></label>` : ''}
+      ${draft.agent === 'opus' ? `<label class="inline"><input type="checkbox" data-weigh="daily" ${draft.daily ? 'checked' : ''}><span>Have this ready each morning, before I arrive.</span></label>` : ''}
     </div>
     <div class="row">${button('bearing-send', 'Ask once', 'gold', '', '', made.tasks && ready ? '' : 'disabled')}${button('back', 'Not now', 'text')}</div>
   </div>`
@@ -546,7 +574,7 @@ export function bearingSettings(game, status, now) {
       </select></label>
       <label>What you’re aiming for (optional)<input type="text" data-bearing-aim maxlength="${MAX_AIM}" autocomplete="off" value="${esc(kept.aim)}"></label>
     </div>
-    <p class="subtle">${kept.when === 'morning' ? 'Claude Opus runs once a day, when you open Meridian. If nothing has changed since yesterday, nothing is sent.' : 'Nothing is sent until you press <b>Ask once</b>.'} A long list takes about 15 seconds and would cost about 30¢ at API prices.</p>
+    <p class="subtle">${kept.when === 'morning' ? 'Claude Opus reads your list just after 4 a.m., as you last left it, so the bearing is there when you arrive. If nothing has changed, nothing is sent. If the first task was finished or held up overnight, it reads the new list when you open Meridian. Meridian has to be running overnight. If it isn’t, Claude reads the list when you open it.' : 'Nothing is sent until you press <b>Ask once</b>.'} A long list takes about 15 seconds and would cost about 30¢ at API prices.</p>
     <div class="row">${button('weigh', 'See what’s sent', 'secondary')}${days.length ? button('bearing-clear', 'Clear past bearings', 'text') : ''}</div>
     ${days.length ? `<details class="extras"><summary>${count(days.length, 'bearing')} kept on this computer</summary><ul>${days
       .map((d) => `<li><b>${esc(weekdayOf(d.day))}</b> ${esc(d.answer.outcome || 'Nothing stood out')}. ${d.day === now && !fateOf(game, d) ? '' : fates[fateOf(game, d)] + (d.reason ? ' · ' + esc(d.reason) : '') + '.'}</li>`)

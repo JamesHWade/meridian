@@ -537,11 +537,20 @@ class MeridianServer(ThreadingHTTPServer):
         self.daily_agent_guard = daily_agent.RunGuard()
         self.drafter = drafter.Drafter(self.state.root, self.state.data)
         self.task_drafts = task_drafts.TaskDrafts(self.state.root)
-        self.bearings = bearing.Bearings(self.state.data)
+        self.bearings = bearing.Bearings(self.state.data, wanted=self._bearing_wanted)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         self.usage = usage.configured(usage_dir, self.static_root)
         super().__init__(server_address, handler_class)
+
+    def _bearing_wanted(self) -> bool:
+        """Whether the save still asks for a bearing each morning."""
+        try:
+            game = self.state.load_save()["game"]
+        except RuntimeError:
+            return False
+        kept = game.get("bearing") if isinstance(game, Mapping) else None
+        return isinstance(kept, Mapping) and kept.get("when") == "morning"
 
     @property
     def active_gates(self) -> tuple[Any, ...]:
@@ -1230,7 +1239,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--watch",
         action=argparse.BooleanOptionalAction,
-        help="Check personal GitHub progress every five minutes",
+        help="Check personal GitHub progress every five minutes, and weigh the day early if you chose that",
     )
     parser.add_argument(
         "--tailscale",
@@ -1311,6 +1320,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.watch:
         server.watch.start()
         server.signals.start()
+        server.bearings.start()
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"Meridian is running at {url}  Press Ctrl+C to stop.", flush=True)
     if args.open:
