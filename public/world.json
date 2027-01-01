@@ -139,6 +139,7 @@
       "art": "kingdom",
       "wonderSheet": "wonders",
       "districtSheet": "calling-crownlands",
+      "follySheet": "follies-crownlands",
       "music": "crownlands",
       "defaultScenery": "town",
       "grounds": [
@@ -196,6 +197,35 @@
           ],
           "footprint": 4.2,
           "suits": 0
+        }
+      ],
+      "follySpots": [
+        {
+          "id": "whalecove",
+          "name": "Whale Cove",
+          "why": "Off the quiet beach, below the cliffs",
+          "at": [
+            35.2,
+            88.5
+          ]
+        },
+        {
+          "id": "fallsstrait",
+          "name": "Falls Strait",
+          "why": "Under the falls, where the ships turn",
+          "at": [
+            68,
+            72.5
+          ]
+        },
+        {
+          "id": "archbay",
+          "name": "Arch Bay",
+          "why": "Still water beside the sea arch",
+          "at": [
+            88.1,
+            79
+          ]
         }
       ],
       "slots": [
@@ -504,6 +534,7 @@
       "art": "reach",
       "wonderSheet": "wonders-reach",
       "districtSheet": "calling-skyreach",
+      "follySheet": "follies-skyreach",
       "music": "skyreach",
       "defaultScenery": "skyport",
       "grounds": [
@@ -561,6 +592,35 @@
           ],
           "footprint": 3.8,
           "suits": 0
+        }
+      ],
+      "follySpots": [
+        {
+          "id": "longgap",
+          "name": "The Gap",
+          "why": "Adrift in front of the long falls",
+          "at": [
+            64.1,
+            62
+          ]
+        },
+        {
+          "id": "veilpool",
+          "name": "Veil Pool",
+          "why": "Above the pool, in the spray",
+          "at": [
+            39.7,
+            66.5
+          ]
+        },
+        {
+          "id": "cedarsteps",
+          "name": "Cedar Steps",
+          "why": "Over the cedars on the lower steps",
+          "at": [
+            38.5,
+            94
+          ]
         }
       ],
       "slots": [
@@ -871,6 +931,7 @@
       "art": "coast",
       "wonderSheet": "wonders-coast",
       "districtSheet": "calling-coast",
+      "follySheet": "follies-coast",
       "music": "coast",
       "defaultScenery": "lemon",
       "grounds": [
@@ -928,6 +989,35 @@
           ],
           "footprint": 3.4,
           "suits": 2
+        }
+      ],
+      "follySpots": [
+        {
+          "id": "middlewater",
+          "name": "Middle Water",
+          "why": "Out where the ships pass",
+          "at": [
+            69,
+            69
+          ]
+        },
+        {
+          "id": "crescentbay",
+          "name": "Crescent Bay",
+          "why": "Inside the long white beach",
+          "at": [
+            83,
+            76.4
+          ]
+        },
+        {
+          "id": "stackwater",
+          "name": "Stack Water",
+          "why": "Among the sea stacks",
+          "at": [
+            38.6,
+            92
+          ]
         }
       ],
       "slots": [

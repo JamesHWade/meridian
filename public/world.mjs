@@ -8,6 +8,7 @@ const unit = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <
 const point = (p) => Array.isArray(p) && p.length === 2 && pct(p[0]) && pct(p[1])
 const ground = (g) => !!(g?.id && g.name && g.why) && point(g.at) && Number.isInteger(g.suits) &&
   (g.footprint === undefined || (pct(g.footprint) && g.footprint > 0))
+const spot = (s) => !!(s?.id && s.name && s.why) && point(s.at)
 const box = (b) => Array.isArray(b) && b.length === 3 && pct(b[0]) && pct(b[1]) && b[2] > 0 && b[2] <= 100
 
 // Where a picture lies on a map: left, top, width and height, in percent.
@@ -38,6 +39,10 @@ export function validateWorld(data) {
       }
       if (region?.districtSheet !== undefined && !assetName(region.districtSheet))
         errors.push(`Region ${region?.id || r} has an invalid districtSheet.`)
+      if (region?.follySheet !== undefined && !assetName(region.follySheet))
+        errors.push(`Region ${region?.id || r} has an invalid follySheet.`)
+      if (region?.follySpots !== undefined && !(Array.isArray(region.follySpots) && region.follySpots.every(spot)))
+        errors.push(`Region ${region?.id || r} has invalid follySpots.`)
       const grounds = Array.isArray(region?.grounds) ? region.grounds : []
       const suited = (data.wonders || []).every((_, n) => grounds.some((g) => g?.suits === n))
       if (new Set(grounds.map((g) => g?.id)).size !== grounds.length || !suited || !grounds.every(ground))
@@ -136,10 +141,12 @@ export function compileWorld(data) {
     art: region.art,
     wonderSheet: region.wonderSheet || 'wonders',
     districtSheet: region.districtSheet || 'calling-crownlands',
+    follySheet: region.follySheet || 'follies-crownlands',
     music: region.music || region.id,
     defaultScenery: region.defaultScenery || 'town',
     sites: region.slots.map((s) => s.site),
     grounds: region.grounds,
+    follySpots: region.follySpots || [],
     slots: region.slots,
     atmosphere: region.atmosphere,
   }))
@@ -180,6 +187,13 @@ export function compileWorld(data) {
     atmosphereFor,
     sceneryFor,
   }
+}
+
+// Where the region arrows lead. The Athenaeum comes after the last region, when it
+// is `open` to them, and the last region meets the first.
+export function beyond(from, by, open) {
+  const places = [...world.maps.keys(), ...(open || from === 'athenaeum' ? ['athenaeum'] : [])]
+  return places.at((places.indexOf(from) + by) % places.length)
 }
 
 export const world = compileWorld(manifest)

@@ -6,6 +6,7 @@ import test from 'node:test'
 import * as G from './public/game.mjs'
 import { sea as seaData } from './public/world.mjs'
 import { CALLINGS } from './public/calling.mjs'
+import { FOLLIES } from './public/follies.mjs'
 import { foot } from './public/town-sites.mjs'
 import { site, buildings, land, lightSheetOf, sheetOf } from './public/cities.mjs'
 import { scenery, plots } from './public/square.mjs'
@@ -43,8 +44,9 @@ test('every WebP asset in public/art is used by the game and all referenced art 
   const dynamicUsed = new Set([
     ...G.maps.map((m) => `${m.art}.webp`),
     ...G.maps.map((m, region) => `${land(region)}.webp`),
-    ...G.maps.flatMap((m) => [`${m.districtSheet}.webp`, `${m.districtSheet}-lights.webp`]),
+    ...G.maps.flatMap((m) => [m.districtSheet, m.follySheet].flatMap((sheet) => [`${sheet}.webp`, `${sheet}-lights.webp`])),
     ...pins.flat().flatMap((id) => [sheetOf, lightSheetOf].map((sheet) => sheet(site({ pins }, id))?.slice(4))),
+    'follies-wheel-lights.webp',
     `${seaData.art}.webp`,
     ...['town', 'skyport', 'citadel', 'lemon', 'blossom', 'harbor'].map((s) => `${s}.webp`),
     ...['crownlands', 'skyreach', 'coast', 'blossom', 'citadel', 'harbor'].flatMap((r) => [
@@ -306,6 +308,14 @@ test('each island’s evening lights are clear around the edges and lie true to 
     assert.ok(Math.abs((w * chart.wide) / 100 - cut.wide) < 0.2, `island ${n} is ${cut.wide} wide`)
     assert.ok(Math.abs((h * chart.high) / 100 - cut.high) < 0.2, `island ${n} is ${cut.high} high`)
   })
+})
+
+test('each region paints every folly and a footing, with lights that fit over them', () => {
+  assert.equal(new Set(G.maps.map((m) => m.follySheet)).size, G.maps.length)
+  for (const { follySheet } of G.maps)
+    for (const file of [follySheet, follySheet + '-lights']) assert.deepEqual(size(file + '.webp'), { alpha: true, wide: 3 * 512, high: 2 * 512 }, file)
+  assert.equal(FOLLIES.length, 5, 'the sixth cell is the footing')
+  for (const file of ['follies-wheel', 'follies-wheel-lights']) assert.deepEqual(size(file + '.webp'), { alpha: true, wide: 4 * 512, high: G.maps.length * 512 }, file)
 })
 
 test('calling district sheets and dusk light masks cover all three regions and six callings with clean transparency', () => {

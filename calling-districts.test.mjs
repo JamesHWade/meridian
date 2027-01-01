@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as G from './public/game.mjs'
 import { ageOf } from './public/game.mjs'
+import { dayOf } from './public/calendar.mjs'
 import { CALLINGS, pickCalling } from './public/calling.mjs'
 import {
   districtsOf,
@@ -18,7 +19,6 @@ const NOW = Date.now()
 const project = (id) => ({ id, name: id[0].toUpperCase() + id.slice(1), repo: 'harbor/' + id })
 const inv = { projects: [project('tidepool'), project('moth')], tasks: [] }
 const [tidepool, moth] = inv.projects
-const dayOf = (time) => new Date(time - new Date(time).getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 
 // A city with `done` completions, and what each of the last days earned.
 function world({ done = 36, calling = 'forge', days = [100, 300, 200], gold = 10000 } = {}) {

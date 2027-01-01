@@ -165,9 +165,44 @@ const reaches = ([left, top, w, h]) => ([x, y, wide, high]) =>
 // Bring a region's lights up to date. `cities` is what the map shows now, and
 // `stageOf` how each one stands. While that is unknown a city waits in the dark
 // rather than light up and go out again. `raisedIn` lists the districts it raised.
-export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [], veils = [], reduced = false }) {
-  while (layer.children.length < cities.length) layer.append(document.createElement('span'))
-  return Promise.all(cities.map((city, index) => lightCity(layer.children[index], game, city, index, { stage: city.id && stageOf(city.id), raisedIn, veils, reduced })))
+// `follies` stand in the region too, and light whatever the cities do. `hidden`
+// is where they hide the lights behind them.
+export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [], follies = [], veils = [], hidden = [], reduced = false }) {
+  const plot = (name) => {
+    const old = [...layer.children].find((el) => el.dataset.plot === name)
+    if (old) return old
+    const el = document.createElement('span')
+    el.dataset.plot = name
+    layer.append(el)
+    return el
+  }
+  const shining = new Set(follies.map((f) => 'folly-' + f.id))
+  for (const el of layer.children) if (el.dataset.plot?.startsWith('folly-') && !shining.has(el.dataset.plot)) lightFolly(el, game, null, { reduced })
+  return Promise.all([
+    ...cities.map((city, index) =>
+      lightCity(plot('city-' + index), game, city, index, { stage: city.id && stageOf(city.id), raisedIn, veils: [...veils, ...hidden], reduced })),
+    ...follies.map((folly) => lightFolly(plot('folly-' + folly.id), game, folly, { veils, reduced })),
+  ])
+}
+
+// A folly's lamps, and the water or the rock they fall on. Its `parts` are drawn
+// from back to front, and `moving` holds the lamps that travel. Without a folly
+// the plot goes dark.
+async function lightFolly(plot, game, folly, { veils = [], reduced }) {
+  const box = folly && boxOf([], [], folly.parts)
+  const over = folly ? veils.filter(reaches(box)) : []
+  const key = folly ? JSON.stringify([game.region, folly, over]) : ''
+  if ((plot.dataset.drawn || '') === key) return
+  plot.dataset.drawn = key
+  if (!folly) return relight(plot, [], reduced)
+  const [ground, raised] = await Promise.all([
+    picture(`art/${land(game.region)}.webp`),
+    Promise.all(folly.parts.map(async (p) => ({ ...p, picture: await picture(p.sheet), shines: await picture(p.lights) }))),
+  ]).catch(() => [])
+  if (plot.dataset.drawn !== key) return
+  if (!ground) return void (plot.dataset.drawn = '')
+  const still = paint({ pieces: [], ground, raised, lamps: [], box, shows: () => true, keep: 1, veils: over.map((veil) => veilOver(veil)) })
+  relight(plot, [still, ...elements(folly.moving || '')].map((el) => [el, 0]), reduced)
 }
 
 async function lightCity(plot, game, { id, n, from, since, festival }, index, { stage, raisedIn, veils, reduced }) {

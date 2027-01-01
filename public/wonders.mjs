@@ -220,10 +220,9 @@ export function drape(type) {
 // `reach(region)` brings the map of a region to the front and `turn(region)`
 // changes it under an open page. `store` saves without touching the notice, and
 // `crowned` runs once a finished wonder has been seen.
-export function createWonders({ stage, sound, game: state, onMap, save, store, render, notify, remark = () => null, reach, turn, crowned }) {
+export function createWonders({ stage, sound, siting, game: state, onMap, save, store, render, notify, remark = () => null, reach, turn, crowned }) {
   const world = stage.parentElement
-  let siting = null,
-    show = null,
+  let show = null,
     soon = 0,
     owed = true
   const node = (cls, html = '', parent = world) => {
@@ -532,16 +531,15 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     // An Undo can take back the very task that finished a wonder.
     for (const el of document.querySelectorAll('.proclaim.still'))
       if (look(state(), +el.dataset.wonder).rising) el.remove()
-    if (siting && !here(siting)) leave(false)
     if (show && !here(show)) skip()
     if (owed && !document.querySelector('dialog[open]')) setTimeout(offer, 60)
-    if (!onMap() || siting || show) return
+    if (!onMap() || siting.on() || show) return
     if (due() !== undefined) soon = setTimeout(present, reducedMotion() ? 200 : 1500)
   }
   const due = () => G.unseen(state()).find((index) => regionOf(index) === state().region)
   function present() {
     const game = state()
-    const index = onMap() && !siting && !show && !document.hidden ? due() : undefined
+    const index = onMap() && !siting.on() && !show && !document.hidden ? due() : undefined
     if (index === undefined) return
     const before = look(game, index)
     ;(game.shown ||= {})[index] = G.raisedTo(game, index)
@@ -586,66 +584,34 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
 
   // Choosing ground happens on the map, with the wonder already standing there.
   function survey(index) {
-    if (prospect(state(), index).state !== 'ready') return
+    const { state: stands, rank, price } = prospect(state(), index)
+    if (stands !== 'ready') return
+    const { name } = G.wonders[typeOf(index)]
     reach(regionOf(index))
     skip()
     clearTimeout(soon)
-    siting = { index, region: regionOf(index), grounds: G.openGrounds(state(), index), at: 0, view: view() }
-    world.classList.add('siting')
-    siting.stakes = node('stakes', '', stage)
-    siting.plaque = node('plaque frame')
-    siting.plaque.setAttribute('role', 'group')
-    siting.plaque.setAttribute('aria-label', 'Choose ground for the ' + G.wonders[typeOf(index)].name)
-    choose(0)
-    siting.plaque.querySelector('.gold').focus({ preventScroll: true })
-  }
-  function choose(n) {
-    const { index, grounds, stakes, plaque } = siting
-    const standing = G.rank(state(), index)
-    siting.at = (n + grounds.length) % grounds.length
-    const spot = grounds[siting.at]
-    const { name } = G.wonders[typeOf(index)]
-    stakes.innerHTML = grounds
-      .map((g, k) =>
-        k === siting.at
-          ? `<div class="wonder ghost kind${typeOf(index)}" style="${placement(g, index)}"><i class="ring"></i>${standing ? '' : `<i class="shade"></i>${portrait(index, { rank: 1 })}`}</div>`
-          : button('ground', `${i('flag', 17)}<span>${esc(g.name)}</span>`, 'stake', k, g.name + ' · ' + g.why, `style="left:${g.at[0]}%;top:${g.at[1]}%"`),
-      )
-      .join('')
-    if (!plaque.firstElementChild)
-      plaque.innerHTML = `${grounds[1] ? button('ground', i('left', 20), 'bare', 'back', 'Previous ground') : ''}
-        <div class="spot" aria-live="polite"></div>
-        ${grounds[1] ? button('ground', i('right', 20), 'bare', 'on', 'Next ground') : ''}
-        ${button('found', `Break ground · ${G.price(state(), index)} ${coin}`, 'gold')}
-        ${button('unsite', i('cross', 19), 'bare', '', 'Not now')}`
-    plaque.querySelector('.spot').innerHTML = `<strong>${esc(name)} at ${esc(spot.name)}</strong><span>${standing ? 'Rises to rank ' + G.numeral(standing + 1) + ' where it stands' : esc(spot.why)}</span>`
-    // A wide window already shows every ground. A narrow one follows along.
-    const ms = reducedMotion() ? 0 : 650
-    if (stage.offsetWidth > world.clientWidth * 1.15) focus(spot, index, { ms })
-    else glide([50, 50], { ms })
-  }
-  const rejoin = () => onMap() && document.querySelector('#hud .craft')?.focus({ preventScroll: true })
-  function leave(back = true) {
-    if (!siting) return
-    const { stakes, plaque, view: from } = siting
-    siting = null
-    stakes.remove()
-    plaque.remove()
-    world.classList.remove('siting')
-    if (back) glide(from, { ms: reducedMotion() ? 0 : 500 })
-    rejoin()
-    return from
+    siting.open({
+      label: 'Choose ground for the ' + name,
+      region: regionOf(index),
+      find: () => G.openGrounds(state(), index),
+      ghost: (ground) =>
+        `<div class="wonder ghost kind${typeOf(index)}" style="${placement(ground, index)}"><i class="ring"></i>${rank ? '' : `<i class="shade"></i>${portrait(index, { rank: 1 })}`}</div>`,
+      says: (ground) => [`${name} at ${ground.name}`, rank ? 'Rises to rank ' + G.numeral(rank + 1) + ' where it stands' : ground.why],
+      deed: () => ({ text: `Break ground · ${price} ${coin}` }),
+      settle: (ground) => begin(index, ground.id),
+      focus: (ground, options) => focus(ground, index, options),
+    })
   }
   function begin(index, ground) {
     const game = state()
     const prior = structuredClone(game)
     if (!G.build(game, index, ground)) return
-    const from = leave(reducedMotion())
+    const from = siting.leave(reducedMotion())
     const { name } = G.wonders[typeOf(index)]
     const cost = -game.history[0].gold
     save()
     render()
-    rejoin()
+    document.querySelector('#hud .craft')?.focus({ preventScroll: true })
     if (reducedMotion()) reveal(index)
     else breakGround(index, from)
     notify(
@@ -679,16 +645,7 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
     'keydown',
     (e) => {
       const idle = e.target === document.body
-      const does = show
-        ? { Escape: skip, ...(idle && { Enter: skip, ' ': skip }) }
-        : siting && onMap()
-          ? {
-              Escape: leave,
-              ArrowLeft: () => choose(siting.at - 1),
-              ArrowRight: () => choose(siting.at + 1),
-              ...(idle && { Enter: () => act('found') }),
-            }
-          : {}
+      const does = show ? { Escape: skip, ...(idle && { Enter: skip, ' ': skip }) } : {}
       if (!does[e.key]) return
       e.preventDefault()
       e.stopPropagation()
@@ -700,18 +657,10 @@ export function createWonders({ stage, sound, game: state, onMap, save, store, r
 
   function act(name, id) {
     if (name === 'site') survey(+id)
-    else if (name === 'ground' && siting) choose(id === 'on' ? siting.at + 1 : id === 'back' ? siting.at - 1 : +id)
-    else if (name === 'found' && siting) begin(siting.index, siting.grounds[siting.at].id)
-    else if (name === 'unsite') leave()
     else if (name === 'marvel') reach(regionOf(+id))
     else if (name === 'table') turn(+id)
     else return false
     return true
   }
-  // Another screen is about to cover the map.
-  function rest() {
-    skip()
-    leave(false)
-  }
-  return { act, refresh, herald, rest }
+  return { act, refresh, herald, skip }
 }

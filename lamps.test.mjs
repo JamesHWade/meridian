@@ -166,6 +166,22 @@ test('a district a calling raised lights with its city, in front of it, once it 
   assert.ok(burning.flatMap(sources).some((d) => d.url === 'art/raised-lights.webp'))
 })
 
+test('a folly lights on its own, whatever the cities do, and goes dark when it leaves', async () => {
+  const part = { sheet: 'art/folly.webp', lights: 'art/folly-lights.webp', cell: [0, 1 / 2, 1 / 3, 1 / 2], box: [900, 400, 140, 140] }
+  const folly = { id: 'gate', parts: [part] }
+  layer = new Element('div')
+  await light([shows(17)], 'misted', { follies: [folly] })
+  const plot = layer.children.find((el) => el.dataset.plot === 'folly-gate')
+  assert.equal(lightsOn(plot, part.lights).length, 1)
+  const [before] = plot.children
+  await light([shows(17)], 'misted', { follies: [folly] })
+  assert.equal(plot.children[0], before, 'a redraw leaves it alone')
+  await light([shows(17)], 'misted', { follies: [], reduced: true })
+  assert.equal(plot.children.length, 0)
+  await light([shows(17)], 'misted', { follies: [folly], reduced: true })
+  assert.equal(lightsOn(plot, part.lights).length, 1, 'and lights again when it is back')
+})
+
 test('a redraw leaves the lights alone until something changes', async () => {
   await light([shows(17)], 'lit')
   const [before] = layer.children[0].children

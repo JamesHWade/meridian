@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { world, validateWorld, compileWorld } from './public/world.mjs'
+import { beyond, world, validateWorld, compileWorld } from './public/world.mjs'
 
 test('public/world.json passes schema validation and references real map art', () => {
   assert.deepEqual(validateWorld(world.raw), [])
@@ -29,6 +29,8 @@ test('public/world.json passes schema validation and references real map art', (
       fs.existsSync(path.join(artDir, `${region.districtSheet}-lights.webp`)),
       `Missing ${region.districtSheet}-lights.webp`,
     )
+    for (const file of [region.follySheet, `${region.follySheet}-lights`])
+      assert.ok(fs.existsSync(path.join(artDir, `${file}.webp`)), `Missing ${file}.webp`)
     assert.equal(region.slots.length, 6)
     assert.ok(region.grounds.length >= 4)
     for (const slot of region.slots) {
@@ -69,6 +71,9 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   const broken = structuredClone(world.raw)
   broken.regions[0].grounds = broken.regions[0].grounds.filter((g) => g.suits !== 2)
   broken.regions[0].districtSheet = '../escape'
+  broken.regions[0].follySheet = 'art/follies'
+  broken.regions[1].follySpots[0].at = [50, 101]
+  delete broken.regions[2].follySpots[1].name
   broken.regions[0].slots[0].site = [120, 50]
   broken.regions[0].slots[0].districtSpots = [[105, 50, 5]]
   broken.sea.islands[2].from = 5
@@ -78,6 +83,8 @@ test('validateWorld catches malformed regions, out-of-range coordinates, cyclic 
   const errors = validateWorld(broken)
   assert.ok(errors.some((e) => e.includes('a favourite for each wonder')))
   assert.ok(errors.some((e) => e.includes('invalid districtSheet')))
+  assert.ok(errors.some((e) => e.includes('invalid follySheet')))
+  for (const id of ['skyreach', 'coast']) assert.ok(errors.some((e) => e.includes(`Region ${id} has invalid follySpots`)))
   assert.ok(errors.some((e) => e.includes('invalid site coordinates')))
   assert.ok(errors.some((e) => e.includes('invalid districtSpots')))
   assert.ok(errors.some((e) => e.includes('acyclic chart')))
@@ -121,4 +128,17 @@ test('no lamp of an Estate shows a slice of another', () => {
       const over = lamps.slice(n + 1).filter(([bx, by, bw, bh]) => ax + aw > bx + 0.01 && bx + bw > ax + 0.01 && ay + ah > by + 0.01 && by + bh > ay + 0.01)
       assert.deepEqual(over, [], `lamp ${n + 1} of ${world.realms.athenaeum.stages[tier]}`)
     })
+})
+
+test('the region arrows go around the regions, and through The Athenaeum only when it is open to them', () => {
+  const walk = (from, by, hall) => {
+    const seen = []
+    for (let at = from, n = 0; n < 4; n++) seen.push((at = beyond(at, by, hall)))
+    return seen
+  }
+  assert.deepEqual(walk(0, 1, false), [1, 2, 0, 1])
+  assert.deepEqual(walk(0, -1, false), [2, 1, 0, 2])
+  assert.deepEqual(walk(0, 1, true), [1, 2, 'athenaeum', 0])
+  assert.deepEqual(walk(0, -1, true), ['athenaeum', 2, 1, 0])
+  assert.deepEqual([beyond('athenaeum', -1, false), beyond('athenaeum', 1, false)], [2, 0], 'there is always a way out')
 })

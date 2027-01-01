@@ -22,6 +22,7 @@ import { playReportEnabled, playReportSettingsView } from './play-report.mjs'
 import * as R from './realm.mjs'
 import { allRevealed } from './reveal.mjs'
 import * as W from './wonders.mjs'
+import { section as follySection } from './folly-view.mjs'
 
 const row = (...cells) => `<div class="row">${cells.join('')}</div>`
 const submit = (text) => `<button class="gold" type="submit">${text}</button>`
@@ -195,12 +196,12 @@ export function chroniclePanel({ game, tasks, projectName, watchHtml, stageHtml 
       game.history
         .map((e) => {
           const batch = e.origin === 'pr' ? batchByPr.get(e.url) || batchByPr.get(String(e.task || '').toLowerCase()) : null
-          return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', district: 'cities', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', breakthrough: 'flask', unlock_buy: 'sparkle', verdict: 'scroll', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
+          return `<div class="event">${i({ discovery: 'compass', embark: 'anchor', age: 'crown', ground: 'hammer', build: 'cities', commission: 'palette', district: 'cities', folly: 'sparkle', focus: 'clock', turn: 'flag', late: 'clock', campaign: 'map', renown: 'globe', dispatch: 'megaphone', decree: decrees[e.decree]?.icon, study: 'book', breakthrough: 'flask', unlock_buy: 'sparkle', verdict: 'scroll', complete: kinds[e.errand]?.icon || 'check', repeat: 'check', reopen: 'repeat' }[e.kind] || 'star')}
       <div><small>${e.turn ? 'Turn ' + e.turn : 'Before the first turn'} · ${dateOf(e.day || e.time)}${e.project ? ' · ' + esc(projectName(e.project)) : ''}${e.links?.length ? ' · ' + count(e.links.length, 'ticket') : ''}${batch ? ' · ' + esc(batchStatus(batch)) : became.has(e.batch) ? ' · ' + esc(later(became.get(e.batch))) : ''}</small>
       ${e.kind === 'discovery' ? button('explore', esc(e.title), 'text') : e.kind === 'campaign' ? button('triumph', esc(e.title), 'text', e.campaign) : e.kind === 'breakthrough' && e.breakthrough ? button('breakthrough-story', esc('Breakthrough · ' + e.title), 'text', e.breakthrough) : /^https?:\/\//i.test(e.url || '') ? `<a href="${esc(e.url)}" target="_blank" rel="noreferrer">${esc(e.title)}${leaves(14)}</a>` : e.task && tasks.has(e.task) ? button('task', esc(e.title), 'text', e.task) : `<strong>${esc(e.title)}</strong>`}
       ${batch ? ' ' + button('desk', batch.status === 'open' ? 'Judge batch' : 'Open batch', 'text', batchDeskId(batch.id)) : ''}
       ${e.note ? `<p>${esc(e.note)}</p>` : ''}</div>
-      ${e.gold ? `<b>${purse(e.gold, { sign: true })}</b>` : ''}</div>`
+      ${e.gold || e.returned ? `<b>${purse(e.gold || e.returned, { sign: true })}</b>` : ''}</div>`
         })
         .join('') || empty('Your chronicle begins when you finish a task or build a wonder.')
     }
@@ -279,6 +280,7 @@ export function buildPanel({ game }) {
     ${road.ready ? R.ageRoad(road, button) : ''}
     <div class="ledger">${ledger.join('')}</div>
     <div class="drafting">${G.wonders.map(sheet).join('')}</div>
+    ${follySection(game)}
     ${road.age > 1 ? '<div class="storyBanner"><img src="art/golden-age.webp" alt="" draggable="false"></div>' : ''}
     ${road.ready ? '' : R.ageRoad(road, button)}
     <p class="subtle">Each day, a city’s first three tasks pay 10 gold, the next three pay 5 and the rest pay 2. A planned task pays 5 more, and finishing all three in one turn pays a bonus.</p>`,
@@ -332,6 +334,7 @@ export function settingsPanel({ key, game, inventory, busy, projectName, watchHt
     <h3>Plan a turn</h3><p>Pick up to three tasks with the flag or plus controls. Use the first task’s buttons to focus or copy a brief. The copy icon above it includes the whole open plan. A gold path shows what the next task can unlock across cities. Suggestions fill empty slots only when you accept them.</p>
     <h3>Grow the realm</h3><p>Finish a task for 1 renown and up to 10 gold, plus 5 if planned. A city pays full gold for three tasks a day, half for the next three and 2 after that. Every three first completions level up a city. Earn 15 bonus gold for a full plan completed in one day. Finish something and every lit city sends tribute when the day ends. If GitHub reports work late, it joins the day it happened and you get the difference. Larger cities send more, and a realm with no dark cities sends half as much again.</p>
     <h3>Build a wonder</h3><p>Choose a wonder, pick its ground on the map and break it. The next three tasks you finish, in any city, raise the walls, set the crown and unveil it. Its bonus starts then. Each region can raise one at a time (or two after Blast Furnace). Press Escape to skip a ceremony.</p>
+    <h3>Raise a folly</h3><p>Once your first wonder stands, Build wonders also offers five follies. They pay nothing and look grand. Pick a spot on the map in any region, pay and it rises at once. If you can’t afford one yet, lay its footing for a usual day’s gold. That counts toward the price and keeps it from rising. Select a folly on the map to move it or put it away, for free.</p>
     <h3>Learn through breakthroughs</h3><p>Open the Hall of Breakthroughs (or press K) to pick one breakthrough from the history of science. Real working days and verdicts that hold up carry it forward — about four working days each, however many projects you run — and each has a Spark that jumps it a third of the way once. Gold never buys breakthrough progress, and missed days cost nothing. Finishing one unveils its painting, one-minute story, sources and a new choice in Meridian; the next morning brings one optional question for a little extra progress. Groups can add private story packs in .private/story-packs/.</p>
     <h3>Enter a new age</h3><p>Build all nine wonders, gather ${G.DAYS_PER_AGE} active days and finish three deeds. ${activeDayRule} Then begin the Golden Age, and every wonder can rise another rank. Build wonders shows the road ahead.</p>
     <p>When a merged PR updates a matching Markdown ticket, the map carries over its checked steps. Completing that ticket through a PR gives credit once. A PR that also closes a separate GitHub issue can earn both rewards.</p>

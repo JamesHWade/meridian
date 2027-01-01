@@ -62,15 +62,22 @@ FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
 SCREENS = {
-    "map": {"in": "new week late named stages", "dusk": True},
-    "map-skyreach": {"act": "travel", "id": "1", "in": "late stages", "dusk": True},
+    "map": {"in": "new week late named stages follies", "dusk": True},
+    "map-skyreach": {"act": "travel", "id": "1", "in": "late stages follies", "dusk": True},
     "map-azure": {"act": "travel", "id": "2", "in": "late stages", "dusk": True},
+    "map-paid": {"act": "travel", "id": "2", "in": "paid"},
     "routes": {"act": "routes", "in": "week late", "dusk": True},
     "route-list": {"act": "routes", "press": ["[data-act=route-list]"], "in": "week late"},
     "map-focus": {"act": "focus", "id": {"week": "gh:player/moth#19", "late": f"gh:player/{LONG}#90"}, "press": ["[data-act=mix-menu]"], "in": "week late"},
     "map-focus-news": {"act": "focus", "id": "gh:player/moth#19", "press": ["[data-act=mix-menu]"], "then": ("plan", "gh:player/moth#19"), "in": "week"},
     "routes-focus": {"act": "routes", "then": ("focus", f"gh:player/{LONG}#90"), "in": "late"},
     "wonder-site": {"act": "site", "id": "3", "in": "week", "wait": 300},
+    "folly": {"act": "folly", "id": {"follies": "tree"}, "in": "follies"},
+    "folly-footing": {"act": "folly", "id": {"follies": "wheel"}, "in": "follies"},
+    "folly-site": {"act": "folly-site", "id": {"week": "sundial", "late": "sundial", "paid": "wheel"}, "in": "week late paid", "wait": 300},
+    "folly-move": {"act": "folly-move", "id": {"follies": "tree"}, "in": "follies", "wait": 300},
+    "folly-full": {"act": "folly-move", "id": {"follies": "tree"}, "then": ("travel", "0"), "in": "follies", "wait": 300},
+    "follies": {"act": "build", "id": "follies", "in": "week late follies paid"},
     "wonder-high": {"unseen": "1", "until": ".proclaim", "in": "week late"},
     "wonder-low": {"unseen": "0", "until": ".proclaim", "in": "week"},
     "wonder-focus": {"unseen": "4", "act": "focus", "id": f"gh:player/{LONG}#90", "then": ("travel", "1"), "until": ".proclaim", "in": "late"},
@@ -457,7 +464,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="screens to open, as names or patterns. All of them if left out")
     parser.add_argument("--sizes", type=lambda v: v.split(","), default=list(SIZES), help="some of " + ",".join(SIZES))
-    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted. Add -dusk to any but new for the evening")
+    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted, follies, paid. Add -dusk to any but new for the evening")
     parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "meridian-screens"))
     parser.add_argument("--long", action="store_true", help="also save each page at its full height")
     parser.add_argument("--focus", action="store_true", help="also walk through each screen with the Tab key")

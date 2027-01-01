@@ -418,6 +418,27 @@ The map waits to show each step until you are looking at it. Any click or **Esca
 
 Existing saves keep their ages, gold, wonders, levels and discoveries. Meridian counts active days and deeds from the Chronicle, including full plans from older turns. If your old city-days put you farther along, **Build wonders** shows how many days carried over. Later voyages still count each city separately.
 
+### Raise a folly
+
+A **folly** is a large decoration for the world map. It pays nothing and changes no level, wonder, age or tribute. Once your first wonder stands, **Build wonders** shows all five with their prices:
+
+| Folly | Price | What moves |
+| --- | --- | --- |
+| The Great Sundial | 2 usual days | It catches the sun |
+| The Cascade Fountain | 3 usual days | The spray glints |
+| The Lantern Tree | 5 usual days | Petals drift off |
+| The Moon Gate | 8 usual days | Its lantern sways |
+| The Starlight Wheel | 12 usual days | It turns slowly |
+
+A usual day is the middle of your last seven days that earned gold, not counting today, and at least 50 gold. There is one of each in the realm.
+
+1. **Choose a spot.** Each region has three, all in open water or sky. The folly stands there as it will look, in that region’s style, before you pay. The left and right arrows try each spot, and the region arrows try another region.
+2. **Raise it.** Press **Enter** or the button to pay, and it rises at once. **Escape** leaves without spending anything.
+
+**Saving for one?** Lay its footing for one usual day. That counts toward the price and sets it, so earning more later never raises it. A flag on the map and the top bar show what is left. The rest of your gold stays yours to spend. You can have one footing at a time, and giving it up returns its gold.
+
+Select a folly on the map to **Move** it or **Put away**, for free. Follies light up when the day closes, and hold still with reduced motion.
+
 ## Learn through breakthroughs
 
 Select **Breakthroughs** in the top bar, press **K** on the map, or open `#breakthroughs` to enter the **Hall of Breakthroughs**. Choose one breakthrough from the history of science at a time. Switching keeps all saved progress.

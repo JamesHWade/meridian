@@ -30,6 +30,7 @@ const PANELS = '#hud :is(.frame, .guide, .fox, .season, .endturn, .medal), #focu
 const NEWS = '#news > :not(#notice), .foxSays'
 const NOTICE = '#notice' // Gone within seconds, whatever the player does.
 const NAMES = '#towns .plate:has(.crest)' // An empty plot has none.
+const SIGHTS = '#landmarks .folly' // What the player raised only to look at.
 const boxes = (which) =>
   [...document.querySelectorAll(which)].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height)
 const under = (r, panels, x, y) =>
@@ -37,19 +38,20 @@ const under = (r, panels, x, y) =>
 const GAP = 3 // What a name that has to move leaves between itself and an edge.
 
 // The least move up or down that leaves the fewest names under a panel or out of
-// the window. The best place is always none at all, or just past an edge.
-export function clearest(names, panels, box, { up, down }) {
-  const covered = (y) => names.filter((r) => r.top + y < box.top || r.bottom + y > box.bottom || under(r, panels, 0, y)).length
-  const edges = names.flatMap((r) => panels.flatMap((p) => [p.top - GAP - r.bottom, p.bottom + GAP - r.top]))
-  return edges
+// the window. The best place is always none at all, or just past an edge. Where
+// that leaves a choice, it shows as many `sights` as it can.
+export function clearest(names, panels, box, { up, down }, sights = []) {
+  const covered = (list, y) => list.filter((r) => r.top + y < box.top || r.bottom + y > box.bottom || under(r, panels, 0, y)).length
+  const at = (y) => ({ y, hidden: [covered(names, y), covered(sights, y), Math.abs(y)] })
+  const better = (a, b) => {
+    const n = a.hidden.findIndex((v, k) => v !== b.hidden[k])
+    return n >= 0 && a.hidden[n] < b.hidden[n]
+  }
+  return [...names, ...sights]
+    .flatMap((r) => panels.flatMap((p) => [p.top - GAP - r.bottom, p.bottom + GAP - r.top]))
     .filter((y) => y >= up && y <= down)
-    .reduce(
-      (best, y) => {
-        const n = covered(y)
-        return n < best.n || (n === best.n && Math.abs(y) < Math.abs(best.y)) ? { y, n } : best
-      },
-      { y: 0, n: covered(0) },
-    ).y
+    .map(at)
+    .reduce((best, next) => (better(next, best) ? next : best), at(0)).y
 }
 // The shortest move that brings something out from under everything and leaves
 // it in the window, or no further out than it was. Null when there isn't one.
@@ -72,8 +74,11 @@ export function way(r, panels, box, { left, right, up, down }) {
 const phone = () => !Number.isNaN(style('--raised'))
 function opening() {
   if (phone()) return -size('--raised')
-  const names = boxes(NAMES).map((r) => ({ left: r.left, right: r.right, top: r.top - y, bottom: r.bottom - y }))
-  return clearest(names, boxes(PANELS), viewport.getBoundingClientRect(), reach(1))
+  const home = (r) => ({ left: r.left, right: r.right, top: r.top - y, bottom: r.bottom - y })
+  // A folly's picture has room to spare around what is painted in it.
+  const painted = (r) => ({ left: r.left + r.width * 0.15, right: r.right - r.width * 0.15, top: r.top + r.height * 0.2, bottom: r.bottom - r.height * 0.08 })
+  const sights = boxes(SIGHTS).map((r) => home(painted(r)))
+  return clearest(boxes(NAMES).map(home), boxes(PANELS), viewport.getBoundingClientRect(), reach(1), sights)
 }
 
 function paint() {
@@ -276,6 +281,10 @@ export function camera(node) {
     },
     true,
   )
-  new ResizeObserver(() => (held || phone() ? paint() : open())).observe(viewport)
+  new ResizeObserver(() => {
+    // How much taller the map is drawn than it was painted, for its width.
+    stage.style.setProperty('--tall', ((stage.offsetHeight / stage.offsetWidth) * 1619) / 971)
+    held || phone() ? paint() : open()
+  }).observe(viewport)
   paint()
 }
