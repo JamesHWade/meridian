@@ -4,7 +4,7 @@
 // micro-toys.
 
 import { maps, sceneryFor } from './world.mjs'
-import { cat, swan, pigeon, campfire, person, flame, residentCount, streetProp } from './townsfolk.mjs'
+import { cat, swan, pigeon, campfire, person, flame, residentCount, streetProp, squareProp, paintedFlag } from './townsfolk.mjs'
 import { cast } from './cast.mjs'
 import { PLAZA_SPOTS, propSpot } from './delight.mjs'
 import { councilVisitors, errandSlots, streets, streetsKey, benches } from './streets.mjs'
@@ -776,7 +776,12 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 1 && n < 3) {
     const tents = n === 1 ? [[836, 336, 1]] : [[748, 338, 0.96], [924, 334, 1.04]]
     for (const [tx, ty, s] of tents) {
-      addGround(ty, 'tent', (ctx) => {
+      addGround(ty, 'tent', (ctx, images) => {
+        contact(ctx, tx + 2, ty + 4, 114 * s)
+        if (squareProp(ctx, images, 'tent', tx, ty + 8, 130 * s, 118 * s)) {
+          paintedFlag(ctx, images, { x: tx + 38 * s, y: ty + 2, height: 54 * s, time, color: profile.color || '#c9453b' })
+          return
+        }
         ctx.save()
         ctx.translate(tx, ty)
         ctx.scale(s, s)
@@ -827,29 +832,40 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 1 && n < 12) {
     const sx = 248,
       sy = 516
-    addGround(sy, 'signpost', (ctx, _images, hits) => {
+    addGround(sy, 'signpost', (ctx, images, hits) => {
       contact(ctx, sx, sy + 2, 34)
-      line(ctx, sx, sy, sx, sy - 64, '#4e2e19', 6.5)
-      line(ctx, sx - 1, sy, sx - 1, sy - 64, '#9a6537', 2.2)
-      ctx.save()
-      ctx.translate(sx, sy - 50)
-      ctx.fillStyle = '#d7b278'
-      ctx.strokeStyle = '#4e2e19'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(-44, -13)
-      ctx.lineTo(36, -13)
-      ctx.lineTo(48, 0)
-      ctx.lineTo(36, 13)
-      ctx.lineTo(-44, 13)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
-      ctx.fillStyle = '#3c2414'
-      ctx.font = '700 11px Georgia, serif'
-      ctx.textAlign = 'center'
-      ctx.fillText((name || 'Camp').slice(0, 11), -2, 4)
-      ctx.restore()
+      if (squareProp(ctx, images, 'signpost', sx + 6, sy + 4, 96, 96)) {
+        ctx.save()
+        ctx.translate(sx + 10, sy - 64)
+        ctx.rotate(-0.08)
+        ctx.fillStyle = '#331d0e'
+        ctx.font = '700 10.5px Georgia, serif'
+        ctx.textAlign = 'center'
+        ctx.fillText((name || 'Camp').slice(0, 10), 0, 3)
+        ctx.restore()
+      } else {
+        line(ctx, sx, sy, sx, sy - 64, '#4e2e19', 6.5)
+        line(ctx, sx - 1, sy, sx - 1, sy - 64, '#9a6537', 2.2)
+        ctx.save()
+        ctx.translate(sx, sy - 50)
+        ctx.fillStyle = '#d7b278'
+        ctx.strokeStyle = '#4e2e19'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(-44, -13)
+        ctx.lineTo(36, -13)
+        ctx.lineTo(48, 0)
+        ctx.lineTo(36, 13)
+        ctx.lineTo(-44, 13)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#3c2414'
+        ctx.font = '700 11px Georgia, serif'
+        ctx.textAlign = 'center'
+        ctx.fillText((name || 'Camp').slice(0, 11), -2, 4)
+        ctx.restore()
+      }
       hits.push({ kind: 'noticeboard', x: sx, y: sy - 38, r: 46, label: 'Town notice board' })
     })
   }
@@ -1028,24 +1044,27 @@ export function collectStageDrawables(env, life, time, mood) {
   if (env.souvenirs?.includes('hearth') && n >= 3) {
     for (const bx of [796, 876]) {
       const by = 604
-      addGround(by, 'brazier', (ctx) => {
-        contact(ctx, bx, by + 1, 26)
-        ctx.fillStyle = '#3c3c44'
-        ctx.strokeStyle = '#1b1d26'
-        ctx.lineWidth = 1.6
-        ctx.beginPath()
-        ctx.moveTo(bx - 12, by - 14)
-        ctx.lineTo(bx + 12, by - 14)
-        ctx.lineTo(bx + 7, by)
-        ctx.lineTo(bx - 7, by)
-        ctx.closePath()
-        ctx.fill()
-        ctx.stroke()
-        const f = 8 + sin(time * 9 + bx) * 2.5
-        oval(ctx, bx, by - 17, 7, f * 0.65, '#ff8d2c')
-        oval(ctx, bx, by - 17, 3.6, f * 0.4, '#fff1a6')
-        glowPool(ctx, bx, by - 18, night ? 56 : 32, 'rgba(255, 174, 72, 0.75)', night ? 0.44 : 0.2)
-        if (night) lights.push({ x: bx, y: by - 17, r: 24, core: 7, outer: '#ff8d2c', inner: '#fff3ad', alpha: 0.6 })
+      addGround(by, 'brazier', (ctx, images) => {
+        contact(ctx, bx, by + 1, 28)
+        const flicker = 0.85 + 0.15 * sin(time * 9 + bx)
+        if (!squareProp(ctx, images, 'brazier', bx, by + 4, 48, 48)) {
+          ctx.fillStyle = '#3c3c44'
+          ctx.strokeStyle = '#1b1d26'
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.moveTo(bx - 12, by - 14)
+          ctx.lineTo(bx + 12, by - 14)
+          ctx.lineTo(bx + 7, by)
+          ctx.lineTo(bx - 7, by)
+          ctx.closePath()
+          ctx.fill()
+          ctx.stroke()
+          const f = 8 + sin(time * 9 + bx) * 2.5
+          oval(ctx, bx, by - 17, 7, f * 0.65, '#ff8d2c')
+          oval(ctx, bx, by - 17, 3.6, f * 0.4, '#fff1a6')
+        }
+        glowPool(ctx, bx, by - 26, (night ? 58 : 34) * flicker, 'rgba(255, 174, 72, 0.78)', (night ? 0.46 : 0.22) * flicker)
+        if (night) lights.push({ x: bx, y: by - 26, r: 26, core: 8, outer: '#ff8d2c', inner: '#fff3ad', alpha: 0.65 })
       })
     }
   }
@@ -1057,16 +1076,18 @@ export function collectStageDrawables(env, life, time, mood) {
     pennantSpots.push({ x: 1030, y: 400, color: profile.color || '#286093', title: name })
     const px = 836,
       py = 408
-    addGround(py, 'scrapbook', (ctx, _images, hits) => {
-      contact(ctx, px, py + 2, 36)
-      ctx.fillStyle = '#d9b054'
-      ctx.strokeStyle = '#4e3315'
-      ctx.lineWidth = 1.8
-      ctx.fillRect(px - 15, py - 24, 30, 20)
-      ctx.strokeRect(px - 15, py - 24, 30, 20)
-      line(ctx, px - 9, py - 17, px + 9, py - 17, '#5a3b14', 1.6)
-      line(ctx, px - 7, py - 12, px + 7, py - 12, '#5a3b14', 1.4)
-      hits.push({ kind: 'scrapbook', x: px, y: py - 14, r: 30, label: 'Open City Scrapbook' })
+    addGround(py, 'scrapbook', (ctx, images, hits) => {
+      contact(ctx, px, py + 2, 42)
+      if (!squareProp(ctx, images, 'plaque', px, py + 4, 52, 52)) {
+        ctx.fillStyle = '#d9b054'
+        ctx.strokeStyle = '#4e3315'
+        ctx.lineWidth = 1.8
+        ctx.fillRect(px - 15, py - 24, 30, 20)
+        ctx.strokeRect(px - 15, py - 24, 30, 20)
+        line(ctx, px - 9, py - 17, px + 9, py - 17, '#5a3b14', 1.6)
+        line(ctx, px - 7, py - 12, px + 7, py - 12, '#5a3b14', 1.4)
+      }
+      hits.push({ kind: 'scrapbook', x: px, y: py - 18, r: 30, label: 'Open City Scrapbook' })
     })
   }
   pennants.slice(0, 4).forEach((p, idx) => {
@@ -1074,37 +1095,30 @@ export function collectStageDrawables(env, life, time, mood) {
     pennantSpots.push({ x: xs[idx], y: 404, color: profile.color || '#d69738', title: p.title, id: p.id })
   })
   for (const flag of pennantSpots) {
-    addGround(flag.y, 'pennant', (ctx, _images, hits) => {
+    addGround(flag.y, 'pennant', (ctx, images, hits) => {
       contact(ctx, flag.x + 2, flag.y + 1, 20)
-      line(ctx, flag.x, flag.y, flag.x, flag.y - 68, '#4a2b17', 3.6)
-      line(ctx, flag.x - 0.7, flag.y, flag.x - 0.7, flag.y - 68, '#b98348', 1.1)
-      oval(ctx, flag.x, flag.y - 70, 3.6, 3.6, '#ffd872', '#6b4717', 0.9)
-      const phase = time * 3.4 + flag.x * 0.03
-      const w1 = sin(phase) * 2.6
-      const w2 = sin(phase - 1.3) * 3.6
-      ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(flag.x + 1.5, flag.y - 67)
-      ctx.bezierCurveTo(flag.x + 12, flag.y - 69 + w1, flag.x + 22, flag.y - 61 + w2, flag.x + 33, flag.y - 63 + w2)
-      ctx.lineTo(flag.x + 26, flag.y - 54 + w2 * 0.7)
-      ctx.lineTo(flag.x + 33, flag.y - 46 + w2)
-      ctx.bezierCurveTo(flag.x + 22, flag.y - 44 + w2, flag.x + 12, flag.y - 48 + w1, flag.x + 1.5, flag.y - 44)
-      ctx.closePath()
-      ctx.fillStyle = flag.color
-      ctx.fill()
-      if (typeof ctx.createLinearGradient === 'function') {
-        const fold = ctx.createLinearGradient(flag.x + 1, flag.y - 67, flag.x + 33, flag.y - 45)
-        fold.addColorStop(0, 'rgba(255, 245, 205, 0.24)')
-        fold.addColorStop(0.4, 'rgba(18, 28, 44, 0.22)')
-        fold.addColorStop(0.72, 'rgba(255, 245, 205, 0.2)')
-        fold.addColorStop(1, 'rgba(18, 28, 44, 0.28)')
-        ctx.fillStyle = fold
+      if (!paintedFlag(ctx, images, { x: flag.x, y: flag.y, height: 78, time, color: flag.color })) {
+        line(ctx, flag.x, flag.y, flag.x, flag.y - 68, '#4a2b17', 3.6)
+        line(ctx, flag.x - 0.7, flag.y, flag.x - 0.7, flag.y - 68, '#b98348', 1.1)
+        oval(ctx, flag.x, flag.y - 70, 3.6, 3.6, '#ffd872', '#6b4717', 0.9)
+        const phase = time * 3.4 + flag.x * 0.03
+        const w1 = sin(phase) * 2.6
+        const w2 = sin(phase - 1.3) * 3.6
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(flag.x + 1.5, flag.y - 67)
+        ctx.bezierCurveTo(flag.x + 12, flag.y - 69 + w1, flag.x + 22, flag.y - 61 + w2, flag.x + 33, flag.y - 63 + w2)
+        ctx.lineTo(flag.x + 26, flag.y - 54 + w2 * 0.7)
+        ctx.lineTo(flag.x + 33, flag.y - 46 + w2)
+        ctx.bezierCurveTo(flag.x + 22, flag.y - 44 + w2, flag.x + 12, flag.y - 48 + w1, flag.x + 1.5, flag.y - 44)
+        ctx.closePath()
+        ctx.fillStyle = flag.color
         ctx.fill()
+        ctx.strokeStyle = '#ffd675'
+        ctx.lineWidth = 1.1
+        ctx.stroke()
+        ctx.restore()
       }
-      ctx.strokeStyle = '#ffd675'
-      ctx.lineWidth = 1.1
-      ctx.stroke()
-      ctx.restore()
       if (flag.id) {
         hits.push({ kind: 'pennant', x: flag.x + 14, y: flag.y - 54, r: 30, pennant: flag })
       }
@@ -1143,7 +1157,7 @@ export function collectStageDrawables(env, life, time, mood) {
     })
   }
 
-  // Live T3 Agent Sessions: Courier Lantern Post using the painted street-props brass lantern.
+  // Live T3 Agent Sessions: Courier Lantern Post using painted square-props post & street-props brass lantern.
   if (envoys.length) {
     const cx = 1238,
       cy = 494
@@ -1152,10 +1166,12 @@ export function collectStageDrawables(env, life, time, mood) {
     addGround(cy, 'envoy', (ctx, images, hits) => {
       const sway = sin(time * 2.8) * 1.8
       contact(ctx, cx, cy + 2, 26)
-      line(ctx, cx, cy, cx, cy - 58, '#4a2e1b', 4.5)
-      line(ctx, cx - 1, cy, cx - 1, cy - 58, '#9a6537', 1.4)
-      line(ctx, cx, cy - 54, cx - 18, cy - 54, '#4a2e1b', 3.4)
-      line(ctx, cx - 18, cy - 54, cx - 18 + sway, cy - 46, '#4a2e1b', 1.4)
+      if (!squareProp(ctx, images, 'post', cx - 6, cy + 4, 72, 74)) {
+        line(ctx, cx, cy, cx, cy - 58, '#4a2e1b', 4.5)
+        line(ctx, cx - 1, cy, cx - 1, cy - 58, '#9a6537', 1.4)
+        line(ctx, cx, cy - 54, cx - 18, cy - 54, '#4a2e1b', 3.4)
+        line(ctx, cx - 18, cy - 54, cx - 18 + sway, cy - 46, '#4a2e1b', 1.4)
+      }
       if (images?.['street-props']) {
         streetProp(ctx, images, 'lantern', cx - 18 + sway, cy - 28, 22)
       } else {
@@ -1201,26 +1217,34 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 3 && life?.pigeons) {
     for (const bird of life.pigeons) {
       if (bird.flying) {
-        addAir('pigeon-flying', (ctx) => {
-          pigeon(ctx, {
-            x: bird.x,
-            y: bird.y,
-            time: time + bird.homeX * 0.01,
-            facing: bird.facing,
-            flying: true,
-            lift: bird.lift,
-          })
+        addAir('pigeon-flying', (ctx, images) => {
+          pigeon(
+            ctx,
+            {
+              x: bird.x,
+              y: bird.y,
+              time: time + bird.homeX * 0.01,
+              facing: bird.facing,
+              flying: true,
+              lift: bird.lift,
+            },
+            images,
+          )
         })
       } else {
-        addGround(bird.y, 'pigeon', (ctx, _images, hits) => {
-          pigeon(ctx, {
-            x: bird.x,
-            y: bird.y,
-            time: time + bird.homeX * 0.01,
-            facing: bird.facing,
-            flying: false,
-            lift: 0,
-          })
+        addGround(bird.y, 'pigeon', (ctx, images, hits) => {
+          pigeon(
+            ctx,
+            {
+              x: bird.x,
+              y: bird.y,
+              time: time + bird.homeX * 0.01,
+              facing: bird.facing,
+              flying: false,
+              lift: 0,
+            },
+            images,
+          )
           hits.push({ kind: 'pigeons', x: bird.x, y: bird.y - 4, r: 22, label: 'Plaza doves' })
         })
       }
@@ -1299,54 +1323,32 @@ export function collectStageDrawables(env, life, time, mood) {
   if (n >= 3 && stand && (stand.stars > 0 || stand.packages?.length > 0 || stand.contributors > 0)) {
     const sx = 1312,
       sy = 606
-    addGround(sy, 'harbor-star', (ctx, _images, hits) => {
+    addGround(sy, 'harbor-star', (ctx, images, hits) => {
       contact(ctx, sx + 2, sy + 2, 30)
-      line(ctx, sx, sy, sx, sy - 76, '#4d2d18', 4.2)
-      line(ctx, sx - 1, sy, sx - 1, sy - 76, '#c28d48', 1.4)
-      oval(ctx, sx, sy - 78, 4.5, 4.5, '#ffe07d', '#5c3c16', 1.2)
-      const phase = time * 3.1
-      const w1 = sin(phase) * 2.6
-      const w2 = sin(phase - 1.3) * 3.6
-      ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(sx + 1.5, sy - 74)
-      ctx.bezierCurveTo(sx + 14, sy - 76 + w1, sx + 26, sy - 66 + w2, sx + 38, sy - 68 + w2)
-      ctx.lineTo(sx + 29, sy - 59 + w2 * 0.7)
-      ctx.lineTo(sx + 38, sy - 50 + w2)
-      ctx.bezierCurveTo(sx + 26, sy - 48 + w2, sx + 14, sy - 52 + w1, sx + 1.5, sy - 48)
-      ctx.closePath()
-      ctx.fillStyle = '#c83c34'
-      ctx.fill()
-      if (typeof ctx.createLinearGradient === 'function') {
-        const fold = ctx.createLinearGradient(sx + 1, sy - 74, sx + 38, sy - 50)
-        fold.addColorStop(0, 'rgba(255, 244, 200, 0.24)')
-        fold.addColorStop(0.42, 'rgba(20, 24, 40, 0.24)')
-        fold.addColorStop(0.75, 'rgba(255, 244, 200, 0.2)')
-        fold.addColorStop(1, 'rgba(20, 24, 40, 0.28)')
-        ctx.fillStyle = fold
+      if (!paintedFlag(ctx, images, { x: sx, y: sy, height: 88, time, star: true })) {
+        line(ctx, sx, sy, sx, sy - 76, '#4d2d18', 4.2)
+        line(ctx, sx - 1, sy, sx - 1, sy - 76, '#c28d48', 1.4)
+        oval(ctx, sx, sy - 78, 4.5, 4.5, '#ffe07d', '#5c3c16', 1.2)
+        const phase = time * 3.1
+        const w1 = sin(phase) * 2.6
+        const w2 = sin(phase - 1.3) * 3.6
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(sx + 1.5, sy - 74)
+        ctx.bezierCurveTo(sx + 14, sy - 76 + w1, sx + 26, sy - 66 + w2, sx + 38, sy - 68 + w2)
+        ctx.lineTo(sx + 29, sy - 59 + w2 * 0.7)
+        ctx.lineTo(sx + 38, sy - 50 + w2)
+        ctx.bezierCurveTo(sx + 26, sy - 48 + w2, sx + 14, sy - 52 + w1, sx + 1.5, sy - 48)
+        ctx.closePath()
+        ctx.fillStyle = '#c83c34'
         ctx.fill()
+        ctx.strokeStyle = '#ffd97a'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+        ctx.restore()
       }
-      ctx.strokeStyle = '#ffd97a'
-      ctx.lineWidth = 1.4
-      ctx.stroke()
-      ctx.restore()
-      // Gold star emblem on the pennant.
-      const gx = sx + 16,
-        gy = sy - 60 + w1 * 0.45
-      ctx.fillStyle = '#fff2b0'
-      ctx.beginPath()
-      for (let k = 0; k < 10; k++) {
-        const a = (k * PI) / 5 - PI / 2
-        const rad = k % 2 === 0 ? 5.6 : 2.5
-        const px = gx + cos(a) * rad
-        const py = gy + sin(a) * rad
-        if (k === 0) ctx.moveTo(px, py)
-        else ctx.lineTo(px, py)
-      }
-      ctx.closePath()
-      ctx.fill()
       if (night || stand.stars >= 50) {
-        glowPool(ctx, gx, gy, 32, 'rgba(255, 224, 128, 0.85)', night ? 0.36 : 0.2)
+        glowPool(ctx, sx + 18, sy - 62, 32, 'rgba(255, 224, 128, 0.85)', night ? 0.36 : 0.2)
       }
       hits.push({ kind: 'harborStar', x: sx + 16, y: sy - 56, r: 36, standing: stand, label: 'Harbor standing pennant' })
     })
@@ -1514,22 +1516,32 @@ export function drawArchitectureLife(ctx, plots, place, n, time, mood) {
   for (const b of plots) drawPlotLife(ctx, b, place, n, time, mood)
 }
 
+const advisorCells = { tolliver: 0, maud: 1, ashlar: 2, dabney: 3, wren: 4, hartley: 5 }
+
 // Draw one miniature Council Advisor at their ground y (depth-sorted in square.mjs).
 export function drawAdvisor(ctx, images, v, time, hits) {
+  const sheet = images?.advisors
+  const cell = advisorCells[v.who]
   const meta = cast[v.who]
-  const img = meta && images[meta.art]
-  const bob = sin(time * 2.1 + v.x * 0.02) * 1.4
+  const portrait = meta && images[meta.art]
+  const breath = 1 + sin(time * 2.1 + v.x * 0.02) * 0.015
   ctx.save()
   ctx.translate(v.x, v.y)
-  contact(ctx, 0, 2, 42)
-  if (img) {
+  contact(ctx, 0, 2, 36)
+  if (sheet && cell != null) {
+    const size = 66
     ctx.save()
-    ctx.translate(0, bob)
+    ctx.scale(v.facing, breath)
+    ctx.drawImage(sheet, (cell % 3) * 256, Math.floor(cell / 3) * 256, 256, 256, -size / 2, -size * 0.965, size, size)
+    ctx.restore()
+  } else if (portrait) {
+    ctx.save()
+    ctx.translate(0, sin(time * 2.1 + v.x * 0.02) * 1.4)
     ctx.scale(v.facing, 1)
-    ctx.drawImage(img, -30, -62, 60, 60)
+    ctx.drawImage(portrait, -30, -62, 60, 60)
     ctx.restore()
   } else {
-    oval(ctx, 0, -28 + bob, 16, 22, '#e2b25c', '#202846', 1.6)
+    oval(ctx, 0, -28, 16, 22, '#e2b25c', '#202846', 1.6)
   }
   ctx.restore()
   hits.push({ kind: 'advisor', x: v.x, y: v.y - 30, r: 34, advisor: v })

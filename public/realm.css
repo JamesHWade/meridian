@@ -1326,10 +1326,21 @@ button.pref:hover { background: #40607342; }
 .realmMap.evening::after {
   content: '';
   position: absolute;
+  z-index: 1;
   inset: 0;
   background: linear-gradient(#3c4388, #78557c 48%, #2e427c);
   mix-blend-mode: multiply;
-  opacity: 0.72;
+  opacity: 0.76;
+  pointer-events: none;
+}
+.realmLights {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 6px #ffba4a99);
   pointer-events: none;
 }
 .realmMap.evening :is(.glimmer, .sunFleck) {
@@ -1367,7 +1378,7 @@ button.pref:hover { background: #40607342; }
 }
 .realmMarker {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   width: var(--span);
   min-width: 44px;
   min-height: 44px;
@@ -1396,12 +1407,24 @@ button.pref:hover { background: #40607342; }
   filter: saturate(.95) drop-shadow(1px 2px 1px #15262966);
   transition: transform 0.2s ease, filter 0.2s ease;
 }
-.realmMap.evening .realmMarker img {
-  filter: brightness(0.84) saturate(0.92) drop-shadow(0 0 8px #ffc56466);
+.realmMarker .markerLights {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 6px #ffbe4dbb);
+  pointer-events: none;
 }
-.realmMarker:is(:hover, :focus-visible) img {
+.realmMap.evening .realmMarker .markerArt {
+  filter: brightness(0.68) saturate(0.84) hue-rotate(-10deg) drop-shadow(1px 2px 2px #06101e99);
+}
+.realmMarker:is(:hover, :focus-visible) .markerArt {
   transform: translateY(-3px) scale(1.05);
   filter: brightness(1.1) drop-shadow(0 4px 7px #08182299);
+}
+.realmMarker:is(:hover, :focus-visible) .markerLights {
+  transform: translateY(-3px) scale(1.05);
 }
 .realmMarker b, .realmBadge b {
   position: absolute;
@@ -1439,7 +1462,7 @@ button.pref:hover { background: #40607342; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.realmMarker:is(:hover,:focus-visible) { z-index: 2; }
+.realmMarker:is(:hover,:focus-visible) { z-index: 4; }
 .realmMarker:is(:hover,:focus-visible) span { display: block; }
 @media (hover: none) {
   .realmMarker span { display: block; font-size: 12px; }

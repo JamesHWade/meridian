@@ -158,8 +158,7 @@ const load = (src, tries = 3) =>
   })
 
 
-const flag = (tint) =>
-  `<svg viewBox="0 0 60 104" aria-hidden="true"><ellipse cx="12" cy="100" rx="11" ry="3" fill="#0006"/><path d="M12 100V7" stroke="#3b2110" stroke-width="6.5" stroke-linecap="round"/><path d="M11.2 99V8" stroke="#d09a55" stroke-width="2.6"/><g class="cloth"><path d="M14 11c12-6 22 5 42-1l-8 15 8 15c-20 6-30-5-42 1z" fill="${tint}" stroke="#14202a" stroke-width="1.6"/><path d="M14 15c12-6 22 5 38-.5" stroke="#fff8" fill="none" stroke-width="1.6"/><path d="M31 18l2.6 6 6 2.4-6 2.6-2.6 6-2.6-6-6-2.6 6-2.4z" fill="#ffe5a9"/></g><circle cx="12" cy="6" r="4.6" fill="#ffd76e" stroke="#6d4a16" stroke-width="1.4"/></svg>`
+const flag = (tint) => `<span class="flag" aria-hidden="true" style="--tint:${tint}"><i></i></span>`
 
 const compass = `<span class="needleBox"><svg viewBox="0 0 80 80" aria-hidden="true"><defs><g id="pro-tip"><path d="M40 0 47.2 33 40 40 32.8 33Z" fill="#ffe9ac"/><path d="M40 0V40L47.2 33Z" fill="#b47a30"/></g><g id="pro-cross"><use href="#pro-tip"/><use href="#pro-tip" transform="rotate(90 40 40)"/><use href="#pro-tip" transform="rotate(180 40 40)"/><use href="#pro-tip" transform="rotate(270 40 40)"/></g></defs><circle cx="40" cy="40" r="28" stroke="#dfb460" stroke-width="2" fill="#0c1a2688"/><circle cx="40" cy="40" r="24.5" stroke="#f7dc9d" fill="none"/><circle cx="40" cy="40" r="21" stroke="#dfb460" stroke-width="3" stroke-dasharray="1 4.5" fill="none"/><g class="needle"><use href="#pro-cross" transform="translate(40 40) rotate(45) scale(.73) translate(-40 -40)"/><use href="#pro-cross"/><path d="M40 -3 44 12 40 9.5 36 12Z" fill="#e8553a"/></g><circle cx="40" cy="40" r="6.4" fill="#10212d" stroke="#eabd6e" stroke-width="2"/><circle cx="40" cy="40" r="3" fill="#ffe7aa"/></svg></span>`
 
@@ -889,7 +888,7 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       air.globalAlpha = clamp(on * 0.62 * flare)
       air.drawImage(warm, x - reach, y - high * 0.5 - reach, reach * 2, reach * 2)
       air.restore()
-      sprite(images.lantern, [0, 0, 160, 240], x, y, high * 0.667, { alpha: clamp(on * 2) })
+      sprite(images.lantern, [0, 0, images.lantern.width, images.lantern.height], x, y, high * 0.667, { alpha: clamp(on * 2) })
     })
   }
 
@@ -1329,8 +1328,8 @@ export function createPrologue({ cities, ideas = [], deeds = () => 0, sound, mus
       load('art/caravel.webp'),
       load('art/guild.webp'),
       load('art/wonders.webp'),
-      load('art/quill.svg'),
-      load('art/lantern.svg'),
+      load('art/quill.webp'),
+      load('art/lantern.webp'),
       ...sheets.map((_, n) => painting(`art/${maps[0].art}-${n}.webp`)),
       painting('art/golden-age.webp').then((art) => art && ($('.brochure img').src = art.src)),
       troupe.gather(),

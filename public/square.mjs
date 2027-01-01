@@ -1,5 +1,5 @@
 import { collectMarket, marketFrame, pulley, voyageLength } from './quay.mjs'
-import { person, emoteBubble } from './townsfolk.mjs'
+import { person, emoteBubble, paintedFlag, squareProp } from './townsfolk.mjs'
 import { milestones } from './cities.mjs'
 import { workParty } from './town-work.mjs'
 import { marketSites } from './streets.mjs'
@@ -153,15 +153,17 @@ function timber(ctx) {
 
 // Reuse the masons' timbers. People stand on the staging or either side of
 // the supplies, so the platform paints just before the worker on the deck.
-function stationFrame(ctx, { work, x, y }, hits) {
-  const beam = timber(ctx)
-  for (const side of [-1, 1]) {
-    beam(x + side * 28, y, x + side * 28, y - 36)
-    beam(x + side * 28, y, x - side * 28, y - 34, 2.4)
+function stationFrame(ctx, images, { work, x, y }, hits) {
+  if (!squareProp(ctx, images, 'scaffold', x, y + 6, 86, 82)) {
+    const beam = timber(ctx)
+    for (const side of [-1, 1]) {
+      beam(x + side * 28, y, x + side * 28, y - 36)
+      beam(x + side * 28, y, x - side * 28, y - 34, 2.4)
+    }
+    beam(x - 36, y - 34, x + 36, y - 34, 5)
+    for (const side of [-1, 1]) beam(x + side * 28, y - 34, x + side * 28, y - 57, 3)
+    beam(x - 32, y - 56, x + 32, y - 56, 3)
   }
-  beam(x - 36, y - 34, x + 36, y - 34, 5)
-  for (const side of [-1, 1]) beam(x + side * 28, y - 34, x + side * 28, y - 57, 3)
-  beam(x - 32, y - 56, x + 32, y - 56, 3)
   hits.push({ kind: 'work', work, x, y: y - 18, r: 30 })
 }
 
@@ -307,15 +309,16 @@ function marketDrawables(time, n, place, life, env) {
       items.push({
         z: y,
         kind: 'guild-flag',
-        draw(ctx) {
+        draw(ctx, images) {
           shadow(ctx, x + 3, y + 1, 22)
+          const cloth = x < 800 ? tint : rightTint
+          if (paintedFlag(ctx, images, { x, y, height: 112, time, color: cloth })) return
           line(ctx, x, y, x, y - 102, '#4d2b18', 4.4)
           line(ctx, x - 0.8, y, x - 0.8, y - 102, '#b98348', 1.4)
           oval(ctx, x, y - 104, 4.2, 5.1, '#ffd872')
           const phase = time * 3.1 + x * 0.02
           const w1 = sin(phase) * 3.2
           const w2 = sin(phase - 1.4) * 4.4
-          const cloth = x < 800 ? tint : rightTint
           ctx.save()
           ctx.beginPath()
           ctx.moveTo(x + 2, y - 100)
@@ -326,16 +329,6 @@ function marketDrawables(time, n, place, life, env) {
           ctx.closePath()
           ctx.fillStyle = cloth
           ctx.fill()
-          // Painted fold shading & gold hem highlight.
-          if (typeof ctx.createLinearGradient === 'function') {
-            const fold = ctx.createLinearGradient(x + 2, y - 100, x + 48, y - 78)
-            fold.addColorStop(0, 'rgba(255, 244, 200, 0.24)')
-            fold.addColorStop(0.35, 'rgba(18, 28, 44, 0.22)')
-            fold.addColorStop(0.68, 'rgba(255, 244, 200, 0.2)')
-            fold.addColorStop(1, 'rgba(18, 28, 44, 0.28)')
-            ctx.fillStyle = fold
-            ctx.fill()
-          }
           ctx.strokeStyle = '#ffd470'
           ctx.lineWidth = 1.4
           ctx.stroke()
@@ -772,7 +765,7 @@ export function paint(ctx, images, model, time, trip, plot, progress, pings = []
     : liveCrowd(n, time, hasTrade, trip, activeEnv, life, mood)
   const { people, stations } = workParty(activeEnv.scenes || [], shownPlots, terrace(place).pad, time, activeEnv.profile)
   for (const site of stations) {
-    if (site.work.kind === 'build') push(site.y - 35, 'work-frame', () => stationFrame(ctx, site, hits))
+    if (site.work.kind === 'build') push(site.y - 35, 'work-frame', () => stationFrame(ctx, images, site, hits))
     push(site.y, 'work', () => stationBase(ctx, images, site, hits))
   }
   for (const resident of [...crowd, ...people]) {

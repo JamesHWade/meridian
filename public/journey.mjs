@@ -12,7 +12,7 @@ const legs = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh',
 const legName = (n) => (legs[n] ? legs[n] + ' leg' : 'Leg ' + (n + 1))
 
 const flag = (tint, size = 20) =>
-  `<svg class="flag" aria-hidden="true" width="${size}" height="${(size * 5) / 4}" viewBox="0 0 40 50" style="--tint:${tint}"><path class="cloth" d="M8 6h29l-8 9 8 9H8Z"/><path class="hem" d="M8 8.6h23M8 21.4h23"/><path class="pole" d="M6.500 3v45"/><circle class="knob" cx="6.500" cy="3" r="2.500"/></svg>`
+  `<span class="flag" aria-hidden="true" style="--tint:${tint};--size:${size}px"><i></i></span>`
 
 const meter = (c) =>
   `<span class="meter" aria-hidden="true"><b style="width:${Math.round((100 * c.done) / (c.total || 1))}%"></b></span>`

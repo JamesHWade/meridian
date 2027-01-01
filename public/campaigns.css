@@ -1,25 +1,31 @@
 /* Campaigns: an old map of the road ahead, the ribbon and the pennants. */
 .flag {
+  position: relative;
+  display: inline-block;
   flex: none;
-  overflow: visible;
+  width: var(--size, 20px);
+  height: var(--size, 20px);
+  overflow: hidden;
+  isolation: isolate;
+  filter: brightness(1.16) saturate(1.12) drop-shadow(0 1px 2px #050f19cc);
 }
-.flag .cloth {
-  fill: var(--tint);
-  stroke: #ffe7a6;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
+.flag i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 400%;
+  background: url(art/flags.webp) 0 100% / 100% 200% no-repeat;
 }
-.flag .hem {
-  stroke: #ffe7a688;
-  stroke-width: 1;
+.flag i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 3.8%, var(--tint) 3.8% 25%);
+  mix-blend-mode: multiply;
+  opacity: 0.78;
+  mask: url(art/flags.webp) 0 100% / 100% 200% no-repeat;
 }
-.flag .pole {
-  stroke: #d9b169;
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.flag .knob {
-  fill: #ffe9b0;
+:is(.pennants, .standard, .trek .finish) .flag i {
+  animation: flagWave 0.95s steps(4, end) infinite;
 }
 .meter {
   display: block;
@@ -268,15 +274,6 @@ dialog.campaign.far {
 .trek .finish small {
   font-size: 13px;
   color: #6b5030;
-}
-.trek .finish .cloth {
-  stroke: #fff3c9;
-}
-.trek .finish .pole {
-  stroke: #6d4a1e;
-}
-.trek .finish .knob {
-  fill: #8a5a20;
 }
 .trek .finish .flag {
   filter: drop-shadow(1px 3px 2px #4a2e1166);
@@ -556,10 +553,10 @@ dialog.campaign.far {
 }
 .standard .crest {
   position: absolute;
-  left: 33px;
-  top: 20px;
-  width: 30px;
-  height: 35px;
+  left: 34px;
+  top: 22px;
+  width: 28px;
+  height: 33px;
 }
 @keyframes raise {
   from {
@@ -646,7 +643,8 @@ dialog.campaign.far {
 }
 @media (prefers-reduced-motion: reduce) {
   .standard,
-  .pennants .flag {
+  .pennants .flag,
+  :is(.pennants, .standard, .trek .finish) .flag i {
     animation: none;
   }
 }

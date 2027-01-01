@@ -131,7 +131,7 @@ function districtSpan([at, rank, x, y, w, h, u, v], { sheet: [W, H], url }, cls,
 }
 
 const mason = (k) =>
-  `<svg class="mason" viewBox="0 0 26 34" style="--n:${k}"><ellipse cx="12" cy="32.4" rx="8" ry="1.6" fill="#23301b66"/><path d="M9 22l-1.6 9M14 22l1.8 9" stroke="#43301f" stroke-width="3.4" stroke-linecap="round"/><path d="M6.4 23.5C6 16 8 11.6 11.8 11.6s6.1 4.4 5.8 11.9z" fill="${['#c94a35', '#2f6ea8', '#d79a35'][k % 3]}" stroke="#3a2317" stroke-width="1.1"/><path d="M8.6 17.4h6.8l.6 6H8z" fill="#ead2a0"/><circle cx="12" cy="8" r="4.1" fill="#e9b98d" stroke="#3a2317" stroke-width="1"/><path d="M7.3 7.2C7.6 3.4 9.5 2 12 2s4.6 1.6 4.8 5.2z" fill="#e2b04a" stroke="#3a2317" stroke-width="1"/><g class="arm"><path d="M15.6 14.6L21 11" stroke="#e9b98d" stroke-width="2.8" stroke-linecap="round"/><path d="M20.2 13.4l1.9-8.6" stroke="#6d4626" stroke-width="1.9" stroke-linecap="round"/><path d="M18.9 3.6l7 1.6-.7 3.2-7-1.6z" fill="#b9c4c9" stroke="#2c3438" stroke-width=".9"/></g></svg>`
+  `<span class="mason" aria-hidden="true" style="--n:${k};--row:${(((k % 8) * 3 + 1) / 23 * 100).toFixed(3)}%"></span>`
 
 // Two seconds of work: the masons arrive, dust flies, the district rises
 // out of its foundations and settles.
@@ -157,9 +157,9 @@ function signSpan({ at, kind, n, spot }, { slot, boat, tint = '' }, cls, wait) {
     `<span class="life ${name} ${cls}" data-piece="${kind + n}" style="${css};--delay:${wait}s">${body}</span>`
   if (kind === 'cart') {
     // There and back again, so the traveller never jumps between ends.
-    // cargo.webp cell (0,0) faces left and (0,1) faces right; align heading with outbound travel.
+    // Both wagon.webp and cargo.webp cell (0,1) face right; flip when travelling westbound.
     const dx = spot.at(-1)[0] - spot[0][0]
-    const flip = (boat ? dx < 0 : dx >= 0) ? -1 : 1
+    const flip = dx < 0 ? -1 : 1
     const road = [...spot, ...[...spot].reverse().slice(1, -1)]
     return open(
       boat ? 'cart afloat' : 'cart',
@@ -171,7 +171,7 @@ function signSpan({ at, kind, n, spot }, { slot, boat, tint = '' }, cls, wait) {
     return open(
       'banner',
       percent(spot) + `;z-index:${Math.round(spot[1] * 10)};--tint:${tint || tints[slot]};--start:${-n * 0.7}s`,
-      '<svg viewBox="0 0 22 40"><ellipse cx="4" cy="38.6" rx="4" ry="1.3" fill="#1e2a1866"/><path d="M4 38V3" stroke="#4d2f1b" stroke-width="2.6"/><path d="M3.6 38V3" stroke="#c08a4c" stroke-width="1.1"/><circle cx="4" cy="2.6" r="2" fill="#ffd76e" stroke="#6d4a16" stroke-width=".7"/><g><path d="M5 5c4-2.4 7 2.2 15-.4l-3.4 5.6L20 16c-7.6 2.6-11-1.8-15 .4z" fill="var(--tint)" stroke="#13222c" stroke-width=".8"/><path d="M5 6.4c4-2.2 7 2 13.6 0" stroke="#fff7" fill="none"/></g></svg>',
+      '<i></i>',
     )
   if (kind === 'doves')
     return open('doves', `left:${spot[0]}%;top:${round(spot[1] - spot[2] * 0.95)}%;width:${round(spot[2] * 0.7)}%`, '<i></i><i></i><i></i>')

@@ -108,20 +108,21 @@
 }
 .mason {
   display: block;
-  width: 100%;
-  overflow: visible;
-}
-.mason .arm {
-  transform-origin: 15px 15px;
-  animation: hammer 0.34s calc(var(--delay) + var(--n) * 0.05s) ease-in infinite alternate;
+  width: 145%;
+  margin-left: -22%;
+  aspect-ratio: 1;
+  background: url(art/residents.webp) 90% var(--row, 4.348%) / 1100% 2400% no-repeat;
+  filter: drop-shadow(0 1px 1px #1a241488);
+  animation: hammer 0.42s calc(var(--delay) + var(--n) * 0.08s) steps(1, end) infinite;
 }
 @keyframes hammer {
-  from {
-    transform: rotate(-52deg);
+  0%,
+  49.9% {
+    background-position-x: 90%;
   }
-  70%,
-  to {
-    transform: rotate(38deg);
+  50%,
+  100% {
+    background-position-x: 100%;
   }
 }
 @keyframes crew {
@@ -227,7 +228,7 @@
   }
 }
 .cart {
-  width: 1.55%;
+  width: 1.95%;
   aspect-ratio: 1;
   offset-rotate: 0deg;
   offset-anchor: 50% 88%;
@@ -241,14 +242,15 @@
 .cart b {
   position: absolute;
   inset: 0;
-  background: url(art/cargo.webp) 0 0 / 300% 200%;
+  background: url(art/wagon.webp) center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px #16221866);
   animation: homeward var(--trip) ease-in-out infinite;
 }
 .cart.afloat {
   width: 2.75%;
 }
 .cart.afloat b {
-  background-position: 0 100%;
+  background: url(art/cargo.webp) 0 100% / 300% 200% no-repeat;
 }
 @keyframes journey {
   0% {
@@ -289,24 +291,35 @@
   }
 }
 .banner {
-  width: 0.9%;
-  transform: translate(-18%, -96%);
+  width: 1.55%;
+  aspect-ratio: 1;
+  transform: translate(-12%, -96%);
+  overflow: hidden;
+  isolation: isolate;
+  filter: brightness(1.12) saturate(1.1) drop-shadow(0 1px 1px #13222c77);
 }
-.banner svg {
-  display: block;
-  width: 100%;
-  overflow: visible;
+.banner i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 400%;
+  background: url(art/flags.webp) 0 100% / 100% 200% no-repeat;
+  animation: flagWave 0.9s var(--start) steps(4, end) infinite;
 }
-.banner g {
-  transform-origin: 5px 10px;
-  animation: flutter 1.9s var(--start) ease-in-out infinite alternate;
+.banner i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 3.8%, var(--tint) 3.8% 25%);
+  mix-blend-mode: multiply;
+  opacity: 0.78;
+  mask: url(art/flags.webp) 0 100% / 100% 200% no-repeat;
 }
-@keyframes flutter {
+@keyframes flagWave {
   from {
-    transform: skewY(-7deg) scaleX(0.94);
+    transform: translateX(0);
   }
   to {
-    transform: skewY(6deg) scaleX(1.05);
+    transform: translateX(-100%);
   }
 }
 /* Streetlamps only glow after dusk (in #cityLights or evening film replays). */

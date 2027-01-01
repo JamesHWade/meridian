@@ -39,8 +39,7 @@ export function whaleBreach(stage, xPct, yPct) {
   fluke.className = 'seaWhale'
   fluke.style.left = xPct + '%'
   fluke.style.top = yPct + '%'
-  fluke.innerHTML =
-    '<svg viewBox="0 0 64 42" aria-hidden="true"><path d="M32 38C30 24 22 14 4 14c10-6 21-3 28 7 7-10 18-13 28-7-18 0-26 10-28 24Z" fill="#235478" stroke="#9beaf0" stroke-width="2" stroke-linejoin="round"/></svg>'
+  fluke.innerHTML = '<img src="art/whale.webp" alt="" draggable="false">'
   layer.append(fluke)
   setTimeout(() => fluke.remove(), 1850)
 }

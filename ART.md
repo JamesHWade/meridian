@@ -152,7 +152,7 @@ The film in `public/prologue.mjs` stands on art the game already has. The land, 
 
 - **`public/art/chart.webp`** and **`public/art/chart-order.webp`** — the Crownlands as an ink chart, and the order in which it is drawn. Both are traced from `kingdom-wild.webp` by `prologue/ink.py`, which also writes the path of the nib in `public/chart.json`. If the painting changes, run it again and the chart will match.
 - **`public/art/fine/`** — larger copies of the ink chart, the land, the six cities and the golden age, for when the camera goes close on anything bigger than a phone. `prologue/fine.py` makes them with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) at two and a half times the size, keeps everything where it was and takes the broad colors from the original. If one of those paintings changes, run it again.
-- **`public/art/quill.svg`** and **`public/art/lantern.svg`** — Tolliver’s pen and Maud’s lamp, drawn by hand.
+- **`public/art/quill.webp`** and **`public/art/lantern.webp`** — Tolliver’s pen and Maud’s lamp, painted in storybook style.
 - **`public/art/cast/`** — everybody who speaks, at rest, saying ah, ee and oh, and with their eyes shut. The puppet blends them as they talk. Most of the foxes, the first owl and the first badger are the trailer's [paintings](trailer/mostly-grass/cast/). Hartley and everybody's other poses were painted for the opening and are in [prologue/cast](prologue/cast/) with [their prompts](prologue/cast/prompts.md). `prologue/cast.py` shrinks them all and keeps only the mouth or the eyelids where that is all a painting is for. See [VOICES.md](VOICES.md) for who says what.
 
 The parchment, the table, the watercolour and the mist are a shader in `public/prologue-table.mjs`. The boards beside `prologue/score.py` are stills for the [music brief](MUSIC.md#the-opening).
@@ -870,3 +870,15 @@ Compare the sea with a region at dusk, at 390, 1024 and 1280 wide:
 ```sh
 uvx --with playwright==1.66.1 python screens/look.py map explore --saves week-dusk,late-dusk,charted-dusk --sizes 390,1024,1280
 ```
+
+## Painted flags, miniatures, square props and dusk light extensions
+
+Added to unify flags, miniatures, town-square props, hero props, and evening lighting across the world map, Town Square, Prologue, Veiled Sea, and Foreign Shores:
+
+- **`public/art/flags.webp`** (1024×512, 4×2 cells of 256×256, WebP with alpha) — four wind-wave frames per row with the flagpole base aligned at `(30, 246)` in each cell. Row 0 is crimson silk with a gold compass star (Harbor Star pennant and milestone vignettes); row 1 is neutral ivory silk with gold trim, multiply-tinted per city color while keeping the painted wooden pole and brass spearhead finial unpainted. Used across the world map (`cities.mjs`), Town Square (`square.mjs`, `town-life.mjs`), Campaigns (`journey.mjs`), Moments (`moments.css`), and Prologue plot selection (`prologue.mjs`).
+- **`public/art/advisors.webp`** (768×512, 3×2 cells of 256×256, WebP with alpha) — full-body miniatures of the six Council Advisors in isometric Town Square perspective (`tolliver`, `maud`, `ashlar`, `dabney`, `wren`, `hartley`).
+- **`public/art/square-props.webp`** (1024×512, 4×2 cells of 256×256, WebP with alpha) — painted pioneer canvas tent, wooden town signpost, forged harbor fire brazier, engraved brass civic plaque, wrought-iron envoy courier post, wooden builder scaffold, perched dove, and flying dove.
+- **`public/art/quill.webp`** (240×480) and **`public/art/lantern.webp`** (240×360) — painted storybook feather quill (nib anchored at `(11, 477)`) and brass storm lantern used in the Prologue.
+- **`public/art/bottle.webp`** (256×256), **`public/art/wagon.webp`** (256×256), and **`public/art/whale.webp`** (256×256) — painted Veiled Sea corked drift bottle, right-facing covered merchant wagon for world-map trade roads, and breaching whale fluke with turquoise sea spray.
+- **`public/art/wonders-lights.webp`**, **`wonders-reach-lights.webp`**, and **`wonders-coast-lights.webp`** (2172×724 each, WebP with alpha) — selective evening window, archway, and solar-beacon light sheets aligned 1:1 with the three regional Wonder sheets and composited into `#cityLights`.
+- **`public/art/realms/foreign-lights.webp`** (1672×941) and **`public/art/realms/{shore,camp,consulate,embassy,envoy,lighthouse}-lights.webp`** (192×192 each) — selective evening window, archway, quay lantern, and lighthouse beacon sheets overlaid above the Foreign Shores twilight wash.

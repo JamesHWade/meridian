@@ -160,7 +160,7 @@ export function ocean(game, button) {
   }
   const bottle = button(
     'bottle',
-    `<span class="bottleGlow"></span>${i('flask', 17)}`,
+    '<span class="bottleGlow"></span><img src="art/bottle.webp" alt="" draggable="false">',
     'driftBottle',
     '',
     'Open drift bottle · A memory from your Chronicle',

@@ -214,6 +214,17 @@ test('a folly lights on its own, whatever the cities do, and goes dark when it l
   assert.equal(lightsOn(plot, part.lights).length, 1, 'and lights again when it is back')
 })
 
+test('a standing wonder lights on its own after dusk and goes dark when removed', async () => {
+  const part = { sheet: 'art/wonders.webp', lights: 'art/wonders-lights.webp', cell: [2 / 3, 0, 1 / 3, 1], box: [960, 260, 112, 112] }
+  const wonder = { id: 2, parts: [part] }
+  layer = new Element('div')
+  await light([shows(17)], 'misted', { wonders: [wonder] })
+  const plot = layer.children.find((el) => el.dataset.plot === 'wonder-2')
+  assert.equal(lightsOn(plot, part.lights).length, 1)
+  await light([shows(17)], 'misted', { wonders: [], reduced: true })
+  assert.equal(plot.children.length, 0)
+})
+
 test('a redraw leaves the lights alone until something changes', async () => {
   await light([shows(17)], 'lit')
   const [before] = layer.children[0].children

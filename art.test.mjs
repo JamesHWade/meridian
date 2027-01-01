@@ -68,9 +68,15 @@ test('every WebP asset in public/art is used by the game and all referenced art 
     'props.webp',
     'residents.webp',
     'street-props.webp',
+    'square-props.webp',
+    'flags.webp',
+    'advisors.webp',
     'wonders.webp',
+    'wonders-lights.webp',
     'wonders-reach.webp',
+    'wonders-reach-lights.webp',
     'wonders-coast.webp',
+    'wonders-coast-lights.webp',
     'works.webp',
     'warden.webp',
     'architect.webp',
@@ -209,13 +215,18 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
     })
     html += map
   }
-  html += realmMap('foreign', [{ name: 'Reef', stage: 'Camp', tier: 1, watchport: true }])
+  html += realmMap('foreign', [{ name: 'Reef', stage: 'Camp', tier: 1, watchport: true }], { evening: true })
+  html += realmMap(
+    'foreign',
+    EMBASSY_TIERS.map(({ name, tier }) => ({ name: 'Port', stage: name, tier })),
+    { evening: true },
+  )
   const used = new Set([...html.matchAll(/art\/realms\/([\w-]+\.webp)/g)].map((m) => m[1]))
   // In the evening the hall and every Estate lay a sheet of lights over their picture.
   const { art, stages } = realms.athenaeum
   for (const name of [art, ...stages]) used.add(name + '-lights.webp')
   assert.deepEqual([...used].sort(), fs.readdirSync(dir).filter((f) => f.endsWith('.webp')).sort())
-  assert.equal(used.size, 20)
+  assert.equal(used.size, 27)
   for (const file of used) {
     const data = fs.readFileSync(path.join(dir, file))
     const painting = ['foreign.webp', 'athenaeum.webp'].includes(file)
@@ -223,7 +234,7 @@ test('realm maps and badges use every tier, watchport and seal at their painted 
     if (painting) assert.deepEqual([data.readUInt16LE(26), data.readUInt16LE(28)], [1672, 941])
     else {
       assert.ok(data[20] & 16, file + ' needs transparency')
-      const size = file === art + '-lights.webp' ? [1672, 941] : [192, 192]
+      const size = ['athenaeum-lights.webp', 'foreign-lights.webp'].includes(file) ? [1672, 941] : [192, 192]
       assert.deepEqual([data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1], size)
     }
   }
@@ -308,6 +319,24 @@ test('each island’s evening lights are clear around the edges and lie true to 
     assert.ok(Math.abs((w * chart.wide) / 100 - cut.wide) < 0.2, `island ${n} is ${cut.wide} wide`)
     assert.ok(Math.abs((h * chart.high) / 100 - cut.high) < 0.2, `island ${n} is ${cut.high} high`)
   })
+})
+
+test('painted flags, advisors, square props, hero props, and wonder dusk lights match their expected grids', () => {
+  assert.deepEqual(size('flags.webp'), { alpha: true, wide: 1024, high: 512 })
+  assert.deepEqual(size('advisors.webp'), { alpha: true, wide: 768, high: 512 })
+  assert.deepEqual(size('square-props.webp'), { alpha: true, wide: 1024, high: 512 })
+  assert.deepEqual(size('quill.webp'), { alpha: true, wide: 240, high: 480 })
+  assert.deepEqual(size('lantern.webp'), { alpha: true, wide: 240, high: 360 })
+  assert.deepEqual(size('bottle.webp'), { alpha: true, wide: 256, high: 256 })
+  assert.deepEqual(size('wagon.webp'), { alpha: true, wide: 256, high: 256 })
+  assert.deepEqual(size('whale.webp'), { alpha: true, wide: 256, high: 256 })
+  assert.deepEqual(size('lemon.webp'), { alpha: false, wide: 1672, high: 941 })
+  for (const sheet of ['wonders', 'wonders-reach', 'wonders-coast']) {
+    assert.deepEqual(size(sheet + '-lights.webp'), size(sheet + '.webp'), sheet + '-lights')
+  }
+  const campaignsCss = fs.readFileSync(path.join('public', 'campaigns.css'), 'utf8')
+  const reduced = campaignsCss.slice(campaignsCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+  assert.match(reduced, /:is\(\.pennants,\s*\.standard,\s*\.trek \.finish\) \.flag i\s*\{[^}]*animation:\s*none/)
 })
 
 test('each region paints every folly and a footing, with lights that fit over them', () => {

@@ -86,7 +86,7 @@ SCREENS = {
     "routes-news": {"act": "routes", "then": FINISH, "in": "week late"},
     "explore-news": {"act": "explore", "then": FINISH, "in": "week late"},
     "athenaeum-news": {"act": "athenaeum", "then": FINISH, "in": "week late"},
-    "foreign": {"act": "foreign", "in": "week late"},
+    "foreign": {"act": "foreign", "in": "week late", "dusk": True},
     "square": {"act": "town", "id": {"new": "tidepool", "week": "tidepool", "late": LONG}},
     "square-ruined": {"act": "town", "id": "kite", "in": "late", "dusk": True},
     "square-board": {"act": "town", "id": {"week": "tidepool", "late": LONG}, "press": ["[data-town=board]"], "in": "week late"},
