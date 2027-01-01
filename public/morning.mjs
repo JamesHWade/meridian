@@ -19,6 +19,7 @@ import { icon as i } from './icons.mjs'
 import { activeRepairsOfBatch } from './daily-agent.mjs'
 import { tellVerdicts, verdictNews, WAIT_DAYS } from './outcomes.mjs'
 import { rules, estateStageFor } from './rules.mjs'
+import { fact, partOf } from './bearing.mjs'
 import { changes, snapshot } from './visits.mjs'
 import { hostNames } from './watch.mjs'
 import { face } from './cast.mjs'
@@ -467,12 +468,14 @@ export function why(game, t, light) {
   return G.reason(t, game)
 }
 
-export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', advisorBtn = '', limit = 3, fourthSlotHtml = '' }) {
+export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', bearing = '', course = null, limit = 3, fourthSlotHtml = '' }) {
   const card = (id) => {
     const t = tasks.get(id)
     if (!t)
       return `<article class="open"><div class="body"><h2>An open slot</h2><p>Leave it free, or choose something.</p>${button('pick', i('plus', 16) + 'Choose a task', 'secondary')}</div></article>`
     const planning = game.plan.includes(id)
+    // A bearing can name what comes after. It has a card, and can't be added yet.
+    const leg = course?.rows.find((r) => r.id === id)
     let sightHtml
     if (G.isEstate(game, t.project)) {
       sightHtml = estateVista(G.estateTier(game, t.project))
@@ -483,16 +486,19 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
       sightHtml = vista(place, n, n, next ? { extra: next.html } : {})
     }
     return `<article class="${planning ? 'in' : ''}"><div class="sight">${sightHtml}</div>
-      <div class="body"><small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(why(game, t, light))}</p>
+      <div class="body">${leg ? `<b class="when">${partOf(course, id)}</b>` : ''}<small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(leg && !planning ? fact(game, leg, tasks, projectName) : why(game, t, light))}</p>
       ${planning
         ? button('unplan', i('check', 16) + 'In today’s plan', 'secondary', id, 'In today’s plan. Take out ' + t.title)
-        : button('plan', i('plus', 16) + 'Add', 'secondary', id, 'Add ' + t.title)}</div></article>`
+        : leg && !leg.can
+          ? button('task', 'Not ready yet', 'secondary', id, 'Not ready yet. Open ' + t.title)
+          : button('plan', i('plus', 16) + 'Add', 'secondary', id, 'Add ' + t.title)}</div></article>`
   }
-  const open = slots.some((id) => id && !game.plan.includes(id))
+  const open = course ? game.plan.length < limit : slots.some((id) => id && !game.plan.includes(id))
   return {
     title: 'Plan the day',
     body: `${said || ''}<p>Pick up to ${limit === 4 ? 'four' : 'three'}. Each pays ${rules.planned} extra gold, and finishing three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
-      <div class="slots${limit > 3 ? ' four' : ''}">${slots.map(card).join('')}</div>${fourthSlotHtml}<div id="offer">${note}</div>`,
-    foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}${advisorBtn}`,
+      <div id="bearing">${bearing}</div><p id="bearingSays" class="unseen" role="status"></p>
+      <div class="slots${limit > 3 ? ' four' : ''}${bearing ? ' near' : ''}">${slots.map(card).join('')}</div>${fourthSlotHtml}<div id="offer">${note}</div>`,
+    foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}`,
   }
 }

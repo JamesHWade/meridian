@@ -20,6 +20,10 @@ import { layoutPanel } from './layout-panel.mjs'
 import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, draftable, draftedBrief, draftKey, reach, reviewBrief, scoutBrief, taskRecord, turnBrief } from './brief.mjs'
+import {
+  agreed, askPanel, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, daysSince, dueNow, LIST,
+  openWork as weighable, recentDays, standout, tidyBearing, today as bearingOf, toPlan, turnLine,
+} from './bearing.mjs'
 import { createDrafts, draftConsent, draftNote, draftOffer, draftPanel, draftRequest, draftSettings, fitted, MODELS, modelName, tidyDrafter, validModel } from './drafts.mjs'
 import { backlog, backlogTable, notesView, overdue, pullLinks, summary } from './backlog.mjs'
 import {
@@ -1386,6 +1390,147 @@ function showDrafts() {
   if ($('#morning')) morning.draw()
 }
 
+// Today's bearing. The server asks the agent and keeps the answers. This builds
+// the list from the newest backlog and shows what came back.
+const bearings = createBearings({ ask: bearingRequest, changed: () => showBearing() })
+// What the player is choosing on the page that shows the list.
+let weigh = null
+// Plan the day keeps its cards until the player takes a bearing that came late.
+let dayCourse = false
+let bearingWhy = false
+// The day the player was last seen starting, so an empty room never asks.
+let woke = ''
+const canWeigh = () => isRevealed(game, 'sessions')
+const bearingNow = () => bearingOf(bearings.get()?.days || [], G.slotFor(game).day)
+const leagueList = () => allLeagues(game, inventory.portfolio)
+function weighList({ aim = '', out = [] } = {}) {
+  const latest = arrived ?? inventory
+  const world = latest === inventory ? { tasks, projects } : G.catalog(latest, game, Date.now(), correspondents)
+  const day = G.slotFor(game).day
+  const open = new Set(weighable(game, world.tasks).map((t) => t.project))
+  const unread = [...world.projects.values()].flatMap((p) => {
+    if (p.watchport || !(open.has(p.id) || locationOf(p.id))) return []
+    if (latest.errors?.[p.id]) return [{ id: p.id, why: 'the last read failed' }]
+    return (p.repo || p.host?.work) && !latest.synced?.[p.id] ? [{ id: p.id, why: 'its issues haven’t been read' }] : []
+  })
+  return {
+    ...buildList({
+      game, tasks: world.tasks, projects: world.projects, leagues: leagueList(), day, aim, out, unread,
+      roads: (id) => survey?.cities?.[id]?.roadmap?.parts?.next || '',
+      lastWorked: (id) => daysSince(survey?.cities?.[id]?.mine, day),
+      past: bearings.get()?.days || [],
+      slots: planLimit(game),
+    }),
+    world,
+  }
+}
+const bearingJob = (made, more) => ({ agent: 'opus', day: G.slotFor(game).day, list: made.sent, ids: made.ids, mark: made.mark, ...more })
+function bearingHtml(shown = []) {
+  const entry = bearingNow()
+  const status = bearings.get()
+  return bearingCard({
+    game, tasks, projectName, entry, shown,
+    local: standout(game, tasks, leagueList()),
+    run: status?.day === G.slotFor(game).day ? status : null,
+    canAsk: canWeigh(),
+    why: bearingWhy,
+    sendable: bearingGroup(entry).length,
+  })
+}
+function showBearing() {
+  const box = $('#bearing')
+  if (box) {
+    const inside = box.contains(document.activeElement)
+    const weighing = !!box.querySelector('.weighing:not(.bad)')
+    box.innerHTML = bearingHtml(state.page === 'day' ? daySlots : [])
+    if (inside) $('#bearingTitle')?.focus({ preventScroll: true })
+    const ready = weighing && !box.querySelector('.weighing') && bearingNow()
+    if (ready) $('#bearingSays').textContent = 'Today’s bearing is ready. ' + (ready.answer.outcome || 'Nothing stands out.')
+  }
+  renderBearingSettings()
+  if (!dialog.open) renderWorld(false)
+}
+// Once a day, if the player asked for it, while they read the morning report.
+async function weighMorning() {
+  const day = G.slotFor(game).day
+  if (woke !== day || !canWeigh() || tidyBearing(game.bearing)?.when !== 'morning' || $('dialog[open] #bearingOptions')) return
+  await bearings.pull()
+  const { aim, out } = tidyBearing(game.bearing)
+  const made = weighList({ aim, out })
+  const next = dueNow(game, bearings.get(), { day, list: made })
+  if (next === 'keep') bearings.act('keep', { day, mark: made.mark }).catch(() => {})
+  else if (next === 'ask') bearings.start(bearingJob(made, { automatic: true }))
+}
+const wake = () => (woke = G.slotFor(game).day)
+// Ready tasks from a bearing that can go to agents as one group.
+function bearingGroup(entry) {
+  const view = entry && course(game, tasks, entry)
+  const ready = (view?.rows || []).filter((r) => r.can && r.task && canGroup(r.task) && !groupOf(game, r.id))
+  return new Set(ready.map((r) => r.task.project)).size > 1 ? ready : []
+}
+function weighPage() {
+  const kept = tidyBearing(game.bearing)
+  weigh ||= {
+    agent: 'opus', aim: kept?.aim || '', out: new Set(kept?.out || []), daily: kept?.when === 'morning' || state.id === 'daily', open: new Set(), agents: null,
+  }
+  page('Weigh everything', weighBody(), 'wide', 'Today’s bearing')
+  if (!weigh.agents) {
+    const draft = weigh
+    bearingRequest('agents').then(({ agents }) => {
+      draft.agents = agents
+      if (weigh === draft && state.page === 'weigh') drawWeigh()
+    }, () => {})
+  }
+}
+function weighBody() {
+  const made = weighList({ aim: weigh.aim, out: [...weigh.out] })
+  const groups = new Map()
+  for (const t of weighable(game, made.world.tasks)) groups.set(t.project, [...(groups.get(t.project) || []), t])
+  return askPanel({
+    made, draft: weigh, agents: weigh.agents, projectName,
+    groups: [...groups].map(([id, list]) => ({ id, tasks: list })).sort((a, b) => projectName(a.id).localeCompare(projectName(b.id))),
+    days: recentDays(game, made.world.tasks, { before: G.slotFor(game).day }),
+  })
+}
+function drawWeigh(again = '') {
+  const content = $('.content')
+  const top = content.scrollTop
+  content.innerHTML = weighBody()
+  content.scrollTop = top
+  if (again) content.querySelector(again)?.focus({ preventScroll: true })
+}
+function weighChoice(el) {
+  const what = el.dataset.weigh
+  if (what === 'aim') return weighAim(el)
+  if (what === 'agent') weigh.agent = el.value
+  else if (what === 'daily') weigh.daily = el.checked
+  else if (what === 'out') weigh.out[el.checked ? 'delete' : 'add'](el.value)
+  drawWeigh(`[data-weigh="${what}"]` + (what === 'out' ? `[value="${CSS.escape(el.value)}"]` : ''))
+}
+// Only the list changes while the player types, so the next press still lands.
+function weighAim(el) {
+  weigh.aim = el.value
+  const shown = $('.weigh pre')
+  if (shown) shown.textContent = JSON.stringify(weighList({ aim: weigh.aim, out: [...weigh.out] }).sent, null, 1)
+}
+function askOnceForBearing() {
+  const { agent, aim, daily, out } = weigh
+  const made = weighList({ aim, out: [...out] })
+  const before = tidyBearing(game.bearing)
+  const when = agent === 'opus' ? (daily ? 'morning' : 'asked') : before?.when || 'asked'
+  game.bearing = tidyBearing({ when, aim, out: [...out], agreed: LIST })
+  save()
+  weigh = null
+  bearingWhy = false
+  // The cards stay where they are until the player takes the answer.
+  dayCourse = false
+  bearings.start(bearingJob(made, { agent }))
+  // Show the answer where it will arrive. Settings has nowhere for it.
+  const from = state.stack.at(-1)?.page
+  if (from) back()
+  if (from !== 'day') go('bearing')
+}
+
 // The tie between an agent session and the task it was given.
 function handoffFor(task) {
   const options = (t) => ({ stance: light.get(t.project)?.stance, kept: keptOf(game, t.id), signals, supplyLines: inventory?.supplyLines || [], lights: light })
@@ -2072,7 +2217,7 @@ async function patrol() {
     reckon()
     hail()
     morning.recover(true)
-    freshen()
+    freshen().then(weighMorning)
     maybeRunDailyAgent()
     drafts.pull().then(drafting.ahead)
   }
@@ -2645,7 +2790,7 @@ function turnPanel(plan, next) {
     ${plan.length === 2 ? button('compare', i('map', 16) + 'Compare last slot', 'compareLink') : ''}
     ${!lead && plan.length < maxPlan ? button('pick', i('plus', 17) + 'Choose a task', 'empty') : ''}
     ${done >= 3 && done === plan.length ? button('review', i('crown', 17) + 'Plan complete · Close the day' + i('right', 15), 'victory') : ''}
-    ${state.folded ? '' : advisorButton(game, 'next', 'Ask advisor · What next?')}
+    ${state.folded || !isRevealed(game, 'projects') ? '' : turnLine(game, tasks, bearingNow(), maxPlan) || button('bearing', i('map', 15) + 'Today’s bearing', 'compareLink')}
     </div>
   </aside>`
 }
@@ -2900,6 +3045,8 @@ function openReport() {
     renderWorld()
     sound.play('turnEnd', { gold: M.lastReport(game).total })
   }
+  wake()
+  weighMorning()
   go('report')
 }
 // Answering a question takes its buttons away, so move on to the next one.
@@ -2947,13 +3094,20 @@ function openDay(said = null) {
   daySlots = []
   daySaid = said
   dispatchNote = ''
+  dayCourse = !!bearingNow()
+  bearingWhy = false
   go('day', '', true)
   offerDispatch()
 }
 function dayPage() {
   const limit = planLimit(game)
   const plan = game.plan.filter((id) => tasks.get(id) && !tasks.get(id).archived)
-  const ideas = G.suggest(game, tasks, Math.max(0, limit - plan.length)).map((t) => t.id)
+  const entry = dayCourse && bearingNow()
+  const view = entry ? course(game, tasks, entry) : null
+  // A bearing already says how much is enough, so leave the other slots open.
+  const ideas = view
+    ? view.rows.filter((r) => r.task && !r.planned && !['done', 'gone'].includes(r.now)).map((r) => r.id)
+    : G.suggest(game, tasks, Math.max(0, limit - plan.length)).map((t) => t.id)
   daySlots = M.arrange(daySlots, [...plan, ...ideas], limit)
   stepPage(
     'plan',
@@ -2967,7 +3121,8 @@ function dayPage() {
       light,
       said: daySaid && aside(daySaid.who, daySaid.line),
       note: dispatchNote,
-      advisorBtn: advisorButton(game, 'next', 'Ask advisor', '', 'text'),
+      bearing: bearingHtml(daySlots),
+      course: view,
       limit,
       fourthSlotHtml: fourthSlotControls(),
     }),
@@ -3827,6 +3982,8 @@ const POPUP_PAGES = new Set([
   'charter-pick',
   'advisor',
   'azure-teams',
+  'bearing',
+  'weigh',
 ])
 // Close a modal without losing the full-screen city view or workspace underneath it.
 function dismissModal() {
@@ -4238,6 +4395,9 @@ function show() {
     return
   }
   if (key === 'council') return councilPage()
+  if (key === 'bearing')
+    return page('Today’s bearing', `<div id="bearing">${bearingHtml()}</div><p id="bearingSays" class="unseen" role="status"></p>${bearingHtml() ? '' : empty('No task stands out today. Plan what you like.', button('pick', 'Browse tasks', 'secondary'))}`, 'wide', G.date(game))
+  if (key === 'weigh') return weighPage()
   if (key === 'build') return buildPage()
   if (key === 'age') return agePage()
   if (key === 'review') return eveningPage()
@@ -5808,6 +5968,11 @@ function renderAdvisorSettings() {
   const box = $('#advisorOptions')
   if (box?.isConnected) box.innerHTML = advisorSettingsView(game, advisorBackends)
 }
+function renderBearingSettings() {
+  const box = $('#bearingOptions')
+  if (!box?.isConnected || box.contains(document.activeElement)) return
+  box.innerHTML = bearingSettings(game, bearings.get(), G.slotFor(game).day)
+}
 let draftBackends = null
 function renderDraftSettings() {
   const box = $('#draftOptions')
@@ -6105,6 +6270,8 @@ function settings(key) {
     })))
   if (key !== 'settings') return
   if (state.id === 'agents') {
+    renderBearingSettings()
+    bearings.pull()
     renderDraftSettings()
     renderDailyAgentSettings()
     renderAdvisorSettings()
@@ -7219,6 +7386,69 @@ async function handle(a, id, control) {
     }
     case 'day':
       return openDay()
+    case 'bearing':
+      bearingWhy = false
+      return go('bearing')
+    case 'weigh':
+      weigh = null
+      return go('weigh', id)
+    case 'bearing-send':
+      return weigh && askOnceForBearing()
+    case 'bearing-stop':
+      return bearings.act('stop').catch((err) => notify(err.message))
+    case 'bearing-why':
+      bearingWhy = !bearingWhy
+      showBearing()
+      return $('[data-act="bearing-why"]')?.focus({ preventScroll: true })
+    case 'bearing-plan': {
+      const entry = bearingNow()
+      const wanted = entry ? toPlan(course(game, tasks, entry) || { rows: [] }) : []
+      const room = Math.max(0, planLimit(game) - game.plan.length)
+      for (const { task } of wanted.slice(0, room)) G.plan(game, task)
+      dayCourse = true
+      if (!wanted.length) return show()
+      if (!room) return notify('Your plan is full. Take something out to make room.')
+      sound.play('plan')
+      update()
+      fx.cheerFox()
+      if (state.page === 'day') refocusDay()
+      else $('#bearingTitle')?.focus({ preventScroll: true })
+      return wanted.length > room
+        ? notify(`Added ${count(room, 'task')}. Your plan is full, so ${wanted.slice(room).map((r) => r.title).join(' and ')} can wait.`)
+        : state.page === 'day' ? undefined : notify('Added to turn ' + game.turn)
+    }
+    case 'bearing-take':
+    case 'bearing-instead':
+      return t ? addPlan(t) : notify('That task is no longer in your backlog.')
+    case 'bearing-away':
+    case 'bearing-back': {
+      const fate = a === 'bearing-away' ? 'away' : ''
+      bearingWhy = false
+      dayCourse = !fate
+      return bearings.act('fate', { day: G.slotFor(game).day, fate, reason: fate ? id : '' }).then(() => {
+        if (!['day', 'bearing'].includes(state.page)) return
+        show()
+        ;($('#bearing button') || dialog.querySelector('.foot .gold, .heading button'))?.focus({ preventScroll: true })
+        if (fate) notify('Put away. The next bearing will take that into account.')
+      }, (err) => notify(err.message))
+    }
+    case 'bearing-together': {
+      const entry = bearingNow()
+      const ready = bearingGroup(entry)
+      if (!ready.length) return notify('These can’t go together any more. Check the current backlog.')
+      return sendTogether({
+        id: crypto.randomUUID(), name: groupName(entry.answer.outcome), outcome: entry.answer.outcome,
+        rows: ready.map((r) => r.id),
+        later: course(game, tasks, entry).rows.filter((r) => r.task && !ready.includes(r) && r.now !== 'done')
+          .map((r) => ({ id: r.id, why: r.now === 'waiting' ? 'Waiting for another task' : 'Not ready to send', follows: r.now === 'waiting' })),
+      })
+    }
+    case 'bearing-clear':
+      return bearings.act('clear').then(() => {
+        $('#bearingOptions').innerHTML = bearingSettings(game, bearings.get(), G.slotFor(game).day)
+        $('#bearingOptions select')?.focus({ preventScroll: true })
+        notify('Past bearings cleared.')
+      }, (err) => notify(err.message))
     case 'review':
       return openEvening()
     case 'close-day':
@@ -7636,7 +7866,13 @@ dialog.addEventListener('keydown', (e) => {
 dialog.addEventListener('close', () => {
   if (!dialog.open && state.page !== 'world') go('world')
 })
+dialog.addEventListener('toggle', (e) => {
+  // Choosing something redraws this page, so remember which parts are open.
+  const fold = weigh && state.page === 'weigh' && e.target.dataset?.fold
+  if (fold) weigh.open[e.target.open ? 'add' : 'delete'](fold)
+}, true)
 dialog.addEventListener('input', (e) => {
+  if (e.target.dataset.weigh === 'aim') weighAim(e.target)
   if (e.target.id === 'note' && state.page === 'review') keepNote()
   if (e.target.id === 'findMember') {
     const query = e.target.value.trim().toLowerCase()
@@ -7667,6 +7903,22 @@ dialog.addEventListener('change', (e) => {
   }
   if (el.hasAttribute('data-map-name')) return nameOnMap(el)
   if (el.hasAttribute('data-calling')) return chooseCalling(el.dataset.calling, el.value)
+  if (el.dataset.weigh) return weighChoice(el)
+  if ('bearingWhen' in el.dataset || 'bearingAim' in el.dataset) {
+    const now = tidyBearing(game.bearing) || tidyBearing({})
+    if ('bearingAim' in el.dataset) now.aim = el.value
+    // Nothing runs by itself until the player has seen what it would send.
+    else if (el.value === 'morning' && !agreed(game)) {
+      el.value = 'asked'
+      weigh = null
+      return go('weigh', 'daily')
+    } else now.when = el.value
+    game.bearing = tidyBearing(now)
+    save()
+    return notify('bearingAim' in el.dataset
+      ? now.aim ? 'The next bearing will aim for that.' : 'The next bearing has no aim to go by.'
+      : now.when === 'morning' ? 'Claude Opus weighs everything once a day, when you open Meridian.' : 'An agent weighs your tasks only when you ask.')
+  }
   if (['drafterWhen', 'drafterModel', 'draftModel'].some((name) => name in el.dataset)) {
     const now = tidyDrafter(game.drafter) || { when: 'asked', model: MODELS[0][0] }
     const model = el.value.trim()
@@ -8186,6 +8438,8 @@ async function start() {
     setTimeout(welcome, 1500)
     setTimeout(greet, 5000)
     nextPoll = setTimeout(() => poll(), watch.running ? 2500 : 20000)
+    wake()
+    bearings.pull()
     patrol()
     let away = null
     const leave = () => {
@@ -8201,6 +8455,7 @@ async function start() {
         setTimeout(greet, 5000)
       }
       away = null
+      wake()
       if (!dialog.open) visits.remember(game)
       scheduleIntro()
       poll()

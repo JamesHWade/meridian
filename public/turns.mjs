@@ -65,7 +65,7 @@ export const winsOf = (game, { turn, day }) =>
   earned(game).filter((e) => e.turn === turn && (!e.day || !day || e.day === day))
 
 // An upkeep receipt carries the errand's id and when it was posted.
-const finishes = (e, id) =>
+export const finishes = (e, id) =>
   e.task === id || !!e.links?.includes(id) || (id.startsWith('errand:') && !!e.task?.startsWith(id + '@'))
 
 export const planOf = (game, { rec, missed }) => (rec ? rec.plan || [] : missed ? [] : game.plan)

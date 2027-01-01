@@ -10,6 +10,7 @@ import { markUnlockUsed, planLimit, tidyBreakthroughs, wonderSiteLimit } from '.
 import { isDay, today } from './calendar.mjs'
 import { decree, decreeBonus, decrees } from './decrees.mjs'
 import { tidyGroups } from './groups.mjs'
+import { tidyBearing } from './bearing.mjs'
 import { buildHold, handoff } from './handoff.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
@@ -378,6 +379,7 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   if (game.advisor !== undefined) game.advisor = tidyAdvisor(game.advisor)
   if (game.dailyAgent !== undefined) game.dailyAgent = tidyDailyAgent(game.dailyAgent)
   if (game.drafter !== undefined) game.drafter = tidyDrafter(game.drafter)
+  if (game.bearing !== undefined) game.bearing = tidyBearing(game.bearing)
   const playReport = tidyPlayReport(game.playReport)
   if (playReport) game.playReport = playReport
   else delete game.playReport

@@ -71,6 +71,8 @@ const SCREEN_TO_PART = {
   morning_report: 'morning_report',
   council: 'council',
   day: 'morning_plan',
+  bearing: 'morning_plan',
+  weigh: 'morning_plan',
   morning_plan: 'morning_plan',
   review: 'close_day',
   close_day: 'close_day',
