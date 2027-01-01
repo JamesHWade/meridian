@@ -5,8 +5,8 @@ import { execFileSync } from 'node:child_process'
 import * as G from './public/game.mjs'
 import * as R from './public/realm.mjs'
 import * as P from './public/panels.mjs'
-import { applySurvey, keepItems, lights, postures, waive, waivedList } from './public/upkeep.mjs'
-import { DAY, errandId, evidence } from './public/errands.mjs'
+import { applySurvey, errandCheck, keepItems, lights, postures, unwaive, waive, waivedList } from './public/upkeep.mjs'
+import { DAY, errandId, evidence, mergedVulns, noFix } from './public/errands.mjs'
 import { brief } from './public/brief.mjs'
 import { counsel, proclaim } from './public/decrees.mjs'
 import { deeds } from './public/ages.mjs'
@@ -350,6 +350,157 @@ test('keeping every listed item leaves the unlisted ones outstanding', () => {
     assert.ok(r.game.errands[id] && !r.game.errands[id].done, kind)
     assert.equal(r.game.errands[id].left, left, kind)
   }
+})
+
+// A threat nobody can patch yet, until the test gives it a fixed version.
+function stuckRealm(alerts = [{ severity: 'CRITICAL' }]) {
+  const rows = alerts.map((a, n) => ({ id: `CVE-${n + 1}`, cve: `CVE-${n + 1}`, package: 'lamp-oil', fixed: '', unfixed: !a.fixed, ...a }))
+  const signals = { cities: { alpha: { github: { alerts: rows, alertsTotal: rows.length } } }, outreach: {} }
+  const r = makeRealm({ alpha: baseCity(), beta: baseCity() }, signals)
+  const found = r.look()
+  const id = errandId('alpha', 'cve')
+  const task = () => G.catalog({ projects: [...r.projects.values()], tasks: [] }, r.game, NOW).tasks.get(id)
+  const keep = (keys) => keepItems(r.game, id, keys, r.survey, r.projects, 'me', NOW, signals)
+  const check = () => errandCheck(r.game, id, r.survey, r.projects, 'me', NOW, signals)
+  const state = () => postures(r.game, r.lightMap()).get('alpha').state
+  return { ...r, rows, id, found, task, keep, check, state }
+}
+
+test('a siege nobody can patch yet offers a lookout, and comes back when a fix ships', () => {
+  const r = stuckRealm()
+  const gold = r.game.gold
+  assert.equal(r.state(), 'besieged')
+  assert.equal(r.task().stuck, true)
+  assert.match(r.task().title, /no fix yet/)
+  assert.deepEqual(r.check().stuck, ['CVE-1:lamp-oil'])
+
+  // Posting a lookout lifts the siege, and pays nothing because nothing is fixed.
+  const posted = r.keep(r.check().stuck)
+  assert.equal(posted.lookouts, 1)
+  assert.deepEqual(posted.cleared, [])
+  assert.equal(r.state(), 'calm')
+  assert.equal(r.game.gold, gold)
+  const [row] = waivedList(r.game, 'alpha')
+  assert.ok(row.lookout && row.label.includes('CVE-1 in lamp-oil'))
+
+  // It stays quiet while there is still no fix, or while nobody can say.
+  for (const unfixed of [true, undefined]) {
+    r.rows[0].unfixed = unfixed
+    assert.deepEqual(r.look(NOW + DAY).posted, [])
+  }
+
+  // A fix ships. The errand is back, says so, and now pays like any other.
+  Object.assign(r.rows[0], { fixed: '2.0.0', unfixed: false })
+  const back = r.look(NOW + 2 * DAY)
+  assert.deepEqual([back.posted, back.shipped], [[r.id], [r.id]])
+  assert.equal(r.state(), 'besieged')
+  assert.equal(r.task().stuck, false)
+  assert.match(r.task().notes, /fix .* shipped/)
+  assert.deepEqual([r.game.lookouts, r.game.waived], [undefined, {}])
+  r.signals.cities.alpha.github = { alerts: [], alertsTotal: 0 }
+  assert.equal(r.look(NOW + 3 * DAY).cleared.length, 1)
+  assert.equal(r.look(NOW + 4 * DAY).cleared.length, 0)
+})
+
+test('only the advisories without a fix go on lookout', () => {
+  const r = stuckRealm([{ severity: 'HIGH', fixed: '2.0.0' }, { severity: 'CRITICAL' }])
+  assert.equal(r.task().stuck, false)
+  assert.deepEqual(r.check().stuck, ['CVE-2:lamp-oil'])
+  assert.deepEqual(r.check().items.map((x) => !!x.stuck), [true, false])
+
+  // The one that can be patched still holds the city until it is.
+  r.keep(['CVE-2:lamp-oil'])
+  assert.equal(r.state(), 'raided')
+  assert.equal(r.game.errands[r.id].left, 1)
+
+  // Once its fix ships and is taken, the errand stops talking about it.
+  Object.assign(r.rows[1], { fixed: '3.0.0', unfixed: false })
+  assert.deepEqual(r.look().shipped, [r.id])
+  assert.match(r.task().notes, /has shipped/)
+  Object.assign(r.rows[1], { id: 'CVE-3', cve: 'CVE-3', fixed: '', unfixed: true })
+  r.look()
+  assert.doesNotMatch(r.task().notes, /has shipped/)
+  r.keep(['CVE-3:lamp-oil'])
+
+  // Keeping a fixable one is for good, so a newer fix doesn't bring it back.
+  assert.equal(r.keep(['CVE-1:lamp-oil']).lookouts, 0)
+  assert.equal(r.state(), 'calm')
+  r.rows[0].fixed = '2.0.1'
+  assert.deepEqual(r.look(NOW + DAY).posted, [])
+  assert.deepEqual(r.game.lookouts, { [r.id]: ['CVE-3:lamp-oil'] })
+})
+
+test('an advisory dismissed or brought back leaves no lookout behind', () => {
+  const r = stuckRealm()
+  waive(r.game, r.id, r.survey.cities.alpha, r.signals.cities.alpha)
+  assert.deepEqual(r.game.waived[r.id], ['CVE-1:lamp-oil'])
+  Object.assign(r.rows[0], { fixed: '2.0.0', unfixed: false })
+  assert.deepEqual(r.look(NOW + DAY).posted, [], 'dismissed for good')
+
+  const s = stuckRealm()
+  s.keep(['CVE-1:lamp-oil'])
+  assert.ok(unwaive(s.game, s.id, 'CVE-1:lamp-oil'))
+  assert.deepEqual([s.game.lookouts, s.game.waived], [undefined, {}])
+  assert.deepEqual(s.look(NOW + DAY).posted, [s.id])
+
+  // The advisory can also go away by itself, and its lookout goes with it.
+  const u = stuckRealm()
+  u.keep(['CVE-1:lamp-oil'])
+  u.signals.cities.alpha.github = { alerts: [], alertsTotal: 0 }
+  assert.deepEqual(u.look(NOW + DAY).cleared, [])
+  assert.deepEqual([u.game.lookouts, u.game.waived], [undefined, {}])
+})
+
+test('a signal or save from before lookouts reads as it always did', () => {
+  // Nobody said there is no fix, so the errand still asks for the upgrade.
+  const r = stuckRealm([{ severity: 'CRITICAL', unfixed: undefined }])
+  assert.equal(r.task().stuck, false)
+  assert.match(r.task().title, /^Lift CVE siege/)
+  assert.deepEqual(r.check().stuck, [])
+
+  // An errand saved without the count learns it from the next survey.
+  r.rows[0].unfixed = true
+  assert.equal('unfixed' in r.game.errands[r.id], false)
+  r.look(NOW + DAY)
+  assert.equal(r.task().stuck, true)
+
+  // An old save has dismissals and no lookouts. They stay dismissed.
+  const old = stuckRealm()
+  delete old.game.errands[old.id]
+  old.game.waived = { [old.id]: ['CVE-1:lamp-oil'] }
+  delete old.game.lookouts
+  Object.assign(old.rows[0], { fixed: '2.0.0', unfixed: false })
+  const look = old.look(NOW + DAY)
+  assert.deepEqual([look.posted, look.shipped], [[], []])
+})
+
+test('a saved lookout survives loading, and a broken one is dropped', () => {
+  const r = stuckRealm()
+  r.keep(['CVE-1:lamp-oil'])
+  const source = { projects: [...r.projects.values()], tasks: [] }
+  const load = (game) => G.migrate(structuredClone(game), source)
+  assert.deepEqual(load(r.game).lookouts, { [r.id]: ['CVE-1:lamp-oil'] })
+  for (const lookouts of [null, [], 'x', { [r.id]: ['CVE-9:other', 4] }, { elsewhere: ['CVE-1:lamp-oil'] }, { [r.id]: true }])
+    assert.equal(load({ ...r.game, lookouts }).lookouts, undefined, JSON.stringify(lookouts))
+})
+
+test('either source can know of a fix', () => {
+  const row = { id: 'CVE-1', cve: 'CVE-1', package: 'lamp-oil', severity: 'HIGH' }
+  const merge = (a, b) => mergedVulns({ github: { alerts: [{ ...row, ...a }] }, osv: { vulns: [{ ...row, ...b }] } })
+  const [fix] = merge({ fixed: '', unfixed: true }, { fixed: '2.0.0', unfixed: false })
+  assert.deepEqual([fix.fixed, noFix(fix)], ['2.0.0', false])
+  assert.equal(noFix(merge({ fixed: '' }, { fixed: '', unfixed: true })[0]), true)
+  assert.equal(noFix(merge({ fixed: '' }, { fixed: '' })[0]), false)
+})
+
+test('the brief for a siege with no fix asks for a way around it', () => {
+  const r = stuckRealm()
+  const { tasks } = G.catalog({ projects: [...r.projects.values()], tasks: [] }, r.game, NOW)
+  const text = brief(tasks.get(r.id), r.projects, tasks, r.survey, { signals: r.signals })
+  assert.match(text, /no fix yet/)
+  assert.match(text, /remove or replace/i)
+  assert.doesNotMatch(text, /first patched version/)
+  assert.equal(handoff(tasks.get(r.id)).lane, 'scout')
 })
 
 test('a recent stash can stay once the forgotten one is gone', () => {

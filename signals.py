@@ -174,18 +174,42 @@ def _osv_severity(vuln: Mapping[str, Any]) -> str:
     return "MODERATE"
 
 
-def _osv_fixed(vuln: Mapping[str, Any], pkg_name: str) -> str:
+def _release(version: str) -> tuple[int, ...] | None:
+    found = re.match(r"v?(\d+(?:\.\d+)*)", version.strip())
+    if not found:
+        return None
+    parts = [int(n) for n in found[1].split(".")]
+    while parts and not parts[-1]:
+        parts.pop()
+    return tuple(parts)
+
+
+def _osv_fix(vuln: Mapping[str, Any], pkg_name: str, version: str) -> tuple[str, bool]:
+    """The release that fixes the version in use, and whether OSV lists none."""
+
+    here = _release(version)
+    read = False
+    ahead: list[tuple[tuple[int, ...], str]] = []
     for affected in vuln.get("affected") or []:
         if not isinstance(affected, Mapping):
             continue
         pkg = affected.get("package") or {}
         if str(pkg.get("name") or "").lower() != pkg_name.lower():
             continue
+        read = True
         for rng in affected.get("ranges") or []:
-            for ev in (rng or {}).get("events") or []:
-                if isinstance(ev, Mapping) and ev.get("fixed"):
-                    return str(ev["fixed"])
-    return ""
+            # A commit is a fix nobody can install yet.
+            if not isinstance(rng, Mapping) or rng.get("type") == "GIT":
+                continue
+            for ev in rng.get("events") or []:
+                if not isinstance(ev, Mapping) or not ev.get("fixed"):
+                    continue
+                fixed = str(ev["fixed"])
+                there = _release(fixed)
+                # Each release line has its own fix. One behind this version is no help.
+                if here is None or there is None or there >= here:
+                    ahead.append((there or (), fixed))
+    return (min(ahead)[1], False) if ahead else ("", read)
 
 
 def fetch_osv_for_checkout(
@@ -208,6 +232,7 @@ def fetch_osv_for_checkout(
         and not previous.get("error")
         and previous.get("fingerprint") == locked["fingerprint"]
         and ts - float(previous.get("checkedAt") or 0) < OSV_TTL
+        and all("unfixed" in v for v in previous.get("vulns") or [])
     ):
         return dict(previous)
 
@@ -260,6 +285,7 @@ def fetch_osv_for_checkout(
             detail = detail_cache.get(vid) or {}
             aliases = [str(a) for a in (detail.get("aliases") or []) if isinstance(a, str)]
             cve = next((a for a in aliases if a.startswith("CVE-")), "")
+            fixed, unfixed = _osv_fix(detail, dep["name"], dep["version"])
             vulns.append(
                 {
                     "id": cve or vid,
@@ -270,7 +296,8 @@ def fetch_osv_for_checkout(
                     "ecosystem": dep["ecosystem"],
                     "version": dep["version"],
                     "manifest": dep["manifest"],
-                    "fixed": _osv_fixed(detail, dep["name"]),
+                    "fixed": fixed,
+                    "unfixed": unfixed,
                     "summary": str(detail.get("summary") or f"Vulnerability {vid}")[:180],
                     "url": f"https://osv.dev/vulnerability/{vid}",
                     "source": "osv",

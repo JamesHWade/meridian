@@ -69,7 +69,7 @@ test('a tidy city posts nothing, and work in progress is left alone', () => {
       behind: 4,
     }),
   })
-  assert.deepEqual(r.look(), { posted: [], cleared: [], changed: false })
+  assert.deepEqual(r.look(), { posted: [], cleared: [], shipped: [], changed: false })
   assert.equal(r.tasks().size, 0)
 })
 

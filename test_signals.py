@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 import lockfiles
 import github_signals
 import signals
@@ -254,6 +256,70 @@ def test_osv_batch_and_fingerprint_caching(tmp_path: Path) -> None:
     )
     assert second == first
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("ranges", "expected"),
+    [
+        # The advisory names the last bad release and no good one.
+        ([{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"last_affected": "2.1.0"}]}], ("", True)),
+        # A commit fixes it, but nobody can install a commit from the registry.
+        ([{"type": "GIT", "events": [{"introduced": "0"}, {"fixed": "9f2c1e7"}]}], ("", True)),
+        # The older line was fixed. The one in use was not.
+        (
+            [
+                {"events": [{"introduced": "0"}, {"fixed": "1.9.4"}]},
+                {"events": [{"introduced": "2.0.0"}, {"last_affected": "2.1.0"}]},
+            ],
+            ("", True),
+        ),
+        # Both lines were fixed, so name the fix ahead of the version in use.
+        (
+            [
+                {"events": [{"introduced": "0"}, {"fixed": "1.9.4"}]},
+                {"events": [{"introduced": "2.0.0"}, {"fixed": "2.1.1"}]},
+            ],
+            ("2.1.1", False),
+        ),
+        # A release can fix its own release candidate.
+        ([{"events": [{"introduced": "0"}, {"fixed": "2.1.0"}]}], ("2.1.0", False)),
+    ],
+)
+def test_osv_says_when_no_release_fixes_the_version_in_use(ranges, expected) -> None:
+    detail = {"affected": [{"package": {"name": "Lamp-Oil"}, "ranges": ranges}]}
+    assert signals._osv_fix(detail, "lamp-oil", "2.1.0") == expected
+
+
+def test_an_advisory_nobody_could_read_is_not_called_unfixed(tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").write_text("lamp-oil==2.1.0\n", encoding="utf-8")
+    found = {"id": "GHSA-made-up", "affected": [{"package": {"name": "lamp-oil"}, "ranges": [{"events": [{"last_affected": "2.1.0"}]}]}]}
+    answers = {"detail": (503, b"")}
+
+    def fake_http(url, **_):
+        if url.endswith("/querybatch"):
+            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-made-up"}]}]}).encode()
+        return answers["detail"]
+
+    unread = signals.fetch_osv_for_checkout(tmp_path, http=fake_http, now=1_000_000)
+    assert (unread["vulns"][0]["fixed"], unread["vulns"][0]["unfixed"]) == ("", False)
+
+    # A cache from before this was recorded is asked again, not trusted.
+    answers["detail"] = (200, json.dumps(found).encode())
+    old = {**unread, "vulns": [{k: v for k, v in unread["vulns"][0].items() if k != "unfixed"}]}
+    again = signals.fetch_osv_for_checkout(tmp_path, previous=old, http=fake_http, now=1_000_100)
+    assert again["vulns"][0]["unfixed"] is True
+
+
+def test_github_says_when_an_alert_has_no_patched_version() -> None:
+    def alert(vulnerability):
+        nodes = [{"securityVulnerability": vulnerability, "securityAdvisory": {"ghsaId": "GHSA-made-up"}}]
+        repo = {"vulnerabilityAlerts": {"totalCount": 1, "nodes": nodes}}
+        row = github_signals._parse_github_repo(repo, "player/almanac", "player", 1_000_000)["alerts"][0]
+        return row["fixed"], row["unfixed"]
+
+    assert alert({"severity": "HIGH", "firstPatchedVersion": None}) == ("", True)
+    assert alert({"severity": "HIGH", "firstPatchedVersion": {"identifier": "2.2.0"}}) == ("2.2.0", False)
+    assert alert(None) == ("", False)
 
 
 def test_cvss3_vector_scoring_and_github_batch_chunking() -> None:

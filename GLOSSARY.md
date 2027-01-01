@@ -40,6 +40,10 @@ _Avoid_: Decoration, monument, building
 The bare ground laid for a **Folly** the player is saving for. It costs one usual day, counts toward the price and sets it.
 _Avoid_: Deposit, reservation, plot
 
+**Lookout**:
+A security advisory set aside until a release fixes it. It pays nothing, and its errand comes back when a fix ships.
+_Avoid_: Snooze, waiver, dismissal (that one is for good)
+
 **Map name**:
 The short name a player gives a city or an Estate for its nameplate. Everywhere else uses the project's own name.
 _Avoid_: Nickname, alias, title

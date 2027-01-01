@@ -488,7 +488,9 @@ export function hints(f) {
     )
   if (f.siege)
     add(
-      `${f.siege.city} is under siege. Ashlar’s already at the wall with mortar.`,
+      f.siege.stuck
+        ? `${f.siege.city} is under siege and nobody has shipped a fix. Post a lookout, or find a way around it.`
+        : `${f.siege.city} is under siege. Ashlar’s already at the wall with mortar.`,
       'task',
       'Defend ' + f.siege.city,
       f.siege.id,

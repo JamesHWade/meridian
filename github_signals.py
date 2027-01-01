@@ -379,6 +379,8 @@ def _parse_github_repo(
                 "fixed": str(
                     (sv.get("firstPatchedVersion") or {}).get("identifier") or ""
                 ),
+                # GitHub answers null when no release fixes it. A missing answer isn't one.
+                "unfixed": "firstPatchedVersion" in sv and not sv["firstPatchedVersion"],
                 "summary": str(adv.get("summary") or "")[:180],
                 "url": str(adv.get("permalink") or ""),
                 "at": str(node.get("createdAt") or ""),

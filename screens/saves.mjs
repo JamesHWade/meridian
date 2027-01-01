@@ -309,7 +309,9 @@ function lateGame(tick) {
   const signals = {
     ...quietSignals,
     cities: {
-      tidepool: github(), quartz: github({ stars: 42 }),
+      tidepool: github(),
+      // Under siege, and no release fixes it yet.
+      quartz: github({ stars: 42, alerts: [{ id: 'GHSA-made-up-too', cve: 'CVE-2026-0001', severity: 'CRITICAL', package: 'lens-grinder', ecosystem: 'npm', manifest: 'package-lock.json', fixed: '', unfixed: true, summary: 'A cracked lens lets anyone read the letters' }], alertsTotal: 1 }),
       kite: github({ ci: { state: 'failure', branch: 'main', url: 'https://github.com/player/kite/actions' } }),
       [LONG]: github({ ci: { state: 'failure', branch: 'main', url: 'https://github.com/player/almanac/actions' }, alerts: [{ id: 'GHSA-made-up', cve: 'CVE-2026-0000', severity: 'HIGH', package: 'lamp-oil', ecosystem: 'npm', manifest: 'package-lock.json', fixed: '1.2.3', summary: 'The lamp can be blown out from outside' }] }),
       'watchport:harbor-guild/beacon': github({ stars: 20512, waitingAtCourt: [{ number: 12, title: 'Light the beacon earlier in winter', url: 'https://github.com/harbor-guild/beacon/pull/12', needsReply: true }] }),
