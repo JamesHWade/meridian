@@ -61,6 +61,43 @@ test('opening the game without playing leaves the first day waiting', () => {
   assert.equal(M.stepOf(r.game), 'first')
 })
 
+test('the turn panel keeps the report until the next day, even when it is closed at once', () => {
+  const r = realm()
+  r.finish('tidepool1')
+  assert.equal(M.againEntry(r.game), '', 'a first day has no report')
+  r.go(6)
+  assert.equal(M.againEntry(r.game), '', 'the gold button offers a report nobody has read')
+  const total = r.read().total
+  assert.match(M.againEntry(r.game), /data-act="report"[^>]*>.*Morning report.*Read again/)
+  assert.match(words(M.againEntry(r.game, true)), /^Report$/, 'it shortens beside the dispatch')
+  M.finish(r.game, 'council')
+  M.finish(r.game, 'planned')
+  r.finish('moth1')
+  r.game = G.migrate(JSON.parse(JSON.stringify(r.game)), r.inventory)
+  assert.ok(M.againEntry(r.game), 'it stays once work starts, and after a reload')
+  assert.equal(M.lastReport(r.game).total, total, 'and tells the same story')
+  G.closeDay(r.game, () => ({ lights }))
+  assert.equal(M.stepOf(r.game), 'closed')
+  assert.ok(M.againEntry(r.game), 'closing the day keeps it too')
+  r.go(7)
+  assert.equal(M.stepOf(r.game), 'report')
+  assert.equal(M.againEntry(r.game), '', 'a new report replaces it')
+  r.read()
+  r.go(8)
+  assert.equal(M.stepOf(r.game), 'council')
+  assert.equal(M.againEntry(r.game), '', 'a quiet morning has no report of its own')
+})
+
+test('an older save that never kept its last report offers no way back to one', () => {
+  const r = realm()
+  r.finish('tidepool1')
+  r.go(6)
+  r.read()
+  delete r.game.rise.was
+  assert.equal(M.againEntry(r.game), '')
+  assert.equal(M.lastReport(r.game), null)
+})
+
 test('the button leads through the morning, and any step can be skipped', () => {
   const r = realm()
   r.finish('tidepool1')

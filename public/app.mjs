@@ -2458,10 +2458,13 @@ function turnPanel(plan, next) {
   // The dispatch has suggestions of its own, so it takes the last one's place.
   const full = plan.length > 2 || (plan.length > 1 && !next)
   // Until the day has started, the morning steps lead there instead.
-  const dispatch = showSessions && M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : full ? 'small' : 'line') : ''
+  // This morning's report keeps a line all day, so the dispatch can share it.
+  const lined = !full || M.readToday(game)
+  const dispatch = showSessions && M.stepOf(game) === 'work' ? morning.entry(state.folded ? 'dot' : lined ? 'line' : 'small') : ''
+  const line = lined && !state.folded ? dispatch + M.againEntry(game, !!dispatch) : ''
   // Sessions or offered merged batches take the room of the other suggestions.
   const out = team().length || todayBatchSlate().offeredBatches.length ? 2 : 0
-  const spare = 3 - plan.length - (dispatch && !full ? 1 : 0)
+  const spare = 3 - plan.length - (line && !full ? 1 : 0)
   let ideas
   if (!showProjects) {
     if (plan.length) {
@@ -2565,12 +2568,12 @@ function turnPanel(plan, next) {
     <div class="planhead">
       ${button('ask', face('tolliver', ''), 'fox', '', 'Ask Tolliver what to do next')}
       ${button('fold', '<strong>' + (G.closedDay(game) ? 'Next turn' : 'This turn') + '</strong><span class="turnPips" aria-hidden="true">' + pips + '</span>' + i(state.folded ? 'up' : 'down', 16), 'fold', '', 'Turn plan · ' + done + ' of ' + maxPlan + ' finished', 'aria-expanded="' + !state.folded + '"')}
-      ${full || state.folded ? dispatch : ''}
+      ${line ? '' : dispatch}
       ${plan.some(active) ? ib('copy-plan', 'copy', 'Copy turn brief', '', 'bare', 16) : ''}
       ${ib('edit-plan', 'edit', 'Edit turn plan', '', 'bare', 16)}
       ${G.closable(game) ? ib('review', 'moon', 'Close the day', '', 'bare', 16) : ''}
     </div>
-    ${full || state.folded ? '' : dispatch}
+    ${line ? `<div data-key="morning-line" class="morningLine">${line}</div>` : ''}
     ${state.folded ? '' : R.edict(game, button, esc)}
     ${state.folded ? '' : envoyStrip(plan.length < maxPlan ? 1 : 0)}
     <div class="orders">${rows}

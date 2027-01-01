@@ -133,20 +133,29 @@ button.morningTask:hover u { text-decoration: underline; text-underline-offset: 
 }
 @keyframes morningPulse { from { filter: brightness(1); } to { filter: brightness(1.45) drop-shadow(0 0 5px #ffc95c); } }
 
-/* One line in the turn panel until today's list is dealt with. */
-.morningEntry {
-  width: calc(100% + 28px);
-  min-height: 34px;
+/* One line in the turn panel: today's list until it is dealt with, and the
+   morning's report for the rest of the day. */
+.morningLine {
+  display: flex;
   margin: 0 -14px;
+  border-bottom: 1px solid var(--line);
+}
+.morningEntry {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
   padding: 0 14px;
   justify-content: flex-start;
   gap: 9px;
-  border-bottom: 1px solid var(--line);
   font-size: 14px;
   white-space: nowrap;
 }
+.morningEntry + .again {
+  flex: none;
+  border-left: 1px solid var(--line);
+}
 .morningEntry svg, .morningEntry strong { color: var(--bright); }
-.morningEntry small { margin-left: auto; color: #9fe0d6; font-size: 13px; }
+.morningEntry small { overflow: hidden; margin-left: auto; color: #9fe0d6; font-size: 13px; text-overflow: ellipsis; }
 .morningEntry:hover { background: #40607342; }
 
 .morningMini { position: relative; color: var(--bright); }
