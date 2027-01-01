@@ -4,7 +4,7 @@
 //
 // Keeping a draft pays nothing. Finishing one asks which pull request did the
 // work, so the same work never pays twice.
-import { creditPull, pullsOn } from './arrivals.mjs'
+import { joinPull, pullsOn } from './arrivals.mjs'
 import { dayOf } from './calendar.mjs'
 import { few } from './dialogue.mjs'
 import { button, esc, linkButton } from './dom.mjs'
@@ -123,14 +123,14 @@ export const pullsFor = (game, t) =>
     .filter((pull) => pull.time >= (Number(t.drafted?.at) || 0))
     .sort((a, b) => b.time - a.time)
 // It paid before, alone or with a pull request, so finishing it again pays nothing.
-const settled = (game, t) => G.earned(game).some((e) => G.credited(e, t))
+const settled = (game, t) => game.history.some((e) => G.credited(e, t))
 export const asksWhich = (game, t, project) =>
   !!t?.drafted && t.status !== 'done' && !settled(game, t) && !!(project?.repo || project?.host?.key)
 
 export function finishWith(game, t, id) {
   const pull = pullsFor(game, t).find((p) => p.id === id)
   if (!pull || t.status === 'done' || t.status === 'blocked' || t.archived) return false
-  creditPull(game, pull.receipt, t)
+  joinPull(game, pull, t)
   G.change(game, t, { status: 'done', finished: pull.time, ...(pull.number ? { mergedPR: pull.number } : {}) })
   if (game.timer?.id === t.id) game.timer = null
   return true

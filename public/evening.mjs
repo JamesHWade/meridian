@@ -50,13 +50,13 @@ export function reckoning({ game, standing, crest, projectName }) {
     : tribute
   const bonus = rec ? rec.bonus : gold
   const finished = `${wins.length || 'Nothing'} finished`
-  const [head, rest] = plan.length ? [`${done.length} of ${plan.length} planned`, finished + ' · '] : [finished, '']
+  const [head, rest] = plan.length ? [`${done.length} of ${plan.length} planned`, wins.length || !done.length ? finished + ' · ' : ''] : [finished, '']
   const summary = G.decreeSummary(game, slot, standing || {})
   const copy = describeDecreeSummary(summary, { open: !rec })
   const decreeHtml = copy
     ? `<div class="decreeReport">${i(summary.icon, 20)}<div><strong>${esc(summary.name)}</strong><small>${esc(copy.line)}${copy.netText ? ' · ' + esc(copy.netText) : ''}</small></div></div>`
     : ''
-  return `<p class="dayTotal"><strong>${head}</strong> ${rest}+${num(wins.reduce((sum, e) => sum + e.gold, 0))} gold${rec ? '' : ' so far'}</p>
+  return `<p class="dayTotal"><strong>${head}</strong> ${rest}+${num(G.finishersOf(game, slot).reduce((sum, e) => sum + e.gold, 0))} gold${rec ? '' : ' so far'}</p>
       ${
         !wins.length
           ? '<p>Finish one task or errand today, and your lit cities will send tribute.</p>'

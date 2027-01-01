@@ -97,6 +97,26 @@ export function creditPull(game, receipt, t, finished = false) {
   G.strike(game, slot, receipt)
 }
 
+// The same for a pull request from `pullsOn`. One can merge on a later day than
+// its receipt. That receipt's day may have settled, so it stays as it was, and the
+// task finishes the plan of the day it merged.
+export function joinPull(game, pull, t) {
+  const { receipt, time } = pull
+  if (G.slotFor(game, time).day === G.dayFor(game, receipt)) return creditPull(game, receipt, t)
+  const slot = G.book(game, time)
+  const planned = !receipt.planned && G.planOf(game, slot).includes(t.id)
+  const harbor = planned && G.decreeCatchOn(game, slot, time) === 'harbor'
+  const gold = planned && !harbor ? rules.planned : 0
+  if (planned) receipt.planned = true
+  game.gold += gold
+  const entry = {
+    kind: 'repeat', title: t.title, time, turn: slot.turn, day: slot.day, task: t.id, project: t.project, gold, joined: pull.id,
+    ...(harbor ? { decree: 'harbor', decreeCost: rules.planned } : {}),
+  }
+  game.history.unshift(entry)
+  G.strike(game, slot, entry)
+}
+
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
 export function applyActivity(game, inventory, events, tickets = []) {

@@ -688,7 +688,7 @@ export const stones = (game) => game.built.reduce((sum, i) => sum + rank(game, i
 // Upkeep recurs, so each errand carries its own receipt.
 const receipt = (t) => t.receipt || t.id
 export const credited = (e, t) =>
-  e.kind === 'complete' && (e.task === receipt(t) || !!e.links?.includes(receipt(t)))
+  (e.kind === 'complete' || !!e.joined) && (e.task === receipt(t) || !!e.links?.includes(receipt(t)))
 
 // A city pays in full for three tasks a day, then half, then a token. Agents
 // make volume cheap, so gold follows where your attention went.

@@ -63,6 +63,10 @@ export function slotFor(game, time = Date.now()) {
 // Everything finished in one turn. Older entries know only their turn.
 export const winsOf = (game, { turn, day }) =>
   earned(game).filter((e) => e.turn === turn && (!e.day || !day || e.day === day))
+// The same, with tasks whose work had already been paid for on an earlier day.
+// Those finish a plan, but they aren't another win.
+export const finishersOf = (game, { turn, day }) =>
+  game.history.filter((e) => (e.kind === 'complete' || e.joined) && e.turn === turn && (!e.day || !day || e.day === day))
 
 // An upkeep receipt carries the errand's id and when it was posted.
 export const finishes = (e, id) =>
@@ -115,8 +119,8 @@ export function turnOver(game) {
       : {}),
     ...(entry?.day === day && entry.text ? { note: entry.text } : {}),
   })
-  const wins = winsOf(game, rec)
-  game.plan = plan.filter((id) => !wins.some((e) => finishes(e, id))).slice(0, 3)
+  const ended = finishersOf(game, rec)
+  game.plan = plan.filter((id) => !ended.some((e) => finishes(e, id))).slice(0, 3)
   for (const [id, e] of Object.entries(game.errands || {})) if (e.done) delete game.errands[id]
   delete game.entry
   game.turn++
@@ -316,7 +320,8 @@ export function decreeSummary(game, slot = slotFor(game), { lights = null, postu
   const pausedTasks = id === 'bulwark' ? wins.filter((e) => e.pausedWonder).length : 0
   const stake = Number.isFinite(chosen.stake) && chosen.stake > 0 ? chosen.stake : 0
   const plan = planOf(game, slot)
-  const done = plan.filter((tid) => wins.some((e) => finishes(e, tid)))
+  const ended = finishersOf(game, slot)
+  const done = plan.filter((tid) => ended.some((e) => finishes(e, tid)))
   const full = !!(slot.rec?.full || (plan.length >= 3 && done.length >= 3))
   const wagerGain = id === 'wager' && full ? rules.wager : 0
   // Local teammate verdicts stay out of history/Chronicle, so include any
@@ -364,9 +369,9 @@ export function decreeSummary(game, slot = slotFor(game), { lights = null, postu
 
 // What a day is due: a bonus for its full plan, and tribute.
 export function due(game, slot = slotFor(game), { lights = null, postures = null } = {}) {
-  const wins = winsOf(game, slot)
+  const ended = finishersOf(game, slot)
   const plan = planOf(game, slot)
-  const done = plan.filter((id) => wins.some((e) => finishes(e, id)))
+  const done = plan.filter((id) => ended.some((e) => finishes(e, id)))
   const full = plan.length >= 3 && done.length >= 3
   const wager = full && decreeOn(game, slot) === 'wager' ? rules.wager : 0
   return {

@@ -4,6 +4,7 @@ import * as G from './public/game.mjs'
 import { applyActivity } from './public/arrivals.mjs'
 import { rules } from './public/rules.mjs'
 import * as F from './public/task-drafts.mjs'
+import { recentDays } from './public/bearing.mjs'
 
 const NOW = Date.now()
 const HOUR = 3600e3
@@ -114,6 +115,100 @@ test('a pull request that joined a paid work item can finish the task, and pays 
   const older = F.pullsFor(game, t)
   assert.deepEqual(older.map((p) => [p.number, p.title]), [[88, '#88']])
   assert.match(F.finishPage(game, t, { place: 'Lantern', pay: 0 }), /<strong>#88<\/strong><small>Paid \d+ gold with #80/)
+})
+
+// A work item pays on one day and its pull request merges on a later one. Returns a
+// realm on that later day, with two drafted tasks that the pull request could finish.
+function joinedLater(t, { plan = ['task:kept'], day = '2026-03-18' } = {}) {
+  const key = 'dev.azure.com/fjord/harbor/lantern'
+  const at = (text) => +new Date(text)
+  t.mock.timers.enable({ apis: ['Date'], now: at('2026-03-16T09:00') })
+  const mine = ['a', 'b'].map((id) => ({ id: 'task:' + id, project: 'lantern', source: 'manual', title: id, status: 'todo' }))
+  const world = realm({
+    kept: [keep({}, at('2026-03-16T09:00')), keep({ id: 'd2' }, at('2026-03-16T09:00'), 'task:other'), ...mine],
+    projects: [{ id: 'lantern', name: 'Lantern', path: '/made-up/lantern', host: { kind: 'azure', key, merges: true, work: true } }],
+  })
+  const { game, inventory, tasks } = world
+  const event = (kind, number, time, more) => ({ host: 'azure', kind, project: 'lantern', repo: key, number, title: 'Lamp safety', url: '', at: new Date(at(time)).toISOString(), personal: true, ...more })
+  const go = (time) => { t.mock.timers.setTime(at(time)); G.roll(game) }
+  go('2026-03-17T10:00')
+  applyActivity(game, inventory, [event('workitem', 80, '2026-03-17T10:00', { linkedPrs: [88] })])
+  go(day + 'T10:00')
+  for (const id of plan) assert.equal(G.plan(game, tasks().get(id)), true)
+  const merged = [event('pr', 88, day + 'T11:00')]
+  go(day + 'T12:00')
+  applyActivity(game, inventory, merged)
+  return { ...world, go, merged, receipt: G.earned(game).find((e) => e.task === 'ado:fjord#80'), choose: (id) => F.finishWith(game, tasks().get(id), 'azure:dev.azure.com/fjord#88') }
+}
+
+test('a pull request that joins work paid on an earlier day finishes the plan of its own day', (t) => {
+  const { game, inventory, tasks, go, merged, receipt, choose } = joinedLater(t, { plan: ['task:kept', 'task:a', 'task:b'] })
+  for (const id of ['task:a', 'task:b']) G.complete(game, tasks().get(id))
+  const before = { gold: game.gold, wins: G.earned(game).length, receipt: receipt.gold, count: G.winsOf(game, G.slotFor(game)).length }
+  assert.equal(G.due(game).full, false)
+  assert.equal(choose('task:kept'), true)
+  assert.equal(game.gold, before.gold + rules.planned, 'the plan’s own bonus and nothing else')
+  assert.deepEqual(G.due(game).done, ['task:kept', 'task:a', 'task:b'])
+  assert.equal(G.due(game).full, true)
+  assert.equal(receipt.gold, before.receipt, 'a settled day keeps what it paid')
+  assert.equal(G.earned(game).length, before.wins, 'the same work isn’t a second win')
+  assert.equal(G.winsOf(game, G.slotFor(game)).length, before.count)
+
+  // The same work can't earn its planned bonus again through another task.
+  assert.equal(choose('task:other'), true)
+  assert.equal(game.gold, before.gold + rules.planned)
+  // Nor by opening the task again, or by reading the journal again.
+  G.change(game, tasks().get('task:kept'), { status: 'todo', finished: null })
+  assert.equal(F.asksWhich(game, tasks().get('task:kept'), { id: 'lantern', host: { key: 'x' } }), false)
+  assert.equal(G.reward(game, tasks().get('task:kept')), 0)
+  applyActivity(game, inventory, merged)
+  assert.equal(game.gold, before.gold + rules.planned)
+
+  // The day closes with its full plan, and nothing is carried over.
+  go('2026-03-19T10:00')
+  assert.deepEqual(game.plan, [])
+  const [{ rec, bonus }] = G.settleDays(game, () => null).filter(({ rec }) => rec.day === '2026-03-18')
+  assert.equal(rec.full, true)
+  assert.ok(bonus >= rules.fullPlan)
+  const [day] = recentDays(game, tasks())
+  assert.deepEqual(day.planned.map((p) => p.finished), [true, true, true])
+  assert.equal(day.others, 0)
+})
+
+test('chosen a day late, it still finishes the plan of the day it merged', (t) => {
+  const { game, tasks, go, choose } = joinedLater(t, { plan: ['task:kept', 'task:a', 'task:b'] })
+  for (const id of ['task:a', 'task:b']) G.complete(game, tasks().get(id))
+  go('2026-03-19T10:00')
+  G.settleDays(game, () => ({}))
+  assert.deepEqual(game.plan, ['task:kept'], 'it was carried over')
+  const rec = game.history.find((e) => G.isRecord(e) && e.day === '2026-03-18')
+  assert.equal(rec.full, false)
+  const gold = game.gold
+  assert.equal(choose('task:kept'), true)
+  assert.deepEqual(game.plan, [])
+  G.settleDays(game, () => ({}))
+  assert.equal(rec.full, true)
+  assert.equal(game.gold, gold + rules.planned + rec.bonus)
+  G.settleDays(game, () => ({}))
+  assert.equal(game.gold, gold + rules.planned + rec.bonus, 'and only once')
+})
+
+test('a decree that gives up the planned bonus gives it up here too', (t) => {
+  const { game, choose } = joinedLater(t)
+  const slot = G.slotFor(game)
+  game.decree = { id: 'harbor', turn: slot.turn, at: 0 }
+  const gold = game.gold
+  assert.equal(choose('task:kept'), true)
+  assert.equal(game.gold, gold)
+  assert.equal(G.decreeSummary(game).gaveUp, rules.planned)
+  assert.deepEqual(G.due(game).done, ['task:kept'])
+})
+
+test('work that wasn’t planned that day adds nothing when its pull request joins', (t) => {
+  const { game, choose } = joinedLater(t, { plan: [] })
+  const gold = game.gold
+  assert.equal(choose('task:kept'), true)
+  assert.equal(game.gold, gold)
 })
 
 test('however many pull requests have merged since, every one can be chosen', () => {
