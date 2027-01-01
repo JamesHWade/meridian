@@ -627,26 +627,34 @@
 .driftBottle {
   position: absolute;
   z-index: 5;
-  width: 44px;
-  height: 44px;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: none;
   border-radius: 50%;
   transform: translate(-50%, -50%) scale(var(--counter, 1));
-  background: radial-gradient(circle at 35% 30%, #4b9fb8, #123e57 75%);
-  border: 1.5px solid #9df2e8;
-  color: #e9fffb;
-  box-shadow: 0 3px 10px #031d3699;
+  background: transparent;
   animation: bottleBob 4.2s ease-in-out infinite alternate;
+}
+.driftBottle img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 6px #031d36bb);
 }
 .driftBottle:hover,
 .driftBottle:focus-visible {
   z-index: 7;
-  filter: brightness(1.22) drop-shadow(0 0 8px #8bf5eb);
+  filter: brightness(1.18) drop-shadow(0 0 9px #8bf5eb);
 }
 .bottleGlow {
   position: absolute;
-  inset: -4px;
+  inset: 2px;
   border-radius: 50%;
   border: 1.5px solid #9bf5ea88;
+  background: radial-gradient(circle, #79e8df33, transparent 72%);
   animation: beacon 3.2s infinite ease-out;
 }
 @keyframes bottleBob {

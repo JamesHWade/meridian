@@ -189,9 +189,107 @@ export function swan(ctx, images, { x = 0, y = 0, time = 0, facing = 1, scale = 
   ctx.restore()
 }
 
+const squareProps = {
+  tent: 0,
+  signpost: 1,
+  brazier: 2,
+  plaque: 3,
+  post: 4,
+  scaffold: 5,
+  dovePerched: 6,
+  doveFlying: 7,
+}
+
+// Painted Town Square props (1024x512, 4x2 cells of 256x256).
+export function squareProp(ctx, images, name, x, y, width, height = width, flip = false) {
+  const sheet = images?.['square-props']
+  const cell = squareProps[name]
+  if (!sheet || cell == null) return false
+  const footY = name === 'doveFlying' ? 0.88 : 0.955
+  ctx.save()
+  ctx.translate(x, y)
+  if (flip) ctx.scale(-1, 1)
+  ctx.drawImage(sheet, (cell % 4) * 256, Math.floor(cell / 4) * 256, 256, 256, -width / 2, -height * footY, width, height)
+  ctx.restore()
+  return true
+}
+
+const tintedFlags = new Map()
+function tintedFlagRow(sheet, color) {
+  if (!color || typeof document === 'undefined' || !sheet?.width) return null
+  let cached = tintedFlags.get(color)
+  if (cached) return cached
+  const w = 1024,
+    h = 256
+  const cloth = document.createElement('canvas')
+  cloth.width = w
+  cloth.height = h
+  const cc = cloth.getContext('2d')
+  if (!cc) return null
+  cc.drawImage(sheet, 0, 256, w, h, 0, 0, w, h)
+  cc.globalCompositeOperation = 'source-atop'
+  cc.fillStyle = color
+  for (let col = 0; col < 4; col++) cc.fillRect(col * 256 + 38, 0, 218, h)
+
+  const out = document.createElement('canvas')
+  out.width = w
+  out.height = h
+  const oc = out.getContext('2d')
+  if (!oc) return null
+  oc.drawImage(sheet, 0, 256, w, h, 0, 0, w, h)
+  oc.globalCompositeOperation = 'multiply'
+  oc.globalAlpha = 0.78
+  oc.drawImage(cloth, 0, 0)
+  oc.globalCompositeOperation = 'source-over'
+  oc.globalAlpha = 1
+  for (let col = 0; col < 4; col++) oc.drawImage(sheet, col * 256, 256, 38, h, col * 256, 0, 38, h)
+  tintedFlags.set(color, out)
+  return out
+}
+
+// Painted 4-frame waving banner (1024x512: row 0 crimson+gold star, row 1 neutral tintable silk).
+// Pole base is aligned at (30, 246) in each 256x256 cell so x, y pins the flagpole foot cleanly.
+export function paintedFlag(ctx, images, { x = 0, y = 0, height = 84, time = 0, color = '', star = false, flip = false } = {}) {
+  const sheet = images?.flags
+  if (!sheet) return false
+  const frame = wrap(Math.floor(time * 4.5 + x * 0.03), 4)
+  const tinted = !star && color ? tintedFlagRow(sheet, color) : null
+  const src = tinted || sheet
+  const sy = tinted ? 0 : star ? 0 : 256
+  ctx.save()
+  ctx.translate(x, y)
+  if (flip) ctx.scale(-1, 1)
+  ctx.drawImage(src, frame * 256, sy, 256, 256, -height * (30 / 256), -height * (246 / 256), height, height)
+  ctx.restore()
+  return true
+}
+
 // A plaza pigeon / dove that hops on cobbles and flutters away when startled.
-export function pigeon(ctx, { x = 0, y = 0, time = 0, facing = 1, flying = false, lift = 0 } = {}) {
+export function pigeon(ctx, { x = 0, y = 0, time = 0, facing = 1, flying = false, lift = 0 } = {}, images = null) {
   if (!ctx || typeof ctx.save !== 'function') return
+  if (images?.['square-props']) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.globalAlpha = Math.max(0.08, 0.24 - lift * 0.004)
+    oval(ctx, 0, 0, 6.2, 1.8, '#182541')
+    ctx.globalAlpha = 1
+    ctx.translate(0, -lift)
+    ctx.scale(facing, 1)
+    if (flying) {
+      const beat = Math.sin(time * 20)
+      ctx.rotate(beat * 0.08 - 0.06)
+      ctx.scale(1, 0.92 + beat * 0.1)
+      squareProp(ctx, images, 'doveFlying', 0, 6, 26, 26)
+    } else {
+      const peck = Math.sin(time * 3.1) > 0.72 ? 0.18 : 0
+      const hop = Math.max(0, Math.sin(time * 5.2)) * 1.4
+      ctx.translate(0, -hop)
+      if (peck) ctx.rotate(peck)
+      squareProp(ctx, images, 'dovePerched', 0, 2, 20, 20)
+    }
+    ctx.restore()
+    return
+  }
   const outline = '#27314a'
   ctx.save()
   ctx.translate(x, y)

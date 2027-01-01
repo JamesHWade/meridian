@@ -3119,8 +3119,9 @@ function drawLamps() {
     stageOf: (id) => mistDrawn.get(id) || (surveyNote && 'lit'),
     raisedIn: (id) => litDistricts(game, id, masons),
     follies: F.litFollies(game, game.region, follies.shown()),
-    veils: [...R.banks(game, mistDrawn), ...W.footprints(game, game.region)],
-    hidden: F.footprints(game, game.region),
+    wonders: W.litWonders(game, game.region),
+    veils: R.banks(game, mistDrawn),
+    hidden: [...F.footprints(game, game.region), ...W.footprints(game, game.region)],
     reduced,
   }).then(() => F.inStep(layer))
 }

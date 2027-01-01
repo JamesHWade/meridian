@@ -3097,17 +3097,18 @@ body:has(#time) .routeList {
 }
 .seaWhale {
   position: absolute;
-  width: 58px;
-  height: 38px;
-  transform: translate(-50%, -65%);
+  width: 74px;
+  height: 74px;
+  transform: translate(-50%, -68%);
   clip-path: inset(0 0 8% 0);
   pointer-events: none;
   animation: whaleDive 1.8s ease-in-out forwards;
 }
-.seaWhale svg {
+.seaWhale img {
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 4px 6px #041d38aa);
+  object-fit: contain;
+  filter: drop-shadow(0 5px 7px #041d38bb);
 }
 @keyframes whaleDive {
   0% {

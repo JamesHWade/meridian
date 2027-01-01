@@ -183,6 +183,9 @@ async function loadArt(place, n) {
     'errands',
     'residents',
     'street-props',
+    'square-props',
+    'flags',
+    'advisors',
     ...advisors,
   ])
 }

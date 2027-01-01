@@ -531,7 +531,7 @@ A new game starts with a short film you can put your hands in. It is dark until 
 
 It takes about two minutes. Click, or press **Space**, to move along to the next line. **Esc** skips the rest. To see it again, choose **Settings → How to play → Watch the opening** or open [#prologue](http://127.0.0.1:7842/#prologue). A replay changes nothing in your game, and any city you have already built stays standing when the brochure folds away.
 
-**Begin** turns the sound on, voices included, and **Begin without sound** leaves it off. On a new game this sets the sound switch, too. With reduced motion enabled, the story becomes pages you turn yourself. Without WebGL, it skips to the brochure.
+**Begin** turns the sound on, voices included, and **Begin without sound** leaves it off. On a new game this sets the sound switch, too. With reduced motion enabled, the story becomes pages you turn yourself. Without WebGL, it plays on a flat 2D view of the chart and map.
 
 The lines are in [public/dialogue.mjs](public/dialogue.mjs) with all the others. Each one is [voiced and lip-synced](VOICES.md), so changing the words means recording them again. The music has [a brief of its own](MUSIC.md#the-opening).
 
@@ -584,7 +584,7 @@ The light drops, and caravans come in from your lit cities. The page shows what 
 
 Work that lands before 4 a.m. still counts for the day you closed. The next morning report includes it, along with any extra tribute or bonus. Nothing already paid is taken back. Until then the button says **Day closed**, and opens the page again if you want to change the entry.
 
-Evening stays over the regions, The Athenaeum and the Veiled Sea until 4 a.m. In the regions, every city lights what it has built, from a first campfire to the windows, street lamps and festival lanterns of a finished city. A fading city lights fewer than half of its lamps, and a city at rest keeps a few night lamps. Open land and a city under the mist stay dark. If finished work clears a city’s mist that evening, the mist parts first and then the lamps come on.
+Evening stays over the regions, The Athenaeum, Foreign Shores and the Veiled Sea until 4 a.m. In the regions, every city lights what it has built, from a first campfire to the windows, street lamps and festival lanterns of a finished city, and standing wonders light their windows and solar beacons too. A fading city lights fewer than half of its lamps, and a city at rest keeps a few night lamps. Open land and a city under the mist stay dark. If finished work clears a city’s mist that evening, the mist parts first and then the lamps come on.
 
 In The Athenaeum, the hall lights its windows and arches, and lanterns come on along the steps and bridges. Every Estate lights what it has built, from a few lanterns around a Reading Bench to all the windows of a Grand Archive. A fading Estate lights fewer than half of its lamps, and one at rest keeps one to three. An empty garden pad and an Estate under the mist stay dark.
 

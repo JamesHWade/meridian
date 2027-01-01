@@ -183,9 +183,9 @@ const reaches = ([left, top, w, h]) => ([x, y, wide, high]) =>
 // Bring a region's lights up to date. `cities` is what the map shows now, and
 // `stageOf` how each one stands. While that is unknown a city waits in the dark
 // rather than light up and go out again. `raisedIn` lists the districts it raised.
-// `follies` stand in the region too, and light whatever the cities do. `hidden`
-// is where they hide the lights behind them.
-export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [], follies = [], veils = [], hidden = [], reduced = false }) {
+// `follies` and `wonders` stand in the region too, and light whatever the cities do.
+// `hidden` is where landmarks hide the city lights behind them.
+export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [], follies = [], wonders = [], veils = [], hidden = [], reduced = false }) {
   const plot = (name) => {
     const old = [...layer.children].find((el) => el.dataset.plot === name)
     if (old) return old
@@ -194,12 +194,17 @@ export function lightCities(layer, game, cities, { stageOf, raisedIn = () => [],
     layer.append(el)
     return el
   }
-  const shining = new Set(follies.map((f) => 'folly-' + f.id))
-  for (const el of layer.children) if (el.dataset.plot?.startsWith('folly-') && !shining.has(el.dataset.plot)) lightFolly(el, game, null, { reduced })
+  const shiningFollies = new Set(follies.map((f) => 'folly-' + f.id))
+  const shiningWonders = new Set(wonders.map((w) => 'wonder-' + w.id))
+  for (const el of layer.children) {
+    if (el.dataset.plot?.startsWith('folly-') && !shiningFollies.has(el.dataset.plot)) lightFolly(el, game, null, { reduced })
+    if (el.dataset.plot?.startsWith('wonder-') && !shiningWonders.has(el.dataset.plot)) lightFolly(el, game, null, { reduced })
+  }
   return Promise.all([
     ...cities.map((city, index) =>
       lightCity(plot('city-' + index), game, city, index, { stage: city.id && stageOf(city.id), raisedIn, veils: [...veils, ...hidden], reduced })),
     ...follies.map((folly) => lightFolly(plot('folly-' + folly.id), game, folly, { veils, reduced })),
+    ...wonders.map((wonder) => lightFolly(plot('wonder-' + wonder.id), game, wonder, { veils, reduced })),
   ])
 }
 

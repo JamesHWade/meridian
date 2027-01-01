@@ -80,6 +80,37 @@ export const footprints = (game, region) =>
     return [ground.at[0], ground.at[1] - high * 0.42, wide * 1.5, high * 1.5]
   })
 
+const MAP_W = 1619
+const MAP_H = 971
+
+// Standing wonders light their windows and solar crowns after dusk, aligned
+// to the exact plinth box drawn by figure() in wonders.css.
+export function litWonders(game, region) {
+  return [...G.standing(game, region)]
+    .filter(([index]) => !look(game, index).rising)
+    .map(([index, ground]) => {
+      const type = typeOf(index)
+      const sheet = G.maps[regionOf(index)].wonderSheet
+      const [centre, width, bottom] = plinths[sheet][type]
+      const k = plinths.wonders[type][1] / width
+      const base = (span(ground, type) / 100) * MAP_W
+      const size = base * k
+      const left = (ground.at[0] / 100) * MAP_W - centre * size
+      const top = (ground.at[1] / 100) * MAP_H + 0.08 * base - bottom * size
+      return {
+        id: index,
+        parts: [
+          {
+            sheet: `art/${sheet}.webp`,
+            lights: `art/${sheet}-lights.webp`,
+            cell: [type / kinds, 0, 1 / kinds, 1],
+            box: [left, top, size, size].map(Math.round),
+          },
+        ],
+      }
+    })
+}
+
 // A wonder as the player last saw it. Work they have not watched yet stays
 // under its canvas until the map can show it.
 export function look(game, index) {
