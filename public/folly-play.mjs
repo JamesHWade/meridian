@@ -33,6 +33,7 @@ export function createFollies({ stage, sound, fx, siting, game: state, refresh, 
       img.decode().then(() => {
         parts.ready = true
         draw()
+        siting.redraw()
       }, () => (parts = null))
     }
     return !!parts?.ready

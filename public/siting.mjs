@@ -82,6 +82,11 @@ export function createSiting({ stage, onMap, rejoin }) {
         ${button('unsite', i('cross', 19), 'bare', '', 'Not now', 'data-key="unsite"')}`,
     )
   }
+  // The ghost alone, for when the rest of its picture has arrived.
+  function redraw() {
+    const ghost = now?.stakes.querySelector('.ghost')
+    if (ghost) ghost.outerHTML = now.ghost(spot())
+  }
   // A wide window already shows every ground, so it moves only to bring the lowest
   // out from under the plaque. A narrow one follows along, and keeps the place in
   // the middle of what the plaque leaves free.
@@ -148,5 +153,5 @@ export function createSiting({ stage, onMap, rejoin }) {
     else return false
     return true
   }
-  return { open, leave, follow, draw, act, on: () => !!now }
+  return { open, leave, follow, draw, redraw, act, on: () => !!now }
 }
