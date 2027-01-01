@@ -11,7 +11,8 @@ function table({ ctx, at, box, line, bead, star, shape }, t) {
     const p = missing < 0 ? rise(t, i * 0.16, i * 0.16 + 1.6) : rise(t, 12 + missing * 1.55, 13 + missing * 1.55)
     box(x - 27, y - 35, 54, 70, ink, missing >= 0 ? gold : slate, 5)
     if (missing >= 0 && p === 0) {
-      if (t > 5) star(x, y, 6 + 3 * Math.sin(t * 2), gold)
+      const reveal = rise(t, 4.6, 6.2)
+      if (reveal > 0) star(x, y, reveal * (6 + 3 * Math.sin(t * 2)), gold)
       continue
     }
     const deal = missing < 0 ? 1 - p : 0
@@ -43,17 +44,23 @@ function bromine({ box, line, bead, glow, flow, fade, oval }, t) {
   line(tube, gold, 19)
   line(tube, ink, 14)
   box(418, 193, 92, 81, '#70eeee30', aqua, 14)
+  line([140, 44, 315, 44], gold, 6)
+  box(208, 34, 39, 20, slate, pale, 4)
   for (const x of [140, 315]) {
     line([x, 44, x, 201], gold, 9)
+    bead(x, 44, 5, pale)
     flow([x, 44, x, 201], (x === 140 ? t : -t) * 0.5, 6, pale)
   }
   for (let i = 0; i < 36; i++) {
     const p = rise(t, 3 + noise(i) * 7, 9 + noise(i) * 6)
     const x = mix(128 + noise(i + 22) * 184, 336, p)
     const y = mix(141 + noise(i + 45) * 103, 94, p) + 4 * Math.sin(t + i)
-    if (p < 1) bead(x, y, 4, p > 0 ? ember : pale)
+    if (p < 1) {
+      bead(x, y, 4, pale)
+      fade(rise(p, 0, 0.25), () => bead(x, y, 4, ember))
+    }
   }
-  fade(rise(t, 8, 12), () => {
+  fade(rise(t, 10.2, 12.6), () => {
     flow(tube, t * 0.38, 8, ember)
     glow(458, 236, 55, ember)
     const h = rise(t, 10, 18) * 61
@@ -124,16 +131,18 @@ function ammonia({ box, line, glow, bead, fade, oval, brass }, t) {
 function aluminum({ box, line, glow, flow, bead, fade, wash, oval }, t) {
   box(99, 124, 402, 148, slate, gold, 12)
   box(112, 134, 376, 124, ink)
-  const bath = rise(t, 4, 7),
-    metal = rise(t, 10, 17)
+  const bath = rise(t, 5.4, 8.2),
+    metal = rise(t, 11.4, 17.5)
   fade(bath, () => {
     box(113, 147, 374, 110, wash(0, 147, 0, 253, ember, '#b43726'), gold)
     glow(300, 180, 132, ember, 0.4)
   })
+  // Beat 1 charges dry alumina powder into the crucible before the cryolite bath melts.
   for (let i = 0; i < 34; i++) {
+    const settle = rise(t, noise(i) * 2.4, 2.2 + noise(i) * 2.4)
     const x = 133 + noise(i) * 327,
-      y = 230 - noise(i + 41) * 43
-    const p = rise(t, 5 + noise(i) * 3, 10 + noise(i) * 3)
+      y = mix(118 + noise(i + 20) * 14, 230 - noise(i + 41) * 43, settle)
+    const p = rise(t, 6.2 + noise(i) * 3, 10.6 + noise(i) * 3)
     if (p < 1) bead(x, y - 31 * p, 6 * (1 - p), pale)
   }
   line([463, 264, 527, 264, 527, 42], gold, 6)
@@ -142,7 +151,7 @@ function aluminum({ box, line, glow, flow, bead, fade, wash, oval }, t) {
     const x = 192 + 108 * i
     box(x - 25, 72, 50, 101, slate, pale)
     line([x, 42, x, 72], gold, 8)
-    fade(rise(t, 9, 12), () => {
+    fade(rise(t, 10.6, 12.6), () => {
       flow([x, 79, x, 253], t * 0.42, 6, aqua)
       for (let j = 0; j < 10; j++) {
         const p = cycle(t * 0.75 + j / 10)
@@ -175,7 +184,7 @@ function solvay({ flame, box, line, flow, bead, oval, glow, fade, brass }, t) {
     flow(outlet, t * 0.35, 8, pale)
     for (let i = 0; i < 44 * rise(t, 5, 14); i++) bead(398 + noise(i) * 86, 263 - 26 * noise(i + 77), 3, pale)
   })
-  fade(rise(t, 10, 12), () => {
+  fade(rise(t, 11.4, 13.4), () => {
     const loop = [443, 162, 443, 72, 335, 72, 335, 32, 109, 32, 109, 236, 189, 236]
     line(loop, gold, 14)
     line(loop, ink, 11)

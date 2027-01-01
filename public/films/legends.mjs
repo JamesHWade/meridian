@@ -50,14 +50,15 @@ function silicon({ oval, box, line, glow, fade, wash }, t) {
   const top = 61 - 37 * lift
   oval(300, 221, 195, 75, slate, pale)
   oval(300, 213, 195, 75, wash(105, 0, 495, 0, sea, '#568b9a', '#cd81ac', sea), aqua)
-  oval(300, 213, 193 * spread, 73 * spread, '#d79858af', gold)
+  fade(1 - rise(t, 11, 13.5), () => oval(300, 213, 193 * spread, 73 * spread, '#d79858af', gold))
   glow(300, 64, 113, '#c695ff', mask * 0.6)
   fade(mask, () => box(116, top, 368, 53, ink, gold))
   for (let i = -5; i <= 5; i++) {
     const x = 300 + 31 * i
+    const beamY = 213 + Math.sqrt(Math.max(0, 1 - (i / 5.7) ** 2)) * 52
     fade(mask, () => {
       box(x - 8, top + 8, 16, 36, '#a075ed', pale)
-      line([x - 8, top + 44, x - 11, 214, x + 11, 214, x + 8, top + 44], '#e1c7ff73', 1, '#b579f963')
+      line([x - 8, top + 44, x - 12, beamY, x + 12, beamY, x + 8, top + 44], '#e1c7ff73', 1, '#b579f963')
     })
     for (let j = -3; j <= 3; j++) {
       if ((i / 5.7) ** 2 + (j / 3.9) ** 2 > 1) continue
@@ -104,27 +105,34 @@ function recycling({ shape, line, box, oval, glow, flame, at, fade, wash }, t) {
 }
 
 function osmosis({ box, line, bead, flow, fade }, t) {
-  const thin = rise(t, 4, 9),
-    backing = rise(t, 9, 12)
+  const thin = rise(t, 6, 10.2),
+    backing = rise(t, 11, 13.5),
+    push = rise(t, 0, 16)
   const width = mix(69, 7, thin)
   box(71, 77, 462, 192, '#164d61', pale, 8)
-  box(83, 81, 171 * rise(t, 0, 16), 184, slate, gold)
+  box(83, 81, 171 * push, 184, slate, gold)
   for (const y of [126, 172, 218]) {
-    const x = 91 + 143 * rise(t, 0, 16)
+    const x = 91 + 143 * push
     line([x - 16, y - 12, x, y, x - 16, y + 12], gold, 4)
   }
   box(300, 78, width, 190, gold, pale)
   fade(backing, () => {
     for (let i = 0; i < 7; i++) box(308, 79 + i * 29, 39, 13, slate, aqua, 2)
   })
-  const x = 84 + 171 * rise(t, 0, 16)
+  const x = 84 + 171 * push
+  // Dissolved salt concentrates smoothly ahead of the piston without teleporting backwards.
   for (let i = 0; i < 32; i++) {
-    const p = cycle(noise(i) + 0.05 * t)
-    bead(mix(x + 3, 289, p), 89 + noise(i + 39) * 168, 4, ember)
+    const base = mix(89 + noise(i) * 198, 260 + noise(i) * 30, push)
+    const sx = Math.max(x + 6, Math.min(293, base + Math.sin(t * 1.5 + i * 2.1) * 4))
+    const sy = 89 + noise(i + 39) * 168 + Math.cos(t * 1.3 + i) * 2
+    bead(sx, sy, 4, ember)
   }
+  // Smooth continuous acceleration once the thin membrane opens up.
+  const ramp = Math.max(0, t - 7.5)
+  const accel = ramp < 4 ? (ramp * ramp) / 8 : ramp - 2
   for (let i = 0; i < 6; i++) {
     const y = 99 + i * 29
-    const phase = t * 0.13 + Math.max(0, t - 8) * 0.4 + i * 0.47
+    const phase = t * 0.13 + accel * 0.38 + i * 0.47
     flow([x, y, 519, y], phase, 4, aqua, 3)
     fade(thin, () => {
       for (const offset of [0.125, 0.375, 0.625]) bead(mix(x, 519, cycle(phase + offset)), y, 3, aqua)
@@ -156,7 +164,8 @@ function lithium({ box, line, bead, glow, fade, flow, oval }, t) {
     const reverse = (17 - i) * 0.1
     const p = 1 - rise(t, 5 + delay, 9 + delay) + rise(t, 12 + reverse, 15.6 + reverse)
     const dx = Math.floor(i / 6) * 33
-    bead(mix(148 + dx, 382 + dx, p), y, 5, gold)
+    const settle = (1 - charge) * (1 - lit) * Math.sin(t * 2.4 + i) * 2
+    bead(mix(148 + dx, 382 + dx, p) + settle, y, 5, gold)
   }
   // The charger and lamp take turns on the same two terminals.
   fade(1 - rise(t, 10.7, 11.8), () => {
@@ -167,8 +176,10 @@ function lithium({ box, line, bead, glow, fade, flow, oval }, t) {
   })
   fade(rise(t, 10.7, 11.8), () => {
     glow(300, 63, 72, gold, lit)
-    oval(300, 63, 23, 23, lit > 0.4 ? gold : ink, pale)
-    line([286, 69, 294, 52, 306, 74, 314, 57], lit > 0.4 ? ink : gold, 3)
+    oval(300, 63, 23, 23, ink, pale)
+    fade(lit, () => oval(300, 63, 23, 23, gold, pale))
+    line([286, 69, 294, 52, 306, 74, 314, 57], gold, 3)
+    fade(lit, () => line([286, 69, 294, 52, 306, 74, 314, 57], ink, 3))
   })
 }
 
@@ -196,7 +207,8 @@ function solar({ box, line, star, glow, fade, wheel, flow, bead }, t) {
     box(x - 9, y + 9, 18, 12, copper, pale)
   }
   line([434, 265, 477, 156, 520, 265], gold, 5)
-  const mirror = rise(t, 11, 13)
+  const escape = rise(t, 5.8, 7.6)
+  const mirror = rise(t, 11.4, 13.4)
   fade(mirror, () => box(94, 248, 263, 11, pale, gold))
   for (let i = 0; i < 4; i++) {
     const p = cycle(t * 0.46 + i * 0.25)
@@ -211,7 +223,7 @@ function solar({ box, line, star, glow, fade, wheel, flow, bead }, t) {
       continue
     }
     for (const s of [1, -1])
-      fade(s > 0 ? 1 - mirror : mirror, () => {
+      fade(s > 0 ? escape * (1 - mirror) : mirror, () => {
         const end = s > 0 ? 57 : 82
         line([x + 174 * 0.45, 248, x + (174 + end) * 0.45, 248 + s * end], s > 0 ? gold : pale, 1.5)
         const v = travel - 174

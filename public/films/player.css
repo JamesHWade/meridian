@@ -37,9 +37,9 @@
 }
 .breakthroughFilm b {
   display: block;
-  font-size: 0.78em;
-  letter-spacing: 0.04em;
-  color: #edc680;
+  font: 700 0.76em/1.25 var(--serif, Cinzel, Georgia, serif);
+  letter-spacing: 0.05em;
+  color: var(--gold, #edc680);
 }
 .breakthroughFilm p {
   margin: 0;
@@ -57,17 +57,17 @@
 }
 .breakthroughFilm .filmControls button,
 .breakthroughFilm .filmControls button:hover {
-  background: linear-gradient(#ffe9ad, #e6b662);
-  color: #102331;
-  border-radius: 6px;
+  background: var(--gild, linear-gradient(180deg, #ffe9ad, #e6b662));
+  color: #1c1408;
+  border: 1px solid #f7df9d;
+  border-radius: 7px;
+  box-shadow: 0 2px 6px #04121c66;
   font:
-    600 1rem Source,
-    system-ui,
-    sans-serif;
-  min-width: 4.7em;
+    700 0.95rem var(--serif, Cinzel, Georgia, serif);
+  letter-spacing: 0.03em;
+  min-width: 5em;
   min-height: 44px;
   cursor: pointer;
-  border: 0;
 }
 .breakthroughFilm input {
   min-width: 0;

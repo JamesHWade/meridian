@@ -120,6 +120,21 @@ test('all 36 drawings move, survive every cut and reproduce a frame on rewind', 
     const a = drawing(id, 9)
     assert.notDeepEqual(drawing(id, 20), a, id)
     assert.deepEqual(drawing(id, 9), a, id)
+    // Reduced-motion opening and closing stills show the uncropped resting plate cleanly.
+    const openStill = drawing(id, 0, true)
+    assert.deepEqual(
+      openStill.filter(([op]) => op === 'drawImage' || op === 'translate'),
+      [['drawImage', 'plate', 0, 0, 600, 337.5]],
+      id + ' opening still should not crop or scatter sparks',
+    )
+    // Cutaway frames clip inside the gilded border and differentiate beats 1, 2 and 3.
+    const [b1, b2, b3] = [0, 1, 2].map((i) => drawing(id, cuts[i] + 0.1, true))
+    assert.ok(
+      b1.some(([op, x, y, w, h]) => op === 'roundRect' && x === 11 && y === 11 && w === 578 && h === 315.5),
+      id + ' cutaway must clip inside frame border',
+    )
+    assert.notDeepEqual(b1, b2, id + ' beat 1 and beat 2 stills should differ')
+    assert.notDeepEqual(b2, b3, id + ' beat 2 and beat 3 stills should differ')
   }
 })
 

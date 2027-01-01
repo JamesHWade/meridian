@@ -16,21 +16,31 @@ export const duration = 5 * beat
 // catch short actions such as the clock releasing or the water leaving the mesh.
 const stills = {
   'ammonia-from-air': [3.55, 3.7, 3.6],
+  salt: [2.8, 3.0, 4.8],
   bronze: [1.6, 3, 4.5],
   iron: [2.8, 4, 5],
-  glass: [2, 3.5, 4.5],
+  glass: [2.2, 3.8, 4.6],
+  'alkali-soap': [2.8, 3.0, 4.8],
   paper: [4.9, 3, 5],
   printing: [3.8, 2.8, 5.2],
   'mechanical-clock': [3.3, 3.78, 4.8],
-  'steam-condenser': [4.4, 4, 4],
-  'chlorine-bleaching': [4.8, 3, 2.3],
+  distillation: [3.2, 3.5, 5.2],
+  'argand-lamp': [3.4, 3.2, 4.8],
+  'steam-condenser': [2.2, 3.2, 4.8],
+  'chlorine-bleaching': [4.8, 3, 3.8],
+  'voltaic-pile': [3.2, 3.2, 4.8],
   'contact-sulfuric-acid': [2.3, 3, 5],
   superphosphate: [2.8, 2.6, 4],
   'submarine-telegraph': [3, 4, 1.5],
   'vulcanized-rubber': [2.7, 2.2, 4],
+  'bromine-from-brine': [3.2, 3.2, 4.8],
+  'hall-heroult-aluminum': [3.2, 3.0, 4.8],
+  'solvay-soda': [3.2, 2.8, 4.8],
   'modern-catalysts': [2.8, 3, 3.2],
   'closed-loop-recycling': [3.5, 1, 4],
+  'reverse-osmosis': [3.2, 3.0, 4.8],
   'lithium-ion': [2, 1.3, 2.4],
+  photovoltaics: [2.8, 3.0, 4.8],
   'periodic-table': [5.2, 3, 4.9],
   'deep-tank-penicillin': [3.7, 3, 5],
 }
@@ -43,7 +53,13 @@ export function shotAt(id, seconds, still = false) {
   const index = cuts.filter((end) => time >= end).length
   const start = cuts[index - 1] ?? 0
   const end = cuts[index] ?? duration
-  const offset = still ? (stills[id]?.[index - 1] ?? 4.6) : (beat * (time - start)) / (end - start)
+  const offset = still
+    ? index === 0
+      ? 0
+      : index === 4
+        ? beat
+        : (stills[id]?.[index - 1] ?? 4.6)
+    : (beat * (time - start)) / (end - start)
   const t = beat * index + offset
   return { t, index, text: captions[id][index] }
 }
@@ -89,9 +105,13 @@ const details = {
   photovoltaics: [236, 234],
 }
 
-function workshop(d, image, id, t) {
+function workshop(d, image, id, t, still = false) {
   const [x, y, effect] = details[id]
   const { ctx, glow, star, vapor, fade } = d
+  if (still) {
+    ctx.drawImage(image, 0, 0, 600, 337.5)
+    return
+  }
   const zoom = 1 + 0.24 * (t < 15 ? rise(t, -1, 9) : 1 - rise(t, 21, 31))
   ctx.save()
   ctx.translate(x * (1 - zoom), y * (1 - zoom))
@@ -143,7 +163,7 @@ export function drawFrame(ctx, image, id, seconds, still = false) {
   ctx.scale(ctx.canvas.width / 600, ctx.canvas.height / 337.5)
   ctx.lineCap = ctx.lineJoin = 'round'
   const d = pen(ctx)
-  if (open < 1) workshop(d, image, id, t)
+  if (open < 1) workshop(d, image, id, t, still)
   if (open > 0) {
     ctx.save()
     const r = open * 350
@@ -153,9 +173,16 @@ export function drawFrame(ctx, image, id, seconds, still = false) {
       ctx.clip()
     }
     draftingTable(d, t)
+    // Clip cutaway art cleanly inside the gilded drafting frame border.
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(11, 11, 578, 315.5, 0)
+    ctx.clip()
     scenes[id](d, Math.max(0, Math.min(18, t - beat)))
     ctx.restore()
-    if (open < 1) d.oval(300, 169, r, r, null, gold, 3)
+    ctx.restore()
+    const rim = Math.sin(Math.PI * open)
+    if (open < 1 && rim > 0.01) d.fade(rim, () => d.oval(300, 169, r, r, null, gold, 3))
   }
   ctx.restore()
 }

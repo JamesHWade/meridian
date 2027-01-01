@@ -84,11 +84,12 @@ void main() {
     return;
   }
 
-  // Old oak, and the shadow the sheet throws on it.
-  float grain = fbm(vec2(p.x * 2.2, p.y * 26.) + fbm(p * 3.) * 1.4);
-  vec3 col = mix(vec3(.105, .06, .036), vec3(.25, .142, .078), grain) * (.72 + .5 * fbm(p * 1.7));
+  // Old oak, and the shadow the sheet throws on it. Fade grain near the horizon to prevent aliasing.
+  float horizon = smoothstep(.05, .24, F * turn.x - s.y * turn.y);
+  float grain = mix(.5, fbm(vec2(p.x * 2.2, p.y * 26.) + fbm(p * 3.) * 1.4), horizon);
+  vec3 col = mix(vec3(.105, .06, .036), vec3(.25, .142, .078), grain) * mix(.9, .72 + .5 * fbm(p * 1.7), horizon);
   float plank = abs(fract(p.y * 3.1 + .17) - .5);
-  col *= .5 + .5 * smoothstep(.0, .016, .5 - plank);
+  col *= mix(1., .5 + .5 * smoothstep(.0, .016, .5 - plank), horizon);
   float under = box(p - vec2(.012, .02), vec2(-.05), hi + .05);
   col *= .3 + .7 * smoothstep(-.02, .085, under);
 

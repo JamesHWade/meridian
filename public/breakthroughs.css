@@ -7,8 +7,8 @@
 }
 .btHud .btThumb {
   position: relative;
-  width: 38px;
-  height: 26px;
+  width: 44px;
+  height: 25px;
   border-radius: 5px;
   overflow: hidden;
   border: 1px solid #e6b96488;
@@ -32,8 +32,8 @@
 }
 @container mapbar (max-width: 660px) {
   .btHud .btThumb {
-    width: 32px;
-    height: 24px;
+    width: 36px;
+    height: 20px;
   }
 }
 .btHud .btMiniBar b {

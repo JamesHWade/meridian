@@ -52,27 +52,32 @@ function platinum({ box, line, bead, glow, fade }, t) {
   box(62, 89, 476, 158, '#29485788', gold, 14, 3)
   for (let i = 0; i < 9; i++) {
     const x = 279 + 23 * i
+    const coat = rise(poison, i / 10 - 0.08, i / 10 + 0.08)
     for (const s of [-1, 1]) {
       const y = 168 + s * 63
       bead(x, y, 12, '#d1d7df')
-      if (poison > i / 10) bead(x, y - 14 * s, 7, ember)
+      fade(coat, () => bead(x, y - 14 * s, 7 * (0.4 + 0.6 * coat), ember))
     }
   }
   for (let i = 0; i < 33; i++) {
     const p = cycle(t * 0.28 + i / 33)
     const x = 74 + 448 * p,
       y = 172 + 39 * Math.sin(2 * t + i * 7)
-    const dust = i % 4 === 0 && t > 4
+    const dustOn = i % 4 === 0 ? rise(t, 3.8, 4.8) : 0
     // Decide at the instant this particle reached the filter. Particles that
     // already passed it keep travelling as the screen closes.
     const crossed = t - (x - 199) / (448 * 0.28)
-    const visible = dust && x > 199 ? 1 - rise(crossed, 10, 12) : 1
-    const active = !dust && x > 340 && poison < 0.5
-    fade(visible, () => bead(x, y, 5, dust ? ember : active ? aqua : gold))
-    if (active) {
-      glow(x, y, 13, aqua, 0.3)
-      bead(x + 7, y - 5, 3, pale)
-    }
+    const visible = dustOn > 0 && x > 199 ? 1 - dustOn * rise(crossed, 10, 12) : 1
+    const react = (1 - dustOn) * rise(x, 315, 360) * (1 - rise(poison, 0.3, 0.7))
+    fade(visible, () => {
+      bead(x, y, 5, gold)
+      fade(dustOn, () => bead(x, y, 5, ember))
+      fade(react, () => {
+        glow(x, y, 13, aqua, 0.3)
+        bead(x, y, 5, aqua)
+        bead(x + 7, y - 5, 3, pale)
+      })
+    })
   }
   fade(filter, () => {
     for (let i = 0; i < 14; i++) line([191, 89 + i * 11, 207, 99 + i * 11], aqua, 5)
@@ -80,7 +85,7 @@ function platinum({ box, line, bead, glow, fade }, t) {
   })
 }
 
-function rubber({ shape, oval, bead, at, line, box, fade, glow }, t) {
+function rubber({ ctx, shape, oval, bead, line, box, fade, glow }, t) {
   box(79, 258, 432, 13, copper, gold)
   fade(1 - rise(t, 7, 9), () => {
     shape('M285 38 C255 94 344 38 338 113 Q340 133 354 117', null, '#99d087', 4)
@@ -97,10 +102,14 @@ function rubber({ shape, oval, bead, at, line, box, fade, glow }, t) {
       const y = 226 - height * 4 * p * (1 - p)
       const squash = Math.max(0, 1 - Math.min(p, 1 - p) * 16)
       oval(x, 253, 38 - (226 - y) * 0.13, 5, ink)
-      at(x, y + 10 * squash, t * 2, () => {
-        oval(0, 0, 32 + 6 * squash, 32 - 10 * squash, slate, pale, 2)
-        oval(0, 0, 13, 32 - 10 * squash, null, gold, 2)
-      })
+      // Squash vertically against the floor before applying ball rotation.
+      ctx.save()
+      ctx.translate(x, y + 10 * squash)
+      ctx.scale(1 + 0.19 * squash, 1 - 0.31 * squash)
+      ctx.rotate(t * 2)
+      oval(0, 0, 32, 32, slate, pale, 2)
+      oval(0, 0, 13, 32, null, gold, 2)
+      ctx.restore()
     }
   })
   fade(rise(t, 9, 12), () => {
@@ -137,8 +146,12 @@ function mauve({ shape, line, bead, glow, fade, wash }, t) {
       pale,
     )
   })
-  for (let i = 0; i < 12; i++)
-    bead(160 + noise(i) * 40, 64 + 142 * cycle(t * 0.5 + i / 12), 3, i % 3 ? pale : purple)
+  for (let i = 0; i < 12; i++) {
+    const dropY = 64 + 142 * cycle(t * 0.5 + i / 12)
+    const x = 160 + noise(i) * 40
+    bead(x, dropY, 3, pale)
+    if (i % 3 === 0) fade(extract * rise(dropY, 165, 204), () => bead(x, dropY, 3, purple))
+  }
   fade(rise(t, 8, 11), () => {
     line([324, 60, 524, 60], gold, 6)
     const silk =
@@ -215,7 +228,7 @@ function steel({ ctx, at, shape, box, bead, line, flame, glow, flow, fade, wash 
   })
 }
 
-function fertilizer({ box, line, bead, at, shape, fade }, t) {
+function fertilizer({ box, line, bead, oval, at, shape, fade }, t) {
   box(69, 154, 462, 133, '#563d30', gold)
   const growth = rise(t, 9, 17)
   for (let i = 0; i < 63; i++) bead(82 + noise(i) * 432, 167 + noise(i + 77) * 108, 2, copper)
@@ -225,12 +238,20 @@ function fertilizer({ box, line, bead, at, shape, fade }, t) {
       y = 204 + noise(i + 51) * 48
     const root = (i % 7) - 3
     const tip = 254 - 3 * root * root
-    bead(mix(x, 345 + 24 * root, p), mix(y, tip, p) + Math.sin(Math.PI * p) * 16, 7 - 4 * p, p ? aqua : gold)
+    const bx = mix(x, 345 + 24 * root, p)
+    const by = mix(y, tip, p) + Math.sin(Math.PI * p) * 16
+    const r = 7 - 4 * p
+    bead(bx, by, r, gold)
+    fade(rise(p, 0, 0.28), () => bead(bx, by, r, aqua))
   }
   fade(rise(t, 3, 6) - rise(t, 9, 12), () => {
     shape('M86 39 H119 V51 C119 81 149 41 196 66 L193 77 Q153 65 122 99 H82 Q102 66 86 39Z', slate, gold)
-    line([155, 76, 233, 76], gold, 7)
-    for (let i = 0; i < 7; i++) bead(155 + i * 13, 75 + 134 * cycle(t * 0.69 + noise(i)), 4, aqua)
+    line([155, 76, 228, 76], gold, 6)
+    oval(232, 76, 7, 11, slate, gold, 1.5)
+    for (let i = 0; i < 7; i++) {
+      const drop = cycle(t * 0.69 + noise(i))
+      bead(155 + i * 13 + drop * (i - 3) * 2.5, 80 + 128 * drop, 3.5, aqua)
+    }
   })
   for (let i = -3; i < 4; i++) line([345, 154, 345 + i * 8, 197, 345 + i * 24, 254 - 3 * i * i], pale, 2)
   const h = 27 + 81 * growth

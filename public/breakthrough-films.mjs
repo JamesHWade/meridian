@@ -61,6 +61,16 @@ export function mountFilm(host, id, { sound, muted = false } = {}) {
     request = 0
   host.append(film)
 
+  function sizeCanvas() {
+    if (!canvas.clientWidth) return
+    const dpr = Math.min(globalThis.devicePixelRatio || 1, 2)
+    const w = Math.min(1920, Math.max(1024, Math.round(canvas.clientWidth * dpr)))
+    const h = Math.round((w * 9) / 16)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+  }
   function updateSound() {
     mute.textContent = muted ? 'Unmute' : 'Mute'
     mute.hidden = silent || sound?.state?.().enabled === false
@@ -69,6 +79,7 @@ export function mountFilm(host, id, { sound, muted = false } = {}) {
   function show(t) {
     seconds = Math.min(duration, Math.max(0, t))
     const { index, text } = shotAt(id, seconds)
+    sizeCanvas()
     if (ready && (!motion.matches || previous !== index)) drawFrame(ctx, image, id, seconds, motion.matches)
     if (previous !== index) caption.textContent = text
     if (ready) previous = index

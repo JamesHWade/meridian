@@ -165,5 +165,29 @@ export function pen(ctx) {
       bead(0, 0, 4, ink)
     })
   }
-  return { ctx, box, oval, line, shape, wash, brass, glow, bead, star, at, fade, flow, flame, vapor, wheel }
+  function arrow(x1, y1, x2, y2, color = gold, width = 2, head = 7) {
+    line([x1, y1, x2, y2], color, width)
+    const a = Math.atan2(y2 - y1, x2 - x1)
+    line(
+      [
+        x2 - head * Math.cos(a - 0.52),
+        y2 - head * Math.sin(a - 0.52),
+        x2,
+        y2,
+        x2 - head * Math.cos(a + 0.52),
+        y2 - head * Math.sin(a + 0.52),
+      ],
+      color,
+      width,
+    )
+  }
+  function hatch(x, y, w, h, step = 10, color = '#e0b76c26', width = 0.8) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 0)
+    ctx.clip()
+    for (let u = -h; u < w + h; u += step) line([x + u, y, x + u - h, y + h], color, width)
+    ctx.restore()
+  }
+  return { ctx, box, oval, line, shape, wash, brass, glow, bead, star, at, fade, flow, flame, vapor, wheel, arrow, hatch }
 }
