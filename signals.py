@@ -268,10 +268,10 @@ def _strays(
             continue  # Main still has it, so it went away for another reason.
         left = 0
         for at, unread, had in steps:
-            if had[name] - now:
+            # A file that can't be read could have brought any version back.
+            if unread or had[name] - now:
                 break
-            # A file that can't be read is no proof that a version was gone by then.
-            left = left if unread else at
+            left = at
         if left or not steps:
             rows.append({"id": v["id"], "package": v["package"], "left": left})
     return {"strays": rows}

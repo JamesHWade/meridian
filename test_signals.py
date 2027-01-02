@@ -762,6 +762,8 @@ def test_a_lockfile_nobody_could_read_does_not_date_an_advisory(tmp_path: Path) 
     assert strays(private) == {}
     # Main could still have had it on the third day, so it left on the fourth.
     assert strays("flask==1.0\n", private + "flask==1.0\n", "flask==2.0\n") == {"CVE-1": 4}
+    # It was safe on the fourth, but nobody knows what the fifth day brought back.
+    assert strays(private + "flask==1.0\n", "flask==2.0\n# Safe again\n") == {"CVE-1": 6}
 
 
 def test_a_branch_is_read_without_following_links_in_the_checkout(tmp_path: Path) -> None:
