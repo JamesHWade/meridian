@@ -1456,6 +1456,50 @@ def test_the_count_stands_when_a_pull_request_is_no_longer_among_the_latest(
     assert read(completed(8)) == (3, [8, 5, 3])
 
 
+def test_the_count_stands_wherever_a_work_item_is_listed(az: FakeAz, tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "azure.json").write_text(
+        '{"version": 1, "scopes": {"old": null, "odd": {"unassigned": [null]}}}', encoding="utf-8"
+    )
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    state.save(0, {"azure": {"teams": {SCOPE: [TEAM_HARBOR]}}})
+    links = [pr_rel(REPO_QUAY, 3), pr_rel(REPO_QUAY, 5)]
+    teams = f"fjord/{AREA}/{TEAM_HARBOR}/_apis/wit/wiql::unassigned"
+    mine = f"fjord/{AREA}/_apis/wit/wiql::assigned"
+
+    def read(pulls: dict) -> dict[str, tuple[str, int]]:
+        az.replies[f"fjord/{AREA}/_apis/git/pullrequests"] = pulls
+        az.write()
+        seen = state.refresh(["quay"])
+        places = {"mine": seen["tasks"], **seen["azure"]}
+        return {
+            item["id"][-2:]: (place, item.get("merged", {}).get("count"))
+            for place in ("mine", "unassigned", "ambiguous")
+            for item in places[place]
+        }
+
+    # Nobody has taken 80. 81 could belong to either project.
+    az.add_items(
+        wi(80, "Oil the hinge", relations=links),
+        wi(81, "Ring the bell", assigned={"id": ME}, relations=[*links, branch_rel(REPO_COVE)]),
+    )
+    az.replies[teams] = {"workItems": [{"id": 80}]}
+    az.replies[mine] = {"workItems": [{"id": 81}]}
+    both = {"80": ("unassigned", 2), "81": ("ambiguous", 2)}
+    assert read({"value": [completed(3), completed(5)]}) == both
+    assert read({"value": [completed(5)]}) == both
+    assert read({"fail": "ERROR: Service unavailable"}) == both
+
+    # The count goes with an item that someone takes.
+    az.add_items(wi(80, "Oil the hinge", assigned={"id": ME}, relations=links))
+    az.replies[teams] = {"workItems": []}
+    az.replies[mine] = {"workItems": [{"id": 80}, {"id": 81}]}
+    assert read({"value": [completed(5)]}) == {**both, "80": ("mine", 2)}
+
+
 def test_unreadable_pull_requests_leave_the_count_unknown(az: FakeAz) -> None:
     item, plain = linked(
         az, [pr_rel(REPO_QUAY, 3)], [], pulls={"fail": "ERROR: Service unavailable"}
