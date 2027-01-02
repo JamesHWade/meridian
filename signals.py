@@ -233,27 +233,35 @@ def _strays(
     gone = [v for v in previous.get("vulns") or [] if (v["id"], v["package"].lower()) not in here]
     if not gone:
         return {}
-    try:
-        log = git(
-            root, "log", "--first-parent", f"-{OSV_HISTORY}", "--format=%H %ct", ref, "--", *lockfiles.LOCKFILES
-        ).splitlines()
-    except GitError:
-        return {}
+    # A lockfile can include others, and only reading it says which. So look again
+    # until the history covers every file that was read along the way.
+    names: set[str] = set()
+    looked = set(lockfiles.LOCKFILES)
+    reads: dict[str, dict[str, Any]] = {}
+    while not looked <= names:
+        names |= looked
+        paths = [f":(literal){name}" for name in sorted(names)]
+        try:
+            lines = git(root, "log", "--first-parent", f"-{OSV_HISTORY}", "--format=%H %ct", ref, "--", *paths)
+        except GitError:
+            return {}
+        log = [line.split() for line in lines.splitlines()]
+        for commit, _ in log:
+            if commit not in reads:
+                reads[commit] = lockfiles.read_lockfiles(root, commit)
+            looked |= set(reads[commit]["looked"])
     rows = []
     left = 0
-    for commit, _, at in (line.partition(" ") for line in log):
-        had = {
-            (d["name"].lower(), d["version"])
-            for d in lockfiles.read_lockfiles(root, commit)["dependencies"]
-        }
+    for commit, at in log:
+        had = {(d["name"].lower(), d["version"]) for d in reads[commit]["dependencies"]}
         found = [v for v in gone if (v["package"].lower(), v.get("version")) in had]
         gone = [v for v in gone if v not in found]
         # One the newest commit still has went away for another reason.
         rows += [(v, left) for v in found if left]
-        left = int(at)
-        if not gone:
-            break
-    rows += [(v, left) for v in gone]  # Gone for at least as long as this looked back.
+        # A file that can't be read is no proof that a version was gone by then.
+        left = left if reads[commit]["unread"] else int(at)
+    if left or not log:
+        rows += [(v, left) for v in gone]  # Gone for at least as long as this looked back.
     return {"strays": [{"id": v["id"], "package": v["package"], "left": at} for v, at in rows]}
 
 

@@ -468,7 +468,8 @@ def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:
     They come from the working tree, or from ``ref`` when one is given.
 
     ``unread`` says that a lockfile, or the checkout, could not be read, so a
-    missing dependency is no proof that it was removed.
+    missing dependency is no proof that it was removed. ``looked`` names every
+    file this asked for, including the ones that lockfiles include.
     """
 
     digest = hashlib.sha256()
@@ -477,7 +478,12 @@ def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:
     files: list[str] = []
     unread = not root.is_dir()
     root = root.resolve()
-    read = _on_branch(root, ref) if ref else _on_disk
+    source = _on_branch(root, ref) if ref else _on_disk
+    looked: set[str] = set()
+
+    def read(path: Path) -> tuple[str | None, bool]:
+        looked.add(path.relative_to(root).as_posix())
+        return source(path)
 
     for filename, parser in _LOCKFILE_PARSERS:
         text, exists = read(root / filename)
@@ -513,6 +519,7 @@ def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:
         "fingerprint": digest.hexdigest()[:16] if files else "",
         "dependencies": deps,
         "unread": unread,
+        "looked": sorted(looked),
     }
 
 

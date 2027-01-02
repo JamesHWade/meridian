@@ -704,6 +704,65 @@ def test_an_answer_from_an_older_version_learns_when_main_dropped_each_advisory(
     assert "strays" not in look({**older, "ref": "origin/main"}, 100)
 
 
+def test_the_history_of_an_included_requirements_file_counts(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    # Each later day changes one included file, and never requirements.txt.
+    days = (
+        {"requirements.txt": "-r pins.txt\n", "pins.txt": "flask==1.0\njinja2==1.0\n"},
+        {"pins.txt": "-r deep[1].txt\njinja2==1.0\n", "deep[1].txt": "flask==2.0\n"},
+        {"deep[1].txt": "flask==3.0\n"},
+        {"pins.txt": "-r deep[1].txt\njinja2==2.0\n"},
+    )
+    for day, files in enumerate(days, 1):
+        for name, text in files.items():
+            (city / name).write_text(text, encoding="utf-8")
+        _git(city, "add", "-A")
+        _git(city, "commit", "-m", f"Day {day}", at=day * 86400)
+    _git(city, "push", "-u", "origin", "main")
+
+    gone = {"CVE-1": ("flask", "1.0"), "CVE-2": ("flask", "2.0"), "CVE-3": ("jinja2", "1.0"), "CVE-4": ("flask", "3.0")}
+    vulns = [{"id": i, "package": name, "version": v, "unfixed": False} for i, (name, v) in gone.items()]
+    found = signals.fetch_osv_for_checkout(
+        city,
+        http=lambda *_, **__: (200, b'{"results": [{}, {}]}'),
+        previous={"fingerprint": "old", "vulns": vulns, "checkedAt": 50},
+        now=100,
+    )
+    # Main still has flask 3.0, so that advisory went away for another reason.
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 2, "CVE-2": 3, "CVE-3": 4}
+
+
+def test_a_lockfile_nobody_could_read_does_not_date_an_advisory(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    private = "--index-url https://packages.example.com/simple\n"
+
+    def strays(*texts: str) -> dict:
+        for text in texts:
+            days.append(text)
+            (city / "requirements.txt").write_text(text, encoding="utf-8")
+            _git(city, "add", "-A")
+            _git(city, "commit", "-m", "Another day", at=len(days) * 86400)
+        _git(city, "push", "-u", "origin", "main")
+        older = {"fingerprint": "old", "vulns": [{"id": "CVE-1", "package": "flask", "version": "1.0"}]}
+        found = signals._strays(city, "refs/remotes/origin/main", older, [])
+        return {s["id"]: s["left"] // 86400 for s in found["strays"]}
+
+    days: list[str] = []
+    assert strays(private) == {}
+    # Main could still have had it on the third day, so it left on the fourth.
+    assert strays("flask==1.0\n", private + "flask==1.0\n", "flask==2.0\n") == {"CVE-1": 4}
+
+
 def test_line_endings_do_not_make_two_lockfiles_differ(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-b", "main")
     (tmp_path / "uv.lock").write_bytes(_lock("1.0").replace("\n", "\r\n").encode())
