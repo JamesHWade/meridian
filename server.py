@@ -36,6 +36,7 @@ if __package__:
         drafter,
         hosts,
         inventory,
+        mentions,
         notes,
         reviews,
         sessions,
@@ -60,6 +61,7 @@ else:
     import drafter
     import hosts
     import inventory
+    import mentions
     import notes
     import reviews
     import sessions
@@ -413,6 +415,28 @@ class MeridianState:
             ]
             result = self._fetcher(fetch_targets)
             self._errors.update(result["errors"])
+            # An item can change lists between readings, so look through them all.
+            last = {
+                item["id"]: item["merged"]
+                for held, lists in (
+                    (self._azure, ("unassigned", "ambiguous")),
+                    (self._github, ("tasks",)),
+                )
+                for cached in held.values()
+                if isinstance(cached, Mapping)
+                for name in lists
+                for item in cached.get(name, [])
+                if isinstance(item, Mapping) and item.get("merged")
+            }
+
+            def kept(items: Any) -> list[dict[str, Any]]:
+                return [
+                    {**item, "merged": merged}
+                    if (merged := mentions.latest(last.get(item["id"]), item.get("merged")))
+                    else item
+                    for item in items
+                ]
+
             for project in selected:
                 key = project["id"]
                 if key not in result["fetched"]:
@@ -423,7 +447,7 @@ class MeridianState:
                     "key": hosts.key_of(project),
                     "synced": _now(),
                     "truncated": key in result["truncated"],
-                    "tasks": [t for t in result["tasks"] if t["project"] == key],
+                    "tasks": kept(t for t in result["tasks"] if t["project"] == key),
                     "efforts": [
                         e for e in result.get("efforts", []) if e["project"] == key
                     ],
@@ -440,16 +464,16 @@ class MeridianState:
                         "teams": [
                             t for t in azure_data.get("teams", []) if t.get("scope") == scope
                         ],
-                        "unassigned": [
+                        "unassigned": kept(
                             u
                             for u in azure_data.get("unassigned", [])
                             if f"{u.get('org')}/{u.get('areaId')}" == scope
-                        ],
-                        "ambiguous": [
+                        ),
+                        "ambiguous": kept(
                             a
                             for a in azure_data.get("ambiguous", [])
                             if f"{a.get('org')}/{a.get('areaId')}" == scope
-                        ],
+                        ),
                     }
                 self._write_json_atomic(
                     self.data / AZURE_CACHE_NAME,

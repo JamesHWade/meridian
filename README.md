@@ -675,6 +675,8 @@ Every project can keep open work in `.scratch` tickets alongside its host (GitHu
 
 **GitHub issues** and **Azure DevOps work items** come from each project's `origin`. Mapped GitHub projects you own and mapped Azure DevOps projects refresh by themselves about once an hour while the watch is on. A GitHub repository that belongs to someone else waits until you choose **Refresh issues**.
 
+Meridian also reads which merged pull requests mention each open GitHub issue, and which completed ones are linked to each open work item. It counts only pull requests from the same GitHub owner, because anyone can mention a public issue. If that can't be read, the task keeps the last count. Ticket files have no links to count.
+
 If the same work is written down in both `.scratch` and your host, it appears twice. Close one of them.
 
 When a project runs low, [Claude can draft more](#fill-a-thin-backlog) from what its files ask for.

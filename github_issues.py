@@ -19,16 +19,6 @@ else:
 
 _GH_TIMEOUT_SECONDS = 20
 _MAX_NOTES_LENGTH = 280
-_MAX_CHECKS = 20
-_MAX_CHECK_LENGTH = 400
-_FINISH_HEADINGS = (
-    "acceptance",
-    "checklist",
-    "done when",
-    "definition of done",
-    "success criteria",
-)
-_BULLET_RE = re.compile(r"^ ?(?:[-*+]|\d+[.)])\s+(?P<text>\S.*)$")
 _TRIAGE_ROLES = frozenset(
     {
         "needs-triage",
@@ -325,6 +315,8 @@ def _repository_tasks(
         if not isinstance(issue_url, str) or not issue_url:
             issue_url = f"https://github.com/{repo}/issues/{number}"
         body = issue.get("body")
+        checklist = inventory.finish_line(body)
+        remaining = inventory.remaining(body, checklist)
         pulls = []
         for pr in _nodes(issue.get("closedByPullRequestsReferences")):
             target = pr.get("repository")
@@ -378,7 +370,8 @@ def _repository_tasks(
                 "requires": "",
                 "status": "blocked" if blockers or _is_blocked(labels) else "todo",
                 "sourceBlocked": _is_blocked(labels),
-                "checklist": _finish_line(body),
+                "checklist": checklist,
+                **({"remaining": remaining} if remaining else {}),
             }
         )
     page_info = issues.get("pageInfo")
@@ -460,29 +453,6 @@ def _is_blocked(labels: list[str]) -> bool:
     return any(
         label in _BLOCKED_LABELS or label.endswith("/blocked") for label in labels
     )
-
-
-def _finish_line(body: Any) -> list[dict[str, Any]]:
-    """How the issue says it will be done: boxes, bullets or a sentence."""
-
-    if not isinstance(body, str):
-        return []
-    section = inventory._section_lines(body, _FINISH_HEADINGS)
-    checks = inventory._ticket_checklist("\n".join(section) if section else body)
-    if section and not checks:
-        for line in section:
-            bullet = _BULLET_RE.match(line)
-            if bullet:
-                checks.append({"text": bullet.group("text").strip(), "done": False})
-            elif checks and line.strip():
-                checks[-1]["text"] += " " + line.strip()
-        prose = " ".join(" ".join(section).split())
-        if not checks and prose:
-            checks = [{"text": prose, "done": False}]
-    return [
-        {**check, "text": check["text"][:_MAX_CHECK_LENGTH]}
-        for check in checks[:_MAX_CHECKS]
-    ]
 
 
 def _excerpt(body: Any) -> str:

@@ -15,10 +15,11 @@ from collections.abc import Mapping
 from typing import Any
 
 if __package__:
-    from . import github_issues
+    from . import github_issues, inventory
     from .identity import HostError
 else:
     import github_issues
+    import inventory
     from identity import HostError
 
 TIMEOUT = 20
@@ -135,7 +136,7 @@ def _linked_issues(connection: Any, repo: str) -> list[dict[str, Any]]:
                 "title": _text(node.get("title"))[:400],
                 "url": url,
                 "state": _text(node.get("state")).lower(),
-                "checklist": github_issues._finish_line(body),
+                "checklist": inventory.finish_line(body),
                 "notes": github_issues._excerpt(body),
             }
         )
