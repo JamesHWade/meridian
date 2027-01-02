@@ -1030,6 +1030,10 @@ test('resupply asks only for a version limit that leaves the upstream version ou
   assert.deepEqual(entries('1.0.0'), ['core-lib pinned at 1.0.0 (upstream core is 1.2.0) · pyproject.toml'])
   assert.deepEqual(entries('>=1.0,<1.2'), ['core-lib limited to >=1.0,<1.2 (upstream core is 1.2.0) · pyproject.toml'])
   assert.deepEqual(entries('~1.1.0'), ['core-lib limited to ~1.1.0 (upstream core is 1.2.0) · pyproject.toml'])
+  // Allowing a later version as well doesn't free it from the earlier one.
+  for (const either of ['1.0.0 || 3.0.0', '3.0.0 || 1.0.0', '^1.0.0 <1.2 || >=3'])
+    assert.deepEqual(entries(either), [`core-lib limited to ${either} (upstream core is 1.2.0) · pyproject.toml`])
+  assert.deepEqual(entries('1.3.0 || 3.0.0'), quiet)
 })
 
 test('a minimum version leaves an older resupply errand without pay', () => {
@@ -1063,6 +1067,7 @@ test('a minimum version leaves an older resupply errand without pay', () => {
   assert.equal(later(two, line('core', '>=1.0.0'), line('tools', '>=1.2.0')), 'Resupplied 1 dependency')
   // Now that only real limits are posted, loosening one is the work.
   assert.equal(later({ ...one, basis: 'limits' }, line('core', '>=1.0.0')), 'Resupplied 1 dependency')
+  assert.equal(later({ ...one, basis: 'limits' }, line('core', '1.0.0 || 3.0.0')), '1 left of 1')
 })
 
 test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {

@@ -654,9 +654,11 @@ export function specExcludes(declaredSpec, upstreamVersion) {
 
 // Whether a constraint holds a project below the upstream version. A minimum the
 // upstream already meets holds nothing back, and a limit above it only says that
-// the upstream checkout is the older one.
+// the upstream checkout is the older one. Each alternative of `1.0 || 3.0` is
+// judged by itself, because the later one doesn't lift the earlier one.
 function heldBelow(spec, upstreamVersion) {
-  return specExcludes(spec, upstreamVersion) && !semverBehind(upstreamVersion, specLowerHint(spec))
+  if (!specExcludes(spec, upstreamVersion)) return false
+  return unwrapSpec(spec).split('||').some((range) => !semverBehind(upstreamVersion, specLowerHint(range)))
 }
 
 // A pin that isn't in the scan was removed only if the scan read both projects.
