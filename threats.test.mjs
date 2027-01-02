@@ -316,18 +316,24 @@ test('advisories that were only in an old checkout leave without pay', () => {
     return cleared[0]?.title || (e ? `${e.left} left of ${e.n}` : 'dropped')
   }
   const old = at([vuln(1), vuln(2)])
-  const main = { ref: 'origin/main', differs: false }
-  // The version before this one read whatever was checked out.
-  assert.equal(later(old, at([], { ...main, differs: true })), 'dropped')
-  assert.equal(later(old, at([vuln(2)], { ...main, differs: true })), '1 left of 1')
-  // With the same lockfile in both places, a missing advisory was patched.
+  const main = { ref: 'origin/main' }
+  // The version before this one read whatever was checked out. The server says
+  // which advisories only that checkout had.
+  const stray = (...ns) => ({ ...main, strays: ns.map((n) => ({ id: 'CVE-' + n, package: 'A' })) })
+  assert.equal(later(old, at([], stray(1, 2))), 'dropped')
+  assert.equal(later(old, at([vuln(2)], stray(1))), '1 left of 1')
+  // Anything else that went missing was patched, such as one only Dependabot listed.
   assert.equal(later(old, at([], main)), 'Patched 2 security advisories')
+  assert.equal(later(old, at([], stray(1))), 'Patched 1 security advisory')
   // One patched before the update still counts.
   const r = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2), vuln(3)]))
   for (const sig of [at([vuln(1), vuln(2), vuln(3)]), at([vuln(1), vuln(2)])]) r.look(NOW, sig)
-  assert.equal(r.look(NOW + 1000, at([], { ...main, differs: true })).cleared[0].title, 'Patched 1 security advisory')
+  assert.equal(r.look(NOW + 1000, at([], stray(1, 2))).cleared[0].title, 'Patched 1 security advisory')
   // From then on main is what counts, whatever is checked out.
-  assert.equal(later(at([vuln(1)], main), at([], { ...main, differs: true })), 'Patched 1 security advisory')
+  assert.equal(later(at([vuln(1)], main), at([], main)), 'Patched 1 security advisory')
+  // Losing the remote leaves only the checkout to read, and that proves no patch.
+  assert.equal(later(at([vuln(1)], main), at([], { ref: '' })), 'dropped')
+  assert.equal(later(at([vuln(1), vuln(2)], main), at([vuln(2)], { ref: '' })), '1 left of 1')
   assert.deepEqual(evidence('cve', baseCity(), NOW, null, at([vuln(1)], main).cities.alpha), [
     'HIGH · CVE-1 · a · uv.lock on origin/main',
   ])

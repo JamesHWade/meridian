@@ -16,6 +16,7 @@ import {
   evidenceItems,
   kinds,
   mergedVulns,
+  vulnKey,
   noFix,
   supplyAccounted,
   supplyAllowedKeys,
@@ -656,11 +657,14 @@ function lapsedItems(e, view, { city, signal, supplyLines }, stale) {
     const same = Object.keys(e.limits).filter((key) => !view.allNames.has(key) && e.limits[key] === limits[key])
     return new Map(same.map((key) => [key, 1]))
   }
-  if (e.kind === 'cve' && stale && signal.osv.differs) {
-    // Another branch's lockfile can't show which of these were patched. Keep
-    // the ones an earlier look already counted.
-    const missing = (e.seen || []).filter((key) => !view.allNames.has(key))
-    return new Map(missing.slice(e.removed || 0).map((key) => [key, 1]))
+  if (e.kind === 'cve' && stale) {
+    // The server says which ones only an old checkout had. After any other move,
+    // such as a lost remote, a missing advisory proves no patch. Keep the ones an
+    // earlier look already counted.
+    const missing = e.basis
+      ? (e.seen || []).filter((key) => !view.allNames.has(key)).slice(e.removed || 0)
+      : (signal.osv.strays || []).map(vulnKey).filter((key) => !view.allNames.has(key))
+    return new Map(missing.map((key) => [key, 1]))
   }
   return new Map()
 }

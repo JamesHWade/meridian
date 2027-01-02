@@ -434,13 +434,16 @@ export function errandTask(id, e, now) {
 // that there is no fix.
 export const noFix = (v) => !v.fixed && v.unfixed === true
 
+// The name an advisory is saved under. One can affect several packages.
+export const vulnKey = (v) => `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
+
 // Merge Dependabot + OSV vulnerabilities for a project without double-counting.
 export function mergedVulns(signal) {
   if (!signal) return []
   const seen = new Map()
   const add = (v) => {
     if (!v || !v.id) return
-    const key = `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
+    const key = vulnKey(v)
     const twin = seen.get(key)
     if (!twin) return seen.set(key, { ...v, key })
     // Either source can be first to hear about a fix.

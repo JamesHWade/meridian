@@ -217,6 +217,31 @@ def _osv_fix(vuln: Mapping[str, Any], pkg_name: str, version: str) -> tuple[str,
     return (min(ahead)[1], False) if ahead else ("", read)
 
 
+def _strays(
+    root: Path,
+    ref: str,
+    locked: Mapping[str, Any],
+    previous: Mapping[str, Any] | None,
+    vulns: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Advisories an older version found in the checkout and this branch doesn't have.
+
+    Nobody patched those, so the game takes them off an errand without paying.
+    """
+
+    rows = (previous or {}).get("strays") or []
+    if (
+        previous
+        and "ref" not in previous
+        and ref
+        and lockfiles.read_lockfiles(root)["fingerprint"] != locked["fingerprint"]
+    ):
+        rows = [{"id": v["id"], "package": v["package"]} for v in previous.get("vulns") or []]
+    here = {(v["id"], v["package"].lower()) for v in vulns}
+    rows = [row for row in rows if (row["id"], row["package"].lower()) not in here]
+    return {"strays": rows} if rows else {}
+
+
 def fetch_osv_for_checkout(
     root: Path,
     *,
@@ -227,8 +252,7 @@ def fetch_osv_for_checkout(
     """Query OSV.dev querybatch for a project's lockfile dependencies (cached by lockfile hash).
 
     Dependabot reads the default branch, so this does too. A checkout left on an
-    old branch would list advisories that were patched long ago. ``differs``
-    says that the checkout would have given another answer.
+    old branch would list advisories that were patched long ago.
     """
 
     ts = time.time() if now is None else now
@@ -237,15 +261,12 @@ def fetch_osv_for_checkout(
     except GitError:
         ref = ""  # Not a repository Git can read, so the files are all there is.
     locked = lockfiles.read_lockfiles(root, ref)
-    source = {
-        "ref": ref.removeprefix("refs/remotes/"),
-        "differs": bool(ref)
-        and lockfiles.read_lockfiles(root)["fingerprint"] != locked["fingerprint"],
-    }
+    source = {"ref": ref.removeprefix("refs/remotes/")}
     if locked["unread"] and previous and previous.get("vulns"):
         return dict(previous)
     if not locked["dependencies"]:
-        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts), **source}
+        strays = _strays(root, ref, locked, previous, [])
+        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts), **source, **strays}
     if (
         previous
         and not previous.get("error")
@@ -335,6 +356,7 @@ def fetch_osv_for_checkout(
         "total": len(vulns),
         "checkedAt": int(ts),
         **source,
+        **_strays(root, ref, locked, previous, vulns),
     }
 
 

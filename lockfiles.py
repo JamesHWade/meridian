@@ -78,7 +78,9 @@ def _on_branch(root: Path, ref: str) -> Reader:
         if not mode.startswith("100") or int(size) > MAX_LOCKFILE_BYTES:
             return None, True
         try:
-            return git(root, "cat-file", "blob", blob), True
+            # Reading from disk turns Windows line endings into plain ones too.
+            text = git(root, "cat-file", "blob", blob)
+            return text.replace("\r\n", "\n").replace("\r", "\n"), True
         except GitError:
             return None, True
 

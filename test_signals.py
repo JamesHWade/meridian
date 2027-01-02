@@ -652,13 +652,12 @@ def test_advisories_come_from_the_default_branch_not_an_old_checkout(tmp_path: P
         return signals.fetch_osv_for_checkout(city, http=osv, previous=previous, now=now)
 
     same = look()
-    assert (same["vulns"], same["ref"], same["differs"]) == ([], "origin/main", False)
+    assert (same["vulns"], same["ref"]) == ([], "origin/main")
     _git(city, "checkout", "old-idea")
-    found = look()
-    assert (found["vulns"], found["ref"], found["differs"]) == ([], "origin/main", True)
+    assert look() == same
     # A saved answer about the same lockfile learns where it came from.
-    older = {k: v for k, v in same.items() if k not in ("ref", "differs")}
-    assert look(previous=older, now=200) == {**same, "differs": True}
+    older = {k: v for k, v in same.items() if k != "ref"}
+    assert look(previous=older, now=200) == same
     # Files a requirements file includes come from that branch too.
     (city / "more.txt").write_text("private-thing==1\n", encoding="utf-8")
     read = lockfiles.read_lockfiles(city, "refs/remotes/origin/main")
@@ -668,8 +667,52 @@ def test_advisories_come_from_the_default_branch_not_an_old_checkout(tmp_path: P
     # With no remote branch to read, the checkout is all there is.
     _git(city, "remote", "remove", "origin")
     alone = look()
-    assert [v["id"] for v in alone["vulns"]] == ["GHSA-1"]
-    assert (alone["ref"], alone["differs"]) == ("", False)
+    assert ([v["id"] for v in alone["vulns"]], alone["ref"]) == (["GHSA-1"], "")
+
+
+def test_an_answer_about_an_old_checkout_says_which_advisories_it_alone_had(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    (city / "uv.lock").write_text(_lock("2.0"), encoding="utf-8")
+    _git(city, "add", "-A")
+    _git(city, "commit", "-m", "Start")
+    _git(city, "push", "-u", "origin", "main")
+
+    def osv(url, method="GET", headers=None, payload=None, timeout=15):
+        if url.endswith("/querybatch"):
+            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-2"}]} for _ in payload["queries"]]}).encode()
+        return 200, b"{}"
+
+    def look(previous, now) -> dict:
+        return signals.fetch_osv_for_checkout(city, http=osv, previous=previous, now=now)
+
+    def row(name: str) -> dict:
+        return {"id": name, "package": "filelock", "unfixed": False}
+
+    older = {"fingerprint": "old", "vulns": [row("GHSA-1"), row("GHSA-2")], "checkedAt": 50}
+    # With main checked out, what went missing was patched there.
+    assert "strays" not in look(older, 100)
+    _git(city, "checkout", "-b", "old-idea")
+    (city / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+    found = look(older, 100)
+    assert ([v["id"] for v in found["vulns"]], found["strays"]) == (
+        ["GHSA-2"],
+        [{"id": "GHSA-1", "package": "filelock"}],
+    )
+    # The game may not look until after another reading.
+    assert look(found, 200)["strays"] == look(found, 100 + 7 * 3600)["strays"] == found["strays"]
+
+
+def test_line_endings_do_not_make_two_lockfiles_differ(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "uv.lock").write_bytes(_lock("1.0").replace("\n", "\r\n").encode())
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Start")
+    assert lockfiles.read_lockfiles(tmp_path, "HEAD") == lockfiles.read_lockfiles(tmp_path)
 
 
 def test_a_lockfile_git_cannot_read_is_unread_rather_than_empty(tmp_path: Path) -> None:
