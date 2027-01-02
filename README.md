@@ -229,7 +229,7 @@ Turn on **On-demand advisor passes** in **Settings → Agents** if you want read
 
 When enabled, you can run a pass on demand from six places:
 
-- **What next?** in the turn panel, morning plan or Tasks combines recent merged batches with ready open tasks to suggest what to judge, plan or do next and spot cross-project themes.
+- **What next?** in Tasks combines recent merged batches with ready open tasks to suggest what to judge, plan or do next and spot cross-project themes.
 - **Check against finish line** on a merged batch's review desk compares its checks and top diffs against linked finish lines and points to files worth a closer look.
 - **Pre-flight check** in Morning dispatch flags candidate tasks that imply human decisions, lack finish lines or mention informal prerequisites.
 - **Check drift & gaps** in a city's roadmap drawer compares the roadmap file against recent merges and open tasks. Your roadmap verdict still outranks any pass.
@@ -577,9 +577,27 @@ The gold button names the next step, and **Enter** on the map presses it. A usua
 
 1. **Morning report** adds up what the last days brought: finished work by city, tribute, what the decree earned and gave up, which verdicts held up, and any late news. Open a row to see the tasks and their links. After a longer absence, one report covers all of it, and **Day by day** splits it up. A day with nothing to tell has no report. If you close it too soon, choose **Morning report** in the turn panel any time that day. **Chronicle → Read the last report** also opens it.
 2. **Choose a decree** opens the council. Each card shows its rule, its catch and a forecast estimate for today’s board. **Decide later** moves on without one.
-3. **Plan the day** shows three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
+3. **Plan the day** opens with [today’s bearing](#todays-bearing), the one outcome most worth working toward. Below it are three slots. Unfinished tasks are already in, and suggestions wait for you to add them. **Start the day** returns you to the map and never starts an agent.
 
 After that, the button names work waiting for your review, then your next planned task.
+
+### Today’s bearing
+
+**Plan the day** suggests tasks by rules, such as due dates and priority. The bearing at the top says what the day should be for, chosen from everything open in every project.
+
+**Without an agent,** Tolliver points to the ready task that the most others wait for, if one stands out. Meridian works that out from the links between your tasks and sends nothing.
+
+**With an agent,** choose **Ask an agent to weigh everything**. You get one outcome, the tasks that lead to it, what part each league plays, how much would be enough for today and the best other choice. **Plan these** adds the tasks that are ready, and **Or instead** adds the other one. **See why** gives the agent’s reasons beside the facts Meridian checked itself.
+
+- **You see the list first.** It holds each open task’s title, state, links, finish line and first lines, your leagues, what each roadmap says comes next, and what you planned and finished in the last 14 days. You can leave out any project or task, and say what you’re aiming for. Private notes, code, file paths, web addresses and conversations stay on this computer.
+- **It fits your days.** The agent compares what you planned with what you finished, and proposes less when days usually run short. Work that other agents finished doesn’t count.
+- **To have it waiting for you,** tick **Have this ready each morning**, or set **Settings → Agents → Today’s bearing** to **Ready each morning**. It then runs at most once a day, when you open Meridian. If nothing has changed since the last one, that one stays and nothing is sent. With three or fewer tasks ready, they’re simply the plan.
+- **You can turn it down.** Under **See why**, say that it’s not important, not ready or wrong. The next bearing is told.
+- **During the day,** the turn panel keeps **Bearing · 1 of 3 done** and offers the next task once it’s ready.
+
+**Claude Opus** runs in an empty temporary folder with no tools, so it sees only the list. **GPT Astra** answers only when you ask, because Codex can’t be kept from reading other files on this computer. Both use your own account and may cost money. A long list takes Opus about 15 seconds and would cost about 30¢ at API prices. Meridian drops anything in the answer that your tasks don’t bear out, such as a link nobody recorded.
+
+Following a bearing pays nothing extra. The last 14 are kept in `.private/bearings.json`, and Settings can clear them.
 
 ### Close the day
 
@@ -799,7 +817,7 @@ uvx --with playwright==1.66.1 python screens/look.py map 'square.*' --sizes 390,
 
 Add `--focus` to walk each screen with the Tab key, which also checks that a city's name comes into the clear when you reach it, `--long` to save each page at its full height, or `--motion` to leave animations on. If Playwright has no browser yet, run `uvx playwright@1.66.1 install chromium-headless-shell` once.
 
-The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `stages`, has cities from open land to a festival, with some fading, misted or at rest, and an Estate at each stage. When you add a screen, add it to the list in `screens/look.py`.
+The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `bearing`, is the late game on a morning with no plan, where an agent has answered. A third, `stages`, has cities from open land to a festival, with some fading, misted or at rest, and an Estate at each stage. When you add a screen, add it to the list in `screens/look.py`.
 
 ### Try different pay rules
 

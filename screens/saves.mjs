@@ -20,6 +20,8 @@ import { read as readReport } from '../public/morning.mjs'
 import { settleVerdicts } from '../public/outcomes.mjs'
 import { revealAll } from '../public/reveal.mjs'
 import { embark, sail } from '../public/voyage.mjs'
+import { saveLeague } from '../public/leagues.mjs'
+import { isRecord } from '../public/turns.mjs'
 
 // A Wednesday morning. look.py sets the browser to the same moment, in UTC.
 export const NOW = Date.UTC(2026, 2, 18, 10, 30)
@@ -341,6 +343,47 @@ function charted(save) {
   return { ...save, game: Object.assign(game, { gold }) }
 }
 
+// The late game on a morning with no plan yet. One task frees work in two
+// leagues, and an agent has named it today's bearing.
+function bearing(save) {
+  const game = structuredClone(save.game)
+  const at = (project, number, title, fields = {}) => issue(project, number, { title, ...fields })
+  const after = (...ids) => ({ blockedBy: ids.map((id) => 'gh:player/' + id) })
+  const added = [
+    at('tidepool', 9001, 'Read names that contain commas', { notes: 'The importer splits on every comma, so “Reed, Ana” becomes two people.', checklist: [{ text: 'A quoted name with a comma stays whole', done: false }, { text: 'The old files still read', done: false }] }),
+    at('moth', 9002, 'Quote crew names on export'),
+    at('quartz', 9003, 'Accept crew lists from the harbor', after('tidepool#9001')),
+    at('foxglove', 9004, 'Pay crews by their full names', after('tidepool#9001')),
+    at('moth', 9005, 'Test a crew list going out and back', after('tidepool#9001', 'moth#9002')),
+    at('pebble', 9006, 'Choose the lamp oil supplier before the longest night of the year'),
+  ]
+  const inventory = { ...save.inventory, tasks: [...added, ...save.inventory.tasks] }
+  game.plan = []
+  // One task was planned on each of the last two days and is still open.
+  for (const day of game.history.filter(isRecord).slice(0, 2)) day.plan = [...day.plan.slice(0, 2), added[1].id]
+  for (const [name, members] of [['The Harbor League', ['tidepool', 'moth']], ['The Trade League', ['quartz', 'foxglove', 'tidepool']], ['The Lamp League', ['pebble', LONG]]]) saveLeague(game, { name, members })
+  const row = (n, part, why) => ({ id: added[n].id, title: added[n].title, project: names[added[n].project], part, why })
+  const today = {
+    day: dayOf(NOW), at: NOW - HOUR, agent: 'opus', ranOn: 'claude-opus-5-6', seconds: 15, cost: 0.31, mark: 'made-up', tasks: 58, projects: 21,
+    unread: ['Kite: its issues haven’t been read'], kept: false, fate: '', reason: '',
+    answer: {
+      decision: 'recommend', outcome: 'Crew names survive the trip from harbor to market', why: 'Names with commas split into two people. One fix frees work in two leagues.',
+      enough: '“Reed, Ana” imports as one person, and the old files still read.',
+      tasks: [row(0, 'first', 'Two tasks open up once this is done, and the round trip needs it too.'), row(1, 'alongside', 'This is the sending half of the same problem. It can slip to tomorrow if the day runs short.'), row(2, 'after', 'This is the step that lets the market take crews from the harbor.')],
+      leagues: [
+        { name: 'The Harbor League', part: 'leads', why: 'Both halves of the trip start here.', task: row(0) },
+        { name: 'The Trade League', part: 'helps', why: 'It can accept crew lists once names arrive whole.', task: row(2) },
+        { name: 'The Lamp League', part: 'can wait', why: 'Nothing here is late.', task: null },
+      ],
+      instead: { id: added[5].id, title: added[5].title, project: names.pebble, when: 'Choose this if an offer is about to expire.' },
+      unsure: 'I couldn’t tell whether anyone is waiting for the market to open. Nobody has read Kite.',
+    },
+  }
+  const before = (n, outcome, more = {}) => ({ ...today, day: dayOf(NOW - n * DAY), at: NOW - n * DAY, answer: { ...today.answer, outcome }, ...more })
+  const days = [today, before(1, 'Keepers can find the winter tables'), before(2, 'The lamp relights itself after a storm', { fate: 'away', reason: 'not ready' })]
+  return { ...save, game, inventory, bearing: { state: 'idle', day: '', agent: '', seconds: 0, error: '', automatic: true, days } }
+}
+
 // The day is closed in each of these, so the map keeps its evening light.
 function closed(save) {
   const game = structuredClone(save.game)
@@ -433,18 +476,19 @@ export function saves() {
       new: newGame, week: ordinaryWeek, late: lateGame,
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
+      bearing: () => bearing(made.late),
       follies: () => follies(made.late), 'follies-dusk': () => closed(made.follies), paid: () => paidUp(made.follies),
     })) {
       made[name] = make(time.set)
       time.set(NOW)
     }
     made.charted = charted(made.late)
-    for (const name of ['week', 'late', 'charted']) made[name + '-dusk'] = closed(made[name])
+    for (const name of ['week', 'late', 'charted', 'bearing']) made[name + '-dusk'] = closed(made[name])
     for (const save of Object.values(made)) {
       // Every wonder has been seen, so none is unveiled over another screen.
       if (save.game) save.game.shown = {}
       const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) => thread(e.thread, save.game.copies[id].title, n === 0))
-      Object.assign(save, { agents, passes, threads })
+      Object.assign(save, { agents, passes, threads, today: dayOf(NOW) })
     }
     return made
   } finally {

@@ -58,6 +58,7 @@ FINISH = ("toggle", {"week": "gh:player/tidepool#14", "late": f"gh:player/{LONG}
 
 # Each screen: the button that opens it, what it opens, and what to press after.
 # `in` names the saves that have it, and `dusk` whether it shows the map.
+# `weigh` is where an agent has got to with today's bearing.
 # `unseen` is a finished wonder to unveil, and `until` something to wait for.
 # `fail` lists what is asked of a server that has stopped ("save!" only when the
 # game is saving), and `broken` what a running server answers with an error.
@@ -127,6 +128,19 @@ SCREENS = {
     "report": {"act": "report", "in": "week late"},
     "council": {"act": "council", "in": "week late"},
     "day": {"act": "day", "in": "week late"},
+    "bearing": {"act": "day", "in": "bearing", "dusk": True, "wait": 250},
+    "bearing-why": {"act": "day", "press": ["[data-act=bearing-why]", ".whys summary"], "in": "bearing"},
+    "map-bearing": {"act": "day", "press": ["[data-act=bearing-plan]"], "then": ("close", ""), "in": "bearing"},
+    "bearing-planned": {"act": "day", "press": ["[data-act=bearing-plan]"], "in": "bearing"},
+    "bearing-together": {"act": "day", "press": ["[data-act=bearing-why]", "[data-act=bearing-together]"], "in": "bearing"},
+    "bearing-first": {"act": "day", "weigh": "none", "in": "bearing"},
+    "bearing-weighing": {"act": "day", "weigh": "weighing", "in": "bearing"},
+    "bearing-failed": {"act": "bearing", "weigh": "failed", "in": "bearing late"},
+    "bearing-page": {"act": "bearing", "in": "bearing", "wait": 250},
+    "weigh": {"act": "weigh", "in": "bearing week", "wait": 150},
+    "weigh-list": {"act": "weigh", "press": [".weigh [data-fold=out] > summary", ".weigh .leaveOut summary"], "in": "bearing"},
+    "weigh-sent": {"act": "weigh", "press": [".weigh [data-fold=sent] > summary"], "in": "bearing"},
+    "settings-bearing": {"act": "settings", "id": "agents", "press": ["#bearingOptions summary"], "in": "bearing"},
     "review": {"act": "review"},
     "chronicle": {"act": "chronicle"},
     "wonders": {"act": "build"},
@@ -193,7 +207,7 @@ class Server(ThreadingHTTPServer):
         pass  # A page that closes early hangs up on its pictures.
 
 
-def answer(save: dict, path: str, body: dict | None) -> tuple[int, dict]:
+def answer(save: dict, path: str, body: dict | None, weigh: str = "") -> tuple[int, dict]:
     """What the server would say, from the made-up save alone."""
     action = (body or {}).get("action", "")
     if path == "save":
@@ -212,6 +226,16 @@ def answer(save: dict, path: str, body: dict | None) -> tuple[int, dict]:
         return 502, {"error": "The advisor didn’t answer."}
     if path == "daily-agent":
         return 200, {"backends": save["passes"]}
+    if path == "bearing":
+        if action == "agents":
+            return 200, {"agents": [{"id": id, "name": id, "alone": id == "opus", "state": "ready", "setup": {}} for id in ("opus", "astra")]}
+        kept = save.get("bearing") or {"state": "idle", "day": "", "agent": "", "seconds": 0, "error": "", "automatic": True, "days": []}
+        if not weigh:
+            return 200, kept
+        today = save["today"]
+        past = [d for d in kept["days"] if d["day"] != today]
+        problem = "Claude Opus took more than 3 minutes, so it was stopped."
+        return 200, {**kept, "days": past, **({} if weigh == "none" else {"state": weigh, "day": today, "agent": "opus", "error": problem if weigh == "failed" else ""})}
     if path == "drafts":
         return 200, {"drafts": [], "left": 5, "backends": save["passes"]}
     if path == "connections":
@@ -264,7 +288,7 @@ class Visit:
     def __init__(self, name, save, size, options):
         self.name, self.save, self.size, self.options = name, save, size, options
         self.fail, self.broken, self.hold, self.fresh = [], [], False, True
-        self.asked, self.unseen = 0.0, None
+        self.asked, self.unseen, self.weigh = 0.0, None, ""
         self.noise: list[str] = []
         self.held: list = []  # What a page that is still loading has asked for.
         width, height, zoom = SIZES[size]
@@ -293,14 +317,14 @@ class Visit:
             return route.abort("connectionrefused")
         if path in self.broken:
             return route.fulfill(status=500, body="Internal Server Error")
-        status, reply = answer(self.save, path, body)
+        status, reply = answer(self.save, path, body, self.weigh)
         if self.unseen and "game" in reply:
             reply["game"] = {**reply["game"], "shown": {self.unseen: 0}}
         route.fulfill(status=status, json=reply)
 
     def load(self, screen):
         self.fail, self.broken, self.hold = screen.get("fail", []), screen.get("broken", []), screen.get("hold", False)
-        self.unseen = screen.get("unseen")
+        self.unseen, self.weigh = screen.get("unseen"), screen.get("weigh", "")
         # A new address without a new page would keep the last screen's state.
         self.page.goto("about:blank")
         self.page.goto(desk["origin"] + "/" + screen.get("hash", ""), wait_until="commit" if self.hold else "load")

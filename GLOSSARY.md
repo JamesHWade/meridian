@@ -8,6 +8,10 @@ The words players and contributors share when they talk about Meridian, a strate
 One real day of play. It settles itself when the day is over, whether or not the player closes it.
 _Avoid_: Working session, round
 
+**Bearing**:
+The one outcome most worth working toward in a **Turn**, chosen from everything open. An agent names it, or Meridian works it out from the links between tasks. It pays nothing.
+_Avoid_: Recommendation, goal, quest
+
 **Session**:
 One agent's conversation about a piece of work.
 _Avoid_: Turn, working session

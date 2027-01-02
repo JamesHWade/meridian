@@ -28,6 +28,7 @@ if __package__:
     from . import (
         activity,
         advisor,
+        bearing,
         cloudflare,
         connections,
         correspondents,
@@ -50,6 +51,7 @@ if __package__:
 else:
     import activity
     import advisor
+    import bearing
     import cloudflare
     import connections
     import correspondents
@@ -532,6 +534,7 @@ class MeridianServer(ThreadingHTTPServer):
         self.sessions = sessions.AgentHub(self.state.root, self.state.data)
         self.daily_agent_guard = daily_agent.RunGuard()
         self.drafter = drafter.Drafter(self.state.root, self.state.data)
+        self.bearings = bearing.Bearings(self.state.data)
         configured_static = static_root or Path(__file__).resolve().parent / "public"
         self.static_root = Path(configured_static).resolve()
         self.usage = usage.configured(usage_dir, self.static_root)
@@ -546,6 +549,7 @@ class MeridianServer(ThreadingHTTPServer):
     def server_close(self):
         self.sessions.local.close()
         self.drafter.close()
+        self.bearings.close()
         super().server_close()
 
 
@@ -912,6 +916,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             "/api/advisor",
             "/api/daily-agent",
             "/api/drafts",
+            "/api/bearing",
         ):
             self._error(HTTPStatus.NOT_FOUND, "not found")
             return
@@ -929,6 +934,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/advisor",
                 "/api/daily-agent",
                 "/api/drafts",
+                "/api/bearing",
             )
             and (
                 not self.headers.get("Origin")
@@ -1041,6 +1047,8 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/drafts":
                 projects = self.app.state.inventory_response()["projects"]
                 self._json(HTTPStatus.OK, self.app.drafter.handle(body, projects))
+            elif path == "/api/bearing":
+                self._json(HTTPStatus.OK, self.app.bearings.handle(body))
             elif path == "/api/activity":
                 self._json(HTTPStatus.OK, self.app.watch.configure(body.get("action")))
             elif path == "/api/signals":
@@ -1075,13 +1083,14 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK if success else HTTPStatus.CONFLICT, result)
             else:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
-        except (daily_agent.CadenceError, drafter.DraftLimit) as exc:
+        except (daily_agent.CadenceError, drafter.DraftLimit, bearing.BearingLimit) as exc:
             self._error(HTTPStatus.CONFLICT, str(exc))
         except (
             sessions.T3Error,
             advisor.AdvisorError,
             daily_agent.DailyAgentError,
             drafter.DraftError,
+            bearing.BearingError,
         ) as exc:
             self._error(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
@@ -1094,6 +1103,7 @@ class MeridianRequestHandler(BaseHTTPRequestHandler):
                 "/api/advisor": "Could not run the advisor pass.",
                 "/api/daily-agent": "Could not run the daily agent.",
                 "/api/drafts": "Could not draft this brief.",
+                "/api/bearing": "Could not weigh your tasks.",
             }.get(path) or str(exc)
             self._error(HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
