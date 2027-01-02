@@ -749,7 +749,7 @@ export function openDesk({
   function paintFinish() {
     if (card) return morphChildren($('.deskFinish'), scoutCard(e, words(), kept.report?.error))
     if (returned) {
-      const error = { report: kept.report?.error, facts: kept.facts?.error }
+      const error = { report: kept.report?.error, session: report()?.error, facts: kept.facts?.error }
       return morphChildren($('.deskFinish'), returnedCard({ e, t, text: words(), facts: facts(), check: stateCheck(), busy, error, host: hostNameOf(facts(), e.pull?.url) }))
     }
     const text = report() ? report().text : kept.report?.error ? '' : undefined
@@ -790,7 +790,7 @@ export function openDesk({
     if (returned) {
       const box = $('.deskReport')
       box.hidden = !kept.opened.has('/report') || !text?.trim()
-      return morphChildren(box, box.hidden ? '' : `${value.error ? `<p class="caution">${plain(value.error)}</p>` : ''}<div class="prose whole">${prose(text)}</div>`)
+      return morphChildren(box, box.hidden ? '' : `<div class="prose whole">${prose(text)}</div>`)
     }
     if (card) {
       // The card says what decides it. Without those lines the report has to.

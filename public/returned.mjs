@@ -196,10 +196,12 @@ export function returnedCard({ e, t, text, facts, check = null, busy = false, er
     : changed ? inline(changed)
     : short ? silent
     : text.trim() ? inline(firstWords(text)) || 'Its report has no opening sentence. Read the whole report.'
+    : error.session ? ''
     : 'The agent left no closing message.'
   const branch = !errand && !pull && facts?.branch
   return (errand || settled || e.phase !== 'back' ? '' : doneWhen(t, text)) + rows(
     e.phase === 'lost' && ['What happened', 'Meridian can’t find this session. It may have been deleted.'],
+    error.session && [e.phase === 'failed' ? 'What went wrong' : 'The report', inline(error.session)],
     settled && ['What happened', facts.pull.state === 'merged' ? 'The pull request has merged.' : 'The pull request was closed without merging.'],
     errand && !pull && ['Done when', plain(check?.clears || t.clears)],
     errand && !pull && [SIGNAL_KINDS.includes(t.kind) ? 'Last check' : 'In Git now', errandRow(t, check, busy)],

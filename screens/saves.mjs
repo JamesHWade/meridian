@@ -356,10 +356,10 @@ Not checked: Whether you still want the old chorus.`,
       facts: { source: 'branch', branch: 'keepers-guide', base: 'main', files: year.slice(1), notes: [], changed: 2, added: 75, deleted: 4, shared: false, loose: 1 },
       report: 'The guide now covers a keeper’s first week, one evening at a time. I left the old notes at the end.\n\nNothing else changed.',
     }],
-    ['gh:player/foxglove#20', { status: 'failed', facts: { source: 'branch', branch: 'skip-empty-days', base: 'main', files: [], notes: [], changed: 0, shared: false, loose: 0, note: 'Nothing here differs from main.' }, report: 'The index skips empty days in spring and summer. I ran out of time before the winter pages.' }],
+    ['gh:player/foxglove#20', { status: 'failed', trouble: 'The local agent reached its one-hour limit.', facts: { source: 'branch', branch: 'skip-empty-days', base: 'main', files: [], notes: [], changed: 0, shared: false, loose: 0, note: 'Nothing here differs from main.' }, report: 'The index skips empty days in spring and summer. I ran out of time before the winter pages.' }],
   ]
   game.envoys = {}
-  const reports = {}, facts = {}, ended = {}
+  const reports = {}, facts = {}, ended = {}, troubles = {}
   for (const [n, [id, back]] of sent.entries()) {
     const t = inv.tasks.find((t) => t.id === id)
     const thread = 'made-up-back-' + n
@@ -368,8 +368,9 @@ Not checked: Whether you still want the old chorus.`,
     Object.assign(reports, { [thread]: back.report })
     Object.assign(facts, { [thread]: back.facts })
     if (back.status) ended[thread] = back.status
+    if (back.trouble) troubles[thread] = back.trouble
   }
-  return { ...save, game, inventory: inv, reports, facts, ended }
+  return { ...save, game, inventory: inv, reports, facts, ended, troubles }
 }
 
 // --------------------------------------------------------------- a late game

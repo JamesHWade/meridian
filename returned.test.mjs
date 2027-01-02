@@ -128,6 +128,20 @@ test('a file the agent names shows the lines it means', () => {
   assert.equal(row(returnedCard({ e, t, text: 'Changed: x', facts: facts() }), 'Look at first'), undefined)
 })
 
+test('why a session stopped is on the card, even when it never reported', () => {
+  const session = 'Sign in with `made-up login`, then try again.'
+  const card = (phase, text) => returnedCard({ e: { ...e, phase }, t, text, facts: facts({ pull: undefined }), error: { session } })
+  const silent = card('failed', '')
+  assert.match(row(silent, 'What went wrong'), /Sign in with .*made-up login/)
+  assert.doesNotMatch(silent, /no closing message/)
+  const spoke = card('failed', 'I ran out of time.')
+  assert.ok(spoke.indexOf('What went wrong') < spoke.indexOf('It last said'))
+  // The same field also says when the agent, not Meridian, holds the messages.
+  assert.match(row(card('back', ''), 'The report'), /Sign in/)
+  assert.doesNotMatch(card('back', ''), /What went wrong|no closing message/)
+  assert.doesNotMatch(returnedCard({ e, t, text: '', facts: facts(), error: {} }), /What went wrong|The report</)
+})
+
 test('the card says what a merge will do to the task', () => {
   const after = (more = {}, task = t) => row(returnedCard({ e, t: task, text: '', facts: facts({ pull: pull(more) }) }), 'Once it merges')
   const issue = { url: 'https://github.com/Player/tidepool/issues/24' }

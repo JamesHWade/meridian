@@ -329,7 +329,7 @@ def answer(save: dict, path: str, body: dict | None, weigh: str = "", fill: str 
             chosen = next((t for t in threads if t["id"] == body.get("thread")), threads[0] if threads else None)
             if report := save.get("reports", {}).get(body.get("thread")):
                 said = [{"role": "user", "text": "Find out what is left of this task."}, {"role": "assistant", "text": report}]
-            return 200, {"thread": chosen, "threads": threads, "messages": said}
+            return 200, {"thread": chosen, "threads": threads, "messages": said, "error": save.get("troubles", {}).get(body.get("thread"), "")}
         return 200, {"tasks": [], "groups": [], "skills": [{"name": "keep-it-short", "description": "Write short, plain sentences."}], "starts": []}
     return 404, {"error": "Not found."}
 
