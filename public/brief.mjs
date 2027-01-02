@@ -333,6 +333,14 @@ export function draftedBrief(t, draft, projects, stance) {
   )
 }
 
+// The player decides from these, so they come before the long version.
+const shortLines = [
+  'Before the finish line, write these three lines for someone who hasn’t read the rest. Use one or two plain sentences for each:',
+  'Found: what decides it, with the pull request or file that shows it.',
+  'The catch: what doing this would cost, risk or make hard to undo. Write "None that I found." if there is none.',
+  'Not checked: what you couldn’t confirm, or what only a person could.',
+].join('\n')
+
 // Settle what the work is before paying for it. A fresh session builds from
 // the answer, so it starts with a clean context and a finish line.
 export function scoutBrief(t, projects, tasks, survey, { stance, kept = null, signals = null } = {}) {
@@ -354,7 +362,8 @@ export function scoutBrief(t, projects, tasks, survey, { stance, kept = null, si
         '- What is still missing, and its size: a small fix, one pull request or several.',
         '- Decisions only I can make, each with your recommendation.',
       ].join('\n'),
-      'End with the heading "Finish line" and a list of "- [ ]" items, one for each thing still to do. Leave out what is already done. Write each so that a command or a quick look can settle it. If nothing remains, write "Nothing is left." under the heading and no items. If you can’t tell, write "Not sure." there and say what would settle it.',
+      shortLines,
+      'End with the heading "Finish line" and a list. Write "- [x]" for each thing that is already done and "- [ ]" for each thing still to do. Write each so that a command or a quick look can settle it. If nothing remains, also write "Nothing is left." under the heading. If you can’t tell, write "Not sure." there, say what would settle it and leave out the list.',
       evidenceOnly,
     )
   return join(
@@ -371,6 +380,7 @@ export function scoutBrief(t, projects, tasks, survey, { stance, kept = null, si
         : '- What it would take to do this well, including anything worth redesigning, replacing or removing, and its size: a small fix, one pull request or several.',
       '- Decisions only I can make, each with your recommendation.',
     ].join('\n'),
+    shortLines,
     'End with the heading "Finish line" and a list of "- [ ]" items. Write each so that a command or a quick look can settle it.',
     evidenceOnly,
   )

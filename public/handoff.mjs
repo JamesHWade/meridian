@@ -73,6 +73,31 @@ export function findings(text = '') {
   return said.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null
 }
 
+// The short lines a scout writes for the question on the desk, and what it
+// ticked as done. A line it left out stays missing, so nothing stands in for it.
+const SHORT = { found: 'found', snag: '(?:the )?catch', unchecked: 'not checked' }
+const label = (word) => new RegExp(`^[\\s>*_#-]*${word}[*_]*\\s*:[*_]*\\s*(.*)$`, 'i')
+const LABELS = Object.values(SHORT).map(label)
+export function told(text = '') {
+  const lines = text.split('\n')
+  const read = {}
+  for (const [key, word] of Object.entries(SHORT)) {
+    const at = lines.findLastIndex((line) => label(word).test(line))
+    if (at < 0) continue
+    const said = [lines[at].match(label(word))[1]]
+    // The sentence can start on the next line, or run on to it.
+    for (const line of lines.slice(at + 1)) {
+      if (/^\s*(#|[-*+]\s)/.test(line) || LABELS.some((other) => other.test(line)) || (!line.trim() && said.join('').trim())) break
+      said.push(line)
+    }
+    const whole = said.join(' ').replace(/\s+/g, ' ').trim()
+    if (whole) read[key] = whole.slice(0, 600)
+  }
+  const end = lines.slice(lines.findLastIndex((line) => /^\W*finish line/i.test(line)) + 1)
+  const done = end.map((line) => line.match(/^\s*[-*+]\s+\[[xX]\]\s+(.+)$/)?.[1].trim().slice(0, 400)).filter(Boolean)
+  return { ...read, done }
+}
+
 // The checks a build from this report would be held to.
 export const checksFrom = (e, text) => (e.left ? findings(text)?.left || [] : finishLine(text))
 

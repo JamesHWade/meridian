@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, reviewersView, checksView, changeView,
   finishView, clearDesk, dayMadeDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
-  preReportPrompt, preReportView, draftFollowUp, draftPrivateNote,
+  draftFollowUp, draftPrivateNote,
 } from './public/desk.mjs'
 import { handoff } from './public/handoff.mjs'
 import { sessionBrief } from './public/sessions.mjs'
@@ -490,7 +490,7 @@ test('merged batch views render linked finish lines, host links, omissions, and 
     }
     safe(batchFinishView({ linked: [{ id: bad, ref: bad, title: bad, url: bad, notes: bad, checklist: [{ text: bad, done: false }], prs: [1] }], problems: { linked: bad } }), 'batch finish')
     safe(batchPullsView(badBatch, badFacts, new Set(['/about', '/pulls'])), 'batch pulls')
-    safe(batchReportView(badBatch, badFacts, { prompt: preReportPrompt({ facts: badFacts, batch: badBatch }), answer: bad }), 'batch report')
+    safe(batchReportView(badBatch, badFacts), 'batch report')
     safe(batchChangeView({ batch: badBatch, facts: badFacts, opened: new Set([bad]) }), 'batch change')
     safe(checksView({ facts: badFacts, error: bad }), 'batch checks')
   }
@@ -655,50 +655,14 @@ test('Azure DevOps open and completed pull requests show checks, reviewers votes
   }
 })
 
-test('pre-report tap prompt gates the report cleanly and unlocks on tap', () => {
-  const batch = {
-    id: 'gh:o/r#10',
-    project: 'port',
-    status: 'open',
-    prs: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10', at: '2026-03-10T10:00:00Z' }],
-  }
-  const batchFacts = {
-    source: 'batch',
-    pulls: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10', body: 'Agent summary text here.' }],
-    files: [file('src/auth/login.ts', 'first')],
-  }
-  const prompt = preReportPrompt({ facts: batchFacts, batch })
-  assert.ok(prompt.question.length > 10 && prompt.question.length < 110)
-  assert.ok(prompt.choices.length >= 3)
-
-  // Before tap: report body and advisor button are hidden behind the tap choices.
-  const gated = batchReportView(batch, batchFacts, {
-    prompt,
-    answer: '',
-    advisorBtn: '<button type="button" data-act="advisor">Check</button>',
-  })
-  safe(gated, 'gated batch report')
-  assert.match(gated, /data-desk="prompt-choice"/)
-  assert.doesNotMatch(gated, /Agent summary text here/)
-  assert.doesNotMatch(gated, /data-act="advisor"/)
-
-  // After one tap: report body and advisor button appear, alongside first-check line.
-  const revealed = batchReportView(batch, batchFacts, {
-    prompt,
-    answer: prompt.choices[0].id,
-    advisorBtn: '<button type="button" data-act="advisor">Check</button>',
-  })
-  safe(revealed, 'revealed batch report')
-  assert.match(revealed, /Agent summary text here/)
-  assert.match(revealed, /First check:/)
-  assert.match(revealed, /data-act="advisor"/)
-
-  // Scout and teammate prompts tailor their question and stay XSS-safe.
-  const scoutPrompt = preReportPrompt({ scout: true })
-  assert.match(scoutPrompt.question, /scout/i)
-  safe(preReportView(scoutPrompt, ''), 'scout pre-report prompt')
-  const teamPrompt = preReportPrompt({ batch: { ...batch, teammate: true } })
-  safe(preReportView(teamPrompt, ''), 'teammate pre-report prompt')
+test('a batch shows its report at once, with nothing to guess first', () => {
+  const batch = { id: 'gh:o/r#10', project: 'port', status: 'open', prs: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10' }] }
+  const facts = { source: 'batch', pulls: [{ number: 10, title: 'Harden auth', url: 'https://github.com/o/r/pull/10', body: 'Agent summary text here.' }], files: [file('src/auth/login.ts', 'first')] }
+  const report = batchReportView(batch, facts, { advisorBtn: '<button type="button" data-act="advisor">Check</button>' })
+  safe(report, 'batch report')
+  assert.match(report, /Agent summary text here/)
+  assert.match(report, /data-act="advisor"/)
+  assert.doesNotMatch(report, /prompt-choice|First check/)
 })
 
 test('Found a problem drafts a Follow-up task with finish line ready to send to an agent, while teammate changes only draft a private note', () => {
@@ -792,10 +756,10 @@ test('the desk says what makes the day, and never counts what is left', () => {
 
   const open = { id: 'b1', status: 'open', prs: [{ number: 1 }] }
   const foot = (given, batch = open, gold = 435) => batchFoot(batch, null, { outlook: { given, gold } })
-  for (const given of [0, 1]) assert.match(foot(given), /Three verdicts make the day · \+435 gold, whichever you choose/)
-  assert.match(foot(2), /This one makes the day · \+435 gold, whichever you choose/)
-  for (const given of [3, 12]) assert.match(foot(given), /The day is made\. More verdicts pay nothing extra/)
-  assert.match(foot(0, { ...open, teammate: true }), /Stays on your computer · Three verdicts make the day/)
+  for (const given of [0, 1]) assert.match(foot(given), /Three answers make the day · \+435\sgold, whichever you choose/)
+  assert.match(foot(2), /This one makes the day · \+435\sgold, whichever you choose/)
+  for (const given of [3, 12]) assert.match(foot(given), /The day is made\. More answers pay nothing extra/)
+  assert.match(foot(0, { ...open, teammate: true }), /Stays on your computer · Three answers make the day/)
   for (const given of [0, 2, 3]) uncounted(foot(given))
 })
 
