@@ -28,11 +28,13 @@ from typing import Any
 if __package__:
     from . import hosts, lockfiles
     from .github_signals import _SEVERITY_ORDER, _now_iso
+    from .gitread import GitError, default_ref, git
     from .identity import on_github
 else:
     import hosts
     import lockfiles
     from github_signals import _SEVERITY_ORDER, _now_iso
+    from gitread import GitError, default_ref, git
     from identity import on_github
 
 
@@ -42,6 +44,10 @@ HTTP_TIMEOUT = 12
 HOST_TTL = 3600
 OSV_TTL = 6 * 3600
 OSV_BATCH = 1000  # The most queries OSV.dev takes at once.
+# An advisory without details has no CVE name, severity or fix to show.
+OSV_DETAILS = 100
+OSV_SILENCES = 3  # Stop asking when it stops answering.
+OSV_HISTORY = 40  # Lockfile changes to look back through.
 PACKAGE_TTL = 24 * 3600
 OUTREACH_TTL = 4 * 3600
 
@@ -212,6 +218,65 @@ def _osv_fix(vuln: Mapping[str, Any], pkg_name: str, version: str) -> tuple[str,
     return (min(ahead)[1], False) if ahead else ("", read)
 
 
+def _strays(
+    root: Path, ref: str, previous: Mapping[str, Any] | None, vulns: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Advisories that only an older version's answer has, and when ``ref`` left each.
+
+    That version read whatever was checked out. If the branch had already moved on
+    when an errand asked for a patch, nobody was ever going to patch it.
+    """
+
+    if not previous or "ref" in previous or not ref:
+        return {"strays": previous["strays"]} if previous and previous.get("strays") else {}
+    here = {(v["id"], v["package"].lower()) for v in vulns}
+    gone = [v for v in previous.get("vulns") or [] if (v["id"], v["package"].lower()) not in here]
+    if not gone:
+        return {}
+    # A lockfile can include others, and only reading it says which. So look again
+    # until the history covers every file that was read along the way.
+    names: set[str] = set()
+    looked = set(lockfiles.LOCKFILES)
+    reads: dict[str, dict[str, Any]] = {}
+    while not looked <= names:
+        names |= looked
+        paths = [f":(literal){name}" for name in sorted(names)]
+        try:
+            lines = git(root, "log", "--first-parent", f"-{OSV_HISTORY}", "--format=%H %ct", ref, "--", *paths)
+        except GitError:
+            return {}
+        log = [line.split() for line in lines.splitlines()]
+        for commit, _ in log:
+            if commit not in reads:
+                reads[commit] = lockfiles.read_lockfiles(root, commit)
+            looked |= set(reads[commit]["looked"])
+    # Nothing says whether the versions in between were safe. Only the move to what
+    # main has now proves that it had left them, and any doubt leaves the errand paid.
+    wanted = {v["package"].lower() for v in gone}
+    steps: list[tuple[int, bool, dict[str, set[str]]]] = []
+    for commit, at in log:
+        had: dict[str, set[str]] = {name: set() for name in wanted}
+        for d in reads[commit]["dependencies"]:
+            if d["name"].lower() in wanted:
+                had[d["name"].lower()].add(d["version"])
+        steps.append((int(at), reads[commit]["unread"], had))
+    rows = []
+    for v in gone:
+        name = v["package"].lower()
+        now = steps[0][2][name] if steps else set()
+        if v.get("version") in now:
+            continue  # Main still has it, so it went away for another reason.
+        left = 0
+        for at, unread, had in steps:
+            # A file that can't be read could have brought any version back.
+            if unread or had[name] - now:
+                break
+            left = at
+        if left or not steps:
+            rows.append({"id": v["id"], "package": v["package"], "left": left})
+    return {"strays": rows}
+
+
 def fetch_osv_for_checkout(
     root: Path,
     *,
@@ -219,14 +284,24 @@ def fetch_osv_for_checkout(
     http=_http_fetch,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Query OSV.dev querybatch for local lockfile dependencies (cached by lockfile hash)."""
+    """Query OSV.dev querybatch for a project's lockfile dependencies (cached by lockfile hash).
+
+    Dependabot reads the default branch, so this does too. A checkout left on an
+    old branch would list advisories that were patched long ago.
+    """
 
     ts = time.time() if now is None else now
-    locked = lockfiles.read_lockfiles(root)
+    try:
+        ref = default_ref(root)
+    except GitError:
+        ref = ""  # Not a repository Git can read, so the files are all there is.
+    locked = lockfiles.read_lockfiles(root, ref)
+    source = {"ref": ref.removeprefix("refs/remotes/")}
     if locked["unread"] and previous and previous.get("vulns"):
         return dict(previous)
     if not locked["dependencies"]:
-        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts)}
+        strays = _strays(root, ref, previous, [])
+        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts), **source, **strays}
     if (
         previous
         and not previous.get("error")
@@ -234,7 +309,7 @@ def fetch_osv_for_checkout(
         and ts - float(previous.get("checkedAt") or 0) < OSV_TTL
         and all("unfixed" in v for v in previous.get("vulns") or [])
     ):
-        return dict(previous)
+        return {**previous, **source}
 
     deps = locked["dependencies"]
     queries = [
@@ -266,9 +341,11 @@ def fetch_osv_for_checkout(
             "vulns": None,
             "checkedAt": int(ts),
             "error": "OSV.dev unavailable",
+            **source,
         }
 
     detail_cache: dict[str, Mapping[str, Any]] = {}
+    silences = 0
     vulns: list[dict[str, Any]] = []
     seen_ids: set[tuple[str, str]] = set()
     for dep, entry in zip(deps, results):
@@ -277,10 +354,11 @@ def fetch_osv_for_checkout(
             if not vid or (vid, dep["name"].lower()) in seen_ids:
                 continue
             seen_ids.add((vid, dep["name"].lower()))
-            if vid not in detail_cache and len(detail_cache) < 25:
+            if vid not in detail_cache and len(detail_cache) < OSV_DETAILS and silences < OSV_SILENCES:
                 st, detail = _http_json(
                     http, f"https://api.osv.dev/v1/vulns/{urllib.parse.quote(vid)}"
                 )
+                silences += st == 0
                 detail_cache[vid] = detail if st == 200 and isinstance(detail, Mapping) else {}
             detail = detail_cache.get(vid) or {}
             aliases = [str(a) for a in (detail.get("aliases") or []) if isinstance(a, str)]
@@ -312,6 +390,8 @@ def fetch_osv_for_checkout(
         "vulns": vulns[:30],
         "total": len(vulns),
         "checkedAt": int(ts),
+        **source,
+        **_strays(root, ref, previous, vulns),
     }
 
 

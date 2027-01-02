@@ -8,11 +8,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
+
+if __package__:
+    from .gitread import GitError, git
+else:
+    from gitread import GitError, git
 
 MAX_MANIFEST_BYTES = 256 * 1024
 MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
@@ -34,6 +41,57 @@ def _read_text(path: Path, limit: int) -> str | None:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+
+
+class Reader(NamedTuple):
+    """Where files come from: the checkout, or a branch whatever is checked out."""
+
+    # A file's text and whether it exists. An existing file without text could
+    # not be read.
+    text: Callable[[Path], tuple[str | None, bool]]
+    # The file a path leads to. A link in the checkout says nothing about a branch.
+    place: Callable[[Path], Path]
+
+
+def _disk_text(path: Path) -> tuple[str | None, bool]:
+    text = _read_text(path, MAX_LOCKFILE_BYTES)
+    return text, text is not None or path.exists()
+
+
+_ON_DISK = Reader(_disk_text, Path.resolve)
+
+
+def _on_branch(root: Path, ref: str) -> Reader:
+    folders: dict[str, dict[str, list[str]] | None] = {}
+
+    def listed(folder: str) -> dict[str, list[str]] | None:
+        if folder not in folders:
+            try:
+                raw = git(root, "ls-tree", "-z", "-l", ref, *(["--", folder + "/"] if folder else []))
+                rows = (row.partition("\t") for row in raw.split("\0") if row)
+                folders[folder] = {name: facts.split() for facts, _, name in rows}
+            except GitError:
+                folders[folder] = None
+        return folders[folder]
+
+    def read(path: Path) -> tuple[str | None, bool]:
+        name = path.relative_to(root).as_posix()
+        files = listed(name.rpartition("/")[0])
+        if files is None:
+            return None, True
+        if name not in files:
+            return None, False
+        mode, _, blob, size = files[name]
+        if not mode.startswith("100") or int(size) > MAX_LOCKFILE_BYTES:
+            return None, True
+        try:
+            # Reading from disk turns Windows line endings into plain ones too.
+            text = git(root, "cat-file", "blob", blob)
+            return text.replace("\r\n", "\n").replace("\r", "\n"), True
+        except GitError:
+            return None, True
+
+    return Reader(read, lambda path: Path(os.path.normpath(path)))
 
 
 def _parse_description_text(text: str) -> dict[str, str]:
@@ -246,7 +304,7 @@ def _requirement_lines(text: str) -> list[str]:
     return text.replace("\r\n", "\n").replace("\\\n", " ").splitlines()
 
 
-def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, str]) -> bool:
+def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, str], read: Reader) -> bool:
     """Whether every package here must come from PyPI. Anything unfamiliar is a no.
 
     Files included along the way are added to ``seen``.
@@ -277,24 +335,26 @@ def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, s
                     return False
             elif option in ("-r", "--requirement", "-c", "--constraint"):
                 # Pip applies an included file's indexes to every package.
-                target = (folder / value).resolve()
+                target = read.place(folder / value)
                 if target in seen:
                     continue
-                included = _read_text(target, MAX_LOCKFILE_BYTES) if target.is_relative_to(root) else None
+                included = read.text(target)[0] if target.is_relative_to(root) else None
                 if included is None:
                     return False
                 seen[target] = included
-                if not _only_public_indexes(included, target.parent, root, seen):
+                if not _only_public_indexes(included, target.parent, root, seen, read):
                     return False
             else:
                 return False
     return True
 
 
-def _parse_requirements(text: str, manifest: str, root: Path) -> list[dict[str, str]]:
+def _parse_requirements(
+    text: str, manifest: str, root: Path, read: Reader = _ON_DISK
+) -> list[dict[str, str]]:
     root = root.resolve()
     texts = {root / manifest: text}
-    if not _only_public_indexes(text, root, root, texts):
+    if not _only_public_indexes(text, root, root, texts, read):
         # Any pin here could name a private package, so none is looked up.
         raise ValueError("This file may use a private index")
     deps: list[dict[str, str]] = []
@@ -399,20 +459,24 @@ def _parse_renv_lock(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 _LOCKFILE_PARSERS = (
-    ("uv.lock", lambda text, _: _parse_toml_lock(text, "PyPI", "uv.lock")),
-    ("poetry.lock", lambda text, _: _parse_toml_lock(text, "PyPI", "poetry.lock")),
-    ("requirements.txt", lambda text, root: _parse_requirements(text, "requirements.txt", root)),
-    ("package-lock.json", lambda text, _: _parse_package_lock(text, "package-lock.json")),
-    ("Cargo.lock", lambda text, _: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
-    ("renv.lock", lambda text, _: _parse_renv_lock(text, "renv.lock")),
+    ("uv.lock", lambda text, *_: _parse_toml_lock(text, "PyPI", "uv.lock")),
+    ("poetry.lock", lambda text, *_: _parse_toml_lock(text, "PyPI", "poetry.lock")),
+    ("requirements.txt", lambda text, root, read: _parse_requirements(text, "requirements.txt", root, read)),
+    ("package-lock.json", lambda text, *_: _parse_package_lock(text, "package-lock.json")),
+    ("Cargo.lock", lambda text, *_: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
+    ("renv.lock", lambda text, *_: _parse_renv_lock(text, "renv.lock")),
 )
+LOCKFILES = tuple(name for name, _ in _LOCKFILE_PARSERS)
 
 
-def read_lockfiles(root: Path) -> dict[str, Any]:
+def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:
     """Read supported root lockfiles and return deduplicated dependencies + hash.
 
+    They come from the working tree, or from ``ref`` when one is given.
+
     ``unread`` says that a lockfile, or the checkout, could not be read, so a
-    missing dependency is no proof that it was removed.
+    missing dependency is no proof that it was removed. ``looked`` names every
+    file this asked for, including the ones that lockfiles include.
     """
 
     digest = hashlib.sha256()
@@ -420,12 +484,20 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
     deps: list[dict[str, str]] = []
     files: list[str] = []
     unread = not root.is_dir()
+    root = root.resolve()
+    source = _on_branch(root, ref) if ref else _ON_DISK
+    looked: set[str] = set()
+
+    def text_of(path: Path) -> tuple[str | None, bool]:
+        looked.add(path.relative_to(root).as_posix())
+        return source.text(path)
+
+    read = Reader(text_of, source.place)
 
     for filename, parser in _LOCKFILE_PARSERS:
-        target = root / filename
-        text = _read_text(target, MAX_LOCKFILE_BYTES)
+        text, exists = read.text(root / filename)
         if text is None:
-            unread = unread or target.exists()
+            unread = unread or exists
             continue
         files.append(filename)
         digest.update(filename.encode("utf-8"))
@@ -433,7 +505,7 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
         digest.update(text.encode("utf-8", errors="ignore"))
         digest.update(b"\0")
         try:
-            found = parser(text, root)
+            found = parser(text, root, read)
         except ValueError:
             unread = True
             continue
@@ -456,6 +528,7 @@ def read_lockfiles(root: Path) -> dict[str, Any]:
         "fingerprint": digest.hexdigest()[:16] if files else "",
         "dependencies": deps,
         "unread": unread,
+        "looked": sorted(looked),
     }
 
 

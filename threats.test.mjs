@@ -302,6 +302,66 @@ test('a signal source that does not answer never clears an errand or pays', () =
   for (const id of ids) assert.ok(r.game.errands[id] && !r.game.errands[id].done, id)
 })
 
+test('advisories that were only in an old checkout leave without pay', () => {
+  const id = errandId('alpha', 'cve')
+  const vuln = (n) => ({ id: 'CVE-' + n, cve: 'CVE-' + n, severity: 'HIGH', package: 'a', manifest: 'uv.lock', source: 'osv' })
+  const at = (vulns, rest) => ({ cities: { alpha: { osv: { vulns, total: vulns.length, ...rest } } }, outreach: {} })
+  const later = (first, next) => {
+    const r = makeRealm({ alpha: baseCity() }, first)
+    r.look()
+    const { gold } = r.game
+    const { cleared } = r.look(NOW + 1000, next)
+    assert.equal(cleared.length > 0, r.game.gold > gold)
+    const e = r.game.errands[id]
+    return cleared[0]?.title || (e ? `${e.left} left of ${e.n}` : 'dropped')
+  }
+  const old = at([vuln(1), vuln(2)])
+  const main = { ref: 'origin/main' }
+  // The version before this one read whatever was checked out. The server says
+  // when main left the versions they were about.
+  const stray = (...ns) => ({ ...main, strays: ns.map((n) => ({ id: 'CVE-' + n, package: 'A', left: sec(1) })) })
+  assert.equal(later(old, at([], stray(1, 2))), 'dropped')
+  assert.equal(later(old, at([vuln(2)], stray(1))), '1 left of 1')
+  // Anything else that went missing was patched, such as one only Dependabot listed.
+  assert.equal(later(old, at([], main)), 'Patched 2 security advisories')
+  assert.equal(later(old, at([], stray(1))), 'Patched 1 security advisory')
+  const since = { ...main, strays: [{ id: 'CVE-1', package: 'a', left: NOW / 1000 + 1 }, ...stray(2).strays] }
+  assert.equal(later(old, at([], since)), 'Patched 1 security advisory')
+  // One patched before the update still counts.
+  const r = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2), vuln(3)]))
+  for (const sig of [at([vuln(1), vuln(2), vuln(3)]), at([vuln(1), vuln(2)])]) r.look(NOW, sig)
+  assert.equal(r.look(NOW + 1000, at([], stray(1, 2))).cleared[0].title, 'Patched 1 security advisory')
+  // From then on main is what counts, whatever is checked out.
+  assert.equal(later(at([vuln(1)], main), at([], main)), 'Patched 1 security advisory')
+  // Losing the remote leaves only the checkout to read, and that proves no patch.
+  assert.equal(later(at([vuln(1)], main), at([], { ref: '' })), 'dropped')
+  assert.equal(later(at([vuln(1), vuln(2)], main), at([vuln(2)], { ref: '' })), '1 left of 1')
+  // GitHub reads main itself, so what it says still counts.
+  const both = (alerts, vulns, rest) => {
+    const sig = at(vulns, rest)
+    sig.cities.alpha.github = { alerts }
+    return sig
+  }
+  const lost = { ref: '' }
+  assert.equal(later(both([vuln(1)], [], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(1)], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(2)], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(2)], main), both([vuln(1)], [], lost)), '1 left of 1')
+  // So does a patch seen while the remote could still be read, whichever one it was.
+  for (const first of [1, 2]) {
+    const s = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2)], main))
+    for (const sig of [at([vuln(1), vuln(2)], main), at([vuln(3 - first)], main)]) s.look(NOW, sig)
+    assert.equal(s.look(NOW + 1000, at([], lost)).cleared[0].title, 'Patched 1 security advisory')
+  }
+  // The last look says who listed it, not the first.
+  const t = makeRealm({ alpha: baseCity() }, both([vuln(1)], [vuln(1)], main))
+  for (const sig of [both([vuln(1)], [vuln(1)], main), both([], [vuln(1)], main)]) t.look(NOW, sig)
+  assert.deepEqual([t.look(NOW + 1000, both([], [], lost)).cleared, t.game.errands[id]], [[], undefined])
+  assert.deepEqual(evidence('cve', baseCity(), NOW, null, at([vuln(1)], main).cities.alpha), [
+    'HIGH · CVE-1 · a · uv.lock on origin/main',
+  ])
+})
+
 test('an unknown CRAN status or an unread checkout proves nothing', () => {
   const at = (checkStatus, secretAlerts = []) => ({
     cities: { alpha: { github: { secretAlerts }, packages: [{ ecosystem: 'CRAN', name: 'a', checkStatus }] } },

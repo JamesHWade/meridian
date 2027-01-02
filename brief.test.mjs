@@ -162,6 +162,28 @@ test('a ready task names the work it opens without duplicating downstream notes'
   assert.doesNotMatch(output, /SQLite receipt/)
 })
 
+test('a brief from GitHub signals names the branch they describe, not the one checked out', () => {
+  const { projects, tasks } = catalog()
+  const now = Date.now()
+  const head = (kind, branch, signal) => {
+    const t = errandTask('errand:inkwell/' + kind, { kind, project: 'inkwell', at: now, n: 1, left: 1 }, now)
+    const survey = { cities: { inkwell: { branch, loose: { count: 1, files: ['a'] } } } }
+    return brief(t, projects, tasks, survey, { signals: { cities: { inkwell: signal } } }).match(/^Branch: .*$/m)?.[0]
+  }
+  const vuln = { id: 'CVE-1', cve: 'CVE-1', severity: 'HIGH', package: 'a', manifest: 'uv.lock', source: 'osv' }
+  const github = { ci: { state: 'FAILURE', branch: 'trunk' } }
+  const osv = { vulns: [vuln], ref: 'origin/release/next' }
+  const elsewhere = (name) => `Branch: ${name}. The checkout is on old-idea, so work from the remote’s ${name}`
+  assert.equal(head('ci', 'old-idea', { github }), elsewhere('trunk'))
+  assert.equal(head('cve', 'old-idea', { github, osv }), elsewhere('trunk'))
+  assert.equal(head('cve', 'old-idea', { osv }), elsewhere('release/next'))
+  assert.equal(head('ci', 'trunk', { github }), 'Branch: trunk')
+  assert.equal(head('ci', undefined, { github }), 'Branch: trunk')
+  // These are about the checkout itself, and here nothing names another branch.
+  assert.equal(head('loose', 'old-idea', { github }), 'Branch: old-idea')
+  assert.equal(head('cve', 'old-idea', { osv: { vulns: [vuln], ref: '' } }), 'Branch: old-idea')
+})
+
 test('an errand brief carries the evidence, the finish line, and a safe approach', () => {
   const { projects, tasks } = catalog()
   const now = Date.now()

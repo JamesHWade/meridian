@@ -163,7 +163,7 @@ export const kinds = {
       e.critical
         ? 'Lifted CVE siege · patched ' + count(e.cleared ?? e.n, 'advisory', 'advisories')
         : 'Patched ' + count(e.cleared ?? e.n, 'security advisory', 'security advisories'),
-    clears: () => 'No unwaived vulnerability alerts remain in Dependabot or lockfiles.',
+    clears: () => 'No unwaived advisory remains in Dependabot or in the default branch’s lockfiles.',
     advice:
       'Upgrade the affected dependencies to at least their first patched versions, refresh the lockfile, run the test suite, and open a draft pull request.',
     // What the errand says while no release fixes anything it lists.
@@ -434,13 +434,16 @@ export function errandTask(id, e, now) {
 // that there is no fix.
 export const noFix = (v) => !v.fixed && v.unfixed === true
 
+// The name an advisory is saved under. One can affect several packages.
+export const vulnKey = (v) => `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
+
 // Merge Dependabot + OSV vulnerabilities for a project without double-counting.
 export function mergedVulns(signal) {
   if (!signal) return []
   const seen = new Map()
   const add = (v) => {
     if (!v || !v.id) return
-    const key = `${(v.cve || v.id).toUpperCase()}:${(v.package || '').toLowerCase()}`
+    const key = vulnKey(v)
     const twin = seen.get(key)
     if (!twin) return seen.set(key, { ...v, key })
     // Either source can be first to hear about a fix.
@@ -883,7 +886,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
       items: shown.map((v) => ({
         key: v.key,
         ...(noFix(v) ? { stuck: true } : {}),
-        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : noFix(v) ? ' (no fix yet)' : ''}${v.manifest ? ' · ' + v.manifest : ''}${v.summary ? ' — ' + v.summary : ''}`,
+        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : noFix(v) ? ' (no fix yet)' : ''}${v.manifest ? ' · ' + v.manifest + (v.source === 'osv' && signal.osv?.ref ? ' on ' + signal.osv.ref : '') : ''}${v.summary ? ' — ' + v.summary : ''}`,
       })),
       extra: Math.max(0, open.length - shown.length),
     }

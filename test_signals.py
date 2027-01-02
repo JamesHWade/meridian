@@ -611,6 +611,211 @@ def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(
     assert vulns() == []
 
 
+def _git(path: Path, *args: str, at: int | None = None) -> None:
+    when = {} if at is None else {"GIT_AUTHOR_DATE": f"@{at} +0000", "GIT_COMMITTER_DATE": f"@{at} +0000"}
+    subprocess.run(
+        ["git", "-C", str(path), "-c", "user.name=Someone", "-c", "user.email=player@example.com", *args],
+        check=True,
+        capture_output=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, **when},
+    )
+
+
+def _lock(version: str) -> str:
+    source = '{ registry = "https://pypi.org/simple" }'
+    return f'[[package]]\nname = "filelock"\nversion = "{version}"\nsource = {source}\n'
+
+
+def test_advisories_come_from_the_default_branch_not_an_old_checkout(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    city.mkdir()
+    remote.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    (city / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+    (city / "requirements.txt").write_text("-r more.txt\nflask==1.0\n", encoding="utf-8")
+    (city / "more.txt").write_text("jinja2==2.0\n", encoding="utf-8")
+    _git(city, "add", "-A")
+    _git(city, "commit", "-m", "Start")
+    _git(city, "branch", "old-idea")
+    (city / "uv.lock").write_text(_lock("2.0"), encoding="utf-8")
+    _git(city, "commit", "-am", "Patch")
+    _git(city, "push", "-u", "origin", "main")
+
+    def osv(url, method="GET", headers=None, payload=None, timeout=15):
+        if url.endswith("/querybatch"):
+            bad = [q["package"]["name"] == "filelock" and q["version"] == "1.0" for q in payload["queries"]]
+            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-1"}]} if b else {} for b in bad]}).encode()
+        return 200, b"{}"
+
+    def look(previous=None, now=100) -> dict:
+        return signals.fetch_osv_for_checkout(city, http=osv, previous=previous, now=now)
+
+    same = look()
+    assert (same["vulns"], same["ref"]) == ([], "origin/main")
+    _git(city, "checkout", "old-idea")
+    assert look() == same
+    # A saved answer about the same lockfile learns where it came from.
+    older = {k: v for k, v in same.items() if k != "ref"}
+    assert look(previous=older, now=200) == same
+    # Files a requirements file includes come from that branch too.
+    (city / "more.txt").write_text("private-thing==1\n", encoding="utf-8")
+    read = lockfiles.read_lockfiles(city, "refs/remotes/origin/main")
+    assert [d["name"] for d in read["dependencies"]] == ["filelock", "flask", "jinja2"]
+    assert (read["files"], read["unread"]) == (["uv.lock", "requirements.txt"], False)
+
+    # With no remote branch to read, the checkout is all there is.
+    _git(city, "remote", "remove", "origin")
+    alone = look()
+    assert ([v["id"] for v in alone["vulns"]], alone["ref"]) == (["GHSA-1"], "")
+
+
+def test_an_answer_from_an_older_version_learns_when_main_dropped_each_advisory(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    for day, lock in enumerate((_lock("1.0"), _lock("2.0"), _lock("3.0"), _lock("4.0"), _lock("4.0") + "# Tidy\n"), 1):
+        (city / "uv.lock").write_text(lock, encoding="utf-8")
+        _git(city, "add", "-A")
+        _git(city, "commit", "-m", f"Day {day}", at=day * 86400)
+    _git(city, "push", "-u", "origin", "main")
+
+    def look(previous, now) -> dict:
+        return signals.fetch_osv_for_checkout(
+            city, http=lambda *_, **__: (200, b'{"results": [{}]}'), previous=previous, now=now
+        )
+
+    def row(name: str, version: str) -> dict:
+        return {"id": name, "package": "FileLock", "version": version, "unfixed": False}
+
+    # Nothing says whether 2.0 and 3.0 were safe, so only the move to 4.0 proves that
+    # main had left the others. It still has 4.0, so that one went for another reason.
+    vulns = [row("CVE-1", "1.0"), row("CVE-3", "3.0"), row("CVE-0", "0.9"), row("CVE-4", "4.0")]
+    older = {"fingerprint": "old", "vulns": vulns, "checkedAt": 50}
+    found = look(older, 100)
+    assert (found["vulns"], found["ref"]) == ([], "origin/main")
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 4, "CVE-3": 4, "CVE-0": 4}
+    # The game may not look until after another reading.
+    assert look(found, 200)["strays"] == look(found, 100 + 7 * 3600)["strays"] == found["strays"]
+    # An answer about the same branch has nothing to explain.
+    assert "strays" not in look({**older, "ref": "origin/main"}, 100)
+
+
+def test_the_history_of_an_included_requirements_file_counts(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    # Each later day changes one included file, and never requirements.txt.
+    days = (
+        {"requirements.txt": "-r pins.txt\n", "pins.txt": "flask==1.0\njinja2==1.0\n"},
+        {"pins.txt": "-r deep[1].txt\njinja2==1.0\n", "deep[1].txt": "flask==2.0\n"},
+        {"deep[1].txt": "flask==3.0\n"},
+        {"pins.txt": "-r deep[1].txt\njinja2==2.0\n"},
+    )
+    for day, files in enumerate(days, 1):
+        for name, text in files.items():
+            (city / name).write_text(text, encoding="utf-8")
+        _git(city, "add", "-A")
+        _git(city, "commit", "-m", f"Day {day}", at=day * 86400)
+    _git(city, "push", "-u", "origin", "main")
+
+    gone = {"CVE-1": ("flask", "1.0"), "CVE-2": ("flask", "2.0"), "CVE-3": ("jinja2", "1.0"), "CVE-4": ("flask", "3.0")}
+    vulns = [{"id": i, "package": name, "version": v, "unfixed": False} for i, (name, v) in gone.items()]
+    found = signals.fetch_osv_for_checkout(
+        city,
+        http=lambda *_, **__: (200, b'{"results": [{}, {}]}'),
+        previous={"fingerprint": "old", "vulns": vulns, "checkedAt": 50},
+        now=100,
+    )
+    # Main still has flask 3.0, so that advisory went away for another reason.
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 3, "CVE-2": 3, "CVE-3": 4}
+
+
+def test_a_lockfile_nobody_could_read_does_not_date_an_advisory(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    for path in (city, remote):
+        path.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    private = "--index-url https://packages.example.com/simple\n"
+
+    def strays(*texts: str) -> dict:
+        for text in texts:
+            days.append(text)
+            (city / "requirements.txt").write_text(text, encoding="utf-8")
+            _git(city, "add", "-A")
+            _git(city, "commit", "-m", "Another day", at=len(days) * 86400)
+        _git(city, "push", "-u", "origin", "main")
+        older = {"fingerprint": "old", "vulns": [{"id": "CVE-1", "package": "flask", "version": "1.0"}]}
+        found = signals._strays(city, "refs/remotes/origin/main", older, [])
+        return {s["id"]: s["left"] // 86400 for s in found["strays"]}
+
+    days: list[str] = []
+    assert strays(private) == {}
+    # Main could still have had it on the third day, so it left on the fourth.
+    assert strays("flask==1.0\n", private + "flask==1.0\n", "flask==2.0\n") == {"CVE-1": 4}
+    # It was safe on the fourth, but nobody knows what the fifth day brought back.
+    assert strays(private + "flask==1.0\n", "flask==2.0\n# Safe again\n") == {"CVE-1": 6}
+
+
+def test_a_branch_is_read_without_following_links_in_the_checkout(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "pins.txt").write_text("--index-url https://packages.example.com/simple\n", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("flask==1.0\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("-r ./pins.txt\nsecret-thing==1.0\n", encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Start")
+    (tmp_path / "pins.txt").unlink()
+    (tmp_path / "pins.txt").symlink_to("other.txt")
+    # The branch names a private index, whatever the checkout links to now.
+    read = lockfiles.read_lockfiles(tmp_path, "HEAD")
+    assert (read["dependencies"], read["unread"]) == ([], True)
+    assert "pins.txt" in read["looked"]
+
+
+def test_line_endings_do_not_make_two_lockfiles_differ(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "uv.lock").write_bytes(_lock("1.0").replace("\n", "\r\n").encode())
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Start")
+    assert lockfiles.read_lockfiles(tmp_path, "HEAD") == lockfiles.read_lockfiles(tmp_path)
+
+
+def test_a_lockfile_git_cannot_read_is_unread_rather_than_empty(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    assert lockfiles.read_lockfiles(tmp_path, "refs/remotes/origin/main")["unread"] is True
+    (tmp_path / "real.lock").write_text(_lock("1.0"), encoding="utf-8")
+    (tmp_path / "uv.lock").symlink_to("real.lock")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Link")
+    read = lockfiles.read_lockfiles(tmp_path, "refs/heads/main")
+    assert (read["dependencies"], read["unread"]) == ([], True)
+
+
+def test_every_advisory_is_named_when_there_are_many(tmp_path: Path) -> None:
+    (tmp_path / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+
+    def osv(url, method="GET", headers=None, payload=None, timeout=15):
+        if url.endswith("/querybatch"):
+            return 200, json.dumps({"results": [{"vulns": [{"id": f"GHSA-{n}"} for n in range(40)]}]}).encode()
+        n = url.rpartition("-")[2]
+        severity = "CRITICAL" if n == "39" else "LOW"
+        return 200, json.dumps({"aliases": [f"CVE-2026-{n}"], "database_specific": {"severity": severity}}).encode()
+
+    found = signals.fetch_osv_for_checkout(tmp_path, http=osv, now=100)
+    assert found["total"] == 40
+    assert found["vulns"][0]["id"] == "CVE-2026-39"
+    assert all(v["cve"] for v in found["vulns"])
+
+
 def test_a_lockfile_past_the_limit_is_marked_unread(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "requirements.txt").write_text("a==1\nb==1\nc==1\n", encoding="utf-8")
     assert lockfiles.read_lockfiles(tmp_path)["unread"] is False

@@ -16,6 +16,7 @@ import {
   evidenceItems,
   kinds,
   mergedVulns,
+  vulnKey,
   noFix,
   supplyAccounted,
   supplyAllowedKeys,
@@ -469,6 +470,7 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
       rest(signal?.github?.alertsTotal, signal?.github?.alerts) + rest(signal?.osv?.total, signal?.osv?.vulns)
     const allNames = new Set(list.map((v) => v.key))
     const open = kept ? list.filter((v) => !kept.has(v.key)) : list
+    const alerts = new Set((signal?.github?.alerts || []).map(vulnKey))
     const critical = open.some((v) => v.severity === 'CRITICAL')
     const high = open.some((v) => v.severity === 'HIGH')
     return {
@@ -479,6 +481,8 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
       high,
       since: 0,
       items: open.map((v) => v.key),
+      // GitHub doesn't list these, so only OSV.dev can say when they go.
+      onlyOsv: new Set(list.map((v) => v.key).filter((key) => !alerts.has(key))),
       allNames,
       complete: !unlisted,
     }
@@ -593,6 +597,7 @@ function findingFor(kind, city, light, view, now) {
           high: !!view.high,
           ...(view.stuck.length ? { unfixed: view.stuck.length } : {}),
           seen: view.items,
+          onlyOsv: view.items.filter((key) => view.onlyOsv.has(key)),
           raw: view.rawCount,
         }
       : undefined
@@ -628,16 +633,17 @@ function settleTarget(e) {
 
 // What a finding is measured against. An older save doesn't say, and neither
 // does a reading from a server that hasn't restarted since the update.
-function basisOf(kind, city) {
+function basisOf(kind, { city, signal }) {
   if (kind === 'unsent') return city?.unsent?.aside ? 'remotes' : undefined
   if (kind === 'resupply') return 'limits'
+  const { vulns, ref } = signal?.osv || {}
+  if (kind === 'cve' && Array.isArray(vulns) && ref !== undefined) return ref || 'checkout'
   return undefined
 }
 
 // Items that went quiet although nobody worked on them, and how much each one
 // counted for. Either Meridian now reads them better or they needed nothing.
-function lapsedItems(e, city, view, basis, supplyLines) {
-  const stale = e.basis !== basis
+function lapsedItems(e, view, { city, signal, supplyLines }, stale) {
   if (e.kind === 'unsent') {
     // Only part of a branch may have been counted by mistake. The rest stays.
     const all = (b) => (b.why === 'part' ? 0 : e.commits?.[b.name] || 0)
@@ -655,16 +661,26 @@ function lapsedItems(e, city, view, basis, supplyLines) {
     const same = Object.keys(e.limits).filter((key) => !view.allNames.has(key) && e.limits[key] === limits[key])
     return new Map(same.map((key) => [key, 1]))
   }
+  if (e.kind === 'cve' && stale) {
+    // The server says when main left each version an older one had listed. Those it
+    // left before this was posted were only in the checkout. After any other move,
+    // such as a lost remote, a missing advisory proves no patch unless GitHub had
+    // listed it too, or an earlier look already saw it go.
+    const doubted = e.basis
+      ? e.onlyOsv || []
+      : (signal.osv.strays || []).filter((v) => ms(v.left) < e.at).map(vulnKey)
+    return new Map(doubted.filter((key) => !view.allNames.has(key)).map((key) => [key, 1]))
+  }
   return new Map()
 }
 
 // Take those items off an errand, so it never pays for them. What is left to
 // pay for is what the player did. Returns null when nothing is left of what it
 // was posted for. Anything found since then can post an errand of its own.
-function settled(e, city, view, supplyLines) {
-  const basis = basisOf(e.kind, city)
+function settled(e, view, source) {
+  const basis = basisOf(e.kind, source)
   if (!basis) return e
-  const lapsed = lapsedItems(e, city, view, basis, supplyLines)
+  const lapsed = lapsedItems(e, view, source, e.basis !== basis)
   const named = e.seen?.length > 0
   const gone = named ? e.seen.filter((key) => lapsed.has(key)) : e.basis === basis ? [] : [...lapsed.keys()]
   if (!gone.length) return e.basis === basis ? e : { ...e, basis }
@@ -866,7 +882,7 @@ export function applySurvey(
       const view = errandView(kind, city, kept, signal, now, ctx)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
       if (e) {
-        const next = settled(e, city, view, supplyLines)
+        const next = settled(e, view, { city, signal, supplyLines })
         if (next !== e) {
           changed = true
           if (next) Object.assign(e, next)
@@ -913,9 +929,13 @@ export function applySurvey(
               changed = true
             }
           } else {
+            const onlyOsv = kind === 'cve' ? (e.seen || []).filter((key) => view.onlyOsv.has(key)) : []
             const extraChanged =
               (kind === 'cve' &&
-                (!!e.critical !== !!view.critical || !!e.high !== !!view.high || (e.unfixed || 0) !== view.stuck.length)) ||
+                (!!e.critical !== !!view.critical ||
+                  !!e.high !== !!view.high ||
+                  (e.unfixed || 0) !== view.stuck.length ||
+                  String(e.onlyOsv || []) !== String(onlyOsv))) ||
               (kind === 'cran' && e.status !== view.status) ||
               (kind === 'conflicts' && e.state !== view.state) ||
               (kind === 'unsent' && (e.apart || 0) !== view.apart)
@@ -926,6 +946,7 @@ export function applySurvey(
                 e.critical = !!view.critical
                 e.high = !!view.high
                 e.unfixed = view.stuck.length
+                e.onlyOsv = onlyOsv
                 if (e.shipped) e.shipped = e.shipped.filter((key) => view.items.includes(key))
               }
               if (kind === 'cran') e.status = view.status
@@ -942,7 +963,7 @@ export function applySurvey(
           changed = true
         }
       } else if (finding) {
-        const basis = basisOf(kind, city)
+        const basis = basisOf(kind, { city, signal })
         errands[id] = { kind, project, at: now, goal: 0, ...finding, left: finding.n, ...(basis ? { basis } : {}) }
         posted.push(id)
         changed = true
@@ -1010,7 +1031,7 @@ export function errandCheck(
   const kept = keptOf(game, id)
   const view = errandView(e.kind, city, kept, signal, now, ctx)
   // The next survey drops an errand with nothing left to settle.
-  const current = settled(e, city, view, supplyLines)
+  const current = settled(e, view, { city, signal, supplyLines })
   const removed = current ? removedCount(current, view) : 0
   const ready = !!current && !!light && (e.kind === 'envoy_reply' ? light.stance === 'foreign' : light.rhythm !== 'resting') && finished(current, city, light, view, removed)
   const { items, extra } = evidenceItems(e.kind, city, now, kept, signal, ctx)
@@ -1060,7 +1081,7 @@ export function keepItems(
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const existing = keptOf(game, id)
   const view = errandView(e.kind, city, existing, signal, now, ctx)
-  const next = settled(e, city, view, supplyLines)
+  const next = settled(e, view, { city, signal, supplyLines })
   if (!next) {
     dropErrand(game, id)
     return { cleared: [], waived: false, kept: 0, changed: true }
