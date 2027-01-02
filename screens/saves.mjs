@@ -14,6 +14,7 @@ import { raiseDistrict } from '../public/calling-districts.mjs'
 import { layFooting, putAway, raiseFolly } from '../public/follies.mjs'
 import { campaigns, conclude, follow } from '../public/campaigns.mjs'
 import { customizeCity } from '../public/delight.mjs'
+import { taskFrom } from '../public/task-drafts.mjs'
 import * as G from '../public/game.mjs'
 import { applyActivity } from '../public/arrivals.mjs'
 import { read as readReport } from '../public/morning.mjs'
@@ -384,6 +385,47 @@ function bearing(save) {
   return { ...save, game, inventory, bearing: { state: 'idle', day: '', agent: '', seconds: 0, error: '', automatic: true, days } }
 }
 
+// The same morning in a project with one task left. An agent has drafted more. The
+// player kept three of its earlier drafts, and one has pull requests to choose from.
+function thin(save) {
+  const game = structuredClone(save.game)
+  const inventory = { ...save.inventory, tasks: save.inventory.tasks.filter((t) => t.project !== 'lanternfish' || t === save.inventory.tasks.find((x) => x.project === 'lanternfish')) }
+  const draft = (id, title, fields = {}) => ({
+    id, title, why: 'Nothing in Lanternfish records an oil check yet.', done: ['A lamp last checked 31 days ago is named in a warning. One checked yesterday isn’t.'],
+    file: 'ROADMAP.md', quote: 'Warn a keeper when a lamp has had no oil check for 30 days.', size: 'half a day', tracked: true, ...fields,
+  })
+  const drafts = [
+    draft('d1', 'Warn when a lamp has had no oil check for 30 days'),
+    draft('d2', 'Make the README’s command print the plan for every lamp on the coast, in the order a keeper would light them', {
+      why: 'The README tells keepers to run it, but it prints nothing.', file: 'docs/keepers/before-the-longest-night-of-the-year/how-to-light-every-lamp-on-the-coast.md', quote: 'python lanternfish.py plan.json --every-lamp-on-the-coast',
+      done: ['The command lists each lamp and when to light it.', 'A lamp with no oil is marked.', 'An empty plan says so.'], size: 'an hour',
+    }),
+    draft('d3', 'Settle how Lanternfish handles sunsets before 4 p.m.', { why: 'The notes ask, and no code answers.', file: 'notes/winter.txt', quote: 'What happens when the sun sets before four?', done: ['The README says which day such a lamp belongs to.'], size: '', tracked: false }),
+  ]
+  const older = [draft('d4', 'Light the harbor lamp first'), draft('d5', 'Say when the next lamp is due'), draft('d6', 'Count the matches')]
+  const keep = (d, project, at, fields = {}) => {
+    const id = 'task:' + d.id
+    game.copies[id] = { ...taskFrom(d, { id, project, model: 'opus', at }), ...fields }
+    return id
+  }
+  const tidepool = keep(draft('d7', 'Show the tide on the lock screen'), 'tidepool', NOW - 2 * DAY)
+  keep(draft('d8', 'Name the marsh birds'), 'saltmarsh', NOW - HOUR / 2)
+  keep(older[0], 'lanternfish', NOW - HOUR)
+  // Kept long ago, in a busy city. Many pull requests have merged there since.
+  keep(draft('d9', 'Count acorns by the sack'), 'acorn', NOW - 300 * DAY)
+  game.plan = [tidepool]
+  game.taskDrafts = { agreed: true, model: 'opus', gone: [{ id: 'd5', project: 'lanternfish', title: older[1].title, how: 'issue' }, { id: 'd6', project: 'lanternfish', title: older[2].title, how: 'dropped' }] }
+  const run = (state, fields = {}) => ({ project: 'lanternfish', model: 'opus', state, seconds: 14, ranOn: 'claude-opus-5-6', cost: 0.06, tasks: [], question: '', leftOut: 0, error: '', ...fields })
+  return {
+    ...save, game, inventory, bearing: undefined,
+    fills: {
+      reading: run('reading', { cost: null }), failed: run('failed', { error: 'Claude took more than 3 minutes, so it was stopped.' }),
+      question: run('ready', { question: 'What is Lanternfish meant to do for a keeper that the almanac doesn’t already do?' }), nothing: run('ready'),
+      ready: run('ready', { tasks: drafts, leftOut: 1 }), decided: run('ready', { tasks: older }),
+    },
+  }
+}
+
 // The day is closed in each of these, so the map keeps its evening light.
 function closed(save) {
   const game = structuredClone(save.game)
@@ -477,6 +519,7 @@ export function saves() {
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
       bearing: () => bearing(made.late),
+      thin: () => thin(made.bearing),
       follies: () => follies(made.late), 'follies-dusk': () => closed(made.follies), paid: () => paidUp(made.follies),
     })) {
       made[name] = make(time.set)

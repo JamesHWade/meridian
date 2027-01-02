@@ -468,7 +468,7 @@ export function why(game, t, light) {
   return G.reason(t, game)
 }
 
-export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', bearing = '', course = null, limit = 3, fourthSlotHtml = '' }) {
+export function dayPage({ game, tasks, slots, crest, projectName, short, light, said = '', note = '', bearing = '', course = null, limit = 3, fourthSlotHtml = '', thin = '' }) {
   const card = (id) => {
     const t = tasks.get(id)
     if (!t)
@@ -498,7 +498,7 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
     title: 'Plan the day',
     body: `${said || ''}<p>Pick up to ${limit === 4 ? 'four' : 'three'}. Each pays ${rules.planned} extra gold, and finishing three pays ${rules.fullPlan + G.count(game, 2) * rules.treasury} more.</p>
       <div id="bearing">${bearing}</div><p id="bearingSays" class="unseen" role="status"></p>
-      <div class="slots${limit > 3 ? ' four' : ''}${bearing ? ' near' : ''}">${slots.map(card).join('')}</div>${fourthSlotHtml}<div id="offer">${note}</div>`,
+      <div class="slots${limit > 3 ? ' four' : ''}${bearing ? ' near' : ''}">${slots.map(card).join('')}</div>${fourthSlotHtml}<div id="thin">${thin}</div><div id="offer">${note}</div>`,
     foot: `${button('begin-day', 'Start the day ' + i('right', 18), 'gold', '', '', 'autofocus')}${open ? button('suggest', 'Fill the open slots', 'text') : ''}${button('pick', 'Browse tasks', 'text')}`,
   }
 }

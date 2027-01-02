@@ -12,7 +12,7 @@ import { buildHold } from './handoff.mjs'
 import { callHost } from './host.mjs'
 import { icon as i } from './icons.mjs'
 import { count, num, timeOf } from './say.mjs'
-import { finishes, isRecord, winsOf } from './turns.mjs'
+import { finishersOf, finishes, isRecord } from './turns.mjs'
 
 // What the list holds. Raise this when it holds something new, and the player is
 // shown the new list before it's sent by itself again.
@@ -83,7 +83,7 @@ export function recentDays(game, tasks, { before = '9999', limit = DAYS } = {}) 
     .filter((e) => isRecord(e) && e.day < before)
     .sort((a, b) => (a.day < b.day ? 1 : -1))
   const days = records.map((rec) => {
-    const wins = winsOf(game, rec)
+    const wins = finishersOf(game, rec)
     const planned = (rec.plan || []).map((id) => {
       const win = wins.find((e) => finishes(e, id))
       const t = tasks.get(id) || game.copies?.[id]
@@ -91,7 +91,7 @@ export function recentDays(game, tasks, { before = '9999', limit = DAYS } = {}) 
       const hidden = win?.origin === 'notes' || win?.estate || (t ? isPrivate(game, t) : G.isEstate(game, project))
       return { id, project, title: win?.title || t?.title || 'A task that is no longer listed', finished: !!win, hidden: !!hidden }
     })
-    const others = wins.filter((e) => !(rec.plan || []).some((id) => finishes(e, id))).length
+    const others = wins.filter((e) => e.kind === 'complete' && !(rec.plan || []).some((id) => finishes(e, id))).length
     return { day: rec.day, planned: planned.filter((p) => !p.hidden), others }
   })
   days.forEach((day, n) => {
@@ -114,7 +114,7 @@ export function fateOf(game, entry) {
   if (entry.fate === 'away') return 'away'
   const rec = (game.history || []).find((e) => isRecord(e) && e.day === entry.day)
   const plan = rec ? rec.plan || [] : G.slotFor(game).day === entry.day ? game.plan : []
-  const wins = (game.history || []).filter((e) => e.kind === 'complete' && e.day === entry.day)
+  const wins = (game.history || []).filter((e) => (e.kind === 'complete' || e.joined) && e.day === entry.day)
   const took = (row) => !!row && (plan.includes(row.id) || wins.some((e) => finishes(e, row.id)))
   return entry.answer.tasks.some(took) ? 'planned' : took(entry.answer.instead) ? 'instead' : ''
 }

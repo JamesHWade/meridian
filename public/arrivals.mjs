@@ -65,6 +65,58 @@ const cleanPrNumbers = (list) => [
   ...new Set((Array.isArray(list) ? list : []).filter((n) => Number.isSafeInteger(n) && n > 0)),
 ]
 
+// Every merged pull request that a receipt has paid for. On Azure DevOps a work
+// item can pay before its pull request arrives, so one receipt can cover several.
+// Receipts from before `pulls` don't say when those merged or what they're called.
+export const pullsOn = (receipt) => [
+  ...(receipt.origin === 'pr' ? [{ id: receipt.task, number: Number(receipt.task?.match(/#(\d+)$/)?.[1]) || 0, title: receipt.title.replace(/^(Merged|Completed) /, ''), merged: receipt.time }] : []),
+  ...cleanPrNumbers(receipt.mergedPrs).map((number) => {
+    const { title, time } = receipt.pulls?.[number] || {}
+    return { id: receiptOf('azure', receipt.repo, number), number, title: '#' + number + (title ? ' · ' + title : ''), merged: time || 0 }
+  }),
+].map((pull) => ({ ...pull, time: pull.merged || receipt.time, receipt }))
+
+// This pull request finished this task too. It has paid already, so the task
+// adds only its planned bonus, and one pull request earns that once.
+export function creditPull(game, receipt, t, finished = false) {
+  receipt.links ||= []
+  const slot = G.slotFor(game, receipt.time)
+  if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
+    receipt.planned = true
+    if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
+      receipt.decree ||= 'harbor'
+      receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
+    } else {
+      receipt.gold += rules.planned
+      game.gold += rules.planned
+    }
+  }
+  if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
+  // It may finish a plan whose day has already settled.
+  if (slot.rec) slot.rec.owed = true
+  G.strike(game, slot, receipt)
+}
+
+// The same for a pull request from `pullsOn`. One can merge on a later day than
+// its receipt. That receipt's day may have settled, so it stays as it was, and the
+// task finishes the plan of the day it merged.
+export function joinPull(game, pull, t) {
+  const { receipt, time } = pull
+  if (G.slotFor(game, time).day === G.dayFor(game, receipt)) return creditPull(game, receipt, t)
+  const slot = G.book(game, time)
+  const planned = !receipt.planned && G.planOf(game, slot).includes(t.id)
+  const harbor = planned && G.decreeCatchOn(game, slot, time) === 'harbor'
+  const gold = planned && !harbor ? rules.planned : 0
+  if (planned) receipt.planned = true
+  game.gold += gold
+  const entry = {
+    kind: 'repeat', title: t.title, time, turn: slot.turn, day: slot.day, task: t.id, project: t.project, gold, joined: pull.id,
+    ...(harbor ? { decree: 'harbor', decreeCost: rules.planned } : {}),
+  }
+  game.history.unshift(entry)
+  G.strike(game, slot, entry)
+}
+
 // Only apply new evidence. Replaying a journal after a deliberate local reopen
 // or checklist edit must leave that edit alone.
 export function applyActivity(game, inventory, events, tickets = []) {
@@ -219,6 +271,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
     if (priorWork) {
       priorWork.repo ||= e.repo
       priorWork.mergedPrs = [...new Set([...cleanPrNumbers(priorWork.mergedPrs), e.number])].sort((a, b) => a - b)
+      priorWork.pulls = { ...priorWork.pulls, [e.number]: { title: e.title, time } }
       noteLinkedPr(priorWork, priorWork.repo, e.number, true)
       receipts.set(id, priorWork)
       const workTask = tracked.get(lower(priorWork.task))
@@ -314,23 +367,7 @@ export function applyActivity(game, inventory, events, tickets = []) {
     if (s.done) {
       if (!finished) Object.assign(change, { status: 'done', finished: receipt.time })
       if (game.timer?.id === t.id) game.timer = null
-      receipt.links ||= []
-      // One PR can finish multiple tickets. It pays the planned bonus once.
-      const slot = G.slotFor(game, receipt.time)
-      if (!receipt.planned && G.planOf(game, slot).includes(t.id) && receipt.turn === slot.turn && !finished) {
-        receipt.planned = true
-        if (G.decreeCatchOn(game, slot, receipt.time) === 'harbor') {
-          receipt.decree ||= 'harbor'
-          receipt.decreeCost = (receipt.decreeCost || 0) + rules.planned
-        } else {
-          receipt.gold += rules.planned
-          game.gold += rules.planned
-        }
-      }
-      if (!receipt.links.includes(t.id)) receipt.links.push(t.id)
-      // It may finish a plan whose day has already settled.
-      if (slot.rec) slot.rec.owed = true
-      G.strike(game, slot, receipt)
+      creditPull(game, receipt, t, finished)
     }
     G.change(game, t, change)
   }

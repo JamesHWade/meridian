@@ -1,10 +1,10 @@
 # Today’s bearing
 
-**Approved. Steps 1 to 5 are built, and step 6 comes next.** Each morning, Tolliver names the one outcome most worth working toward today, chosen from everything open in every project. He says which task comes first, what part each league plays, how much is enough for one day and what the best other choice is. You can take it, take the other choice or ignore it.
+**Approved and built.** Each morning, Tolliver names the one outcome most worth working toward today, chosen from everything open in every project. He says which task comes first, what part each league plays, how much is enough for one day and what the best other choice is. You can take it, take the other choice or ignore it.
 
 When a project runs out of tasks, an agent can draft some from what the project’s own files ask for. You choose which to keep.
 
-The pictures come from the game with an invented realm. The one in step 6 is a mock-up.
+The pictures come from the game with an invented realm.
 
 ## Why change it
 
@@ -35,7 +35,7 @@ You reach **Plan the day** as usual. If a ready task would free others, Tolliver
 
 **Ask an agent to weigh everything** opens the next step.
 
-Below the cards, one line names a project that has two open tasks or fewer. **Draft some more** opens step 6.
+Below the cards, one line names a project that has two open tasks or fewer and that you’ve worked in during the last 30 days. **Draft some more** opens step 6.
 
 ## 2. Choose what to share
 
@@ -104,15 +104,15 @@ Following a bearing pays nothing extra. Tasks pay what they pay now.
 
 ## 6. Fill a thin backlog
 
-**Draft tasks** appears in a city with two open tasks or fewer, next to **New task**. The bearing can also point to it, but it never makes up a task itself.
+**Draft tasks** appears in a city with two open tasks or fewer, next to **New task**. **Plan the day** can also point to it. The bearing never makes up a task itself.
 
 The first time, Meridian says what will happen:
 
-> **Claude Opus will read Lantern and suggest up to three tasks.** It can open files in the project, apart from ones that usually hold secrets. It can’t change files, run commands or look outside the project. It uses your Claude account and may cost money.
+> **Claude Opus will read Lanternfish and suggest up to three tasks.** It can open files in the project, apart from ones that usually hold secrets. It can’t change files, run commands or look outside the project. It also gets the titles of this project’s open, finished and dropped tasks. It uses your Claude account and may cost money.
 >
 > **Draft tasks** · Not now
 
-![Three drafted tasks for Lantern, each with a quoted line from the project, a finish line and a size. One has been kept](bearing/drafts.webp)
+![Drafted tasks for Lanternfish, each with a quoted line from the project, a finish line and a size](bearing/drafts.webp)
 
 Each draft has a reason, the line in the project that asks for it, a finish line and a rough size. For each one, you can:
 
@@ -125,11 +125,15 @@ Meridian checks that each quoted line is really in the file and leaves out any d
 
 **Nothing to go on.** If the files don’t say what the project is for, you get a question instead, such as **What is Moth meant to do?** Your answer goes into the next try.
 
-**Nothing worth adding.** One draft or none is a fine answer. **Lantern’s files don’t ask for anything more** is the whole message.
+**Nothing worth adding.** One draft or none is a fine answer. **Lanternfish’s files don’t ask for anything more** is the whole message.
 
 **No copy on this computer.** Only **New task** is offered.
 
-Keeping a draft pays nothing. Finishing it pays what a task you wrote yourself pays. When you finish one, Meridian lists the pull requests merged in that city since you kept it. Choose the one that did the work, and the task clears without paying for it twice.
+Keeping a draft pays nothing. When you finish one, Meridian lists your pull requests that merged in that city since you kept it.
+
+![A page that asks which pull request finished a task, with one to choose](bearing/finish.webp)
+
+Choose the one that did the work, and the task clears without paying for it twice. It adds only the bonus for planning it. If there was no pull request, the task pays what a task you wrote yourself pays.
 
 ## Other days
 
@@ -161,7 +165,7 @@ Opus at medium effort is the default. You can choose Astra for **Ask once**. Cod
 - **The name.** “Bearing” would go in the glossary.
 - **When it runs.** At most once a day by itself, and only after you turn it on.
 - **What is sent.** Adding to the list later means asking again.
-- **Where it’s kept.** The day’s bearing and 14 days of what you did with it stay on this computer, beside the save. So do the titles of dropped drafts. Settings can show and clear them. The history of your days is already in the save.
+- **Where it’s kept.** The day’s bearing and 14 days of what you did with it stay on this computer, beside the save. The titles of dropped drafts are in the save itself. Settings can clear both. The history of your days is already in the save.
 - **Where drafted tasks live.** One kept in Meridian stays in the save, and other tools can’t see it. An issue is visible to anyone who can see the repository.
 
 ## Checks

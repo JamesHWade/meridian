@@ -1,0 +1,61 @@
+/* Tasks an agent drafted, and the page that asks which pull request did one. */
+.fill, .whichPull { display: grid; gap: 14px; }
+.fill > p, .whichPull > p { margin: 0; }
+.fill .row, .whichPull .row { margin: 0; }
+.fill .fillModel { display: inline-flex; flex: none; align-items: center; gap: 8px; font-weight: 600; }
+.fillModel select { width: auto; height: 40px; }
+.fill > .fillModel { justify-self: start; }
+.fill .again { padding-top: 14px; border-top: 1px solid #6d8c9655; }
+.fill > label:not(.fillModel), .fillCard label { display: grid; gap: 6px; margin: 0; font-weight: 600; }
+.fill > label:not(.fillModel) { color: var(--bright); font-size: 17px; line-height: 1.4; }
+.fillCard input { scroll-margin-top: 48px; }
+.fill textarea, .fillCard input { width: 100%; margin: 0; }
+.fill .reading::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #7fd6c6;
+  animation: draftPulse 1.6s ease-in-out infinite alternate;
+}
+.fillCards, .whichPull ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.fillCard {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid #6d8c96;
+  border-radius: 9px;
+  background: #0c203088;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fillCard.kept, .fillCard.issue { border-color: #8fcea0; }
+.fillCard.dropped { border-style: dashed; }
+.fillCard.dropped h2, .fillCard.dropped p { color: var(--muted); }
+.fillCard h2 { margin: 0; color: var(--bright); font: 700 21px/1.25 var(--serif); }
+.fillCard h2:focus { outline: none; }
+.fillCard h2:focus-visible { outline: 2px solid var(--bright); outline-offset: 3px; }
+.fillCard p, .fillCard ul { margin: 0; }
+.fillCard > div > ul { padding-left: 20px; }
+.fillCard blockquote { display: grid; gap: 2px; margin: 0; padding: 3px 0 3px 12px; border-left: 3px solid #f0d08a; }
+.fillCard cite { color: #b9d2d8; font-size: 15px; font-style: normal; }
+.fillCard small { color: #cfe0e4; font-size: 15px; }
+.fillCard em { display: inline-flex; align-items: center; gap: 5px; color: #a8dcb2; font-style: normal; font-weight: 600; }
+.fillCard.dropped em { color: var(--muted); }
+.fillCard form { display: grid; gap: 12px; }
+.whichPull li button { display: grid; justify-content: start; justify-items: start; gap: 2px; width: 100%; height: auto; padding: 10px 14px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.whichPull small { color: #cfe0e4; font-size: 15px; font-weight: 400; }
+.whichPull summary { padding: 10px 0; }
+.whichPull .extras > * + * { margin-top: 4px; }
+.thinLine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 12px 0 0; color: #cfe0e4; }
+#thin:empty { display: none; }
+@media (max-width: 680px) {
+  .fillCard { padding: 13px; }
+  .fillCard h2 { font-size: 19px; }
+  .fillCard .row > *, .whichPull .row > * { min-height: 44px; }
+  .fillCard .row > em, .fillCard .row > small { min-height: 0; }
+  .fillModel select { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .fill .reading::before { animation: none; } }

@@ -96,6 +96,8 @@ const SCREEN_TO_PART = {
   edit: 'tasks',
   new: 'tasks',
   released: 'tasks',
+  drafted: 'tasks',
+  finish: 'tasks',
   'edit-plan': 'turn_plan',
   swap: 'turn_plan',
   compare: 'turn_plan',

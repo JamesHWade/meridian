@@ -599,6 +599,23 @@ After that, the button names work waiting for your review, then your next planne
 
 Following a bearing pays nothing extra. The last 14 are kept in `.private/bearings.json`, and Settings can clear them.
 
+### Fill a thin backlog
+
+A city with two open tasks or fewer offers **Draft tasks** next to **New task**. Claude reads the project and suggests up to three tasks that its own files ask for, such as the next item on a roadmap. **Plan the day** also names one thin city you’ve worked in during the last 30 days, in a line under the cards.
+
+The first time, Meridian says what Claude will read and asks which model to use. Each draft shows its reason, the line it came from, a finish line and a rough size. Then you choose:
+
+- **Keep in Meridian** makes it an ordinary task, marked **Drafted by Claude**. You can edit it, plan it or send it to an agent.
+- **Open as a GitHub issue** opens GitHub’s new-issue page with the text filled in, for repositories you own. Nothing is created until you submit it there. The issue arrives with the next refresh.
+- **Edit** changes the draft first.
+- **Drop** puts it aside. Claude is told not to suggest it again. **Settings → Agents → Drafted tasks** can forget what you dropped.
+
+Meridian looks for each quoted line in the file itself and leaves out any draft whose line isn’t there. If the files don’t say what the project is for, Claude asks you one question, and your answer goes into the next try. Drafting needs a copy of the project on this computer.
+
+**Keeping a draft pays nothing.** When you finish one, Meridian lists your pull requests that merged in that city since you kept it. Choose the one that did the work. It has already paid you, so the task adds only the bonus for planning it. If there was no pull request, the task pays what a task of your own pays.
+
+Claude gets the same limits as for [drafted briefs](#drafted-briefs). It also gets the titles of the project’s open tasks, recently finished tasks and drafts you turned down. In a trial on two small made-up projects, each run took under 10 seconds and would cost about 5¢ at API prices. A real project takes longer.
+
 ### Close the day
 
 The gold button offers **Close the day** when your plan is finished, or after 5 p.m. once you have finished something. The moon beside **This turn** opens the same page at any hour.
@@ -658,6 +675,8 @@ Every project can keep open work in `.scratch` tickets alongside its host (GitHu
 **GitHub issues** and **Azure DevOps work items** come from each project's `origin`. Mapped GitHub projects you own and mapped Azure DevOps projects refresh by themselves about once an hour while the watch is on. A GitHub repository that belongs to someone else waits until you choose **Refresh issues**.
 
 If the same work is written down in both `.scratch` and your host, it appears twice. Close one of them.
+
+When a project runs low, [Claude can draft more](#fill-a-thin-backlog) from what its files ask for.
 
 ### Azure DevOps
 
