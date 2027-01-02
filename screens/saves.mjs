@@ -82,6 +82,14 @@ const merge = (project, number, time, fields = {}) => ({
   url: `https://github.com/player/${project}/pull/${number}`, at: iso(time), personal: true, host: 'github', ...fields,
 })
 
+// The merged pull requests that mention a task: number, title and how many days ago.
+const mentioned = (project, ...pulls) => ({
+  merged: {
+    count: pulls.length, at: iso(NOW - 20 * 60000),
+    pulls: pulls.map(([number, title, ago]) => ({ repo: 'player/' + project, number, title, url: `https://github.com/player/${project}/pull/${number}`, at: iso(NOW - ago * DAY) })),
+  },
+})
+
 // What the survey found in each project's folder.
 const calm = (id, days = 0) => ({
   last: seconds(NOW - days * DAY - 2 * HOUR), mine: seconds(NOW - days * DAY - 2 * HOUR),
@@ -171,11 +179,23 @@ function newGame() {
 function ordinaryWeek(tick) {
   const ids = ['tidepool', 'moth', 'foxglove', 'birdsong', 'saltmarsh', 'kite', 'acorn']
   const tasks = [
-    issue('tidepool', 14, { priority: 'high', due: '2026-03-20', status: 'doing' }),
+    issue('tidepool', 14, {
+      title: 'Ring the bell when the lamp goes out', role: 'ready-for-human', remaining: ['Hear it ring from the pier'],
+      ...mentioned('tidepool', [44, 'Ring twice for the west lamp', 4], [39, 'Ring the bell from the keeper’s desk', 12], [36, 'Notice a dark lamp within a minute', 16]),
+    }),
     issue('tidepool', 15, { blockedBy: ['gh:player/tidepool#14'] }),
-    issue('tidepool', 24, { due: '2026-03-16' }),
-    issue('moth', 17), issue('moth', 19), issue('foxglove', 20),
-    issue('birdsong', 21), issue('saltmarsh', 22), issue('acorn', 25),
+    issue('tidepool', 24, {
+      title: 'Keep a year of tide readings', notes: 'Keepers want to compare this spring with the last one. Store every hourly reading for a year and show it on one page.',
+      ...mentioned('tidepool', [47, 'Keep readings through a restart', 3], [41, 'Draw the year as one line', 9], [38, 'Read old tide files', 14], [34, 'Store readings by the hour', 21], [31, 'Add a page for the year', 28]),
+    }),
+    issue('moth', 17),
+    issue('moth', 19, {
+      due: '2026-03-20', checklist: [{ text: 'Say so on the tide page', done: true }, { text: 'Say so in the weekly letter', done: true }, { text: 'Say so on the printed page', done: false }],
+      ...mentioned('moth', [52, 'Explain a gap in the weekly letter', 2], [49, 'Mark a missing reading on the tide page', 6]),
+    }),
+    issue('foxglove', 20, { priority: 'high', status: 'doing' }),
+    issue('birdsong', 21, { title: 'Print the songs in larger type', checklist: [{ text: 'A keeper can read the page from across the room', done: false }], ...mentioned('birdsong') }),
+    issue('saltmarsh', 22), issue('acorn', 25, mentioned('acorn')),
   ]
   const inv = inventory(ids, tasks, { supplyLines: [{ from: 'acorn', to: 'tidepool', package: 'acorn-kit' }] })
   tick(NOW - 12 * DAY)

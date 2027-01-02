@@ -3,10 +3,11 @@ import { backendPicker, chooseBackend, connect, directNotice, preferredBackend, 
 // with one approval. Choosing is pure. Sending goes one session at a time.
 import { decree } from './decrees.mjs'
 import { button, esc, morphChildren } from './dom.mjs'
-import { reason, suggest, urgency } from './game.mjs'
+import { reason, smallPrint, suggest, urgency } from './game.mjs'
 import { groupName, named, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
 import { buildHold, flights, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
+import { leftLine, listed, progress } from './left.mjs'
 import { keepPlace } from './drafts.mjs'
 import { advisorBar } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -28,9 +29,8 @@ const SCOUTS = 2
 const DAY = 24 * 60 * 60 * 1000
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's')
 
-const left = (t) => (t.checklist || []).filter((c) => !c.done).length
 const open = (t) => !t.archived && !t.missing && t.status !== 'done'
-const words = (t) => [t.title, ...(t.checklist || []).map((c) => c.text)].join('\n')
+const words = (t) => [t.title, ...listed(t).map((c) => c.text)].join('\n')
 
 // Issues often say in prose what they wait for and what they belong to. The
 // import keeps only formal links, so read the sentence that names the number.
@@ -64,15 +64,15 @@ function ties(tasks, projects) {
 // A roadmap is a list of other tasks. One session can't finish it.
 const roadmap = (t, parents) =>
   parents.has(t.id) ||
-  left(t) > 10 ||
+  progress(t).open.length > 10 ||
   /\b(road ?map|epic|umbrella|milestones|sub-issues)\b/i.test(words(t)) ||
-  (t.checklist || []).filter((c) => /^\W*#\d+\b/.test(c.text)).length > 1
+  listed(t).filter((c) => /^\W*#\d+\b/.test(c.text)).length > 1
 const parked = (t) =>
   /^(defer|park|postpone)\b/i.test(t.title) ||
   /^\W*(deferred|on hold|parked|postponed)\b/i.test(t.notes || '')
 // Releases and choices speak for the player, whatever their label says.
 const personal = (t) => /^(release|publish|announce|submit|deploy|choose|decide)\b/i.test(t.title)
-const needsPeople = (t) => /\b(human|in person|(intended|another|real)[- ](person|user|reader|scientist|reviewer))\b/i.test(words(t))
+const needsPeople = (t) => /\b(human|in person|(intended|another|real)[- ](person|user|reader|scientist|reviewer))\b/i.test([t.title, ...progress(t).open].join('\n'))
 const asks = (t) => /(#|\*\*)\s*(question|find out|open questions?)\b/i.test(t.notes || '')
 
 function buildSupplyMaps(supplyLines = []) {
@@ -143,9 +143,9 @@ export function rank({ game, tasks, projects, supplyLines = [], now = Date.now()
     if (planned) score -= 100
     if (reason(t, game) === 'Newly unlocked') score -= 35
     if (lane === 'send') {
-      const checks = t.checklist?.length || 0
+      const { items, open: still } = progress(t)
       score -= t.role === 'ready-for-agent' ? 35 : 0
-      score -= checks > 1 && left(t) ? 20 : 0
+      score -= items.length > 1 && still.length ? 20 : 0
       score += needsPeople(t) ? 30 : 0
       // Security sieges and broken CI are great candidates for Morning Dispatch;
       // loose changes and unsent commits stay lower since they are half-made decisions.
@@ -156,9 +156,10 @@ export function rank({ game, tasks, projects, supplyLines = [], now = Date.now()
         else score += ['loose', 'unsent'].includes(t.kind) ? 70 : 45
       }
     }
-    // A scout earns the most where nobody has written a finish line.
+    // A scout earns the most where nobody has written a finish line, or where
+    // the finish line doesn't say how much of it is done.
     if (lane === 'scout')
-      score += (t.checklist?.length ? 12 : 0) - (t.role === 'needs-triage' ? 15 : 0) - (asks(t) ? 10 : 0)
+      score += (['left', 'finish'].includes(progress(t).state) ? 12 : 0) - (t.role === 'needs-triage' ? 15 : 0) - (asks(t) ? 10 : 0)
     const why = waiting > 1 ? waiting + ' tasks wait for it' : waiting ? 'Another task waits for it' : ''
     pools[lane].push({ t, score, why: t.unlocks?.length ? '' : why })
   }
@@ -981,7 +982,7 @@ export function createMorning(app) {
     const t = task(row.id)
     const mark = marks.get(row.id)
     const own = row.lane === 'self'
-    const why = list.why.get(row.id) || handoff(t).why
+    const why = smallPrint(t, app.world().game, list.why.get(row.id))
     const locked = run.under || mark?.state === 'sent'
     // T3 starts any skill the text names, even when the name came from an issue.
     const strays =
@@ -990,7 +991,7 @@ export function createMorning(app) {
         : namedIn(startRequest(app.job(row.id), {}, [], membership(row.id)).message, installed(row.id)).filter((name) => name !== picked.get(row.id))
     const other = !locked && !list.gathered && mark?.state !== 'unsure' && swap({ ...app.world(), ...list }, row.lane, row.id)
     const drafted = row.lane === 'send' && !locked && app.drafting?.note(row.id)
-    const label = `<strong>${esc(app.short(t))}</strong><small>${esc(app.projectName(t.project))} · ${esc(why)}${drafted ? ' · ' + drafted : ''}${chosen(row.id).map((name) => ' · with ' + esc(name)).join('')}${own ? '' : `<u>${open === row.id ? 'Close brief' : 'Read brief'}</u>`}</small>`
+    const label = `<strong>${esc(app.short(t))}</strong>${leftLine(t)}<small>${esc(app.projectName(t.project))} · ${esc(why)}${drafted ? ' · ' + drafted : ''}${chosen(row.id).map((name) => ' · with ' + esc(name)).join('')}${own ? '' : `<u>${open === row.id ? 'Close brief' : 'Read brief'}</u>`}</small>`
     const state = {
       starting: `<span class="rowState">${mark?.slow ? 'Still sending…' : flights.starting}</span>`,
       sent: `<span class="rowState gone">${icon('check', 16)}${row.lane === 'scout' ? 'Scouting' : phases.working.name}</span>`,
@@ -1112,7 +1113,7 @@ export function createMorning(app) {
         .slice(0, 12)
         .map(
           (t, n) =>
-            `<div data-key="found-${n}" class="morningRow">${app.crest(t.project, 17)}${act('add', `<strong>${esc(app.short(t))}</strong><small>${esc(app.projectName(t.project))} · ${esc(laneOf(t.id) === 'scout' ? 'Scout' : 'Send')} · ${esc(handoff(t).why)}</small>`, 'morningTask', t.id)}</div>`,
+            `<div data-key="found-${n}" class="morningRow">${app.crest(t.project, 17)}${act('add', `<strong>${esc(app.short(t))}</strong>${leftLine(t)}<small>${esc(app.projectName(t.project))} · ${esc(laneOf(t.id) === 'scout' ? 'Scout' : 'Send')} · ${esc(smallPrint(t, app.world().game, handoff(t).why))}</small>`, 'morningTask', t.id)}</div>`,
         )
         .join('')}</div>`
   }

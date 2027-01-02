@@ -16,6 +16,9 @@ export const cleanupSteps = [
   'Review the final diff and rerun checks. Report what changed, exact commands and outcomes, baseline failures and unverified areas. A clean repo needs no cosmetic churn.',
 ]
 
+// These are steps to follow, not a finish line.
+export const isCleanup = (t) => !!t.checklist?.some((c) => cleanupSteps.includes(c.text))
+
 // Shared by every prompt that hands work to an agent. It holds only what an
 // agent can't work out for itself: how this session is run, whose work is
 // nearby and what the person reading the result needs. Current models plan,

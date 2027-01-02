@@ -118,13 +118,21 @@ Every open task shows who should take it next, with the reason on its page. Use 
 
 | Label | What it means | What Meridian drafts |
 | --- | --- | --- |
-| Agent-ready | It has a finish line, a `ready-for-agent` label or a clear request | A build brief |
-| Scout first | It asks a question or hasn't been triaged | A read-only scout brief |
-| Needs you | It is labeled `ready-for-human` or waits for information | A build brief, if you want one |
+| Agent-ready | It says what's left, has a finish line or a `ready-for-agent` label, or is a clear request | A build brief |
+| Scout first | Nobody has said what's left, it asks a question or it hasn't been triaged | A read-only scout brief |
+| Needs you | It is labeled `ready-for-human`, waits for information or has every item ticked | A build brief, if you want one |
 
-- **Build** hands over the task, its acceptance checks and a pointer to the full issue or ticket. It asks for the whole job, not the smallest edit that would close the task. In a repository you own, the agent may redesign, replace or delete code to get there. In an allied repository or one outside GitHub, it proposes wider changes instead of making them. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a contained change on a local branch and no PR.
+**Morning dispatch** and **Plan the day** add a line that says how far along a task is, as far as anyone has said:
+
+- **Left:** is the first item still open. You see it when some items are ticked, or when the task has a heading such as **What's left** or **Remaining**. If that section only describes how things stand, the line names the section so you can read it.
+- **Done when:** is the first item of a finish line with nothing ticked. It says nothing about progress.
+- **Nobody has said what's left** means that three or more merged pull requests mention the task and it doesn't say what they finished. Meridian suggests a scout, even if the task is labeled `ready-for-agent`. You can still send a build.
+
+**What's left** on the task's page lists those pull requests, newest first. You can tick items there. Ticks stay in Meridian.
+
+- **Build** hands over the task, its acceptance checks, what's left and a pointer to the full issue or ticket. It names the merged pull requests that mention the task, and asks the agent to stop if they already finished it. It asks for the whole job, not the smallest edit that would close the task. In a repository you own, the agent may redesign, replace or delete code to get there. In an allied repository or one outside GitHub, it proposes wider changes instead of making them. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a contained change on a local branch and no PR.
 - **Draft this brief** has Claude read the project first and write the brief for you. See [Drafted briefs](#drafted-briefs).
-- **Scout** asks a session to size up the work without changing anything and to end with a finish line. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
+- **Scout** asks a session to size up the work without changing anything and to end with a finish line. If nobody has said what's left, it reads the merged work and lists only what remains. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
 - **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
 - **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Detach session** first. **Build from this** takes over from its own scout.
 - **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session intact.
@@ -138,7 +146,7 @@ Press **M**, or choose **Morning dispatch** in the turn panel or in Sessions. Wh
 - Sessions already out make the list shorter. With three waiting for you, it sends you to review instead.
 - Sessions start one at a time. If one fails, the others still go. If an agent never confirms a start, the list stops there. **Check sessions** looks for the session, and Meridian looks again before it sends anything twice.
 - The dispatch skips roadmaps, parent issues, parked work, tasks that wait for something and tickets already closed on an unmerged branch. Releases, decisions and work in progress stay with you.
-- **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
+- **PR open** means GitHub links an open pull request to close that issue. Mere mentions don’t count here. Tap the PR number to open it. The issue in Meridian lists up to ten linked PRs.
 - Dispatch and turn suggestions skip covered issues and parents with open children. A failed issue refresh keeps the old links marked stale. If the last PR closes without merging, refresh issues to make the task eligible again. A PR link alone earns nothing and leaves dependent tasks waiting.
 
 ### Drafted briefs
