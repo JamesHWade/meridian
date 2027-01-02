@@ -318,13 +318,15 @@ test('advisories that were only in an old checkout leave without pay', () => {
   const old = at([vuln(1), vuln(2)])
   const main = { ref: 'origin/main' }
   // The version before this one read whatever was checked out. The server says
-  // which advisories only that checkout had.
-  const stray = (...ns) => ({ ...main, strays: ns.map((n) => ({ id: 'CVE-' + n, package: 'A' })) })
+  // when main left the versions they were about.
+  const stray = (...ns) => ({ ...main, strays: ns.map((n) => ({ id: 'CVE-' + n, package: 'A', left: sec(1) })) })
   assert.equal(later(old, at([], stray(1, 2))), 'dropped')
   assert.equal(later(old, at([vuln(2)], stray(1))), '1 left of 1')
   // Anything else that went missing was patched, such as one only Dependabot listed.
   assert.equal(later(old, at([], main)), 'Patched 2 security advisories')
   assert.equal(later(old, at([], stray(1))), 'Patched 1 security advisory')
+  const since = { ...main, strays: [{ id: 'CVE-1', package: 'a', left: NOW / 1000 + 1 }, ...stray(2).strays] }
+  assert.equal(later(old, at([], since)), 'Patched 1 security advisory')
   // One patched before the update still counts.
   const r = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2), vuln(3)]))
   for (const sig of [at([vuln(1), vuln(2), vuln(3)]), at([vuln(1), vuln(2)])]) r.look(NOW, sig)

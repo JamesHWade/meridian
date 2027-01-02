@@ -658,12 +658,13 @@ function lapsedItems(e, view, { city, signal, supplyLines }, stale) {
     return new Map(same.map((key) => [key, 1]))
   }
   if (e.kind === 'cve' && stale) {
-    // The server says which ones only an old checkout had. After any other move,
+    // The server says when main left each version an older one had listed. Those it
+    // left before this was posted were only in the checkout. After any other move,
     // such as a lost remote, a missing advisory proves no patch. Keep the ones an
     // earlier look already counted.
     const missing = e.basis
       ? (e.seen || []).filter((key) => !view.allNames.has(key)).slice(e.removed || 0)
-      : (signal.osv.strays || []).map(vulnKey).filter((key) => !view.allNames.has(key))
+      : (signal.osv.strays || []).filter((v) => ms(v.left) < e.at).map(vulnKey).filter((key) => !view.allNames.has(key))
     return new Map(missing.map((key) => [key, 1]))
   }
   return new Map()

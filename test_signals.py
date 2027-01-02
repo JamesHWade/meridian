@@ -611,12 +611,13 @@ def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(
     assert vulns() == []
 
 
-def _git(path: Path, *args: str) -> None:
+def _git(path: Path, *args: str, at: int | None = None) -> None:
+    when = {} if at is None else {"GIT_AUTHOR_DATE": f"@{at} +0000", "GIT_COMMITTER_DATE": f"@{at} +0000"}
     subprocess.run(
         ["git", "-C", str(path), "-c", "user.name=Someone", "-c", "user.email=player@example.com", *args],
         check=True,
         capture_output=True,
-        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, **when},
     )
 
 
@@ -670,41 +671,37 @@ def test_advisories_come_from_the_default_branch_not_an_old_checkout(tmp_path: P
     assert ([v["id"] for v in alone["vulns"]], alone["ref"]) == (["GHSA-1"], "")
 
 
-def test_an_answer_about_an_old_checkout_says_which_advisories_it_alone_had(tmp_path: Path) -> None:
+def test_an_answer_from_an_older_version_learns_when_main_dropped_each_advisory(tmp_path: Path) -> None:
     city, remote = tmp_path / "city", tmp_path / "remote.git"
     for path in (city, remote):
         path.mkdir()
     _git(remote, "init", "--bare", "-b", "main")
     _git(city, "init", "-b", "main")
     _git(city, "remote", "add", "origin", str(remote))
-    (city / "uv.lock").write_text(_lock("2.0"), encoding="utf-8")
-    _git(city, "add", "-A")
-    _git(city, "commit", "-m", "Start")
+    for day, version in enumerate(("1.0", "2.0", "3.0", "4.0"), 1):
+        (city / "uv.lock").write_text(_lock(version), encoding="utf-8")
+        _git(city, "add", "-A")
+        _git(city, "commit", "-m", version, at=day * 86400)
     _git(city, "push", "-u", "origin", "main")
 
-    def osv(url, method="GET", headers=None, payload=None, timeout=15):
-        if url.endswith("/querybatch"):
-            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-2"}]} for _ in payload["queries"]]}).encode()
-        return 200, b"{}"
-
     def look(previous, now) -> dict:
-        return signals.fetch_osv_for_checkout(city, http=osv, previous=previous, now=now)
+        return signals.fetch_osv_for_checkout(
+            city, http=lambda *_, **__: (200, b'{"results": [{}]}'), previous=previous, now=now
+        )
 
-    def row(name: str) -> dict:
-        return {"id": name, "package": "filelock", "unfixed": False}
+    def row(name: str, version: str) -> dict:
+        return {"id": name, "package": "FileLock", "version": version, "unfixed": False}
 
-    older = {"fingerprint": "old", "vulns": [row("GHSA-1"), row("GHSA-2")], "checkedAt": 50}
-    # With main checked out, what went missing was patched there.
-    assert "strays" not in look(older, 100)
-    _git(city, "checkout", "-b", "old-idea")
-    (city / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+    # Main left 1.0 on the second day. 0.9 was never there, and 4.0 still is.
+    vulns = [row("CVE-1", "1.0"), row("CVE-3", "3.0"), row("CVE-0", "0.9"), row("CVE-4", "4.0")]
+    older = {"fingerprint": "old", "vulns": vulns, "checkedAt": 50}
     found = look(older, 100)
-    assert ([v["id"] for v in found["vulns"]], found["strays"]) == (
-        ["GHSA-2"],
-        [{"id": "GHSA-1", "package": "filelock"}],
-    )
+    assert (found["vulns"], found["ref"]) == ([], "origin/main")
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 2, "CVE-3": 4, "CVE-0": 1}
     # The game may not look until after another reading.
     assert look(found, 200)["strays"] == look(found, 100 + 7 * 3600)["strays"] == found["strays"]
+    # An answer about the same branch has nothing to explain.
+    assert "strays" not in look({**older, "ref": "origin/main"}, 100)
 
 
 def test_line_endings_do_not_make_two_lockfiles_differ(tmp_path: Path) -> None:

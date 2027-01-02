@@ -459,6 +459,7 @@ _LOCKFILE_PARSERS = (
     ("Cargo.lock", lambda text, *_: _parse_toml_lock(text, "crates.io", "Cargo.lock")),
     ("renv.lock", lambda text, *_: _parse_renv_lock(text, "renv.lock")),
 )
+LOCKFILES = tuple(name for name, _ in _LOCKFILE_PARSERS)
 
 
 def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:

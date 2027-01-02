@@ -28,13 +28,13 @@ from typing import Any
 if __package__:
     from . import hosts, lockfiles
     from .github_signals import _SEVERITY_ORDER, _now_iso
-    from .gitread import GitError, default_ref
+    from .gitread import GitError, default_ref, git
     from .identity import on_github
 else:
     import hosts
     import lockfiles
     from github_signals import _SEVERITY_ORDER, _now_iso
-    from gitread import GitError, default_ref
+    from gitread import GitError, default_ref, git
     from identity import on_github
 
 
@@ -47,6 +47,7 @@ OSV_BATCH = 1000  # The most queries OSV.dev takes at once.
 # An advisory without details has no CVE name, severity or fix to show.
 OSV_DETAILS = 100
 OSV_SILENCES = 3  # Stop asking when it stops answering.
+OSV_HISTORY = 40  # Lockfile changes to look back through.
 PACKAGE_TTL = 24 * 3600
 OUTREACH_TTL = 4 * 3600
 
@@ -218,28 +219,42 @@ def _osv_fix(vuln: Mapping[str, Any], pkg_name: str, version: str) -> tuple[str,
 
 
 def _strays(
-    root: Path,
-    ref: str,
-    locked: Mapping[str, Any],
-    previous: Mapping[str, Any] | None,
-    vulns: list[dict[str, Any]],
+    root: Path, ref: str, previous: Mapping[str, Any] | None, vulns: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Advisories an older version found in the checkout and this branch doesn't have.
+    """Advisories that only an older version's answer has, and when ``ref`` left each.
 
-    Nobody patched those, so the game takes them off an errand without paying.
+    That version read whatever was checked out. If the branch had already left a
+    version when an errand asked for a patch, nobody was ever going to patch it.
     """
 
-    rows = (previous or {}).get("strays") or []
-    if (
-        previous
-        and "ref" not in previous
-        and ref
-        and lockfiles.read_lockfiles(root)["fingerprint"] != locked["fingerprint"]
-    ):
-        rows = [{"id": v["id"], "package": v["package"]} for v in previous.get("vulns") or []]
+    if not previous or "ref" in previous or not ref:
+        return {"strays": previous["strays"]} if previous and previous.get("strays") else {}
     here = {(v["id"], v["package"].lower()) for v in vulns}
-    rows = [row for row in rows if (row["id"], row["package"].lower()) not in here]
-    return {"strays": rows} if rows else {}
+    gone = [v for v in previous.get("vulns") or [] if (v["id"], v["package"].lower()) not in here]
+    if not gone:
+        return {}
+    try:
+        log = git(
+            root, "log", "--first-parent", f"-{OSV_HISTORY}", "--format=%H %ct", ref, "--", *lockfiles.LOCKFILES
+        ).splitlines()
+    except GitError:
+        return {}
+    rows = []
+    left = 0
+    for commit, _, at in (line.partition(" ") for line in log):
+        had = {
+            (d["name"].lower(), d["version"])
+            for d in lockfiles.read_lockfiles(root, commit)["dependencies"]
+        }
+        found = [v for v in gone if (v["package"].lower(), v.get("version")) in had]
+        gone = [v for v in gone if v not in found]
+        # One the newest commit still has went away for another reason.
+        rows += [(v, left) for v in found if left]
+        left = int(at)
+        if not gone:
+            break
+    rows += [(v, left) for v in gone]  # Gone for at least as long as this looked back.
+    return {"strays": [{"id": v["id"], "package": v["package"], "left": at} for v, at in rows]}
 
 
 def fetch_osv_for_checkout(
@@ -265,7 +280,7 @@ def fetch_osv_for_checkout(
     if locked["unread"] and previous and previous.get("vulns"):
         return dict(previous)
     if not locked["dependencies"]:
-        strays = _strays(root, ref, locked, previous, [])
+        strays = _strays(root, ref, previous, [])
         return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts), **source, **strays}
     if (
         previous
@@ -356,7 +371,7 @@ def fetch_osv_for_checkout(
         "total": len(vulns),
         "checkedAt": int(ts),
         **source,
-        **_strays(root, ref, locked, previous, vulns),
+        **_strays(root, ref, previous, vulns),
     }
 
 
