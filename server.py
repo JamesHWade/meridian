@@ -418,12 +418,29 @@ class MeridianState:
                 if key not in result["fetched"]:
                     continue
                 self._errors.pop(key, None)
+                # Without an answer about merged work, the last one stands.
+                # Each keeps the time it was read.
+                last = (
+                    {
+                        t["id"]: t["merged"]
+                        for t in (self._github.get(key) or {}).get("tasks", [])
+                        if t.get("merged")
+                    }
+                    if key in result.get("mentionsUnread", ())
+                    else {}
+                )
                 self._github[key] = {
                     "repo": project["repo"],
                     "key": hosts.key_of(project),
                     "synced": _now(),
                     "truncated": key in result["truncated"],
-                    "tasks": [t for t in result["tasks"] if t["project"] == key],
+                    "tasks": [
+                        {**t, "merged": last[t["id"]]}
+                        if t["id"] in last and "merged" not in t
+                        else t
+                        for t in result["tasks"]
+                        if t["project"] == key
+                    ],
                     "efforts": [
                         e for e in result.get("efforts", []) if e["project"] == key
                     ],

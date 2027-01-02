@@ -3,7 +3,8 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from github_issues import _finish_line, fetch
+from github_issues import fetch
+from inventory import finish_line
 
 
 def completed(payload, *, returncode=0, stderr=""):
@@ -63,7 +64,7 @@ class GitHubIssuesTests(unittest.TestCase):
 
     def test_finish_lines_survive_import_as_boxes_bullets_or_a_sentence(self):
         read = lambda body: [  # noqa: E731
-            (check["text"], check["done"]) for check in _finish_line(body)
+            (check["text"], check["done"]) for check in finish_line(body)
         ]
         self.assertEqual(
             read("Intro\n\n## Acceptance\n- [ ] One\n- [x] Two\n\n## Later\n- [ ] No"),
@@ -83,7 +84,7 @@ class GitHubIssuesTests(unittest.TestCase):
         )
         self.assertEqual(read("Just a description.\n- a bullet"), [])
         self.assertEqual(read(None), [])
-        long = _finish_line(
+        long = finish_line(
             "## Checklist\n" + "- [ ] " + "x" * 900 + "\n" + "- [ ] y\n" * 40
         )
         self.assertEqual((len(long), len(long[0]["text"])), (20, 400))

@@ -23,6 +23,7 @@ if __package__:
         github_pulls,
         github_signals,
         github_tickets,
+        mentions,
     )
     from .identity import AZURE, GITHUB, on_github
 else:
@@ -34,6 +35,7 @@ else:
     import github_pulls
     import github_signals
     import github_tickets
+    import mentions
     from identity import AZURE, GITHUB, on_github
 
 
@@ -131,7 +133,7 @@ class GitHub:
         return github_tickets.fetch(projects, tasks, merges)
 
     def open_work(self, projects: list[dict]) -> dict[str, Any]:
-        return github_issues.fetch(projects)
+        return mentions.add(github_issues.fetch(projects))
 
     def health(
         self,
@@ -256,11 +258,12 @@ def open_work(projects: list[dict]) -> dict[str, Any]:
         "errors": {},
         "fetched": [],
         "truncated": [],
+        "mentionsUnread": [],
     }
     for host in _work_hosts():
         if mine := [p for p in projects if host.owns(p)]:
             answer = host.open_work(mine)
-            for name in ("tasks", "efforts", "errors", "fetched", "truncated"):
+            for name in result.keys() - {"azure"}:
                 if name == "errors":
                     result[name].update(answer.get(name, {}))
                 else:

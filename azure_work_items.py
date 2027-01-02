@@ -23,13 +23,13 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 if __package__:
-    from . import azure_cli, github_issues, inventory
+    from . import azure_cli, inventory, mentions
     from .azure_cli import Denied, Missing, Unavailable
     from .identity import HostError
 else:
     import azure_cli
-    import github_issues
     import inventory
+    import mentions
     from azure_cli import Denied, Missing, Unavailable
     from identity import HostError
 
@@ -38,6 +38,7 @@ BATCH = 100
 COMPLETED_PAGE = 100
 COMPLETED_MAX_PAGES = 10
 MAX_RELATED = 200
+MAX_MERGED = 300
 _MAX_NOTES = 280
 _MAX_CHECKS = 20
 _MAX_CHECK_LENGTH = 400
@@ -198,6 +199,22 @@ def plain_text(raw: Any) -> str:
     return "\n".join(line for _, _, line in html_to_lines(raw))
 
 
+def outline(raw: Any) -> str:
+    """The same text with its headings and lists marked, so they can be found."""
+    if not isinstance(raw, str):
+        return ""
+    marked = re.sub(r"(<h[1-6]\b[^>]*>)", r"\1## ", raw, flags=re.IGNORECASE)
+    # A blank line keeps the words after a list out of its last item.
+    return "\n".join(
+        "\n" + line
+        if not is_li
+        else f"- [{'x' if checked else ' '}] {line}"
+        if checked is not None
+        else f"- {line}"
+        for is_li, checked, line in html_to_lines(marked)
+    )
+
+
 def clean_inline(value: Any, limit: int = 300) -> str:
     if not isinstance(value, str):
         return ""
@@ -236,8 +253,7 @@ def acceptance_checklist(raw_ac: Any, raw_desc: Any = "") -> list[dict[str, Any]
         if is_li or line:
             checks.append({"text": line, "done": False})
     if not checks and raw_desc:
-        desc_plain = plain_text(raw_desc)
-        checks = github_issues._finish_line(desc_plain)
+        checks = inventory.finish_line(outline(raw_desc))
     return [
         {"text": item["text"][:_MAX_CHECK_LENGTH], "done": bool(item["done"])}
         for item in checks[:_MAX_CHECKS]
@@ -615,7 +631,8 @@ def _active_pulls(
         if type(num) is not int or num < 1 or not azure_cli.is_id(rid):
             continue
         repo = by_repo.get(rid.lower())
-        if not repo:
+        # As below, an answer may hold more than the ones asked for.
+        if not repo or row.get("status", "active") != "active":
             continue
         parts = repo.key.split("/")
         if len(parts) != 4:
@@ -627,6 +644,62 @@ def _active_pulls(
             "url": f"https://dev.azure.com/{org_seg}/{area_seg}/_git/{repo_seg}/pullrequest/{num}",
         }
     return found
+
+
+def _merged_pulls(
+    org: str, area_id: str, area_projects: list[tuple[Any, dict]]
+) -> dict[tuple[str, int], dict[str, Any]] | None:
+    """Pull requests that completed lately, or ``None`` if they can't be read."""
+    by_repo = {repo.id.lower(): repo for repo, _ in area_projects}
+    try:
+        rows = azure_cli.rows(
+            azure_cli.get(
+                org,
+                f"{area_id}/_apis/git/pullrequests",
+                **{"searchCriteria.status": "completed", "$top": str(MAX_MERGED)},
+            )
+        )
+    except HostError:
+        return None
+    found: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in rows:
+        num = row.get("pullRequestId")
+        repo_info = row.get("repository")
+        rid = repo_info.get("id") if isinstance(repo_info, Mapping) else None
+        if type(num) is not int or num < 1 or not azure_cli.is_id(rid):
+            continue
+        repo = by_repo.get(rid.lower())
+        parts = repo.key.split("/") if repo else []
+        # An older server could ignore the filter, so look at each answer.
+        if len(parts) != 4 or row.get("status") != "completed":
+            continue
+        _, org_seg, area_seg, repo_seg = parts
+        at = _time(row.get("closedDate"))
+        found[rid.lower(), num] = {
+            "repo": repo.key,
+            "number": num,
+            "title": clean_inline(row.get("title"), 300),
+            "url": f"https://dev.azure.com/{org_seg}/{area_seg}/_git/{repo_seg}/pullrequest/{num}",
+            "at": _stamp(at) if at else "",
+        }
+    return found
+
+
+def _merged_links(
+    refs: list[tuple[str, int]],
+    active_pulls: Mapping[tuple[str, int], dict[str, Any]],
+    merged_pulls: Mapping[tuple[str, int], dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """The completed pull requests linked to a work item, if that is known."""
+    if not refs:
+        return mentions.merged([])
+    if merged_pulls is None:
+        return None
+    pulls = [merged_pulls[ref] for ref in dict.fromkeys(refs) if ref in merged_pulls]
+    # A link that wasn't in either list may be old. Don't call that none.
+    if not pulls and any(ref not in active_pulls for ref in refs):
+        return None
+    return mentions.merged(pulls)
 
 
 def _identity_matches(person: Any, me: str, viewer: str) -> bool:
@@ -705,6 +778,7 @@ def _build_task(
     categories: Mapping[tuple[str, str], str],
     all_items: Mapping[int, Mapping[str, Any]],
     active_pulls: Mapping[tuple[str, int], dict[str, Any]],
+    merged_pulls: Mapping[tuple[str, int], dict[str, Any]] | None = None,
     unassigned: bool = False,
     team: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, list[str], dict[str, Any]]:
@@ -757,6 +831,13 @@ def _build_task(
         active_pulls[ref] for ref in rels["pr_refs"] if ref in active_pulls
     ]
 
+    merged = _merged_links(rels["pr_refs"], active_pulls, merged_pulls)
+    checklist = acceptance_checklist(
+        fields.get("Microsoft.VSTS.Common.AcceptanceCriteria"),
+        fields.get("System.Description"),
+    )
+    remaining = inventory.remaining(outline(fields.get("System.Description")), checklist)
+
     source_blocked = is_source_blocked(fields)
     if open_predecessors or source_blocked:
         status = "blocked"
@@ -793,10 +874,9 @@ def _build_task(
         "requires": "",
         "status": status,
         "sourceBlocked": source_blocked,
-        "checklist": acceptance_checklist(
-            fields.get("Microsoft.VSTS.Common.AcceptanceCriteria"),
-            fields.get("System.Description"),
-        ),
+        "checklist": checklist,
+        **({"remaining": remaining} if remaining else {}),
+        **({"merged": merged} if merged else {}),
         "org": org.lower(),
         "areaId": area_id.lower(),
         "areaName": area_name,
@@ -828,6 +908,7 @@ def fetch(
         "efforts": [],
         "errors": {},
         "fetched": [],
+        "mentionsUnread": [],
         "truncated": [],
         "azure": {
             "scopes": [],
@@ -998,6 +1079,20 @@ def fetch(
                     pass
 
             active_pulls = _active_pulls(org, area_id, area_projects)
+            # Ask about finished pull requests only when a link may be one.
+            linked = {
+                ref
+                for wid in primary_ids
+                if (row := all_items.get(wid))
+                for ref in parse_relations(row.get("relations"))["pr_refs"]
+            }
+            merged_pulls = (
+                _merged_pulls(org, area_id, area_projects)
+                if linked - active_pulls.keys()
+                else {}
+            )
+            if merged_pulls is None:
+                result["mentionsUnread"].extend(pids)
 
             area_tasks: list[dict[str, Any]] = []
             area_ambiguous: list[dict[str, Any]] = []
@@ -1018,6 +1113,7 @@ def fetch(
                     categories=categories,
                     all_items=all_items,
                     active_pulls=active_pulls,
+                    merged_pulls=merged_pulls,
                 )
                 if not task:
                     continue
@@ -1051,6 +1147,7 @@ def fetch(
                         categories=categories,
                         all_items=all_items,
                         active_pulls=active_pulls,
+                        merged_pulls=merged_pulls,
                         unassigned=True,
                         team=team,
                     )

@@ -1376,3 +1376,97 @@ def test_github_only_inventory_has_no_azure_section(tmp_path: Path) -> None:
     inv = state.inventory_response()
     assert "azure" not in inv
     assert not (tmp_path / "data" / "azure.json").exists()
+
+
+# --- What is left, and which completed pull requests are linked ---
+
+
+def completed(number: int, repo: str = REPO_QUAY, **fields) -> dict:
+    return {
+        "pullRequestId": number,
+        "status": "completed",
+        "title": f"Change {number}",
+        "closedDate": f"2026-03-{number:02}T09:00:00Z",
+        "repository": {"id": repo},
+        **fields,
+    }
+
+
+def linked(az: FakeAz, *relations: list[dict], pulls: dict) -> list[dict]:
+    az.add_items(
+        *(
+            wi(60 + n, f"Item {n}", assigned={"id": ME}, relations=[branch_rel(REPO_QUAY), *links])
+            for n, links in enumerate(relations)
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::assigned"] = {
+        "workItems": [{"id": 60 + n} for n in range(len(relations))]
+    }
+    az.replies[f"fjord/{AREA}/_apis/git/pullrequests"] = pulls
+    az.write()
+    result = hosts.open_work([QUAY, COVE])
+    assert not result["errors"]
+    return [result["mentionsUnread"], *sorted(result["tasks"], key=lambda t: t["id"])]
+
+
+def test_completed_pull_requests_linked_to_a_work_item_are_counted(az: FakeAz) -> None:
+    unread, two, none, old, other = linked(
+        az,
+        [pr_rel(REPO_QUAY, 3), pr_rel(REPO_QUAY, 8), pr_rel(REPO_QUAY, 90)],
+        [],
+        [pr_rel(REPO_QUAY, 2)],
+        [pr_rel(REPO_QUAY, 12)],
+        pulls={
+            "value": [completed(3), completed(8), completed(2, REPO_COVE), completed(12, status="abandoned")]
+        },
+    )
+    assert unread == []
+    assert two["merged"]["count"] == 2
+    assert [(p["number"], p["title"], p["at"]) for p in two["merged"]["pulls"]] == [
+        (8, "Change 8", "2026-03-08T09:00:00Z"),
+        (3, "Change 3", "2026-03-03T09:00:00Z"),
+    ]
+    assert two["merged"]["pulls"][0]["url"] == (
+        "https://dev.azure.com/fjord/tide%20pool/_git/quay/pullrequest/8"
+    )
+    assert none["merged"]["count"] == 0
+    # A link that isn't among the latest could be an older one that completed.
+    assert "merged" not in old
+    assert "merged" not in other
+
+
+def test_unreadable_pull_requests_leave_the_count_unknown(az: FakeAz) -> None:
+    unread, item, plain = linked(
+        az, [pr_rel(REPO_QUAY, 3)], [], pulls={"fail": "ERROR: Service unavailable"}
+    )
+    assert unread == ["cove", "quay"] or unread == ["quay", "cove"]
+    assert "merged" not in item
+    assert plain["merged"]["count"] == 0
+
+
+def test_finished_pull_requests_are_not_read_when_nothing_links_to_one(az: FakeAz) -> None:
+    linked(az, [], pulls={"value": []})
+    asked = [c for c in az.asked() if "searchCriteria.status=completed" in json.dumps(c)]
+    assert asked == []
+
+
+def test_headings_in_a_description_say_what_done_looks_like_and_what_is_left(az: FakeAz) -> None:
+    az.add_items(
+        wi(
+            70,
+            "Ring the bell",
+            assigned={"id": ME},
+            desc="<h2>Done when</h2><ul><li>It rings</li><li>It is loud</li></ul>"
+            "<h2>What&rsquo;s left</h2><ul><li>Hear it from the pier</li></ul><p>Thanks</p>",
+            relations=[branch_rel(REPO_QUAY)],
+        )
+    )
+    az.replies[f"fjord/{AREA}/_apis/wit/wiql::assigned"] = {"workItems": [{"id": 70}]}
+    az.write()
+    [task] = hosts.open_work([QUAY])["tasks"]
+    assert task["checklist"] == [
+        {"text": "It rings", "done": False},
+        {"text": "It is loud", "done": False},
+    ]
+    assert task["remaining"] == ["Hear it from the pier"]
+    assert "#" not in task["notes"]

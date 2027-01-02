@@ -55,6 +55,35 @@ _FIELD_RE = re.compile(
 )
 _HEADING_RE = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<text>.*?)\s*#*\s*$")
 _CHECK_RE = re.compile(r"^\s*(?:[-*+]\s+)?\[(?P<mark>[ xX])\]\s+(?P<text>.+?)\s*$")
+_BULLET_RE = re.compile(r"^ ?(?:[-*+]|\d+[.)])\s+(?P<text>\S.*)$")
+_MAX_CHECKS = 20
+_MAX_CHECK_LENGTH = 400
+_FINISH_HEADINGS = (
+    "acceptance",
+    "checklist",
+    "done when",
+    "definition of done",
+    "success criteria",
+)
+_LEFT_HEADING_RE = re.compile(
+    r"^\W*(?:what(?:[’']s| is) (?:still )?left(?! behind)|what (?:still )?remains"
+    r"|remaining(?! (?:risks?|uncertaint|questions?))|still to do|left to do"
+    r"|next (?:steps?|deliverables?|checks?|work|proof))\b",
+    re.IGNORECASE,
+)
+_FINISHED_HEADING_RE = re.compile(r"\b(?:complete|completed|done|finished)\b|✅", re.I)
+_NOTHING_RE = re.compile(r"^\W*(?:none|nothing|n/?a)\b(?! but\b)[^a-z]*(?:left|remains|yet)?\W*$", re.I)
+# A paragraph that opens by asking for something. Words that are as often a noun
+# need an object after them, so “Test coverage is fine” doesn't count.
+_ASKS_RE = re.compile(
+    r"^\W*(?:"
+    r"(?:add|agree|ask|build|check|choose|compare|confirm|create|decide|define|demonstrate|document|draft"
+    r"|explain|extend|find|finish|fix|have|implement|improve|investigate|make|migrate|move|prove|publish"
+    r"|record|remove|rename|replace|rerun|resolve|run|ship|show|update|use(?! of)|validate|verify|write)\b"
+    r"|(?:change|close|cover|design|link|list|measure|open|release|report|review|split|start|test|track)"
+    r"\s+(?:(?:the|an?|all|any|each|every|how|whether|what|which|both|one|two|three)\b|[`\[]))",
+    re.IGNORECASE,
+)
 _NUMBERED_FILE_RE = re.compile(r"^(?P<number>\d+)(?:[-_.].*)?$")
 _NUMBER_RE = re.compile(r"(?<!\d)(?P<number>\d{1,4})(?!\d)")
 _METADATA_RE = re.compile(
@@ -1062,6 +1091,7 @@ def _tasks_for_project(
             if ticket["role"] == "needs-info" or ticket["requires"]
             else "todo",
             "checklist": ticket["checklist"],
+            **({"remaining": ticket["remaining"]} if ticket["remaining"] else {}),
             "_feature": feature,
             "_number": number,
         }
@@ -1208,7 +1238,8 @@ def _read_ticket(path: Path, text: str) -> dict[str, Any] | None:
     fields = _ticket_fields(text)
     state, role = _ticket_state(text)
     title = _ticket_title(text, path.stem)
-    checklist = _ticket_checklist(text)
+    # Boxes come first, because merged tickets are matched by their text.
+    checklist = _ticket_checklist(text) or finish_line(text)
     notes = _ticket_notes(text)
     return {
         "number": number,
@@ -1219,6 +1250,7 @@ def _read_ticket(path: Path, text: str) -> dict[str, Any] | None:
         "requires": fields.get("requires", ""),
         "blocked_tokens": _dependency_tokens(fields.get("blocked by", "")),
         "checklist": checklist,
+        "remaining": remaining(text, checklist),
         "state": state,
     }
 
@@ -1303,6 +1335,128 @@ def _section_lines(text: str, wanted: Iterable[str]) -> list[str]:
     return result
 
 
+def finish_line(text: Any) -> list[dict[str, Any]]:
+    """How a task says it will be done: boxes, bullets or a sentence."""
+
+    if not isinstance(text, str):
+        return []
+    section = _section_lines(text, _FINISH_HEADINGS)
+    checks = _ticket_checklist("\n".join(section) if section else text)
+    if section and not checks:
+        checks = [{"text": line, "done": False} for line in _points(section)]
+    return [
+        {**check, "text": check["text"][:_MAX_CHECK_LENGTH]}
+        for check in checks[:_MAX_CHECKS]
+    ]
+
+
+def remaining(text: Any, checklist: Iterable[Mapping[str, Any]] = ()) -> list[str]:
+    """What a task says is still to do, or nothing if it doesn't say.
+
+    A finish line says what done looks like. It only says what is left once
+    some of it is ticked, so it never counts here by itself.
+    """
+
+    if not isinstance(text, str):
+        return []
+    sections: list[tuple[str, list[str]]] = []
+    depth = 0
+    fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        heading = None if fenced else _HEADING_RE.match(line)
+        if heading:
+            marks = len(heading["marks"])
+            if depth and marks <= depth:
+                depth = 0
+            if not depth and _LEFT_HEADING_RE.match(heading["text"]) and not (
+                _FINISHED_HEADING_RE.search(heading["text"])
+            ):
+                depth = marks
+                sections.append((heading["text"], []))
+                continue
+        if depth:
+            sections[-1][1].append(line)
+    # The last one is the newest, because people add to the end. A list says more
+    # than a paragraph, which may only describe how things stand.
+    sections.reverse()
+    for _, section in sections:
+        boxes = _boxes(section)
+        left = (
+            [box["text"] for box in boxes if not box["done"]]
+            if boxes
+            else _bullets(section)
+        )
+        if left and not _NOTHING_RE.match(left[0]):
+            return [line[:_MAX_CHECK_LENGTH] for line in left[:_MAX_CHECKS]]
+    for title, section in sections:
+        said = [] if _boxes(section) or _bullets(section) else _paragraphs(section)
+        if said and not _NOTHING_RE.match(said[0]):
+            asked = next((text for text in said if _ASKS_RE.match(text)), "")
+            return [asked[:_MAX_CHECK_LENGTH] or f"See “{_plain_title(title)}”"]
+    if any(check.get("done") for check in checklist):
+        return []  # The ticks on the finish line already show it.
+    boxes = _boxes(_before_comments(text))
+    if any(box["done"] for box in boxes):
+        return [
+            box["text"][:_MAX_CHECK_LENGTH] for box in boxes if not box["done"]
+        ][:_MAX_CHECKS]
+    return []
+
+
+def _points(lines: list[str]) -> list[str]:
+    """The bullets in a section, or its first paragraph as one line."""
+
+    return _bullets(lines) or _paragraphs(lines)[:1]
+
+
+def _bullets(lines: list[str]) -> list[str]:
+    points: list[str] = []
+    going = False
+    for line in lines:
+        bullet = _BULLET_RE.match(line)
+        if bullet:
+            points.append(bullet["text"].strip())
+            going = True
+        elif not line.strip() or _HEADING_RE.match(line):
+            going = False
+        elif points and (going or line[0].isspace()):
+            points[-1] += " " + line.strip()
+    return points
+
+
+def _paragraphs(lines: list[str]) -> list[str]:
+    paragraphs: list[list[str]] = [[]]
+    for line in lines:
+        if not line.strip() or _HEADING_RE.match(line):
+            paragraphs.append([])
+        else:
+            paragraphs[-1].append(line.strip())
+    return [" ".join(paragraph) for paragraph in paragraphs if paragraph]
+
+
+def _plain_title(text: str) -> str:
+    text = re.sub(r"!?\[([^\]]*)\]\([^)\s]*\)", r"\1", text)
+    return re.sub(r"[*`]|\s+#+\s*$", "", text).strip()[:80]
+
+
+def _before_comments(text: str) -> list[str]:
+    # Older tickets put their acceptance boxes directly after the opening
+    # summary. Keep those boxes, but stop before comments so a checked
+    # discussion item cannot make an unfinished ticket disappear.
+    lines: list[str] = []
+    for line in text.splitlines():
+        heading = _HEADING_RE.match(line)
+        if heading and any(
+            word in heading.group("text").lower()
+            for word in ("comment", "origin", "discussion", "history", "notes")
+        ):
+            break
+        lines.append(line)
+    return lines
+
+
 def _ticket_checklist(text: str) -> list[dict[str, Any]]:
     has_section = any(
         any(word in match.group("text").lower() for word in ("acceptance", "checklist"))
@@ -1310,20 +1464,11 @@ def _ticket_checklist(text: str) -> list[dict[str, Any]]:
         if match
     )
     if has_section:
-        lines = _section_lines(text, ("acceptance", "checklist"))
-    else:
-        # Older tickets put their acceptance boxes directly after the opening
-        # summary. Keep those boxes, but stop before comments so a checked
-        # discussion item cannot make an unfinished ticket disappear.
-        lines = []
-        for line in text.splitlines():
-            heading = _HEADING_RE.match(line)
-            if heading and any(
-                word in heading.group("text").lower()
-                for word in ("comment", "origin", "discussion", "history", "notes")
-            ):
-                break
-            lines.append(line)
+        return _boxes(_section_lines(text, ("acceptance", "checklist")))
+    return _boxes(_before_comments(text))
+
+
+def _boxes(lines: list[str]) -> list[dict[str, Any]]:
     checklist: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     for line in lines:
