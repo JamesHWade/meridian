@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -617,11 +618,12 @@ BILLING = (
 )
 
 
-def _check(name: str, conclusion: str | None = "FAILURE", *notes: str) -> dict:
+def _check(name: str, conclusion: str | None = "FAILURE", *notes: str, hour: int = 1) -> dict:
     return {
         "__typename": "CheckRun",
         "name": name,
         "conclusion": conclusion,
+        "completedAt": f"2030-01-01T{hour:02}:00:00Z",
         "annotations": {"nodes": [{"message": note} for note in notes]},
     }
 
@@ -659,8 +661,10 @@ def test_failing_checks_are_named_and_ones_that_never_started_are_not_failures()
     assert found == {"state": "FAILURE", "branch": "main", "failing": ["macos", "deploy/site", "slow"]}
 
     # GitHub reports a job it refused to run as a failure of the code.
-    found, _ = _ci([passed, _check("unit", "FAILURE", BILLING), _check("lint", "FAILURE", BILLING)])
+    found, _ = _ci([passed, _check("unit", "FAILURE", BILLING, hour=3), _check("lint", "FAILURE", BILLING, hour=2)])
     assert (found["state"], found["reason"]) == ("UNSTARTED", BILLING)
+    # An errand posted before the last refusal may have been about a real failure.
+    assert found["refusedAt"] == datetime(2030, 1, 1, 3, tzinfo=timezone.utc).timestamp()
     # Jobs that were waiting for one of those are cancelled with it.
     found, _ = _ci([_check("unit", "FAILURE", BILLING), _check("deploy", "CANCELLED")])
     assert found["state"] == "UNSTARTED"

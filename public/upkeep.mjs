@@ -1,4 +1,4 @@
-import { dayEnd, isDay } from './calendar.mjs'
+import { dayEnd, HOUR, isDay } from './calendar.mjs'
 import * as G from './game.mjs'
 import {
   BRANCHES,
@@ -841,7 +841,10 @@ export function applySurvey(
       let e = errands[id]
       // Until the checks run, a real failure stays posted. An older version also
       // posted one when they had never run, and that one has nothing to repair.
-      if (kind === 'ci' && e && !e.done && !e.basis && signal?.github?.ci?.state === 'UNSTARTED') {
+      // GitHub must have refused them first, and a reading can be two hours old.
+      const { state, refusedAt } = signal?.github?.ci || {}
+      const refused = state === 'UNSTARTED' && refusedAt && ms(refusedAt) < e?.at - 2 * HOUR
+      if (kind === 'ci' && e && !e.done && !e.basis && refused) {
         drop(id)
         continue
       }

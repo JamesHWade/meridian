@@ -607,7 +607,7 @@ _CHECKS_QUERY = """query($owner: String!, $name: String!) {
       totalCount
       nodes {
         __typename
-        ... on CheckRun { name conclusion annotations(first: 5) { nodes { message } } }
+        ... on CheckRun { name conclusion completedAt annotations(first: 5) { nodes { message } } }
         ... on StatusContext { context state }
       }
     } } } } }
@@ -637,6 +637,7 @@ def _read_checks(ci: dict[str, Any], repo: str, previous: Mapping[str, Any], run
     failing: list[str] = []
     cancelled: list[str] = []
     reason = ""
+    refused_at = 0.0
     for node in nodes:
         label = str(node.get("name") or node.get("context") or "")
         outcome = node.get("conclusion") or node.get("state")
@@ -648,13 +649,14 @@ def _read_checks(ci: dict[str, Any], repo: str, previous: Mapping[str, Any], run
         refused = next((note for note in notes if _NEVER_STARTED.search(note)), "")
         if refused:
             reason = reason or refused
+            refused_at = max(refused_at, _parse_iso(node.get("completedAt")))
         elif outcome in _CHECK_FAILED:
             failing.append(label)
         elif outcome == "CANCELLED":
             cancelled.append(label)
     unseen = int(contexts.get("totalCount") or 0) > len(nodes)
     if reason and not failing and not unseen:
-        ci.update(state="UNSTARTED", reason=reason[:200])
+        ci.update(state="UNSTARTED", reason=reason[:200], refusedAt=int(refused_at))
     elif names := failing or cancelled:
         ci["failing"] = names[:12]
 

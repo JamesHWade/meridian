@@ -384,13 +384,22 @@ test('checks that never started are not broken CI', () => {
   assert.equal(r.look(NOW + 2000, at({ state: 'SUCCESS' })).cleared.length, 1)
   assert.ok(r.game.gold > gold)
 
-  // An older version couldn't tell them apart, so its errand leaves without pay.
-  const old = makeRealm({ alpha: baseCity() }, at({ state: 'FAILURE' }))
-  old.look()
-  const before = old.game.gold
-  assert.equal(old.look(NOW + 1000, unstarted).changed, true)
-  assert.equal(old.game.errands[id], undefined)
-  assert.equal(old.game.gold, before)
+  // An older version couldn't tell them apart. Its errand leaves without pay when
+  // GitHub had already refused the jobs long before it was posted.
+  const later = (refusedAt) => {
+    const old = makeRealm({ alpha: baseCity() }, at({ state: 'FAILURE' }))
+    old.look()
+    const before = old.game.gold
+    const waiting = at({ state: 'UNSTARTED', reason: 'The job was not started.', refusedAt })
+    assert.equal(old.look(NOW + 1000, waiting).cleared.length, 0)
+    assert.equal(old.game.gold, before)
+    if (!old.game.errands[id]) return 'dropped'
+    return old.look(NOW + 2000, at({ state: 'SUCCESS' })).cleared[0].title
+  }
+  const hours = (n) => (NOW + n * 3600_000) / 1000
+  assert.equal(later(hours(-5)), 'dropped')
+  // Otherwise the code may really have been broken, and mending it still pays.
+  for (const unsure of [hours(-1), hours(0), undefined]) assert.equal(later(unsure), 'Repaired default-branch CI')
 })
 
 test('an unknown CRAN status or an unread checkout proves nothing', () => {
