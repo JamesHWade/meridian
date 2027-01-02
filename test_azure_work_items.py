@@ -14,6 +14,7 @@ import pytest
 import azure_cli
 import azure_work_items
 import hosts
+import inventory
 from activity import Watch
 from identity import HostError
 from server import MeridianState
@@ -1489,3 +1490,19 @@ def test_headings_in_a_description_say_what_done_looks_like_and_what_is_left(az:
     ]
     assert task["remaining"] == ["Hear it from the pier"]
     assert "#" not in task["notes"]
+
+
+def test_a_smaller_heading_stays_inside_its_section() -> None:
+    boxes = "<ul><li>[x] It rings</li><li>[ ] It is loud</li></ul>"
+    nested = f"<h2>Acceptance criteria</h2><h3>Behavior</h3>{boxes}<h2>Notes</h2><ul><li>[ ] No</li></ul>"
+    assert azure_work_items.acceptance_checklist("", nested) == [
+        {"text": "It rings", "done": True},
+        {"text": "It is loud", "done": False},
+    ]
+    left = "<H1 class='a'>What remains</H1><h4>Sound</h4><ul><li>Hear it</li></ul><h1>Notes</h1><ul><li>No</li></ul>"
+    assert inventory.remaining(azure_work_items.outline(left)) == ["Hear it"]
+
+
+def test_a_long_list_of_criteria_is_kept_whole() -> None:
+    criteria = "".join(f"<li>Part {n}</li>" for n in range(30))
+    assert len(azure_work_items.acceptance_checklist(f"<ul>{criteria}</ul>")) == 30

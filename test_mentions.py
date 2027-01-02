@@ -166,6 +166,12 @@ def test_a_partial_answer_adds_to_the_last_one_and_never_lowers_it(shelf, github
     # It has counted some that it no longer names, and number 5 is one of them.
     assert read(pull(5), pull(16), older=True) == (14, [*range(16, 6, -1)])
     assert read(pull(5)) == (1, [5]), "a full answer replaces them all"
+    # One it counted without naming can have merged at the same moment as one it names.
+    same = [pull(n, mergedAt="2026-03-01T10:00:00Z") for n in range(1, 12)]
+    count, named = read(*same)
+    [unnamed] = {*range(1, 12)} - {*named}
+    assert count == 11
+    assert read(pull(unnamed, mergedAt="2026-03-01T10:00:00Z"), older=True)[0] == 11
 
 
 @pytest.mark.parametrize(
@@ -230,6 +236,15 @@ def test_a_finish_line_or_an_empty_section_never_counts_as_what_is_left(body):
 def test_a_paragraph_counts_only_if_it_asks_for_something(body, left):
     assert inventory.remaining(body) == left
 
+
+
+def test_a_long_list_is_kept_whole():
+    # A shorter one would look finished once every item on it was ticked.
+    items = [f"Part {n}" for n in range(30)]
+    boxes = "".join(f"- [ ] {item}\n" for item in items)
+    assert inventory.remaining(f"## What's left\n{boxes}") == items
+    assert inventory.remaining(f"## Steps\n- [x] Draw it\n{boxes}") == items
+    assert [c["text"] for c in inventory.finish_line(f"## Done when\n{boxes}")] == items
 
 
 def test_ticks_and_later_sections_say_what_is_left():

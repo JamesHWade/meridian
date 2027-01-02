@@ -50,9 +50,11 @@ def latest(last: dict[str, Any] | None, now: dict[str, Any] | None) -> dict[str,
     if not last or not now or not now.get("more"):
         return now or last
     named = {pull["url"] for pull in last["pulls"]}
-    # Any older than these may be among those it counted without naming.
-    since = last["pulls"][-1]["at"] if last["count"] > len(named) else ""
-    new = [p for p in now["pulls"] if p["url"] not in named and p["at"] >= since]
+    new = [pull for pull in now["pulls"] if pull["url"] not in named]
+    if last["count"] > len(named):
+        # It may have counted any that aren't newer than these, without naming them.
+        oldest = last["pulls"][-1]["at"]
+        new = [pull for pull in new if pull["at"] > oldest]
     pulls = sorted([*new, *last["pulls"]], key=lambda pull: pull["at"], reverse=True)
     return {
         **now,

@@ -40,7 +40,6 @@ COMPLETED_MAX_PAGES = 10
 MAX_RELATED = 200
 MAX_MERGED = 300
 _MAX_NOTES = 280
-_MAX_CHECKS = 20
 _MAX_CHECK_LENGTH = 400
 
 _OPEN_CATEGORIES = frozenset({"Proposed", "InProgress", "Resolved"})
@@ -203,7 +202,9 @@ def outline(raw: Any) -> str:
     """The same text with its headings and lists marked, so they can be found."""
     if not isinstance(raw, str):
         return ""
-    marked = re.sub(r"(<h[1-6]\b[^>]*>)", r"\1## ", raw, flags=re.IGNORECASE)
+    marked = re.sub(
+        r"<h([1-6])\b[^>]*>", lambda h: h[0] + "#" * int(h[1]) + " ", raw, flags=re.IGNORECASE
+    )
     # A blank line keeps the words after a list out of its last item.
     return "\n".join(
         "\n" + line
@@ -256,7 +257,7 @@ def acceptance_checklist(raw_ac: Any, raw_desc: Any = "") -> list[dict[str, Any]
         checks = inventory.finish_line(outline(raw_desc))
     return [
         {"text": item["text"][:_MAX_CHECK_LENGTH], "done": bool(item["done"])}
-        for item in checks[:_MAX_CHECKS]
+        for item in checks
         if item.get("text")
     ]
 

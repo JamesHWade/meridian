@@ -56,7 +56,6 @@ _FIELD_RE = re.compile(
 _HEADING_RE = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<text>.*?)\s*#*\s*$")
 _CHECK_RE = re.compile(r"^\s*(?:[-*+]\s+)?\[(?P<mark>[ xX])\]\s+(?P<text>.+?)\s*$")
 _BULLET_RE = re.compile(r"^ ?(?:[-*+]|\d+[.)])\s+(?P<text>\S.*)$")
-_MAX_CHECKS = 20
 _MAX_CHECK_LENGTH = 400
 _FINISH_HEADINGS = (
     "acceptance",
@@ -1346,7 +1345,7 @@ def finish_line(text: Any) -> list[dict[str, Any]]:
         checks = [{"text": line, "done": False} for line in _points(section)]
     return [
         {**check, "text": check["text"][:_MAX_CHECK_LENGTH]}
-        for check in checks[:_MAX_CHECKS]
+        for check in checks
     ]
 
 
@@ -1389,7 +1388,7 @@ def remaining(text: Any, checklist: Iterable[Mapping[str, Any]] = ()) -> list[st
         ):
             return prose  # Nothing was left by then, whatever an older one says.
         if listed:
-            return [line[:_MAX_CHECK_LENGTH] for line in listed[:_MAX_CHECKS]]
+            return [line[:_MAX_CHECK_LENGTH] for line in listed]
         if said and not prose:
             # An older list says more than a paragraph, which may only describe
             # how things stand.
@@ -1401,9 +1400,7 @@ def remaining(text: Any, checklist: Iterable[Mapping[str, Any]] = ()) -> list[st
         return []  # The ticks on the finish line already show it.
     boxes = _boxes(_before_comments(text))
     if any(box["done"] for box in boxes):
-        return [
-            box["text"][:_MAX_CHECK_LENGTH] for box in boxes if not box["done"]
-        ][:_MAX_CHECKS]
+        return [box["text"][:_MAX_CHECK_LENGTH] for box in boxes if not box["done"]]
     return []
 
 

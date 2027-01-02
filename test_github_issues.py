@@ -87,7 +87,7 @@ class GitHubIssuesTests(unittest.TestCase):
         long = finish_line(
             "## Checklist\n" + "- [ ] " + "x" * 900 + "\n" + "- [ ] y\n" * 40
         )
-        self.assertEqual((len(long), len(long[0]["text"])), (20, 400))
+        self.assertEqual((len(long), len(long[0]["text"])), (41, 400))
 
     def test_fetch_uses_one_read_only_graphql_request_and_maps_issue_tasks(self):
         long_body = "A useful description. " * 30
