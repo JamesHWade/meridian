@@ -56,13 +56,13 @@ A scout gets the same list and a narrower job: read the merged work, compare it 
 
 ## 4. The scout comes back
 
-![A scout’s report that lists two things left, with a button to build from it](whats-left/desk-some.webp)
+![A question from a scout’s report. It lists what is done and what is left, and asks whether to build the two things left](whats-left/desk-some.webp)
 
-The **Review desk** shows what’s left at the top, where a scout’s proposed finish line would go. **Build from this** sends an agent for those two things only.
+The **Review desk** asks what to do about what’s left. **Build these two** sends an agent for those two things only. This first looked like any other report. [One question at a time](review-desk.md#3-your-answers-change-whats-left) made it a question.
 
-If the scout found nothing left, the main button opens the issue instead:
+If the scout found nothing left, the desk asks whether the task is finished and offers to open the issue instead:
 
-![A scout’s report that says nothing is left, with a button to open the issue on GitHub](whats-left/desk-none.webp)
+![A question from a scout’s report that says nothing is left. It asks whether the task is finished, with a button to open the issue on GitHub](whats-left/desk-none.webp)
 
 You decide whether the scout is right. Meridian never closes the issue for you. If you close it, you’re paid what closing an issue always pays. Sending a scout pays nothing.
 

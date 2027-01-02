@@ -56,6 +56,7 @@ import { offlineNotice, visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
 import { clearDesk, isKnowledgeTask, dayMadeDesk, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
+import { answers } from './question.mjs'
 import {
   advisorButton,
   advisorEnabled,
@@ -2039,7 +2040,7 @@ function deskPage() {
         } else if (followUpId) {
           notify(`Follow-up drafted${made}`, actionBtn)
         } else {
-          notify((verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted') + made)
+          notify(`Verdict recorded · ${verdict === 'problem' ? answers.off : answers.keep}${made}`)
         }
       },
     })
@@ -2160,8 +2161,8 @@ function showDesk(id) {
   state.id = id
   show()
   if (!deskQueue().length) sound.play('focusDone')
-  // The last one has no next, so start at the top of what there is to read.
-  ;($('.heading [data-act="desk"], .deskClear .gold') || $('.deskBody'))?.focus()
+  // Start at the question, so a screen reader says it first.
+  ;($('.deskClear .gold') || $('.askHead h1'))?.focus({ preventScroll: true })
 }
 
 // Where a task went can change under any open screen. Leave a list alone while

@@ -264,8 +264,14 @@ function scouted(save) {
 - The leap day is missing. \`year.mjs\` counts 365 days, so the last day of a leap year is dropped.
 - The page takes four seconds with a full year. Nobody has tried it with more than a month.
 
+**Found:** The code counts 365 days, so a leap year loses its last day. A full year takes four seconds to open.
+**The catch:** Opening faster means storing daily totals, so old files are converted once.
+**Not checked:** How long the page takes on a phone.
+
 ## Finish line
 
+- [x] Every reading is kept for a year
+- [x] One page shows them all
 - [ ] A reading from the leap day shows on the year page
 - [ ] The year page opens within a second with 8,760 readings`,
     'made-up-none': `I checked each thing the issue asks for against the code on \`main\`.

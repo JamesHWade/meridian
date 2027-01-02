@@ -4,8 +4,9 @@ import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { DAY_VERDICTS, kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
-import { checksFrom, findings, finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
+import { checksFrom, findings, finishLine, phases, SIGNAL_KINDS, told } from './handoff.mjs'
 import { closing } from './left.mjs'
+import { answers, boxes, heading, KEEP, returnAsks, rows, scoutAsks } from './question.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -610,6 +611,26 @@ export function finishView(t, { scout = false, proposed, check = null, left = fa
   return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
 }
 
+// A scout's report as one question's card. What it found open and done comes
+// first, then what decides it. A line the scout left out isn't made up.
+export function scoutCard(e, text, error = '') {
+  if (text === undefined) return error ? '' : '<p class="hush deskWait">Reading the report…</p>'
+  const { done, found, snag, unchecked } = told(text)
+  const open = e.left ? findings(text)?.left || [] : finishLine(text)
+  const nothing = e.left && findings(text)?.left.length === 0
+  const short = found || snag || unchecked
+  return boxes(
+    e.left && done.length && ['Done', done.map(inline)],
+    open.length && [e.left ? 'Left' : 'What would finish it', open.map(inline)],
+  ) + rows(
+    found && ['The scout found', inline(found)],
+    short && ['The catch', snag ? inline(snag) : 'The scout didn’t say.'],
+    short && ['Not checked', unchecked ? inline(unchecked) : 'The scout didn’t say.'],
+    nothing && ['Next', closing(e.task)],
+    e.left && !findings(text) && text.trim() && ['What’s left', 'The scout couldn’t tell. Its report says what would settle it.'],
+  )
+}
+
 export function clearDesk({ out, finished, ready, outlook = {}, judged = true }) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
@@ -639,69 +660,6 @@ export function dayMadeDesk({
     ${finished ? `<p class="hush">${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
     <div class="row">${button('close', 'Back to the map', 'gold')}${extraSessionId ? button('desk', 'Open returned session', 'secondary', extraSessionId) : ''}${extraBatchId ? button('desk', 'Another batch', 'secondary', extraBatchId) : ''}${!extraBatchId && !extraSessionId && ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
-}
-
-// Ask one short question answerable with a tap before showing the agent's or
-// pull request's report, so the player forms a first check before reading it.
-export function preReportPrompt({ facts = null, batch = null, scout = false } = {}) {
-  if (batch?.teammate) {
-    return {
-      question: 'Before reading the pull request report: what do you want to check first?',
-      choices: [
-        { id: 'fit', label: 'How it fits the codebase' },
-        { id: 'edges', label: 'Tests and edge cases' },
-        { id: 'impact', label: 'Impact on my work' },
-        { id: 'browse', label: 'Just reading through' },
-      ],
-    }
-  }
-  if (scout) {
-    return {
-      question: 'Before reading the scout’s report: how big do you expect this to be?',
-      choices: [
-        { id: 'small', label: 'A small fix' },
-        { id: 'single', label: 'One pull request' },
-        { id: 'multi', label: 'Several steps' },
-        { id: 'unsure', label: 'Not sure yet' },
-      ],
-    }
-  }
-  const hasRisky = !!facts?.files?.some((f) => f.group === 'first')
-  const question = batch
-    ? hasRisky
-      ? 'Before reading the pull request report: where is a mistake most likely here?'
-      : (batch.prs?.length || 0) > 1
-        ? 'Before reading the pull request report: what matters most across this batch?'
-        : 'Before reading the pull request report: what matters most to check here?'
-    : hasRisky
-      ? 'Before reading the agent’s report: where is a mistake most likely here?'
-      : 'Before reading the agent’s report: what matters most to check in this change?'
-  return {
-    question,
-    choices: [
-      { id: 'finish', label: 'Matches the finish line' },
-      { id: 'edges', label: 'Tests and edge cases' },
-      { id: 'risky', label: 'Risky files or config' },
-      { id: 'unsure', label: 'Not sure — show me' },
-    ],
-  }
-}
-
-export function preReportView(prompt, answer = '') {
-  if (!prompt) return ''
-  if (answer) {
-    const hit = prompt.choices.find((c) => c.id === answer)
-    const label = hit ? hit.label : answer
-    return `<p class="deskPromptDone"><span>First check:</span> <strong>${esc(label)}</strong></p>`
-  }
-  return `<div class="deskPrompt" role="group" aria-label="Quick check before reading the report">
-    <p class="deskPromptQ">${esc(prompt.question)}</p>
-    <div class="deskPromptChoices">${prompt.choices
-      .map(
-        (c) =>
-          `<button type="button" class="secondary deskTap" data-desk="prompt-choice" data-id="${esc(c.id)}">${esc(c.label)}</button>`,
-      )
-      .join('')}</div></div>`
 }
 
 // Draft a Follow-up task from the player's notes and batch context, with a
@@ -819,6 +777,8 @@ export function openDesk({
   const knowledge = isKnowledgeTask(t)
   const errand = t.source === 'errand'
   const scout = isScoutDesk({ ...e, task: t })
+  // A scout's report is a question with a card of its own.
+  const card = scout && !knowledge && e.phase === 'back'
   const kept = shelf.get(e.thread) || { opened: new Set(), notes: '' }
   shelf.set(e.thread, kept)
   const touch = matchMedia('(pointer: coarse)').matches
@@ -837,20 +797,37 @@ export function openDesk({
       ? ib('desk', 'right', hasBatchesInQueue ? 'Next on desk' : `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)
       : ''
   const where = pager && !hasBatchesInQueue ? `<p class="deskPlace">${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</p>` : ''
-  const status = e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
-  const canSendBack = choices(e, kept.facts?.value, check()).includes('back')
+  const status = card ? 'A scout is back' : e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
+  const canSendBack = !card && choices(e, kept.facts?.value, check()).includes('back')
+  // What the desk is asking, or nothing when the page only says how things stand.
+  const asks = () => {
+    if (card) return scoutAsks(e, kept.report?.value && (kept.report.value.text || '')).ask
+    if (e.phase !== 'back' || scout || errand) return ''
+    const pull = kept.facts?.value?.pull
+    return returnAsks({ pull: pull || e.pull, merged: ['merged', 'closed'].includes(pull?.state) })
+  }
+  const top = () => {
+    const ask = asks()
+    return heading({ kicker: `${esc(project)} · ${esc(status)}`, ask: ask ? esc(ask) : name(title), about: ask && name(title) })
+  }
   page(
     title,
-    `${shared}<div class="deskBody" tabindex="-1">
+    card
+      ? `${shared}<div class="deskBody askBody" tabindex="-1">
+      <section class="deskFinish" aria-label="What the scout found"></section>
+      <section class="deskReport" aria-label="The whole report"></section>
+      <p class="askLinks">${button('task', 'Open task', 'text', t.id)}${button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session is left alone.')}</p>
+    </div><div class="deskFoot"></div>`
+      : `${shared}<div class="deskBody" tabindex="-1">
       <section class="deskFinish" aria-label="${e.left ? 'What’s left' : 'Finish line'}"></section>
       <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section>
       ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout || knowledge ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
       <section class="deskReport" aria-label="The agent’s report"></section>
       <section class="deskChange" aria-label="The change"></section>
     </div><div class="deskFoot"></div>`,
-    'desk' + (scout ? ' scouting' : ''),
+    'desk' + (card ? ' asks' : scout ? ' scouting' : ''),
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}</div><h1 id="heading">${name(title)}</h1>${where}</div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div class="askHead">${top()}</div>${where}${pager}${ib('close', 'cross', 'Close')}`,
   )
   const root = document.querySelector('.deskBody').parentElement
   const $ = (selector) => root.querySelector(selector)
@@ -869,10 +846,14 @@ export function openDesk({
     box.innerHTML = done === all ? `${i('check', 15)}${all === 1 ? 'Verified' : `All ${all} verified`}` : `${done} of ${all} verified`
   }
 
-  const needsPrePrompt = () => e.phase === 'back' && !kept.promptAnswer
+  // The question can change once the report or the pull request has been read.
+  const paintTop = () => morphChildren(document.querySelector('.askHead'), top())
 
   function paintFinish() {
-    const text = needsPrePrompt() ? undefined : report() ? report().text : kept.report?.error ? '' : undefined
+    if (card) {
+      return morphChildren($('.deskFinish'), scoutCard(e, report() && (report().text || ''), kept.report?.error))
+    }
+    const text = report() ? report().text : kept.report?.error ? '' : undefined
     const proposed = text === undefined ? undefined : finishLine(text)
     $('.deskFinish').innerHTML =
       finishView(t, {
@@ -889,15 +870,30 @@ export function openDesk({
     const { value, error } = kept.report || {}
     const text = value?.text
     const description = !scout && facts()?.pull?.body
-    const prompt = e.phase === 'back' ? preReportPrompt({ facts: facts(), scout }) : null
-    const gated = !!(prompt && !kept.promptAnswer)
+    if (card) {
+      // The card says what decides it. Without those lines the report has to.
+      if (value && !kept.unfolded) {
+        kept.unfolded = true
+        const { found: brief, snag, unchecked } = told(text)
+        if (!brief && !snag && !unchecked) kept.opened.add('/report')
+      }
+      morphChildren(
+        $('.deskReport'),
+        `${value?.error ? `<p class="caution">${plain(value.error)}</p>` : ''}${
+          text
+            ? `<details class="deskFold" data-key="/report" data-fold="/report" ${kept.opened.has('/report') ? 'open' : ''}><summary>The scout’s whole report</summary><div class="prose whole">${prose(text)}</div></details>`
+            : value
+              ? '<p class="hush">The scout left no closing message.</p>'
+              : error
+                ? `<div class="trouble"><p>${esc(error)}</p>${retry}</div>`
+                : ''
+        }`,
+      )
+      return
+    }
     morphChildren(
       $('.deskReport'),
       `<div class="deskHead"><h2>${e.phase === 'asking' ? 'What the agent last said' : scout ? 'The scout’s report' : 'The agent’s report'}</h2>${e.phase === 'lost' || choices(e, facts(), stateCheck()).some((key) => key === 'session' || key === 'answer') ? '' : button('envoy', 'Open session', 'text', e.id)}</div>
-      ${
-        gated
-          ? preReportView(prompt, '')
-          : `${prompt ? preReportView(prompt, kept.promptAnswer) : ''}
       ${value?.error ? `<p class="caution">${plain(value.error)}</p>` : ''}
       ${
         text
@@ -908,8 +904,7 @@ export function openDesk({
               ? `<div class="trouble"><p>${esc(error)}</p>${e.phase === 'lost' ? '' : retry}</div>`
               : '<p class="hush deskWait">Reading the report…</p>'
       }
-      ${description ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(description)}</div></details>` : ''}`
-      }`,
+      ${description ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(description)}</div></details>` : ''}`,
     )
     const box = $('.deskReport > .prose')
     const more = $('[data-desk="whole"]')
@@ -917,7 +912,7 @@ export function openDesk({
   }
 
   function paintChange() {
-    if (scout && !errand) return
+    if (card || (scout && !errand)) return
     const { error } = kept.facts || {}
     morphChildren(
       $('.deskChecks'),
@@ -958,15 +953,17 @@ export function openDesk({
       return
     }
     const pull = facts()?.pull || e.pull
-    const checks = scout && report() ? checksFrom(e, report().text).length : 0
-    const nothing = !!e.left && !needsPrePrompt() && findings(report()?.text)?.left.length === 0
+    const { build } = card ? scoutAsks(e, report() && (report().text || '')) : {}
+    const nothing = !!e.left && findings(report()?.text)?.left.length === 0
     const list = choices(e, facts(), c, {
       none: nothing && !!hostLink(t.url),
       canCharter: typeof charter === 'function',
       canReviewed: typeof reviewed === 'function',
     }).filter((key) =>
       key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable,
-    )
+    ).filter((key) => !card || (key !== 'aside' && (key !== 'build' || build)))
+    // When the page asks something, no answer is dressed as the right one.
+    const last = asks() && list.includes('back') ? 'secondary' : 'gold'
     const goldText = (n) => (n ? ` · +${n} gold` : '')
     const noteHref = obsidianLink(t.uri)
     const made = {
@@ -979,20 +976,22 @@ export function openDesk({
       back: `<button type="button" class="secondary" data-desk="back">${knowledge ? 'Send follow-up' : scout ? 'Ask for more' : 'Send back'}</button>`,
       session: button('envoy', 'Open session', 'gold', e.id),
       answer: button('envoy', 'Answer in the session', 'gold', e.id),
-      build: `<button type="button" class="gold" data-desk="build" ${report()?.text ? '' : 'disabled'}>Build from this${checks ? ' · ' + count(checks, 'check') : ''}</button>`,
-      issue: link(t.url, t.source === 'azure' ? 'Open work item' : 'Open issue on GitHub', 'gold'),
-      pull: pull && hostLink(pull.url) ? link(pull.url, 'Open pull request', 'gold') : '',
-      complete: `<button type="button" class="gold" data-desk="complete">${i('check', 16)}Mark complete${goldText(reward)}</button>`,
+      talk: button('envoy', 'Talk it over', 'text askAside', e.id, 'Open the session'),
+      build: `<button type="button" class="${last}" data-desk="build">${esc(build || 'Build it')}</button>`,
+      issue: link(t.url, t.source === 'azure' ? 'Open work item' : 'Open issue on GitHub', 'btn ' + last),
+      pull: pull && hostLink(pull.url) ? link(pull.url, 'Open pull request', 'btn ' + last) : '',
+      complete: `<button type="button" class="${last}" data-desk="complete">${last === 'gold' ? i('check', 16) : ''}Mark complete${goldText(reward)}</button>`,
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
       'keep-complete': `<button type="button" class="${c?.ready ? 'secondary' : 'gold'}" data-desk="keep-complete">${c?.ready ? 'Keep remaining & complete' : `Keep remaining & complete${goldText(c?.reward)}`}</button>`,
       waive: `<button type="button" class="secondary" data-desk="waive">${c?.canKeep ? 'Leave these be' : 'Leave it be'}</button>`,
       check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : c?.estate ? 'Rescan notes' : SIGNAL_KINDS.includes(c?.kind) ? 'Check again' : 'Check repository'}</button>`,
     }
-    morphChildren(box, list.map((key) => made[key]).join(''))
+    morphChildren(box, (card ? ['talk', ...list] : list).map((key) => made[key]).join(''))
   }
 
   const paint = () => {
     const within = root.contains(document.activeElement)
+    paintTop()
     if (scout || errand) paintFinish()
     paintReport()
     paintChange()
@@ -1084,18 +1083,7 @@ export function openDesk({
     if (!el || el.disabled) return
     const act = el.dataset.desk
     if (act === 'again') load(true)
-    else if (act === 'prompt-choice' && el.dataset.id) {
-      kept.promptAnswer = el.dataset.id
-      if (scout) paintFinish()
-      paintReport()
-      // What the scout found can change the main button.
-      if (e.left && !composing) paintFoot()
-      const sec = $('.deskReport')
-      if (sec) {
-        sec.setAttribute('tabindex', '-1')
-        sec.focus({ preventScroll: true })
-      }
-    } else if (act === 'whole') {
+    else if (act === 'whole') {
       kept.whole = !kept.whole
       paintReport()
       if (!kept.whole) $('.deskReport').scrollIntoView({ block: 'nearest' })
@@ -1240,7 +1228,7 @@ export function batchFinishView({
   if (problems?.linked || problems?.checks) {
     return `${head}<p class="caution">${esc(problems.linked || problems.checks)}</p>`
   }
-  return `${head}<p>No linked tasks or finish lines were found for this batch. Judge it by the pull requests and changed files below.</p>`
+  return `${head}<p>No linked tasks or finish lines were found for this batch. Judge it by the pull requests, checks and changed files.</p>`
 }
 
 export function batchPullsView(batch, facts, opened = new Set(), { showBodies = true } = {}) {
@@ -1281,17 +1269,13 @@ export function batchPullsView(batch, facts, opened = new Set(), { showBodies = 
 export function batchReportView(
   batch,
   facts,
-  { prompt = null, answer = '', advisorBtn = '', error = '' } = {},
+  { advisorBtn = '', error = '' } = {},
 ) {
-  const heading = batch?.teammate ? 'Pull request summary' : 'Pull request report'
-  const gated = batch?.status === 'open' && prompt && !answer
-  const head = `<div class="deskHead"><h2>${heading}</h2>${!gated && advisorBtn ? advisorBtn : ''}</div>`
-  if (gated) return head + preReportView(prompt, '')
-  const doneLine = prompt && answer ? preReportView(prompt, answer) : ''
+  const title = batch?.teammate ? 'Pull request summary' : 'Pull request report'
+  const head = `<div class="deskHead"><h2>${title}</h2>${advisorBtn}</div>`
   if (!facts) {
     return (
       head +
-      doneLine +
       (error ? '<p class="hush">Not read yet.</p>' : '<p class="hush deskWait">Reading the pull request report…</p>')
     )
   }
@@ -1299,11 +1283,10 @@ export function batchReportView(
   if (!bodies.length) {
     return (
       head +
-      doneLine +
       '<p class="hush">No pull request description was written. Judge the change by its finish line, checks and files below.</p>'
     )
   }
-  return `${head}${doneLine}<div class="batchBodies">${bodies
+  return `${head}<div class="batchBodies">${bodies
     .map(
       (p) =>
         `${bodies.length > 1 ? `<h4>PR #${p.number}${p.title ? ' · ' + name(p.title) : ''}</h4>` : ''}<div class="prose whole">${prose(p.body)}</div>`,
@@ -1346,12 +1329,12 @@ export function batchFoot(batch, swap = null, { outlook = null } = {}) {
     const { given = 0, gold = 0 } = outlook || {}
     const pays =
       given >= DAY_VERDICTS
-        ? 'The day is made. More verdicts pay nothing extra'
+        ? 'The day is made. More answers pay nothing extra'
         : given === DAY_VERDICTS - 1
-          ? `This one makes the day · +${gold} gold, whichever you choose`
-          : `Three verdicts make the day · +${gold} gold, whichever you choose`
+          ? `This one makes the day · +${gold}\u00a0gold, whichever you choose`
+          : `Three answers make the day · +${gold}\u00a0gold, whichever you choose`
     const hint = swap && !swap.ok && swap.showReason ? swap.reason : (batch.teammate ? 'Stays on your computer · ' : '') + pays
-    return `<span class="batchHint">${esc(hint)}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
+    return `<span class="batchHint">${esc(hint)}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">${answers.off}</button><button type="button" class="secondary" data-desk="verdict-accept">${answers.keep}</button>`
   }
   const status =
     batch.status === 'light_accept'
@@ -1416,8 +1399,10 @@ export function openBatchDesk({
           ? 'Teammate’s change'
           : 'Merged batch'
   const kindWord = batch.teammate ? '' : kindLabel(batch.kind)
-  const roleTag = batch.status === 'open' && !batch.teammate && reasonLabels[reason] ? ` · ${reasonLabels[reason]}` : ''
+  const open = batch.status === 'open'
+  const roleTag = open && !batch.teammate && reasonLabels[reason] ? ` · ${reasonLabels[reason]}` : ''
   const title = batchTitle(batch)
+  const subject = name(title).replace(' · ', '&nbsp;· ')
   const teammateBanner = batch.teammate
     ? '<p class="deskShared teammateBanner"><strong>Private to your computer</strong><span>A teammate’s merged change from a shared project. Counts as today’s verdict, never enters a play report, and only drafts a private note.</span></p>'
     : ''
@@ -1443,7 +1428,13 @@ export function openBatchDesk({
     </div><div class="deskFoot"></div>`,
     'desk batchDesk',
     '',
-    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div><div class="kicker">${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}${esc(roleTag)}</div><h1 id="heading">${name(title).replace(' · ', '&nbsp;· ')}</h1><p class="deskPlace">${esc(progressText)}</p></div>${pager}${ib('close', 'cross', 'Close')}`,
+    `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div class="askHead">${heading({
+      kicker: `${esc(project)} · ${esc(status)}${kindWord ? ' · ' + esc(kindWord) : ''}${esc(roleTag)}`,
+      // A batch that has been judged or has settled asks nothing more.
+      ask: open ? KEEP : subject,
+      about: open && subject,
+      tally: progressText,
+    })}</div>${pager}${ib('close', 'cross', 'Close')}`,
   )
 
   const root = document.querySelector('.deskBody').parentElement
@@ -1482,7 +1473,7 @@ export function openBatchDesk({
           <label>Notes for the agent<textarea data-followup="notes" rows="3" maxlength="16000"></textarea></label>
         </div>
         <div class="sendLine">
-          <span role="status">Records “Found a problem” and drafts this follow-up in ${esc(project)}.</span>
+          <span role="status">Records your answer and drafts this follow-up in ${esc(project)}.</span>
           <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
           <button type="button" class="${canSendFollowUp ? 'secondary' : 'gold'}" data-desk="save-followup">Save follow-up</button>
           ${canSendFollowUp ? '<button type="button" class="gold" data-desk="send-followup" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Save &amp; draft for agent</button>' : ''}
@@ -1531,7 +1522,8 @@ export function openBatchDesk({
     const live = facts()
     const error = kept.facts?.error
     const linked = resolveLinked(live?.linked || [])
-    const prompt = batch.status === 'open' ? preReportPrompt({ facts: live, batch }) : null
+    // Without a finish line to go by, what the pull request says comes first.
+    $('.deskBody').classList.toggle('unlinked', !!live && !linked.length)
     const classHtml = !batch.teammate && renderClassification ? renderClassification(disputingId) : ''
     morphChildren(
       $('.deskFinish'),
@@ -1558,8 +1550,6 @@ export function openBatchDesk({
     morphChildren(
       $('.deskReport'),
       batchReportView(batch, live, {
-        prompt,
-        answer: kept.promptAnswer || '',
         advisorBtn: batch.teammate ? '' : advisorBtn,
         error,
       }),
@@ -1663,15 +1653,7 @@ export function openBatchDesk({
     if (!el || el.disabled) return
     const act = el.dataset.desk
     if (act === 'again') load()
-    else if (act === 'prompt-choice' && el.dataset.id) {
-      kept.promptAnswer = el.dataset.id
-      paint()
-      const sec = $('.deskReport')
-      if (sec) {
-        sec.setAttribute('tabindex', '-1')
-        sec.focus({ preventScroll: true })
-      }
-    } else if (act === 'verdict-accept') {
+    else if (act === 'verdict-accept') {
       batchShelf.delete(batch.id)
       judge?.('accept')
     } else if (act === 'verdict-problem') {

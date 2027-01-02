@@ -3,7 +3,35 @@ dialog.desk { width: min(1080px, 96vw); }
 .desk .inner { height: min(900px, calc(94dvh - 12px)); }
 .desk .heading > .crest { width: 38px; height: 44px; flex: none; }
 .desk .content { display: flex; flex-direction: column; flex: 1; gap: 0; min-height: 0; padding: 0; overflow: hidden; }
-.deskPlace { margin-top: 2px; color: var(--muted); font-size: 14px; }
+.deskPlace { flex: none; color: var(--muted); font-size: 14px; }
+
+/* One question. What it's about sits under it, and the day's count beside it. */
+.desk .askHead { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px 20px; min-width: 0; }
+.askHead > div { min-width: 0; }
+/* The keyboard starts here to have the question read out. There is nothing to press. */
+.askHead h1 { outline: 0; }
+.askAbout { margin-top: 4px; color: var(--muted); font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+
+/* A card with everything the answer needs, and no more height than that. */
+dialog.asks { width: min(760px, 96vw); }
+.asks .inner { height: auto; }
+.asks .askBody { display: block; padding: 20px 25px; background: none; }
+.asks .askBody > section { padding: 0; border: 0; background: none; }
+.asks .deskReport { margin-top: 14px; }
+.askBoxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.askBoxes > div { min-width: 0; padding: 12px 15px; border: 1px solid var(--line); border-radius: 8px; background: #07182466; }
+.askBoxes h2 { margin: 0 0 7px; color: var(--gold); font: 600 15px/1.3 Source, sans-serif; }
+.askBoxes ul { margin: 0; padding-left: 19px; color: #d9e1e4; line-height: 1.45; }
+.askBoxes li { overflow-wrap: anywhere; }
+.askBoxes li + li { margin-top: 6px; }
+.askRows { display: grid; gap: 11px; margin: 0; }
+.askBoxes + .askRows { margin-top: 18px; }
+.askRows > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; }
+.askRows dt { color: var(--gold); font-weight: 600; }
+.askRows dd { margin: 0; color: #d9e1e4; line-height: 1.45; overflow-wrap: anywhere; }
+.askLinks { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; padding-top: 11px; border-top: 1px solid #9babb426; }
+.deskBody .askLinks .text { min-height: 28px; padding: 0; color: var(--muted); font-weight: 400; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.deskBody .askLinks .text:hover { color: #fff1cf; }
 /* The rest of a group, and where each part of it is. */
 .desk .deskShared, .desk .deskShared + .deskBody { margin: 0; }
 .deskShared { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; padding: 9px 25px; border-bottom: 1px solid var(--line); background: #12384066; color: var(--muted); font-size: 15px; }
@@ -40,6 +68,12 @@ dialog.desk { width: min(1080px, 96vw); }
 .deskBody .caution { color: #ffc589; font-size: 15px; margin: 8px 0; }
 .deskBody .text { font-size: 15px; }
 .trouble { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+
+.unlinked .deskReport { order: 0; }
+.unlinked .deskFinish { order: 1; }
+.unlinked .deskChange { order: 2; }
+.deskBody.unlinked > .deskReport { border-top: 0; }
+.deskBody.unlinked > .deskFinish { border-top: 1px solid var(--line); background: none; }
 
 /* The finish line comes first and gets the most light. */
 .deskFinish { background: linear-gradient(105deg, #6b512633, #17283800 70%); }
@@ -204,8 +238,7 @@ dialog.desk { width: min(1080px, 96vw); }
   border-top: 1px solid var(--line);
   background: linear-gradient(110deg, #2b435455, #17283833);
 }
-.deskFoot > [data-act='aside'] { margin-right: auto; }
-.desk a.gold { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.deskFoot > [data-act='aside'], .deskFoot > .askAside { margin-right: auto; }
 .desk .deskFoot.composing { display: block; }
 .deskFoot.composing label { font-size: 15px; }
 .deskFoot.composing textarea { height: min(230px, 32dvh); line-height: 1.45; resize: vertical; }
@@ -231,18 +264,7 @@ dialog.cleared .inner { height: auto; }
 .scouting .deskBody:not(:has(.deskNotes)) > section { border-right: 0; }
 .scouting .deskChange, .scouting .deskChecks { display: none; }
 
-/* Merged batches, pre-report tap prompt, Follow-up draft & teammate note. */
-.deskPrompt {
-  padding: 13px 15px;
-  border-radius: 8px;
-  border: 1px solid #b591544d;
-  background: linear-gradient(110deg, #5e47222b, #0c223166);
-}
-.deskPromptQ { margin: 0 0 11px; color: #f6eed7; font-size: 15.5px; font-weight: 600; }
-.deskPromptChoices { display: flex; flex-wrap: wrap; gap: 8px; }
-.deskTap { min-height: 38px; padding: 7px 13px; font-size: 14.5px; }
-.deskPromptDone { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
-.deskPromptDone strong { color: #e8dec5; font-weight: 600; }
+/* Merged batches, Follow-up draft & teammate note. */
 .teammateBanner { background: #2c244077; }
 .teammateBanner strong { color: #d8c7ff; }
 .deskFollowUp { display: grid; gap: 10px; }
@@ -279,7 +301,12 @@ dialog.cleared .inner { height: auto; }
   .desk .inner { height: calc(94dvh - 12px); }
   .desk .heading > .crest { display: none; }
   .desk .heading { align-items: flex-start; }
-  .desk .heading h1 { font-size: 18px; line-height: 1.2; }
+  .desk .heading h1 { font-size: 20px; line-height: 1.2; }
+  .desk .askHead { flex-direction: column; align-items: flex-start; }
+  .asks .inner { height: auto; }
+  .asks .askBody { padding: 16px 14px; }
+  .askBoxes { grid-template-columns: minmax(0, 1fr); }
+  .askRows > div { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .deskShared { padding: 8px 14px; font-size: 14px; }
   .deskBody { display: flex; flex-direction: column; background: none; }
   .deskBody > section, .deskChecks, .deskNotes { flex: none; padding: 15px 14px; border-right: 0; }
@@ -289,6 +316,8 @@ dialog.cleared .inner { height: auto; }
   .deskReport { order: 3; }
   .deskChange { order: 4; }
   .deskNotes { order: 5; border-top: 1px solid var(--line); }
+  .unlinked .deskFinish { order: 3; }
+  .unlinked .deskChange { order: 4; }
   .deskFinish .checks label { padding: 9px 0; }
   .file > summary { padding-block: 11px; }
   .patch { margin: 0 -8px; }
@@ -299,13 +328,12 @@ dialog.cleared .inner { height: auto; }
   .desk .deskFoot { flex-wrap: wrap; gap: 9px; padding: 10px 14px 12px; }
   .deskFoot > * { flex: 1 1 0; min-width: max-content; padding-inline: 8px; }
   .deskFoot > [data-act='aside'] { margin: 0; justify-content: center; }
-  .deskFoot > .batchHint { flex-basis: 100%; min-width: 0; margin: 0; text-align: center; }
+  .deskFoot > .batchHint { flex-basis: 100%; min-width: 0; margin: 0; text-align: center; text-wrap: balance; }
+  .deskFoot > .askAside { order: 3; flex-basis: 100%; margin: 0; justify-content: center; }
   .deskFoot > .gold:nth-child(n + 3) { flex-basis: 100%; }
   .deskFoot.composing > * { min-width: 0; padding-inline: 0; }
   .deskFoot.composing textarea { height: 36dvh; }
   .deskFollowUp textarea { height: auto; min-height: 64px; }
-  .deskPromptChoices { display: grid; grid-template-columns: 1fr; }
-  .deskTap { width: 100%; justify-content: flex-start; text-align: left; }
   .deskFoot .sendLine { position: static; padding: 0; border: 0; background: none; flex-wrap: wrap; gap: 8px; }
   .writing .deskBody { flex: 1 1 60px; }
 }
