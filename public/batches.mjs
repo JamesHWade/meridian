@@ -2,12 +2,14 @@
 // one batch for the review desk. Batches left unjudged settle overnight as
 // light accepts without changing what merges pay.
 
+import { answersOnDay } from './answers.mjs'
 import { dayOf, isDay, midnightDay } from './calendar.mjs'
 import { dayOn, decreeOn, slotFor } from './turns.mjs'
 
 export const BATCH_GAP = 10 * 60 * 1000
 export const BATCH_PREFIX = 'batch:'
-// Three verdicts make the day. It's a minimum, and the player can keep going.
+// Three answers make the day, and a verdict is one. It's a minimum, and the
+// player can keep going.
 export const DAY_VERDICTS = 3
 export const COURT_MIN_BATCHES = 3
 
@@ -683,7 +685,9 @@ export function dailyBatches(
   { day = slotFor(game).day, teammateList = [] } = {},
 ) {
   const todayVerdicts = verdictsOnDay(game, day)
-  const judgedCount = todayVerdicts.length
+  // Other answers count toward the day, but the riskiest batch still comes first.
+  const answered = answersOnDay(game, day)
+  const judgedCount = todayVerdicts.length + answered.length
   const remainingSlots = Math.max(0, DAY_VERDICTS - judgedCount)
   const done = remainingSlots === 0
 
@@ -737,9 +741,9 @@ export function dailyBatches(
   }
 
   const offered = []
-  const usedCities = new Set(todayVerdicts.map((v) => v.project).filter(Boolean))
+  const usedCities = new Set([...todayVerdicts, ...answered].map((v) => v.project).filter(Boolean))
 
-  for (let slot = judgedCount; slot < DAY_VERDICTS; slot++) {
+  for (let slot = todayVerdicts.length; slot < DAY_VERDICTS - answered.length; slot++) {
     let picked = null
     let reason = ''
     if (slot === 0) {

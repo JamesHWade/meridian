@@ -7,6 +7,7 @@ import { reason, smallPrint, suggest, urgency } from './game.mjs'
 import { groupName, named, NAME_LIMIT, sharedNote, strayed } from './groups.mjs'
 import { buildHold, flights, handoff, phases, REVIEW_LIMIT, yours } from './handoff.mjs'
 import { icon } from './icons.mjs'
+import { CHECK, lastLeft } from './question.mjs'
 import { leftLine, listed, progress } from './left.mjs'
 import { keepPlace } from './drafts.mjs'
 import { advisorBar } from './cast.mjs'
@@ -1003,7 +1004,7 @@ export function createMorning(app) {
     const loose = mark?.state === 'sent' && strayed(app.world().team.find((e) => e.id === row.id))
     return `<div data-key="${row.lane}-${n}" class="morningRow ${mark ? 'is-' + mark.state : ''}">
       ${tick}${app.crest(t.project, 17)}
-      ${own ? button('task', label, 'morningTask', row.id) : act('brief', label, 'morningTask', row.id, '', `aria-expanded="${open === row.id}"`)}
+      ${own ? button(lastLeft(t) ? 'desk' : 'task', label, 'morningTask', (lastLeft(t) ? CHECK : '') + row.id) : act('brief', label, 'morningTask', row.id, '', `aria-expanded="${open === row.id}"`)}
       ${state || ''}
       ${locked || mark?.state === 'starting' ? '' : `<span class="rowTools">${other ? act('swap', icon('repeat', 17), 'bare', row.id, 'Swap for another task', `data-lane="${row.lane}"`) : ''}${act('drop', icon('cross', 16), 'bare', row.id, 'Leave out · ' + t.title, `data-lane="${row.lane}"`)}</span>`}
       ${mark?.state === 'unsure' ? askView(row, mark) : mark?.state === 'failed' ? `<div data-key="note" class="rowNote bad"><p>${esc(mark.error)}</p>${run.under ? '' : `<div class="rowAsk">${act('again', 'Try again', 'small', row.id, 'Try again · ' + t.title)}</div>`}</div>` : close ? `<p class="rowNote">A second build in ${esc(app.projectName(t.project))}. Two agents in one repository can get in each other’s way.</p>` : ''}

@@ -1,3 +1,4 @@
+import { answersOnDay } from './answers.mjs'
 import { COURT_MIN_BATCHES, teammateCourtBonus, verdictsOnDay } from './batches.mjs'
 import { counsels } from './dialogue.mjs'
 import { rules } from './rules.mjs'
@@ -91,7 +92,7 @@ export const decrees = {
 }
 
 export function decreeEarnedCount(game, slot = slotFor(game)) {
-  return winsOf(game, slot).length + verdictsOnDay(game, slot.day).length
+  return winsOf(game, slot).length + verdictsOnDay(game, slot.day).length + answersOnDay(game, slot.day).length
 }
 
 export function decree(game) {

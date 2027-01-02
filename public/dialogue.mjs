@@ -656,7 +656,6 @@ export const pages = {
       ? `${Few(n)} finished ${plural(n, 'task')}, all written down. I’ve only embellished the weather.`
       : 'A blank page! Finish something. Anything. The quill is wet.',
   desk: (judged) => (judged ? 'That’s everything I carried in, and you’ve judged all of it.' : 'Nothing to judge yet. When work comes back, I’ll set it down right here.'),
-  deskDone: () => 'Three verdicts make a full day at the desk. Stay as long as you like. Whatever’s left settles overnight.',
   dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
   frontier: 'I’ve already sharpened the pencil.',
   athenaeum: (n) =>

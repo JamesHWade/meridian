@@ -135,7 +135,12 @@ SCREENS = {
     "desk": {"act": "desk", "wait": 250},
     "desk-left": {"act": "desk", "id": "gh:player/tidepool#24", "in": "scouted", "wait": 250},
     "desk-nothing": {"act": "desk", "id": "gh:player/saltmarsh#22", "in": "scouted", "wait": 250},
+    # The last thing left to the player, and the follow-up when it isn't right.
+    "desk-check": {"act": "desk", "id": "check:gh:player/tidepool#14", "in": "week", "wait": 250},
+    "desk-check-off": {"act": "desk", "id": "check:gh:player/tidepool#14", "press": ["[data-desk=off]"], "in": "week", "wait": 250},
+    "desk-check-made": {"act": "desk", "id": "check:gh:player/tidepool#14", "press": ["[data-desk=done]", "[data-desk=verdict-accept]", "[data-desk=verdict-problem]", "[data-desk=save-followup]"], "in": "week", "wait": 250},
     "desk-merged": {"act": "desk", "id": {"week": "batch:github:player/tidepool#2101", "late": f"batch:github:player/{LONG}#3100"}, "in": "week late", "wait": 250},
+    "desk-merged-off": {"act": "desk", "id": "batch:github:player/tidepool#2101", "press": ["[data-desk=verdict-problem]"], "in": "week", "wait": 250},
     "desk-third": {"act": "desk", "id": "batch:github:player/tidepool#2101", "press": ["[data-desk=verdict-accept]", "[data-desk=verdict-accept]"], "see": "[data-desk=verdict-accept]", "in": "week", "wait": 250},
     "desk-made": {"act": "desk", "id": "batch:github:player/tidepool#2101", "press": ["[data-desk=verdict-accept]", "[data-desk=verdict-accept]", "[data-desk=verdict-accept]"], "in": "week", "wait": 250},
     "report": {"act": "report", "in": "week late"},

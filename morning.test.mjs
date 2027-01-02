@@ -527,7 +527,7 @@ test('the morning report says how a day was made, and lists two together', () =>
   assert.equal(M.stepOf(r.game), 'report')
   assert.equal(r.read().cities[0].gold, task)
   assert.equal(M.lastReport(r.game).total, r.game.gold - G.initial(r.inventory).gold, 'it adds up to what the day brought')
-  assert.match(words(r.page().body), new RegExp(`A day made at the review desk You gave four verdicts \\+${gold}`))
+  assert.match(words(r.page().body), new RegExp(`A day made at the review desk You answered four questions \\+${gold}`))
 
   // Two days with nothing finished are news too: one made by three verdicts, and
   // one by judging the only batch.
@@ -540,7 +540,7 @@ test('the morning report says how a day was made, and lists two together', () =>
   assert.equal(M.stepOf(r.game), 'report')
   r.read()
   const html = words(r.page().body)
-  assert.match(html, /Two days made at the review desk \+\d+ Wednesday: You judged all your merged work \+\d+ Tuesday: You gave three verdicts \+\d+/)
+  assert.match(html, /Two days made at the review desk \+\d+ Wednesday: You judged all your merged work \+\d+ Tuesday: You answered three questions \+\d+/)
 })
 
 test('a short day paid after the report was read is told the next morning', () => {

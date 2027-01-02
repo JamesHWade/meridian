@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import * as G from './public/game.mjs'
+import { answersOnDay, tidyAnswers } from './public/answers.mjs'
 import { DAY_VERDICTS, tidyVerdicts } from './public/batches.mjs'
 import { starterBreakthroughs } from './public/breakthroughs.mjs'
 import { DAY_STEP, GOAL, PURCHASE_UNLOCKS, dayPayFrom, unlockPrice } from './public/breakthrough-rules.mjs'
@@ -161,8 +162,9 @@ export function replay(save, { proposed = {}, planned = true, verdicts = null } 
     const events = [...(save.history || [])].reverse().sort((a, b) => a.time - b.time)
     const byDay = Map.groupBy(events, (e) => G.dayFor(save, e))
     const ledgerDays = tidyVerdicts(save.verdicts).days
+    const answers = tidyAnswers(save.answers)
     const merged = Map.groupBy(save.batches || [], (b) => b.day)
-    const allDays = [...new Set([...byDay.keys(), ...Object.keys(ledgerDays)])].sort()
+    const allDays = [...new Set([...byDay.keys(), ...Object.keys(ledgerDays), ...Object.keys(answers?.days || {})])].sort()
     // Only cities that have finished something send tribute in a replay.
     const pinned = new Set((save.pins || []).flat().filter(Boolean))
     let game = { ...save, turn: 1, history: [], built: [], raised: {}, plan: [], decree: null }
@@ -176,8 +178,8 @@ export function replay(save, { proposed = {}, planned = true, verdicts = null } 
         list.filter((e) => e.kind === 'verdict'),
         ledgerDays[day] || [],
       )
-      const verdictCount = verdicts !== null && work.length ? verdicts : count
-      // Three verdicts make a day, and so does judging all that merged.
+      const verdictCount = verdicts !== null && work.length ? verdicts : count + answersOnDay({ answers }, day).length
+      // Three answers make a day, verdicts among them. So does judging all that merged.
       const made = verdictCount >= DAY_VERDICTS || (verdictCount > 0 && (merged.get(day) || []).length > 0 && merged.get(day).every((b) => b.status === 'judged'))
       const was = chronicle(list)
       if (extraGold) was.other += extraGold
@@ -279,7 +281,7 @@ function typical(result, { verdicts = null } = {}) {
   const each = (of) => median(result.days.map(of))
   const made = `${result.days.filter((d) => d.made).length} of ${result.days.length} days were made`
   const judged = verdicts === null
-    ? `This play had ${each((d) => d.verdicts)} verdicts on a typical day, and ${made}.`
+    ? `This play had ${each((d) => d.verdicts)} answers at the desk on a typical day, and ${made}.`
     : `This supposes ${verdicts} ${verdicts === 1 ? 'verdict' : 'verdicts'} on every day with work, so ${made}.`
   return `${order.map((source) => `${sourceNames[source]} ${day[source]}`).join(', ') || 'Nothing'}.\n${judged}`
 }
@@ -354,7 +356,7 @@ export function describe(save, { proposed = {}, planned = true, verdicts = null 
       '- Errand bounties are estimated from what each errand paid.',
       '- A city sends tribute once it has finished something. The save doesn’t record commits or sieges, so real tribute will differ.',
       '- Decree totals are net of each decree’s catch (and entry stake for The Fox’s Wager). Hold the Walls pauses wonder building instead of reducing gold that day.',
-      '- A day is made by three verdicts, or by judging all the player’s own merged work. Use --verdicts 3 to suppose three on every day with work.',
+      '- A day is made by three answers at the desk, or by judging all the player’s own merged work. Use --verdicts 3 to suppose three on every day with work.',
       '- A typical day is the middle one for each source, so one long day can’t speak for the rest.',
       '- Voyage treasure and spending stay as they were.',
     ].join('\n'),

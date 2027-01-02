@@ -287,6 +287,18 @@ test('three verdicts pay for the day once, and Hear the Court adds to it', () =>
   assert.equal(rules.court, usual)
 })
 
+test('an answer about the last thing left on a task counts toward the day in a replay', () => {
+  const noon = +new Date(2026, 2, 2, 13)
+  const save = bare()
+  const given = (n, choice) => ({ kind: 'left', task: `gh:player/tidepool#${n}`, pull: `https://github.com/player/tidepool/pull/${n}`, project: 'tidepool', asked: 'Hear it ring', choice, at: noon + n })
+  save.history.unshift(...verdictsAt(noon, MONDAY, 2))
+  save.answers = { days: { [MONDAY]: [given(1, 'later')] } }
+  assert.equal(on(replay(save), MONDAY).made, false, 'putting it off is no answer')
+  save.answers.days[MONDAY].push(given(2, 'done'))
+  const monday = on(replay(save), MONDAY)
+  assert.deepEqual([monday.verdicts, monday.made, monday.paid.desk], [3, true, rules.dayLeast])
+})
+
 test('judging everything that merged makes a short day in a replay too', () => {
   const save = bare()
   save.history.unshift(...verdictsAt(+new Date(2026, 2, 2, 13), MONDAY, 1))
@@ -344,7 +356,7 @@ test('making the day keeps pace with the other ways to earn', () => {
   const { desk, ...others } = typicalDay(result)
   assert.equal(desk, rules.dayLeast)
   assert.ok(desk >= others.tasks && desk >= others.plan && desk < 2 * Math.max(...Object.values(others)), JSON.stringify(others))
-  assert.match(describe(save), /typical day, largest first\n\nTribute 43, .*Review desk 30.*\nThis play had 3 verdicts on a typical day, and 7 of 10 days were made/s)
+  assert.match(describe(save), /typical day, largest first\n\nTribute 43, .*Review desk 30.*\nThis play had 3 answers at the desk on a typical day, and 7 of 10 days were made/s)
 
   // A usual day that pays far more raises it too, where a flat amount would fall behind.
   const busy = bare()
