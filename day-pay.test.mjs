@@ -85,7 +85,7 @@ test('a verdict that holds up pays nothing more', () => {
   assert.equal(r.game.gold, 200)
 })
 
-test('a short day is made the next morning, if everything that merged was judged', () => {
+test('a short day is made the next morning, if all the player’s merged work was judged', () => {
   const r = realm()
   r.mergeMany(1)
   assert.equal(r.judge(1), 0, 'more could still merge today')
@@ -147,22 +147,40 @@ test('every host that had work that week has to answer before a short day is pai
 test('teammates’ changes can make the day, and nothing about them enters the Chronicle', () => {
   const r = realm()
   for (const n of [1, 2, 3]) {
-    judgeTeammateBatch(r.game, theirs(n), 'accept', { clear: n === 3 })
+    judgeTeammateBatch(r.game, theirs(n), 'accept')
     r.pay()
   }
   assert.equal(r.game.gold, 200)
   assert.doesNotMatch(JSON.stringify(r.game.history), /kite|Secret|teammate/)
 
-  // With fewer than three, the last has to have been the last one waiting.
-  const short = (clear) => {
-    const s = realm()
-    judgeTeammateBatch(s.game, theirs(1), 'accept', { clear })
-    s.reload()
-    s.go(MONDAY + 1)
-    return s.pay(at(MONDAY + 1, 8))
+})
+
+test('a short day rests on the player’s own work, because nothing records every teammate’s change', () => {
+  const r = realm()
+  judgeTeammateBatch(r.game, theirs(1), 'accept')
+  assert.equal(dayOutlook(r.game).short, false, 'the desk doesn’t promise it')
+  // Another teammate’s change merges later that day, and nobody judges it.
+  r.reload()
+  r.go(MONDAY + 1)
+  assert.equal(r.pay(at(MONDAY + 1, 8)), 0)
+
+  // The player’s own one batch is enough, with or without a teammate’s.
+  for (const teammates of [[], [1]]) {
+    const own = realm()
+    own.mergeMany(1)
+    own.judge(1)
+    for (const n of teammates) judgeTeammateBatch(own.game, theirs(n), 'accept')
+    own.reload()
+    own.go(MONDAY + 1)
+    assert.equal(own.pay(at(MONDAY + 1, 8)), 200)
   }
-  assert.equal(short(true), 200)
-  assert.equal(short(false), 0)
+  // A teammate’s change can’t stand in for one of the player’s own.
+  const left = realm()
+  left.mergeMany(2)
+  left.judge(1)
+  judgeTeammateBatch(left.game, theirs(1), 'accept')
+  left.go(MONDAY + 1)
+  assert.equal(left.pay(at(MONDAY + 1, 8)), 0)
 })
 
 test('Hear the Court adds to the day’s pay, once, and only if it was in force', () => {

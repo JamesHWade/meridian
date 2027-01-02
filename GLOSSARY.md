@@ -33,7 +33,7 @@ The player's own judgment of a **Batch** or a roadmap. It outranks what the chec
 _Avoid_: Review, approval, rating
 
 **Made day**:
-A day the player finished at the review desk, with three **Verdicts** or by judging every **Batch** that merged. It pays once, and the player can keep going.
+A day the player finished at the review desk, with three **Verdicts** or by judging every **Batch** of their own that merged. It pays once, and the player can keep going.
 _Avoid_: Daily limit, quota, streak
 
 **Calling**:

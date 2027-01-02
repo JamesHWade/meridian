@@ -120,7 +120,7 @@ The desk brings up a check like this by itself only when the work merged since y
 
 ![The day is made. It pays 410 gold, says what each of the three answers did and offers another question](review-desk/day-made.webp)
 
-The third answer makes the day and pays once. The desk then says what each answer did. If fewer than three batches merge, answering everything makes the day too. More can merge until the day is over, so a short day pays the next morning.
+The third answer makes the day and pays once. The desk then says what each answer did. If fewer than three of your batches merge, answering about all of them makes the day too. More can merge until the day is over, so a short day pays the next morning.
 
 Only questions about merged work count, including checks only you can do. A scout’s question never counts, because nothing has been built yet. Sending a scout still pays nothing.
 
@@ -211,8 +211,8 @@ This part is built. [The decision](../adr/0005-gold-pays-for-the-day.md) says wh
 
 ## 8. A quiet day
 
-- **One or two questions:** answer them, and the day is made the next morning if nothing else merged.
-- **Nothing of yours merged:** the desk offers a teammate’s change, as it does now.
+- **One or two questions:** answer them, and the day is made the next morning if nothing else of yours merged.
+- **Nothing of yours merged:** the desk offers a teammate’s change, as it does now. Three of those make the day. Fewer don’t, because Meridian can’t be sure it saw them all.
 - **Nothing at all:** the desk says so. Nothing is paid, and nothing is missed.
 
 ## 9. Back after several days

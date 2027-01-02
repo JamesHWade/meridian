@@ -604,7 +604,7 @@ export function clearDesk({ out, finished, ready, outlook = {}, judged = true })
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
     ${aside('wren', pages.desk(judged))}
-    ${outlook.made ? '<p>The day is made.</p>' : outlook.short ? `<p>If nothing else merges today, the day is made and pays +${outlook.gold} gold in the morning.</p>` : ''}
+    ${outlook.made ? '<p>The day is made.</p>' : outlook.short ? `<p>If nothing else of yours merges today, the day is made and pays +${outlook.gold} gold in the morning.</p>` : ''}
     ${finished ? `<p>${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
     <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`

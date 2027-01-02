@@ -802,7 +802,7 @@ test('the desk says what makes the day, and never counts what is left', () => {
 test('a clear desk says whether the day is made, or will be in the morning', () => {
   const clear = (outlook) => clearDesk({ out: 0, finished: 0, ready: false, outlook })
   assert.match(clear({ made: true, gold: 200 }), /The day is made\./)
-  assert.match(clear({ short: true, gold: 200 }), /If nothing else merges today, the day is made and pays \+200 gold in the morning\./)
+  assert.match(clear({ short: true, gold: 200 }), /If nothing else of yours merges today, the day is made and pays \+200 gold in the morning\./)
   for (const none of [undefined, { made: false, short: false, gold: 200 }]) assert.doesNotMatch(clear(none), /day is made|\+\d/)
   safe(clear({ short: true, gold: 200 }), 'clear desk')
 })

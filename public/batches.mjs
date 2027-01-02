@@ -358,9 +358,7 @@ export function tidyVerdicts(raw) {
         // What holding up was worth when the verdict was given. Zero is a promise
         // too: from then on, the desk pays for the day.
         if (Number.isFinite(item.share) && (item.share > 0 ? !entry.teammate : item.share === 0)) entry.share = Math.round(item.share)
-        if (entry.teammate) {
-          if (item.clear === true) entry.clear = true
-        } else {
+        if (!entry.teammate) {
           if (typeof item.followUp === 'string' && item.followUp) entry.followUp = item.followUp.slice(0, 240)
           if (item.pick === 'random') entry.pick = 'random'
         }
@@ -576,8 +574,7 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
 
 // Record a local-only verdict on a teammate's merged change. Never adds to
 // game.batches, game.history, play reports, or any external service, and never
-// stores the teammate's identity or private note. `clear` says that nothing else
-// was waiting, which the save couldn't tell later.
+// stores the teammate's identity or private note.
 export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now()) {
   if (!['accept', 'problem'].includes(verdict)) return null
   if (!batch || typeof batch.id !== 'string' || !batch.id || !batch.teammate) return null
@@ -594,7 +591,6 @@ export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now
     teammate: true,
     ...(prs.length ? { prs } : {}),
     share: 0,
-    ...(optionsOrNow?.clear === true ? { clear: true } : {}),
   })
   return {
     ...batch,

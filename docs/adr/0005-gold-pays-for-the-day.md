@@ -9,6 +9,7 @@ The game can't tell care from luck yet. Of 284 batches nobody judged in one real
 - **Pay more for a verdict that holds up, without a limit.** A day of 26 questions could have paid more than 10,000 gold for not reading.
 - **Pay nothing at the desk.** Judging is the heart of the game, and a day of it should count like a day of other work.
 - **Make a short day as soon as nothing is waiting.** On the busiest day measured, the first verdict came at 7:10 a.m. with one batch waiting, and 50 had merged by night. So a day with fewer than three verdicts is paid the next morning.
+- **Let teammates' changes make a short day.** Meridian keeps only a teammate's newest merges and never saves the ones nobody judged, so it can't tell whether all of them were. They count toward three, and a short day rests on the player's own work.
 
 ## Consequences
 

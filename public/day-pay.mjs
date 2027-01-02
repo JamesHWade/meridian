@@ -5,8 +5,10 @@
 // finding a problem or for turning out to be right, so the only reason to read
 // closely is to get it right.
 //
-// When fewer than three batches merge, judging all of them makes the day too.
-// More could merge until the day is over, so that is settled the next morning.
+// When fewer than three of the player's own batches merge, judging all of them
+// makes the day too. More could merge until the day is over, so that is settled
+// the next morning. A teammate's change counts toward three, but can't make a
+// short day: the save never holds the ones nobody judged.
 //
 // The Chronicle holds the payment, and that entry is how the game knows the day
 // has been paid.
@@ -28,20 +30,18 @@ const inOrder = (game, day) => verdictsOnDay(game, day).sort((a, b) => a.at - b.
 // promised, and a verdict from now on is saved with a promise of nothing.
 const paysForDay = (v) => v?.share === 0
 
-// Was everything that merged on a day judged, with fewer than three verdicts?
+// Was everything of the player's that merged on a day judged, with fewer than
+// three verdicts?
 function judgedAll(game, day, given) {
-  const last = given.at(-1)
-  if (!last || given.length >= DAY_VERDICTS || !paysForDay(last)) return false
+  if (given.length >= DAY_VERDICTS || !paysForDay(given.at(-1))) return false
   const merged = (game.batches || []).filter((b) => b.day === day)
-  // Teammates' changes never enter the save, so the verdict says if more waited.
-  return merged.length ? merged.every((b) => b.status === 'judged') : !!last.clear
+  return merged.length > 0 && merged.every((b) => b.status === 'judged')
 }
 
 // A day is complete only once every host with work that week has answered since.
 function allHeard(game, day, heard) {
   const week = daysAfter(day, -WAIT_DAYS)
   const hosts = new Set((game.batches || []).filter((b) => b.day > week).map((b) => b.host || 'github'))
-  for (const v of verdictsOnDay(game, day)) for (const key of v.prs || []) hosts.add(key.split(':')[0])
   return hosts.size > 0 && [...hosts].every((host) => heard(host) >= dayStart(dayAfter(day)))
 }
 
@@ -76,7 +76,8 @@ export function payDays(game, { day = slotFor(game).day, heard = () => 0, now = 
 }
 
 // What the desk can say about a day so far: what making it pays, and what it has
-// `paid`. `short` means it will be made in the morning if nothing else merges.
+// `paid`. `short` means it will be made in the morning if nothing else
+// of the player's merges.
 export function dayOutlook(game, day = slotFor(game).day, now = Date.now()) {
   const given = inOrder(game, day)
   const made = payment(game, day)

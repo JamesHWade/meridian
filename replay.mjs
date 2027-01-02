@@ -354,7 +354,7 @@ export function describe(save, { proposed = {}, planned = true, verdicts = null 
       '- Errand bounties are estimated from what each errand paid.',
       '- A city sends tribute once it has finished something. The save doesn’t record commits or sieges, so real tribute will differ.',
       '- Decree totals are net of each decree’s catch (and entry stake for The Fox’s Wager). Hold the Walls pauses wonder building instead of reducing gold that day.',
-      '- A day is made by three verdicts, or by judging everything that merged. Use --verdicts 3 to suppose three on every day with work.',
+      '- A day is made by three verdicts, or by judging all the player’s own merged work. Use --verdicts 3 to suppose three on every day with work.',
       '- A typical day is the middle one for each source, so one long day can’t speak for the rest.',
       '- Voyage treasure and spending stay as they were.',
     ].join('\n'),

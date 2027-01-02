@@ -540,7 +540,7 @@ test('the morning report says how a day was made, and lists two together', () =>
   assert.equal(M.stepOf(r.game), 'report')
   r.read()
   const html = words(r.page().body)
-  assert.match(html, /Two days made at the review desk \+\d+ Wednesday: You judged everything that merged \+\d+ Tuesday: You gave three verdicts \+\d+/)
+  assert.match(html, /Two days made at the review desk \+\d+ Wednesday: You judged all your merged work \+\d+ Tuesday: You gave three verdicts \+\d+/)
 })
 
 test('a short day paid after the report was read is told the next morning', () => {

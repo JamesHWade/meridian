@@ -846,7 +846,7 @@ function followVerdicts() {
   // The next report lists it, but gold that arrives after today's needs a word.
   const late = made.filter((e) => e.day < G.slotFor(game).day)
   if (late.length && M.readToday(game)) {
-    notify(`You judged everything from ${weekday(late[0].day)}, so the day is made · +${late.reduce((n, e) => n + e.gold, 0)} gold`)
+    notify(`You judged all your work from ${weekday(late[0].day)}, so the day is made · +${late.reduce((n, e) => n + e.gold, 0)} gold`)
   }
   if (settled.some((v) => v.outcome.gold)) advanceBreakthroughs({ announce: false })
   if (changed && onReport() && game.rise.on === G.slotFor(game).day) {
@@ -1953,8 +1953,7 @@ function deskPage() {
         const payDay = () => payDays(game, { heard }).filter((e) => e.day === currentDay).reduce((sum, e) => sum + e.gold, 0)
         const madeNote = (gold) => (gold ? ` · The day is made · +${gold} gold` : '')
         if (batch.teammate) {
-          const clear = todayBatchSlate().allOpen.every((b) => b.id === batch.id)
-          const res = judgeTeammateBatch(game, batch, verdict, { day: currentDay, clear })
+          const res = judgeTeammateBatch(game, batch, verdict, { day: currentDay })
           if (!res) return
           const gold = payDay()
           save()
