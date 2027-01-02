@@ -1766,13 +1766,18 @@ function handoffFor(task) {
       if (id.startsWith('inquiry:')) delete game.copies[id]
       save()
       renderWorld()
+      return detached(id)
+    },
+    // Reading a scout's report is enough to keep its list.
+    found(e, report) {
+      if (keepFindings(game, e, report)) save()
     },
     // Hold the builder to the checks its scout proposed.
     build(id, checks, report) {
       const e = envoyOf(id)
       // What a scout says is left isn't the whole finish line.
       if (e?.left) {
-        if (keepFindings(game, e, report)) save()
+        this.found(e, report)
       } else if (checks.length && !tasks.get(id).checklist?.length) {
         G.change(game, tasks.get(id), { checklist: checks.map((text) => ({ text, done: false })) })
         save()
@@ -1792,6 +1797,10 @@ function handoffFor(task) {
     },
   }
 }
+
+const detached = (id) =>
+  `Session detached. The ${tasks.get(id)?.source === 'errand' ? 'errand' : 'task'} stays open.` +
+  (game.scouted?.[id] ? ' It keeps the scout’s list.' : '')
 
 // Returned work is judged one task at a time, until the desk is clear.
 let follow,
@@ -2114,9 +2123,7 @@ function deskPage() {
       follow = handoffFor().review(e.id, thread)
       go('follow', e.id)
     },
-    found(report) {
-      if (keepFindings(game, e, report)) save()
-    },
+    found: (report) => handoffFor().found(e, report),
     build(checks, report) {
       const btRes = advanceBreakthroughs({ sparkKinds: ['scout_or_research'], announce: true, autoOpen: false })
       if (btRes.changed) save()
@@ -7051,13 +7058,12 @@ async function handle(a, id, control) {
       state.filter = 'send'
       return show()
     case 'aside': {
-      const kind = tasks.get(id)?.source === 'errand' ? 'errand' : 'task'
       if (state.page === 'desk') state.id = nextOnDesk(id)
       delete game.envoys?.[id]
       if (id.startsWith('inquiry:')) delete game.copies[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
-      return notify(`Session detached. The ${kind} stays open.` + (game.scouted?.[id] ? ' It keeps the scout’s list.' : ''))
+      return notify(detached(id))
     }
     case 'unscout': {
       delete game.scouted?.[id]

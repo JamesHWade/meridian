@@ -378,6 +378,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       const report = result.messages.findLast((m) => m.role === 'assistant')?.text || ''
       const checks = envoy.mode === 'scout' ? finishLine(report) : []
       const back = envoy.phase === 'back'
+      handoff.found(envoy, report)
       $('.threadHead').insertAdjacentHTML(
         'beforeend',
         `<div class="envoyBar ${phases[envoy.phase].yours ? 'yours' : ''}"><span><strong>${phases[envoy.phase].name}</strong> · ${esc(modes[envoy.mode] || modes.build)} · ${esc(envoy.title)}</span>
@@ -757,8 +758,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
       return change()
     }
     if (action === 'aside' && actions) {
-      handoff.aside(actions.envoy.id)
-      report('Session detached. The task stays open.')
+      report(handoff.aside(actions.envoy.id))
       return change()
     }
     if ((action === 'build' || action === 'second') && actions) {

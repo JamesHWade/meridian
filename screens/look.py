@@ -113,6 +113,8 @@ SCREENS = {
     "task-unsaid": {"act": "task", "id": "gh:player/tidepool#24", "in": "week"},
     "task-left": {"act": "task", "id": "gh:player/moth#19", "in": "week"},
     "task-scouted": {"act": "task", "id": "gh:player/acorn#25", "in": "scouted"},
+    # Its scout was detached in Sessions, and the list it brought back is still here.
+    "task-detached": {"act": "envoy", "id": "gh:player/tidepool#24", "press": ["[data-session=aside]"], "then": ("task", "gh:player/tidepool#24"), "until": ".leftPanel [data-tick]", "in": "scouted"},
     "errand": {"act": "task", "id": "errand:birdsong/unsent", "in": "week"},
     "siege": {"act": "task", "id": "errand:quartz/cve", "in": "late"},
     "siege-lookout": {"act": "lookout", "id": "errand:quartz/cve", "then": ("city", "quartz"), "in": "late"},
