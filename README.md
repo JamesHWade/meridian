@@ -318,7 +318,7 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | Sweep repo detritus | 15 to 30 | Tracked junk, oversized blobs, prunable worktrees and lockfile drift are cleaned or kept |
 | Clear forgotten stashes | 15 to 25 | No Git stashes remain older than 14 days |
 | Resolve merge conflicts | 25 to 35 | No unfinished merge/rebase or conflict markers remain |
-| Repair broken CI | 30 to 50 | Default-branch status checks pass on GitHub |
+| Repair broken CI | 30 to 50 | Default-branch status checks pass on GitHub. Jobs GitHub never started, for example over a spending limit, don't count as broken |
 | Clear CRAN check alert | 35 to 55 | CRAN and R-universe package checks return OK |
 | Unstick stale pull requests | 20 to 35 | No open PRs have merge conflicts or 21+ days of silence |
 | Answer aging issues | 20 to 35 | External issues have a reply and aging bugs are triaged |

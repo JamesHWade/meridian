@@ -362,6 +362,37 @@ test('advisories that were only in an old checkout leave without pay', () => {
   ])
 })
 
+test('checks that never started are not broken CI', () => {
+  const id = errandId('alpha', 'ci')
+  const at = (ci) => ({ cities: { alpha: { github: { ci: { branch: 'main', ...ci } } } }, outreach: {} })
+  const failing = at({ state: 'FAILURE', failing: ['macos', 'lint'] })
+  const unstarted = at({ state: 'UNSTARTED', reason: 'The job was not started because recent account payments have failed.' })
+  const seen = (signals) => evidence('ci', baseCity(), NOW, null, signals.cities.alpha)
+  assert.deepEqual(seen(failing), ['Default branch (main) checks are FAILURE: macos, lint'])
+  assert.deepEqual(seen(at({ state: 'FAILURE' })), ['Default branch (main) checks are FAILURE'])
+  assert.deepEqual(seen(unstarted), [
+    'Default branch (main) checks never started, so they say nothing about the code. GitHub: The job was not started because recent account payments have failed.',
+  ])
+  assert.deepEqual(makeRealm({ alpha: baseCity() }, unstarted).look().posted, [])
+
+  // An errand for a real failure waits, because nobody knows whether it is fixed.
+  const r = makeRealm({ alpha: baseCity() }, failing)
+  assert.deepEqual(r.look().posted, [id])
+  const { gold } = r.game
+  assert.deepEqual(r.look(NOW + 1000, unstarted).cleared, [])
+  assert.ok(r.game.errands[id])
+  assert.equal(r.look(NOW + 2000, at({ state: 'SUCCESS' })).cleared.length, 1)
+  assert.ok(r.game.gold > gold)
+
+  // An older version couldn't tell them apart, so its errand leaves without pay.
+  const old = makeRealm({ alpha: baseCity() }, at({ state: 'FAILURE' }))
+  old.look()
+  const before = old.game.gold
+  assert.equal(old.look(NOW + 1000, unstarted).changed, true)
+  assert.equal(old.game.errands[id], undefined)
+  assert.equal(old.game.gold, before)
+})
+
 test('an unknown CRAN status or an unread checkout proves nothing', () => {
   const at = (checkStatus, secretAlerts = []) => ({
     cities: { alpha: { github: { secretAlerts }, packages: [{ ecosystem: 'CRAN', name: 'a', checkStatus }] } },

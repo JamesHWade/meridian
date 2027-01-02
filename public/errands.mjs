@@ -906,7 +906,14 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
     if (!ci?.state)
       return { items: [{ key: '', text: 'Default-branch CI status checks are failing' }], extra: 0 }
     return {
-      items: [{ key: '', text: `Default branch (${ci.branch || 'main'}) checks are ${ci.state}` }],
+      items: [{
+        key: '',
+        text:
+          `Default branch (${ci.branch || 'main'}) checks ` +
+          (ci.state === 'UNSTARTED'
+            ? `never started, so they say nothing about the code. GitHub: ${ci.reason}`
+            : `are ${ci.state}${ci.failing?.length ? ': ' + ci.failing.join(', ') : ''}`),
+      }],
       extra: 0,
     }
   }
