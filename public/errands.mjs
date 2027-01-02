@@ -746,6 +746,17 @@ function driftingSpec(line) {
   return ''
 }
 
+// What a project's manifests say about each dependency, word for word.
+export function supplyLimits(projectId, supplyLines = []) {
+  const limits = {}
+  for (const line of supplyLines) {
+    if (line?.to !== projectId || line.source !== 'manifest' || !line.package) continue
+    const said = (limits[`${line.from}:${line.package.toLowerCase()}`] ||= new Set())
+    for (const spec of [...specsOf(line), line.declaredVersion || '']) said.add(spec)
+  }
+  return Object.fromEntries(Object.entries(limits).map(([key, said]) => [key, [...said].sort().join(' ').trim()]))
+}
+
 // Dependencies an older version called drifted because the version they name
 // isn't the upstream one, although nothing holds them back.
 export function supplyAllowedKeys(projectId, supplyLines = []) {

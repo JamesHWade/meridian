@@ -21,6 +21,7 @@ import {
   supplyAllowedKeys,
   supplyDriftEntries,
   supplyInconclusiveKeys,
+  supplyLimits,
 } from './errands.mjs'
 
 // How often a city should hear from you. Resting is a decision, not a failure.
@@ -384,11 +385,13 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
     const eligible = all.filter((x) => !x.foreign)
     const allNames = new Set(all.map((x) => x.key))
     const open = kept ? eligible.filter((x) => !kept.has(x.key)) : eligible
+    const limits = supplyLimits(extraContext?.project, extraContext?.supplyLines)
     return {
       count: open.length,
       rawCount: all.length,
       since: 0,
       items: open.map((x) => x.key),
+      limits: Object.fromEntries(open.map((x) => [x.key, limits[x.key]])),
       allNames,
       complete: true,
     }
@@ -606,7 +609,7 @@ function findingFor(kind, city, light, view, now) {
   if (kind === 'stashes')
     return view.count ? { n: view.count, since: ms(view.since) } : undefined
   if (kind === 'resupply')
-    return view.count ? { n: view.count, seen: view.items, raw: view.rawCount } : undefined
+    return view.count ? { n: view.count, seen: view.items, limits: view.limits, raw: view.rawCount } : undefined
   if (['fading', 'misted'].includes(light.stage))
     return {
       n: light.days,
@@ -633,7 +636,7 @@ function basisOf(kind, city) {
 
 // Items that went quiet although nobody worked on them, and how much each one
 // counted for. Either Meridian now reads them better or they needed nothing.
-function lapsedItems(e, city, basis, supplyLines) {
+function lapsedItems(e, city, view, basis, supplyLines) {
   const stale = e.basis !== basis
   if (e.kind === 'unsent') {
     // Only part of a branch may have been counted by mistake. The rest stays.
@@ -646,6 +649,12 @@ function lapsedItems(e, city, basis, supplyLines) {
   }
   if (e.kind === 'resupply' && stale)
     return new Map([...supplyAllowedKeys(e.project, supplyLines)].map((key) => [key, 1]))
+  if (e.kind === 'resupply' && e.limits) {
+    // When the manifest says what it always said, it was the upstream that moved.
+    const limits = supplyLimits(e.project, supplyLines)
+    const same = Object.keys(e.limits).filter((key) => !view.allNames.has(key) && e.limits[key] === limits[key])
+    return new Map(same.map((key) => [key, 1]))
+  }
   return new Map()
 }
 
@@ -655,7 +664,7 @@ function lapsedItems(e, city, basis, supplyLines) {
 function settled(e, city, view, supplyLines) {
   const basis = basisOf(e.kind, city)
   if (!basis) return e
-  const lapsed = lapsedItems(e, city, basis, supplyLines)
+  const lapsed = lapsedItems(e, city, view, basis, supplyLines)
   const named = e.seen?.length > 0
   const gone = named ? e.seen.filter((key) => lapsed.has(key)) : e.basis === basis ? [] : [...lapsed.keys()]
   if (!gone.length) return e.basis === basis ? e : { ...e, basis }
