@@ -18,6 +18,7 @@ import {
   mergedVulns,
   noFix,
   supplyAccounted,
+  supplyAllowedKeys,
   supplyDriftEntries,
   supplyInconclusiveKeys,
 } from './errands.mjs'
@@ -626,12 +627,13 @@ function settleTarget(e) {
 // does a reading from a server that hasn't restarted since the update.
 function basisOf(kind, city) {
   if (kind === 'unsent') return city?.unsent?.aside ? 'remotes' : undefined
+  if (kind === 'resupply') return 'limits'
   return undefined
 }
 
 // Items that went quiet although nobody worked on them, and how much each one
 // counted for. Either Meridian now reads them better or they needed nothing.
-function lapsedItems(e, city, basis) {
+function lapsedItems(e, city, basis, supplyLines) {
   const stale = e.basis !== basis
   if (e.kind === 'unsent') {
     // Only part of a branch may have been counted by mistake. The rest stays.
@@ -642,16 +644,18 @@ function lapsedItems(e, city, basis) {
         .map((b) => [b.name, Math.max(b.count || 1, all(b))]),
     )
   }
+  if (e.kind === 'resupply' && stale)
+    return new Map([...supplyAllowedKeys(e.project, supplyLines)].map((key) => [key, 1]))
   return new Map()
 }
 
 // Take those items off an errand, so it never pays for them. What is left to
 // pay for is what the player did. Returns null when nothing is left of what it
 // was posted for. Anything found since then can post an errand of its own.
-function settled(e, city, view) {
+function settled(e, city, view, supplyLines) {
   const basis = basisOf(e.kind, city)
   if (!basis) return e
-  const lapsed = lapsedItems(e, city, basis)
+  const lapsed = lapsedItems(e, city, basis, supplyLines)
   const named = e.seen?.length > 0
   const gone = named ? e.seen.filter((key) => lapsed.has(key)) : e.basis === basis ? [] : [...lapsed.keys()]
   if (!gone.length) return e.basis === basis ? e : { ...e, basis }
@@ -853,7 +857,7 @@ export function applySurvey(
       const view = errandView(kind, city, kept, signal, now, ctx)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
       if (e) {
-        const next = settled(e, city, view)
+        const next = settled(e, city, view, supplyLines)
         if (next !== e) {
           changed = true
           if (next) Object.assign(e, next)
@@ -997,7 +1001,7 @@ export function errandCheck(
   const kept = keptOf(game, id)
   const view = errandView(e.kind, city, kept, signal, now, ctx)
   // The next survey drops an errand with nothing left to settle.
-  const current = settled(e, city, view)
+  const current = settled(e, city, view, supplyLines)
   const removed = current ? removedCount(current, view) : 0
   const ready = !!current && !!light && (e.kind === 'envoy_reply' ? light.stance === 'foreign' : light.rhythm !== 'resting') && finished(current, city, light, view, removed)
   const { items, extra } = evidenceItems(e.kind, city, now, kept, signal, ctx)
@@ -1047,7 +1051,7 @@ export function keepItems(
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const existing = keptOf(game, id)
   const view = errandView(e.kind, city, existing, signal, now, ctx)
-  const next = settled(e, city, view)
+  const next = settled(e, city, view, supplyLines)
   if (!next) {
     dropErrand(game, id)
     return { cleared: [], waived: false, kept: 0, changed: true }

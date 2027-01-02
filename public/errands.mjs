@@ -288,12 +288,12 @@ export const kinds = {
     base: 20,
     cap: 15,
     title: (e) => 'Resupply ' + count(e.left, 'upstream dependency', 'upstream dependencies'),
-    story: () => 'An upstream library in your realm moved ahead while this city stayed pinned behind.',
+    story: () => 'An upstream library in your realm moved ahead, and this city’s version limit leaves the new one out.',
     reason: (e) => count(e.left, 'drifted pin'),
     done: (e) => 'Resupplied ' + count(e.cleared ?? e.n, 'dependency', 'dependencies'),
-    clears: () => 'Pinned upstream dependencies match the latest upstream version or are kept.',
+    clears: () => 'No version limit here leaves out the upstream version, or the ones that do are kept.',
     advice:
-      'Review changes in the upstream repository, bump the version constraint or pin in the manifest, run the test suite, and commit.',
+      'The upstream version comes from your own checkout of that project, so first check that it has been released. Then review what changed, loosen or raise the limit in the manifest, run the test suite, and commit. Prefer a minimum version to an exact pin unless the project needs one.',
   },
   review_duty: {
     icon: 'letter',
@@ -652,6 +652,13 @@ export function specExcludes(declaredSpec, upstreamVersion) {
   return evaluateSpec(declaredSpec, upstreamVersion).excluded
 }
 
+// Whether a constraint holds a project below the upstream version. A minimum the
+// upstream already meets holds nothing back, and a limit above it only says that
+// the upstream checkout is the older one.
+function heldBelow(spec, upstreamVersion) {
+  return specExcludes(spec, upstreamVersion) && !semverBehind(upstreamVersion, specLowerHint(spec))
+}
+
 // A pin that isn't in the scan was removed only if the scan read both projects.
 // Otherwise nobody looked. Keys are the ones an errand was posted for.
 export function supplyAccounted(projectId, keys, supplyLines, projects) {
@@ -673,12 +680,7 @@ export function supplyInconclusiveKeys(projectId, supplyLines = []) {
   if (!projectId || !Array.isArray(supplyLines)) return keys
   for (const line of supplyLines) {
     if (!line || line.to !== projectId || line.source !== 'manifest' || !line.package) continue
-    const specs =
-      Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
-        ? line.declaredSpecs
-        : line.declaredSpec
-          ? [line.declaredSpec]
-          : []
+    const specs = specsOf(line)
     const key = `${line.from}:${line.package.toLowerCase()}`
     if (!line.upstreamVersion || !parseVersion(line.upstreamVersion)) {
       const alwaysCurrent =
@@ -690,13 +692,11 @@ export function supplyInconclusiveKeys(projectId, supplyLines = []) {
     let anyDrifting = false
     let anyUnrecognized = false
     for (const spec of specs) {
-      const res = evaluateSpec(spec, line.upstreamVersion)
-      const hint = specLowerHint(spec)
-      if (res.excluded || (hint && semverBehind(hint, line.upstreamVersion))) {
+      if (heldBelow(spec, line.upstreamVersion)) {
         anyDrifting = true
         break
       }
-      if (!res.recognized) anyUnrecognized = true
+      if (!evaluateSpec(spec, line.upstreamVersion).recognized) anyUnrecognized = true
     }
     if (!anyDrifting && anyUnrecognized) keys.add(key)
   }
@@ -722,27 +722,43 @@ function specLowerHint(spec) {
   return bestStr
 }
 
+const specsOf = (line) =>
+  Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
+    ? line.declaredSpecs
+    : line.declaredSpec
+      ? [line.declaredSpec]
+      : []
+
 function driftingSpec(line) {
-  const specs =
-    Array.isArray(line.declaredSpecs) && line.declaredSpecs.length
-      ? line.declaredSpecs
-      : line.declaredSpec
-        ? [line.declaredSpec]
-        : []
-  for (const spec of specs) {
-    if (specExcludes(spec, line.upstreamVersion)) return spec
-    const hint = specLowerHint(spec)
-    if (hint && semverBehind(hint, line.upstreamVersion)) return hint
-  }
+  const specs = specsOf(line)
+  const held = specs.find((spec) => heldBelow(spec, line.upstreamVersion))
+  if (held) return held
   if (line.declaredVersion && semverBehind(line.declaredVersion, line.upstreamVersion)) {
     const allExplicitlyCurrent =
       specs.length > 0 && specs.every((spec) => {
         const res = evaluateSpec(spec, line.upstreamVersion)
-        return res.recognized && !res.excluded
+        return res.recognized
       })
     if (!allExplicitlyCurrent) return line.declaredVersion
   }
   return ''
+}
+
+// Dependencies an older version called drifted because the version they name
+// isn't the upstream one, although nothing holds them back.
+export function supplyAllowedKeys(projectId, supplyLines = []) {
+  const held = new Set(supplyDriftEntries(projectId, supplyLines, null, { includeForeign: true }).map((x) => x.key))
+  return new Set(
+    supplyLines
+      .filter((line) => line?.to === projectId && line.source === 'manifest' && line.package && line.upstreamVersion)
+      .filter((line) =>
+        specsOf(line).some(
+          (spec) => specExcludes(spec, line.upstreamVersion) || semverBehind(specLowerHint(spec), line.upstreamVersion),
+        ),
+      )
+      .map((line) => `${line.from}:${line.package.toLowerCase()}`)
+      .filter((key) => !held.has(key)),
+  )
 }
 
 export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null, { includeForeign = false } = {}) {
@@ -770,10 +786,16 @@ export function supplyDriftEntries(projectId, supplyLines = [], lightMap = null,
       upstreamVersion: line.upstreamVersion,
       manifest: line.manifest || '',
       foreign,
-      text: `${line.package} pinned at ${pinLabel} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
+      text: `${line.package} ${pinText(pinLabel)} (upstream ${line.from} is ${line.upstreamVersion})${line.manifest ? ' · ' + line.manifest : ''}`,
     })
   }
   return rows
+}
+
+// "==1.0.0" is a pin. "<2.0.0" is a limit.
+function pinText(spec) {
+  const exact = unwrapSpec(spec).replace(/^={1,3}\s*/, '')
+  return parseVersion(exact) ? 'pinned at ' + exact : 'limited to ' + spec
 }
 
 const STASH_IDLE = 14 * DAY
