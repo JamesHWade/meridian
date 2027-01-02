@@ -79,9 +79,17 @@ export const kinds = {
     story: (e, now) => `Letters written ${ago(e.since, now)} are still at the dock.`,
     reason: (e, now) => 'Unsent for ' + count(days(e.since, now), 'day'),
     done: (e) => 'Sent ' + count(e.cleared ?? e.n, 'commit'),
-    clears: () => 'Every tracked branch is level with its remote.',
+    clears: () => 'Every commit on a tracked branch is on a remote.',
     advice:
-      'Check that each commit is ready to share and contains no secrets, then push it. Do not force-push. If a branch has diverged, explain the options first.',
+      'Check that each commit is ready to share and contains no secrets, then push each branch under its own name, whatever it tracks. Do not force-push. If a branch has to be compared with its remote copy, explain the options first.',
+    // What the errand says while no branch it lists can simply be pushed.
+    apart: {
+      title: (e) => 'Compare ' + count(e.left, 'commit') + ' with their remote',
+      story: () => 'Two copies of the same letter disagree. Find out which one is right before you send anything.',
+      clears: 'Every commit here is on a remote, or its branch is gone.',
+      advice:
+        'Each branch and its remote copy have commits the other lacks. The remote copy is often a newer version of the same work, so there may be nothing to push. Compare them with git range-diff and name anything only this checkout has. Put that on a new branch. Ask before deleting a branch. Do not force-push.',
+    },
   },
   beacon: {
     icon: 'beacon',
@@ -386,12 +394,16 @@ export function bounty(e, now) {
   return base + siegeBonus + Math.min(cap, Math.floor(days(e.since || e.at, now) / 3))
 }
 
+// Some findings ask for different work than their kind usually does.
+export const wording = (t) => (t.stuck && kinds[t.kind].stuck) || (t.apart && kinds[t.kind].apart) || kinds[t.kind]
+
 // Errands share the plan, focus timer and briefs with every other task.
 export function errandTask(id, e, now) {
   const kind = kinds[e.kind]
   // Nothing here can be fixed by upgrading, so the errand asks for something else.
   const stuck = e.kind === 'cve' && !e.done && e.left > 0 && (e.unfixed || 0) >= e.left
-  const said = stuck ? kind.stuck : kind
+  const apart = e.kind === 'unsent' && !e.done && e.left > 0 && (e.apart || 0) >= e.left
+  const said = wording({ kind: e.kind, stuck, apart })
   return {
     id,
     project: e.project,
@@ -399,12 +411,13 @@ export function errandTask(id, e, now) {
     kind: e.kind,
     ...(e.estate ? { estate: true } : {}),
     ...(e.kind === 'cve' ? { stuck } : {}),
+    ...(apart ? { apart } : {}),
     tier: e.kind === 'cve' ? (e.critical ? 4 : 3) : kind.tier || 0,
     defense: DEFENSE_KINDS.has(e.kind),
     title: e.done ? kind.done(e, e.done) : said.title(e),
     notes: said.story(e, e.done || now),
     hint: kind.reason(e, e.done || now),
-    clears: stuck ? said.clears : kind.clears(e),
+    clears: said === kind ? kind.clears(e) : said.clears,
     receipt: id + '@' + e.at,
     bounty: bounty(e, e.done || now),
     status: e.done ? 'done' : 'todo',
@@ -786,6 +799,13 @@ export function detritusEntries(city) {
   return rows
 }
 
+// A branch can track another one, or a copy of itself that has since changed.
+function sending({ tracks, behind, merged }) {
+  if (behind)
+    return `to compare with ${tracks}, which has ${count(behind, 'commit')} this branch lacks${merged ? ' and is already merged' : ''}`
+  return tracks ? `to push under its own name. It tracks ${tracks}, so a plain push could go there` : 'to push'
+}
+
 // What the survey or signals actually saw, in words an agent or person can check.
 export function evidenceItems(kind, city, now = Date.now(), kept = null, signal = null, extraContext = null) {
   const skip = kept instanceof Set ? kept : Array.isArray(kept) ? new Set(kept) : null
@@ -983,7 +1003,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
     const open = skip ? raw.filter((b) => !skip.has(b.name)) : raw
     const shown = open.slice(0, MAX_SHOWN)
     return {
-      items: shown.map((b) => ({ key: b.name, text: `${b.name} · ${count(b.count, 'commit')} to push` })),
+      items: shown.map((b) => ({ key: b.name, text: `${b.name} · ${count(b.count, 'commit')} ${sending(b)}` })),
       extra: Math.max(0, open.length - shown.length),
     }
   }

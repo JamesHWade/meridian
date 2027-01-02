@@ -274,7 +274,7 @@ def _resolve_backend(
 _ERRAND_TITLES: dict[str, tuple[str, str]] = {
     "quiet": ("Make one small improvement", "Commit, merge a PR, or finish a task here."),
     "loose": ("Commit or clear uncommitted changes", "The working tree is clean."),
-    "unsent": ("Push unpushed commits", "Every tracked branch is level with its remote."),
+    "unsent": ("Push unpushed commits", "Every commit on a tracked branch is on a remote."),
     "beacon": ("Add a remote backup", "The repository has a Git remote."),
     "idle": ("Finish or delete old branches", "Old untouched branches are cleared or kept."),
     "behind": ("Pull upstream commits", "The branch is up to date with upstream."),

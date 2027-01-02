@@ -1,5 +1,5 @@
 import { agentPolicy, cleanupSteps, repoGuidance } from './cleanup.mjs'
-import { evidence, kinds } from './errands.mjs'
+import { evidence, kinds, wording } from './errands.mjs'
 
 // Project paths are relative to the same portfolio root as the map.
 function source(t, project) {
@@ -27,7 +27,7 @@ function errand(t, project, city, kept, signal, extraContext = null) {
     'Source: ' + sourceLabel,
     seen.length && 'Seen:\n' + seen.map((line) => '- ' + line).join('\n'),
     'Done when: ' + t.clears,
-    kinds[t.kind]?.advice && 'Approach: ' + (t.stuck ? kinds[t.kind].stuck : kinds[t.kind]).advice,
+    kinds[t.kind]?.advice && 'Approach: ' + wording(t).advice,
   ]
     .filter(Boolean)
     .join('\n')

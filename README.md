@@ -311,7 +311,7 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | --- | --- | --- |
 | Return to a quiet city | 25 to 75 | You commit, merge or finish a task there |
 | Commit or clear changes | 15 to 40 | The working tree is clean, or the old changes are committed |
-| Push commits | 10 to 35 | The commits reach the remote |
+| Push commits | 10 to 35 | Every commit on a tracked branch is on a remote. If a branch and its remote copy each have commits the other lacks, the errand asks you to compare them |
 | Finish or delete old branches | 20 to 30 | Five fewer remain |
 | Add a remote backup | 30 | The repository has a remote |
 | Pull commits | 5 | The branch is fewer than five behind |

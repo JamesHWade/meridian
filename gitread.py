@@ -55,3 +55,17 @@ def git_bytes(path: Path, *args: str, feed: bytes | None = None) -> bytes:
 
 def git(path: Path, *args: str) -> str:
     return git_bytes(path, *args).decode("utf-8", "replace")
+
+
+def default_ref(path: Path) -> str:
+    """The remote's default branch as of the last fetch, or "" with none to read."""
+
+    try:
+        head = git(path, "symbolic-ref", "refs/remotes/origin/HEAD").strip()
+    except GitError:
+        head = ""  # Only a clone records it.
+    usual = [f"refs/remotes/origin/{name}" for name in ("main", "master", "develop", "dev")]
+    found = git(
+        path, "for-each-ref", "--format=%(refname)", *filter(None, [head, *usual])
+    ).split()
+    return next((ref for ref in (head, *usual) if ref in found), "")
