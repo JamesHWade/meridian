@@ -36,6 +36,7 @@ if __package__:
         drafter,
         hosts,
         inventory,
+        mentions,
         notes,
         reviews,
         sessions,
@@ -60,6 +61,7 @@ else:
     import drafter
     import hosts
     import inventory
+    import mentions
     import notes
     import reviews
     import sessions
@@ -418,25 +420,18 @@ class MeridianState:
                 if key not in result["fetched"]:
                     continue
                 self._errors.pop(key, None)
-                # Without an answer about merged work, the last one stands.
-                # Each keeps the time it was read.
-                last = (
-                    {
-                        t["id"]: t["merged"]
-                        for t in (self._github.get(key) or {}).get("tasks", [])
-                        if t.get("merged")
-                    }
-                    if key in result.get("mentionsUnread", ())
-                    else {}
-                )
+                last = {
+                    t["id"]: t.get("merged")
+                    for t in (self._github.get(key) or {}).get("tasks", [])
+                }
                 self._github[key] = {
                     "repo": project["repo"],
                     "key": hosts.key_of(project),
                     "synced": _now(),
                     "truncated": key in result["truncated"],
                     "tasks": [
-                        {**t, "merged": last[t["id"]]}
-                        if t["id"] in last and "merged" not in t
+                        {**t, "merged": known}
+                        if (known := mentions.latest(last.get(t["id"]), t.get("merged")))
                         else t
                         for t in result["tasks"]
                         if t["project"] == key

@@ -1406,11 +1406,11 @@ def linked(az: FakeAz, *relations: list[dict], pulls: dict) -> list[dict]:
     az.write()
     result = hosts.open_work([QUAY, COVE])
     assert not result["errors"]
-    return [result["mentionsUnread"], *sorted(result["tasks"], key=lambda t: t["id"])]
+    return sorted(result["tasks"], key=lambda t: t["id"])
 
 
 def test_completed_pull_requests_linked_to_a_work_item_are_counted(az: FakeAz) -> None:
-    unread, two, none, old, other = linked(
+    two, none, old, other = linked(
         az,
         [pr_rel(REPO_QUAY, 3), pr_rel(REPO_QUAY, 8), pr_rel(REPO_QUAY, 90)],
         [],
@@ -1420,7 +1420,6 @@ def test_completed_pull_requests_linked_to_a_work_item_are_counted(az: FakeAz) -
             "value": [completed(3), completed(8), completed(2, REPO_COVE), completed(12, status="abandoned")]
         },
     )
-    assert unread == []
     assert two["merged"]["count"] == 2
     assert [(p["number"], p["title"], p["at"]) for p in two["merged"]["pulls"]] == [
         (8, "Change 8", "2026-03-08T09:00:00Z"),
@@ -1435,11 +1434,31 @@ def test_completed_pull_requests_linked_to_a_work_item_are_counted(az: FakeAz) -
     assert "merged" not in other
 
 
+def test_the_count_stands_when_a_pull_request_is_no_longer_among_the_latest(
+    az: FakeAz, tmp_path: Path
+) -> None:
+    state = MeridianState(
+        data=tmp_path / "data",
+        scanner=lambda _: {"projects": [QUAY, COVE], "tasks": []},
+    )
+    links = [pr_rel(REPO_QUAY, 3), pr_rel(REPO_QUAY, 5), pr_rel(REPO_QUAY, 8)]
+
+    def read(*pulls: dict) -> tuple[int, list[int]]:
+        az.replies[f"fjord/{AREA}/_apis/git/pullrequests"] = {"value": list(pulls)}
+        az.write()
+        [task] = state.refresh(["quay"])["tasks"]
+        return task["merged"]["count"], [p["number"] for p in task["merged"]["pulls"]]
+
+    linked(az, links, pulls={"value": []})
+    assert read(completed(3), completed(5)) == (2, [5, 3])
+    assert read() == (2, [5, 3])
+    assert read(completed(8)) == (3, [8, 5, 3])
+
+
 def test_unreadable_pull_requests_leave_the_count_unknown(az: FakeAz) -> None:
-    unread, item, plain = linked(
+    item, plain = linked(
         az, [pr_rel(REPO_QUAY, 3)], [], pulls={"fail": "ERROR: Service unavailable"}
     )
-    assert unread == ["cove", "quay"] or unread == ["quay", "cove"]
     assert "merged" not in item
     assert plain["merged"]["count"] == 0
 

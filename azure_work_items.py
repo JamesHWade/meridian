@@ -696,10 +696,9 @@ def _merged_links(
     if merged_pulls is None:
         return None
     pulls = [merged_pulls[ref] for ref in dict.fromkeys(refs) if ref in merged_pulls]
-    # A link that wasn't in either list may be old. Don't call that none.
-    if not pulls and any(ref not in active_pulls for ref in refs):
-        return None
-    return mentions.merged(pulls)
+    # A link that isn't in either list may be to one that completed long ago.
+    more = any(ref not in merged_pulls and ref not in active_pulls for ref in refs)
+    return mentions.merged(pulls, more=more)
 
 
 def _identity_matches(person: Any, me: str, viewer: str) -> bool:
@@ -908,7 +907,6 @@ def fetch(
         "efforts": [],
         "errors": {},
         "fetched": [],
-        "mentionsUnread": [],
         "truncated": [],
         "azure": {
             "scopes": [],
@@ -1091,8 +1089,6 @@ def fetch(
                 if linked - active_pulls.keys()
                 else {}
             )
-            if merged_pulls is None:
-                result["mentionsUnread"].extend(pids)
 
             area_tasks: list[dict[str, Any]] = []
             area_ambiguous: list[dict[str, Any]] = []

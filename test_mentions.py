@@ -28,8 +28,9 @@ def pull(number, state="MERGED", repo="Keeper/lamp", **fields):
     }
 
 
-def issue(number, *events, **fields):
-    return {"number": number, "title": f"Task {number}", "timelineItems": {"nodes": list(events)}, **fields}
+def issue(number, *events, older=False, **fields):
+    timeline = {"pageInfo": {"hasPreviousPage": older}, "nodes": list(events)}
+    return {"number": number, "title": f"Task {number}", "timelineItems": timeline, **fields}
 
 
 @pytest.fixture
@@ -102,12 +103,10 @@ def test_mentions_that_cannot_be_read_are_unknown_not_none(github):
     lamp, pier = result["tasks"]
     assert "merged" not in lamp
     assert pier["merged"]["count"] == 1
-    assert result["mentionsUnread"] == ["lamp"]
     assert result["fetched"] == ["lamp", "pier"], "the issues themselves were read"
     github.down = True
     result = work(LAMP, PIER)
     assert not any("merged" in task for task in result["tasks"])
-    assert result["mentionsUnread"] == ["lamp", "pier"]
 
 
 def test_nothing_is_asked_about_a_project_without_open_issues(github):
@@ -126,12 +125,16 @@ def test_many_projects_are_asked_about_in_parts(github):
     assert {task["merged"]["count"] for task in result["tasks"]} == {1}
 
 
-def test_the_last_answer_about_merged_work_stands_when_the_next_one_fails(tmp_path, github):
+@pytest.fixture
+def shelf(tmp_path):
     def scan(*_, **__):
         host = {"kind": "github", "name": "GitHub", "key": "github.com/keeper/lamp"}
         return {"projects": [{**LAMP, "host": host}], "tasks": []}
 
-    shelf = MeridianState(root=tmp_path, data=tmp_path / "data", scanner=scan)
+    return MeridianState(root=tmp_path, data=tmp_path / "data", scanner=scan)
+
+
+def test_the_last_answer_about_merged_work_stands_when_the_next_one_fails(shelf, github):
     github.repos = {"Keeper/lamp": [issue(1, pull(3))]}
     [task] = shelf.refresh(["lamp"])["tasks"]
     before = task["merged"]
@@ -143,6 +146,26 @@ def test_the_last_answer_about_merged_work_stands_when_the_next_one_fails(tmp_pa
     github.down = False
     [first, _] = shelf.refresh(["lamp"])["tasks"]
     assert first["merged"]["count"] == 0
+
+
+def test_a_partial_answer_adds_to_the_last_one_and_never_lowers_it(shelf, github):
+    def read(*events, **fields):
+        github.repos = {"Keeper/lamp": [issue(1, *events, **fields)]}
+        [task] = shelf.refresh(["lamp"])["tasks"]
+        merged = task.get("merged")
+        return merged and (merged["count"], [p["number"] for p in merged["pulls"]])
+
+    # The pull requests could all be among the mentions it couldn't see.
+    assert read(pull(9, "OPEN"), older=True) is None
+    assert read(pull(3), older=True) == (1, [3])
+    assert read(pull(3), pull(4), pull(5)) == (3, [5, 4, 3])
+    assert read(pull(9, "OPEN"), older=True) == (3, [5, 4, 3])
+    assert read(pull(5), pull(7), older=True) == (4, [7, 5, 4, 3])
+    assert read(pull(5), pull(7), older=True) == (4, [7, 5, 4, 3]), "nothing counts twice"
+    assert read(*map(pull, range(3, 16)), older=True) == (13, [*range(15, 5, -1)])
+    # It has counted some that it no longer names, and number 5 is one of them.
+    assert read(pull(5), pull(16), older=True) == (14, [*range(16, 6, -1)])
+    assert read(pull(5)) == (1, [5]), "a full answer replaces them all"
 
 
 @pytest.mark.parametrize(
@@ -194,6 +217,13 @@ def test_a_finish_line_or_an_empty_section_never_counts_as_what_is_left(body):
         ("## Remaining scope\n- Cast the bell\n- Hang it\n\n## Next step\nQueued until spring.", ["Cast the bell", "Hang it"]),
         ("## Remaining scope\n- Cast the bell\n\n## What’s left\n- Hang it", ["Hang it"]),
         ("## What’s left\nNothing.", []),
+        # The newest section that answers wins, even if the answer is nothing.
+        ("## Remaining work\n- [ ] Cast the bell\n\n## What’s left\n- [x] Cast the bell", []),
+        ("## Remaining work\n- Cast the bell\n\n## What’s left\nNothing.", []),
+        ("## Remaining work\nCast the bell.\n\n## What’s left\n- None", []),
+        ("## Steps\n- [x] Draw it\n- [ ] Cast it\n\n## What’s left\nNothing.", []),
+        ("## Remaining work\n- Cast the bell\n\n## What’s left\n", ["Cast the bell"]),
+        ("## Remaining work\n- [x] Cast the bell\n\n## Next step\nTest the bell in fog.", ["Test the bell in fog."]),
         ("## What’s left\n\n", []),
     ],
 )  # fmt: skip

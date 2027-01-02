@@ -25,46 +25,67 @@ LATEST = 50
 NAMED = 10
 
 
-def merged(pulls: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """What a task keeps: how many, the newest few and when this was read."""
+def merged(pulls: Iterable[Mapping[str, Any]], *, more: bool = False) -> dict[str, Any] | None:
+    """What a task keeps: how many, the newest few and when this was read.
+
+    ``more`` says that the host left some out. Then finding none says nothing.
+    """
     newest = sorted(pulls, key=lambda pull: pull["at"], reverse=True)
+    if more and not newest:
+        return None
     return {
         "count": len(newest),
         "pulls": [dict(pull) for pull in newest[:NAMED]],
         "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        **({"more": True} if more else {}),
+    }
+
+
+def latest(last: dict[str, Any] | None, now: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What is known after another reading.
+
+    Merged work stays merged, so a reading that failed or left some out can add
+    to the last one but never take away from it.
+    """
+    if not last or not now or not now.get("more"):
+        return now or last
+    named = {pull["url"] for pull in last["pulls"]}
+    # Any older than these may be among those it counted without naming.
+    since = last["pulls"][-1]["at"] if last["count"] > len(named) else ""
+    new = [p for p in now["pulls"] if p["url"] not in named and p["at"] >= since]
+    pulls = sorted([*new, *last["pulls"]], key=lambda pull: pull["at"], reverse=True)
+    return {
+        **now,
+        "count": max(now["count"], last["count"] + len(new)),
+        "pulls": pulls[:NAMED],
     }
 
 
 def add(result: dict[str, Any]) -> dict[str, Any]:
     """Add ``merged`` to each GitHub task in ``result``.
 
-    A project whose mentions can't be read is named in ``mentionsUnread``, and
-    its tasks go without. That is not the same as having none.
+    A task whose mentions can't be read goes without. That is not the same as
+    having none.
     """
     wanted: dict[str, list[tuple[int, dict[str, Any]]]] = {}
-    places: dict[str, set[str]] = {}
     for task in result["tasks"]:
         repo, _, number = task["id"].removeprefix("gh:").rpartition("#")
         wanted.setdefault(repo, []).append((int(number), task))
-        places.setdefault(repo, set()).add(task["project"])
     repos = sorted(wanted)
     parts = [repos[n : n + REPOS_AT_ONCE] for n in range(0, len(repos), REPOS_AT_ONCE)]
-    found: dict[str, dict[int, list[dict[str, Any]]]] = {}
+    found: dict[str, dict[int, dict[str, Any] | None]] = {}
     if parts:
         with ThreadPoolExecutor(WORKERS) as pool:
             for answer in pool.map(_read, parts):
                 found.update(answer)
     for repo, tasks in wanted.items():
         for number, task in tasks:
-            if repo in found and number in found[repo]:
-                task["merged"] = merged(found[repo][number])
-    result["mentionsUnread"] = sorted(
-        {place for repo in repos if repo not in found for place in places[repo]}
-    )
+            if about := found.get(repo, {}).get(number):
+                task["merged"] = about
     return result
 
 
-def _read(repos: list[str]) -> dict[str, dict[int, list[dict[str, Any]]]]:
+def _read(repos: list[str]) -> dict[str, dict[int, dict[str, Any] | None]]:
     """The mentions of each open issue, for the repositories that answered."""
     names, parts, variables = [], [], {}
     for index, repo in enumerate(repos):
@@ -77,6 +98,7 @@ def _read(repos: list[str]) -> dict[str, dict[int, list[dict[str, Any]]]]:
       nodes {{
         number
         timelineItems(last: {LATEST}, itemTypes: [CROSS_REFERENCED_EVENT]) {{
+          pageInfo {{ hasPreviousPage }}
           nodes {{ ... on CrossReferencedEvent {{ source {{ ... on PullRequest {{
             number title state mergedAt repository {{ nameWithOwner }}
           }} }} }} }}
@@ -102,12 +124,12 @@ def _read(repos: list[str]) -> dict[str, dict[int, list[dict[str, Any]]]]:
         if f"repo{index}" in broken or not isinstance(issues, Mapping):
             continue
         found[repo] = {
-            issue["number"]: _pulls(issue, repo) for issue in github_issues._nodes(issues)
+            issue["number"]: _merged(issue, repo) for issue in github_issues._nodes(issues)
         }
     return found
 
 
-def _pulls(issue: Mapping[str, Any], home: str) -> list[dict[str, Any]]:
+def _merged(issue: Mapping[str, Any], home: str) -> dict[str, Any] | None:
     owner = home.partition("/")[0].casefold()
     timeline = issue.get("timelineItems")
     events = timeline.get("nodes") if isinstance(timeline, Mapping) else None
@@ -133,4 +155,7 @@ def _pulls(issue: Mapping[str, Any], home: str) -> list[dict[str, Any]]:
             "url": f"https://github.com/{repo}/pull/{number}",
             "at": github_issues._text(pull.get("mergedAt")),
         }
-    return list(found.values())
+    page = timeline.get("pageInfo") if isinstance(timeline, Mapping) else None
+    # Without an answer, some may be missing.
+    whole = isinstance(page, Mapping) and page.get("hasPreviousPage") is False
+    return merged(found.values(), more=not whole)

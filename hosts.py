@@ -258,7 +258,6 @@ def open_work(projects: list[dict]) -> dict[str, Any]:
         "errors": {},
         "fetched": [],
         "truncated": [],
-        "mentionsUnread": [],
     }
     for host in _work_hosts():
         if mine := [p for p in projects if host.owns(p)]:

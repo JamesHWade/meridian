@@ -1378,23 +1378,25 @@ def remaining(text: Any, checklist: Iterable[Mapping[str, Any]] = ()) -> list[st
                 continue
         if depth:
             sections[-1][1].append(line)
-    # The last one is the newest, because people add to the end. A list says more
-    # than a paragraph, which may only describe how things stand.
-    sections.reverse()
-    for _, section in sections:
+    # The last one is the newest, because people add to the end.
+    prose: list[str] = []
+    for title, section in reversed(sections):
         boxes = _boxes(section)
-        left = (
-            [box["text"] for box in boxes if not box["done"]]
-            if boxes
-            else _bullets(section)
-        )
-        if left and not _NOTHING_RE.match(left[0]):
-            return [line[:_MAX_CHECK_LENGTH] for line in left[:_MAX_CHECKS]]
-    for title, section in sections:
-        said = [] if _boxes(section) or _bullets(section) else _paragraphs(section)
-        if said and not _NOTHING_RE.match(said[0]):
+        listed = [box["text"] for box in boxes if not box["done"]] or _bullets(section)
+        said = listed or _paragraphs(section)
+        if (boxes and all(box["done"] for box in boxes)) or (
+            said and _NOTHING_RE.match(said[0])
+        ):
+            return prose  # Nothing was left by then, whatever an older one says.
+        if listed:
+            return [line[:_MAX_CHECK_LENGTH] for line in listed[:_MAX_CHECKS]]
+        if said and not prose:
+            # An older list says more than a paragraph, which may only describe
+            # how things stand.
             asked = next((text for text in said if _ASKS_RE.match(text)), "")
-            return [asked[:_MAX_CHECK_LENGTH] or f"See “{_plain_title(title)}”"]
+            prose = [asked[:_MAX_CHECK_LENGTH] or f"See “{_plain_title(title)}”"]
+    if prose:
+        return prose
     if any(check.get("done") for check in checklist):
         return []  # The ticks on the finish line already show it.
     boxes = _boxes(_before_comments(text))
