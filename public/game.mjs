@@ -13,6 +13,7 @@ import { tidyGroups } from './groups.mjs'
 import { tidyBearing } from './bearing.mjs'
 import { tidyTaskDrafts } from './task-drafts.mjs'
 import { buildHold, handoff } from './handoff.mjs'
+import { facts } from './left.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
@@ -594,6 +595,7 @@ export function remember(game, t) {
     delete copy.hasOpenChildren
     delete copy.openPulls
     delete copy.pullsStale
+    delete copy.merged
     delete copy.candidates
     game.copies[t.id] = copy
   }
@@ -619,6 +621,10 @@ export function change(game, t, fields) {
   // Finished or shelved work has nobody left to wait for.
   if (fields.archived || fields.status === 'done') delete game.envoys?.[t.id]
   if (fields.archived || fields.status === 'blocked') game.plan = game.plan.filter((id) => id !== t.id)
+}
+// Tick one thing a task lists, by its words, wherever the player found it.
+export function tick(game, t, text, done) {
+  change(game, t, { ticks: [...(t.ticks || []).filter((x) => x.text !== text), { text, done }] })
 }
 export const earned = (game) => game.history.filter((e) => e.kind === 'complete')
 export const level = (game, id, test = () => true) =>
@@ -1031,6 +1037,13 @@ export function reason(t, game = {}) {
   if (due === 1) return 'Due tomorrow'
   if (t.priority === 'high') return 'High priority'
   return handoff(t).why
+}
+
+// The small print under a task: why it is here, then how far along it is.
+export function smallPrint(t, game, why = reason(t, game)) {
+  const known = facts(t)
+  const { why: lane, told } = handoff(t)
+  return [told && known.length && why === lane ? '' : why, ...known].filter(Boolean).join(' · ')
 }
 
 export function nextMove(game, tasks) {

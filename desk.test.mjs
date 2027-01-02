@@ -36,7 +36,7 @@ const hostile = [
 // attributes, and a link may only lead to GitHub.
 const TAGS = 'a b bdi button code details div h2 h3 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
 const ATTRS =
-  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-n data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
+  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-tick data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
 function safe(html, message, allowedHost = /^https:\/\/(github\.com|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)\//) {
   const rest = html.replace(/<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*\/?>/g, (whole, end, tag, attrs) => {
     assert.ok(TAGS.includes(tag), `${message}: <${tag}> in ${whole}`)

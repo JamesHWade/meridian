@@ -41,6 +41,7 @@ import {
   unresolvedAmbiguous,
 } from './azure-work-items.mjs'
 import { groupName, groupOf, groupWaiting, join, mates, outings, sharedNote, strayed } from './groups.mjs'
+import { leftPanel, listed, progress, tickList } from './left.mjs'
 import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { navigation, knowledgeMatch, studyAction, studyDesk, linkedCity, unavailableCity, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
@@ -5465,9 +5466,9 @@ function handoffNote(t) {
   if (!isRevealed(game, 'sessions') || !canDispatch(t)) return ''
   const { lane, why } = handoff(t)
   const next = {
-    send: t.checklist?.length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
-    scout: 'Send a scout to size it up before you pay for a build.',
-    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : 'You can still draft it for an agent.',
+    send: listed(t).length || isErrand(t) ? 'An agent can check its own work here.' : 'The brief asks the agent to state its checks first.',
+    scout: progress(t).state === 'unsaid' ? 'Send a scout to read the merged work and list what remains.' : 'Send a scout to size it up before you pay for a build.',
+    self: t.awaiting ? 'Merge that branch and the ticket closes here too.' : progress(t).state === 'none' ? 'Check the result before you close it.' : 'You can still draft it for an agent.',
   }[lane]
   return `<div class="handoffNote ${lane}"><div><strong>${lanes[lane]} · ${esc(why)}</strong><span>${next}</span></div></div>`
 }
@@ -5745,9 +5746,10 @@ function taskPage(t) {
         : button('city', 'Go to project', 'text', t.project),
     )}
     ${t.unlocks.length ? `<details class="unlocks"><summary>Opens up ${t.unlocks.length} ${t.unlocks.length === 1 ? 'task' : 'tasks'}</summary>${t.unlocks.map((id) => button('task', esc(projectName(tasks.get(id).project) + ' · ' + tasks.get(id).title), 'text dependency', id)).join('')}</details>` : ''}
+    ${leftPanel(t)}
     ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
     ${t.memo ? `<h3>My notes</h3><p class="notes">${esc(t.memo)}</p>` : ''}
-    ${t.checklist?.length ? `<h3>Checklist</h3><div class="checks">${t.checklist.map((c, n) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-n="${n}" ${c.done ? 'checked' : ''}> <span>${esc(c.text)}</span></label>`).join('')}</div>` : ''}
+    ${t.checklist?.length && (done || listed(t) !== t.checklist) ? `<h3>Checklist</h3>${tickList(t, t.checklist)}` : ''}
     ${
       siblings.length > 1
         ? `<details class="extras"><summary>Change city (${esc(projectLabel(t.project))})</summary>
@@ -8225,14 +8227,19 @@ dialog.addEventListener('change', (e) => {
   if (el.hasAttribute('data-choice')) return switchChoice(dialog, el, comparisonWorld())
   if (el.dataset.task) {
     const t = tasks.get(el.dataset.task)
-    const item = t?.checklist?.[+el.dataset.n]
-    if (!item) return
-    const ticks = [...(t.ticks || []).filter((x) => x.text !== item.text), { ...item, done: el.checked }]
-    G.change(game, t, { ticks })
+    if (!t) return
+    const { checked } = el
+    G.tick(game, t, el.dataset.tick, checked)
     save()
     const updated = tasks.get(el.dataset.task)
-    const allDone = !!updated?.checklist?.length && updated.checklist.every((c) => c.done)
-    sound.play('tick', { done: el.checked, allDone: el.checked && allDone })
+    sound.play('tick', { done: checked, allDone: checked && listed(updated).every((c) => c.done) })
+    if (state.page !== 'task') return
+    // The words above the list follow the tick. Stay where the player ticked it.
+    const pos = $('.content').scrollTop
+    const { tick } = el.dataset
+    show()
+    $('.content').scrollTop = pos
+    dialog.querySelector(`[data-tick="${CSS.escape(tick)}"]`)?.focus({ preventScroll: true })
   } else if (el.dataset.rhythm) {
     ;(game.rhythms ||= {})[el.dataset.rhythm] = el.value
     recalculate()

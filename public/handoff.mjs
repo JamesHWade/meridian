@@ -1,6 +1,8 @@
 // Decide who should pick up a task next, and what the handoff still lacks.
 // An agent does its best work when it can check its own result, so a written
 // finish line matters more here than priority or size.
+import { progress } from './left.mjs'
+
 const undecided =
   /^(decide|choose|explore|investigate|research|evaluate|assess|compare|design|spike|rfc|proposal)\b|\bshould we\b|\?\s*$/i
 
@@ -10,7 +12,8 @@ export const lanes = {
   self: 'Needs you',
 }
 
-const lane = (id, why) => ({ lane: id, why })
+// `told` means the line under the title already says this.
+const lane = (id, why, told = false) => ({ lane: id, why, ...(told && { told }) })
 
 // These issues are still open. Their next step is elsewhere.
 export function buildHold(t) {
@@ -32,11 +35,15 @@ export function handoff(t) {
   if (t.awaiting) return lane('self', `Closed on ${t.awaiting}, not merged yet`)
   if (t.role === 'needs-info') return lane('self', 'Waiting for information')
   if (t.role === 'ready-for-human') return lane('self', 'Marked for a person')
+  const { state, items } = progress(t)
+  if (state === 'none') return lane('self', 'Every item is ticked')
+  // Whoever builds it would first have to work out what is already there.
+  if (state === 'unsaid') return lane('scout', 'Nobody has said what’s left', true)
   if (t.role === 'needs-triage') return lane('scout', 'Not triaged yet')
-  const finish = !!t.checklist?.length
+  const finish = !!items.length
   if (t.role === 'ready-for-agent')
-    return lane('send', finish ? 'Agent-ready, with a finish line' : 'Marked ready for an agent')
-  if (finish) return lane('send', 'Has a finish line')
+    return lane('send', finish ? 'Agent-ready, with a finish line' : 'Marked ready for an agent', finish)
+  if (finish) return lane('send', state === 'left' ? 'Says what’s left' : 'Has a finish line', true)
   if (undecided.test(t.title || '')) return lane('scout', 'Asks a question first')
   return lane('send', 'No finish line yet')
 }

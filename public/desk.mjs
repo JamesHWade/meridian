@@ -596,7 +596,7 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
   const head = `<div class="deskHead"><h2>Finish line</h2>${own.length ? '<span class="tally" role="status"></span>' : ''}</div>`
   if (own.length)
     return `${head}<p class="hush">Tick each item once you have seen it work.</p><div class="checks">${own
-      .map((c, n) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-n="${n}" ${c.done ? 'checked' : ''}> <span>${inline(c.text)}</span></label>`)
+      .map((c) => `<label><input type="checkbox" data-task="${esc(t.id)}" data-tick="${esc(c.text)}" ${c.done ? 'checked' : ''}> <span>${inline(c.text)}</span></label>`)
       .join('')}</div>`
   return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
 }
@@ -1122,9 +1122,9 @@ export function openDesk({
   }
   // The game saves the tick. This only keeps the count beside it honest.
   root.onchange = (event) => {
-    const { task, n } = event.target.dataset
+    const { task, tick } = event.target.dataset
     if (!task) return
-    t.checklist[+n].done = event.target.checked
+    for (const c of t.checklist) if (c.text === tick) c.done = event.target.checked
     tally()
   }
   root.onkeydown = (event) => {
@@ -1207,7 +1207,7 @@ export function batchFinishView({
                 const key = `${ti}:${n}`
                 const isDone = c.done || checked.has(key)
                 const attrs = t.inMeridian && t.meridianChecklist && t.id
-                  ? `data-task="${esc(t.id)}" data-n="${n}"`
+                  ? `data-task="${esc(t.id)}" data-tick="${esc(c.text)}"`
                   : `data-batch-check="${esc(key)}"`
                 return `<label><input type="checkbox" ${attrs} ${isDone ? 'checked' : ''}> <span>${inline(c.text)}</span></label>`
               })

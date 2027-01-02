@@ -16,6 +16,7 @@ import { button, esc } from './dom.mjs'
 import { count as plural, leaves, num, signed } from './say.mjs'
 import * as G from './game.mjs'
 import { icon as i } from './icons.mjs'
+import { leftLine } from './left.mjs'
 import { activeRepairsOfBatch } from './daily-agent.mjs'
 import { tellVerdicts, verdictNews, WAIT_DAYS } from './outcomes.mjs'
 import { rules, estateStageFor } from './rules.mjs'
@@ -486,7 +487,7 @@ export function dayPage({ game, tasks, slots, crest, projectName, short, light, 
       sightHtml = vista(place, n, n, next ? { extra: next.html } : {})
     }
     return `<article class="${planning ? 'in' : ''}"><div class="sight">${sightHtml}</div>
-      <div class="body">${leg ? `<b class="when">${partOf(course, id)}</b>` : ''}<small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(leg && !planning ? fact(game, leg, tasks, projectName) : why(game, t, light))}</p>
+      <div class="body">${leg ? `<b class="when">${partOf(course, id)}</b>` : ''}<small>${crest(t.project, 13)}${esc(projectName(t.project))}</small><h2>${esc(short(t))}</h2><p>${esc(G.smallPrint(t, game, leg && !planning ? fact(game, leg, tasks, projectName) : why(game, t, light)))}</p>${leftLine(t, 'p')}
       ${planning
         ? button('unplan', i('check', 16) + 'In today’s plan', 'secondary', id, 'In today’s plan. Take out ' + t.title)
         : leg && !leg.can

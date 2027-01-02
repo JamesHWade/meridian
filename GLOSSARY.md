@@ -12,6 +12,14 @@ _Avoid_: Working session, round
 The one outcome most worth working toward in a **Turn**, chosen from everything open. An agent names it, or Meridian works it out from the links between tasks. It pays nothing.
 _Avoid_: Recommendation, goal, quest
 
+**Left**:
+What someone has recorded as still open on a task, by ticking the rest or by listing what remains. Never used for a finish line with nothing ticked.
+_Avoid_: Remaining work, progress, to do
+
+**Done when**:
+The finish line: what must be true once a task is done. It makes no claim about progress.
+_Avoid_: Acceptance criteria, left
+
 **Drafted task**:
 A task that an agent suggested from a line in the project’s own files. It joins the backlog only when the player keeps it.
 _Avoid_: Generated task, idea

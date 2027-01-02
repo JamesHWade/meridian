@@ -29,6 +29,19 @@ export const dateOf = (when) => at(when).toLocaleDateString('en-US', { month: 's
 export const timeOf = (when) => at(when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 // "Mar 18, 2026, 9:20 AM", for when something was last read.
 export const momentOf = (when) => dateOf(when) + ', ' + timeOf(when)
+// "20 minutes ago". Past two weeks nobody counts the days.
+export function ago(when, now = Date.now()) {
+  const minutes = Math.max(0, Math.round((now - at(when)) / 60_000))
+  const days = Math.round(minutes / 1440)
+  const [n, word] =
+    minutes < 60 ? [minutes, 'minute']
+    : minutes < 1440 ? [Math.round(minutes / 60), 'hour']
+    : days < 14 ? [days, 'day']
+    : days < 60 ? [Math.round(days / 7), 'week']
+    : days < 700 ? [Math.round(days / 30.4), 'month']
+    : [Math.round(days / 365), 'year']
+  return n ? count(n, word) + ' ago' : 'just now'
+}
 // "Mar 18", with the year only when it isn't this one.
 export const shortDate = (when, now = Date.now()) =>
   at(when).toLocaleDateString('en-US', {
