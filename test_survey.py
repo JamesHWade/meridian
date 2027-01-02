@@ -187,6 +187,33 @@ def test_a_rewritten_branch_with_the_same_files_has_nothing_to_send(city: Path) 
     assert found["aside"] == [{"name": "harbor", "count": 1, "why": "same"}]
 
 
+def test_a_merge_counts_only_when_it_holds_work_of_its_own(city: Path) -> None:
+    commit(city, "a", 30)
+    with_remote(city)
+    git(city, "checkout", "-b", "tide")
+    commit(city, "t", 12)
+    git(city, "push", "-u", "origin", "tide")
+    git(city, "checkout", "-b", "harbor", "main")
+    commit(city, "b", 9)
+    git(city, "push", "-u", "origin", "harbor")
+    # The remote copy moves on without this one.
+    git(city, "checkout", "--detach")
+    commit(city, "other", 7)
+    git(city, "push", "origin", "HEAD:harbor")
+    git(city, "checkout", "harbor")
+    git(city, "merge", "--no-ff", "-m", "Bring in the tide", "tide", days=6)
+    found = survey.inspect(city, NOW)["unsent"]
+    # Both halves are on the remote, and joining them wrote nothing new.
+    assert (found["count"], found["aside"]) == (0, [{"name": "harbor", "count": 2, "why": "same"}])
+    (city / "only-here").write_text("x", encoding="utf-8")
+    git(city, "add", "-A")
+    git(city, "commit", "--amend", "--no-edit", days=5)
+    found = survey.inspect(city, NOW)["unsent"]
+    assert found["branches"] == [
+        {"name": "harbor", "count": 1, "tracks": "origin/harbor", "behind": 1}
+    ]
+
+
 def test_work_past_a_merged_remote_branch_is_still_unsent(city: Path) -> None:
     commit(city, "a", 30)
     with_remote(city)

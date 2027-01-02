@@ -203,6 +203,14 @@ def _waiting(path: Path, branch: dict[str, Any]) -> list[int]:
             # Git compares the two sides, so nothing else can be left out here.
             alike = ("--no-merges", "--cherry-pick", "--right-only", f"{there}...{here}")
             new = set(_git(path, *log, *alike, "--").splitlines())
+            # It never compares merges. One counts when it holds text that neither
+            # side had, such as a settled conflict. Leave the player's tools out of it.
+            diff = ("--merges", "--cc", "--no-textconv", "--no-ext-diff", "--format=%x00%H %ct")
+            merges = _git(path, "log", *diff, here, f"^{there}", "--not", "--remotes", "--")
+            for merge in merges.split("\0"):
+                row, _, text = merge.partition("\n")
+                if text.strip():
+                    new.add(row)
             rows = [row for row in rows if row in new]
         except SurveyError:
             pass  # Too much to compare, so count them all.
