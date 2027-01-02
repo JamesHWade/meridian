@@ -1,6 +1,8 @@
 # One question at a time
 
-**Proposed. Not approved or built.** The review desk asks you one clear question at a time and puts what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing.
+**Proposed, not built.** The review desk asks you one clear question at a time and puts what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. The desk learns from your answers how to ask better.
+
+The maintainer has chosen one question at a time, paying for the day, and reading both merges and sessions. The rest still needs approval.
 
 The pictures are mock-ups with an invented realm. The finished desk will use the game’s own colors and type.
 
@@ -20,13 +22,31 @@ In one real realm, 29 verdicts were all accepts. We sorted that realm’s busies
 
 Most later repairs were for things someone noticed by using the work, or for choices an agent had made alone. The best account of those choices was often in the agent’s session. One session listed six choices the player might want to change, and none of that list reached the pull requests.
 
+That sort was too generous. When we drafted real questions from the same day, [a second reader threw out nearly half](#what-the-first-trial-showed). Expect fewer real questions than the 26 above.
+
 The limit of three was meant as a minimum. It became a maximum because only three verdicts pay.
+
+## What the first trial showed
+
+We drafted questions from that day, first from pull requests alone and then with the sessions too. A second agent tried to prove the second set wrong.
+
+| Written from | Questions | Fine as written | Corrected | Dropped |
+| --- | ---: | ---: | ---: | ---: |
+| Pull requests | 3 | 0 | 1 | 2 |
+| Pull requests and sessions | 9 | 0 | 5 | 4 |
+
+- **Some had already been answered.** The player had approved one catch when they merged. They had asked for another change themselves, tried it and said it worked better.
+- **Some didn’t need a person.** Meridian’s own record showed that an overnight job had run. Another question was a bug that an agent could reproduce and fix.
+- **Some facts were wrong or stale.** One card said every merge waited for a yes, after the player had told the agent to stop asking.
+- **Reading further also found better questions.** Four merged fixes weren’t live in the player’s own app, and an agent had asked twice about updating it without getting an answer.
+
+So the desk has to look for an answer before it asks, and the second reader isn’t optional. That reader took 3 minutes 21 seconds and about 246,000 tokens for nine questions. We haven’t worked out what that costs in money.
 
 ## 1. The first visit
 
 The first time you open the desk, it asks once:
 
-> **May an agent read what merged and write your questions?** It gets each batch’s pull requests, the changed files, and the T3 sessions that made them. A second agent then tries to prove each question wrong. Neither can change files, run commands or post anything. Sessions can hold private text. Questions stay on this computer.
+> **May an agent read what merged and write your questions?** It gets each batch’s pull requests, the changed files, and the T3 sessions that made them. A second agent then checks whether each question is true, still open and worth asking you. Neither can change files, run commands or post anything. Sessions can hold private text. Questions stay on this computer.
 >
 > **Write my questions** · Not now
 
@@ -57,6 +77,8 @@ There are four kinds:
 - **Talk it over** opens the session that made the change, with the question in the box. It isn’t an answer yet, so the question stays.
 - **Not today** brings the question back tomorrow.
 - Each fact links to the line or message it came from. A question with no source isn’t asked.
+- **The desk looks for an answer first,** in Meridian’s own records, later merges and what you told the agent. If it finds one, it doesn’t ask.
+- **If an agent could settle it,** the desk offers a task instead of a question.
 
 Questions that are hard to undo come first. After that, the desk avoids asking about the same city twice in a row. A batch raises three questions at most.
 
@@ -78,7 +100,41 @@ You can keep going for as long as you like. The desk says there’s more, but no
 
 Three mornings later, the morning report says what became of every answer, including those after the third. It starts with any that needed a repair, and says whether the warning was in front of you. This pays no gold. After 20 answers, it also shows how often each kind held up.
 
-## 5. What gold pays
+## 5. It learns how to ask
+
+**It learns from what you already do:**
+
+| What you do | What it may mean |
+| --- | --- |
+| Choose **Not a useful question** | Ask fewer like it |
+| Open the pull request or session before you answer | The card was missing something, and what you opened shows what |
+| Choose **Talk it over** | Your first message says what the card should have answered |
+| Choose **I’d want to know** on a spot check | Ask about this kind of change |
+| Keep something that later needs a repair | Check whether the warning was on the card |
+
+After any answer, you can also choose **Something was missing** and pick what: a picture, what it means for you, the other options, or why it matters now. You can type your own. It’s never required. The desk doesn’t use how fast you answer, because a quick answer can mean a clear question or a careless one.
+
+**What it learned is a short list you can read.** **How to ask me** holds plain sentences, such as:
+
+> - Show a picture for anything on a screen. *From 4 answers.*
+> - In Tidepool, say what a change does to old logs. *From 3 answers.*
+> - Don’t ask about wording in help pages. *You added this.*
+
+The agents read this list before they write, along with a few recent questions that worked and a few that didn’t. You can change or remove any line. Each line covers every project or just one.
+
+**The desk asks before it changes the list.** When three answers point the same way, it shows one of your past questions both ways: “You opened the pull request on 4 of 5 chart questions. Put the numbers under the chart from now on?” This comes up at most once a week and doesn’t count toward the three.
+
+**What it must not learn:**
+
+- **It learns how to ask, never what you’ll say.** It doesn’t predict your answer, pick one for you or mention what you usually choose.
+- **Always saying yes isn’t a reason to stop asking.** Only you can turn off a kind of question.
+- **Hard to undo questions and the spot check always stay.** They catch what a tailored desk would hide.
+- **A bad lesson comes back.** If something you stopped being asked about needs a repair, the morning report says so and offers to ask again.
+- **Feedback pays no gold,** so there’s no reason to give more than you mean.
+
+A new player starts with the same five-part card and an empty list.
+
+## 6. What gold pays
 
 **Gold pays for the day, not for each answer or for being right.**
 
@@ -113,17 +169,17 @@ None of these studied a game like this one, so the checks below matter more.
 - **Hear the Court** doubles the third verdict today. It would add 40 gold to the day’s pay instead, about what the other decrees pay. Check this in the replay first.
 - A verdict given before the change still pays what the desk promised.
 
-## 6. A quiet day
+## 7. A quiet day
 
 - **One or two questions:** answering them makes the day.
 - **Nothing of yours merged:** the desk offers a teammate’s change, as it does now.
 - **Nothing at all:** the desk says so. Nothing is paid, and nothing is missed.
 
-## 7. Back after several days
+## 8. Back after several days
 
 The desk opens on the question that matters most today, not the oldest. Questions that later work has already settled are gone. A question leaves after seven days and its batch settles as a light accept. **Hard to undo** and **Try it** questions stay until you answer them or choose **Stop asking**.
 
-## 8. If something goes wrong
+## 9. If something goes wrong
 
 - **The questions aren’t ready.** You can answer the ones that are. The day’s batches are never hidden while you wait.
 - **A project, pull request or session can’t be read.** The desk names it. Its batches aren’t put in the group that needs nothing, and an empty desk doesn’t count as a finished one.
@@ -136,15 +192,17 @@ The desk opens on the question that matters most today, not the oldest. Question
 - **What the save holds.** An answer keeps its batch, kind, one-line question, choice, day and outcome. The evidence stays in `.private/`, so losing it never loses progress.
 - **Old verdicts.** They keep their meaning and count as before.
 - **What makes a day.** Its pay is recorded once under the day, so a reload or a second device can’t pay it again.
+- **The list of what it learned.** It’s plain text in `.private/`, one line per lesson with the answers behind it. Plain text can move to another model or agent.
 - **What the agent may read.** Sessions are new. Widening this later needs a new yes.
 
 ## Build it in this order
 
-1. **Test the questions first.** Draft them for one real day, from merges and sessions, and read them as plain text. Go on only if the player can answer eight of ten without opening the pull request. Record the time and cost.
+1. **Test the questions first.** Draft them for real days, from merges and sessions, and read them without the game. Go on only if the player can answer eight of ten without opening the pull request. The first day is drafted and checked. Work out what a day costs.
 2. Remove the limit and change the pay.
 3. Ask one question at a time, with agents off.
 4. Let the agents write the questions, and add the spot check.
 5. Report what happened to every answer.
+6. Start the list of what it learned, by hand from the trial. Let the desk suggest lines once there are enough answers.
 
 ## How we’ll know it works
 
@@ -152,6 +210,7 @@ The desk opens on the question that matters most today, not the oldest. Question
 - Some answers ask for a change. In the first 29 verdicts, none did.
 - Spot checks rarely find something the desk should have asked about.
 - On days with more than three questions, the player sometimes keeps going.
-- Few questions are marked as not useful.
+- Few questions are marked as not useful, and fewer each month.
+- When a line is added to the list, the player prefers the new version of a past question.
 - An older save loads with its gold, verdicts and deeds unchanged, and no day pays twice.
 - Every step works by keyboard, at phone width and with reduced motion. After an answer, focus moves to the next question.
