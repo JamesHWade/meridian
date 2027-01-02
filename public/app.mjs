@@ -1393,9 +1393,10 @@ function showDrafts() {
 }
 
 // Tasks that an agent drafts for a project with few left.
-const fills = Fill.createFills({ ask: Fill.fillRequest, changed: () => showFill() })
+const fills = Fill.createFills({ ask: Fill.fillRequest, changed: (moved) => showFill('', moved) })
 let fillModel = ''
-let fillEditing = ''
+// The cards open for editing, and what the player has typed in each so far.
+let fillEditing = {}
 let fillAnswers = {}
 // An agent needs a copy of the project on this computer.
 const canFill = (p) => !!(p?.path && !p.offline && !p.watchport && isRevealed(game, 'sessions'))
@@ -1432,10 +1433,11 @@ function fillHtml(id) {
     unread: unread ? `${projectName(id)}’s ${p.host?.kind === 'azure' ? 'work items haven’t' : 'issues haven’t'} been read, so a draft may repeat one.` : '',
   })
 }
-function showFill(focus = '') {
+function showFill(focus = '', moved = null) {
   if (state.page === 'day' && $('#thin')) $('#thin').innerHTML = thinNow()
   const box = state.page === 'drafted' && $('#fill')
-  if (!box) return
+  // Another city's run has nothing to change here, and the player may be typing.
+  if (!box || (moved && !moved.includes(state.id))) return
   const held = box.contains(document.activeElement) && document.activeElement
   const back = held && [held.dataset.act, held.dataset.id]
   const wasReading = !!box.querySelector('.reading')
@@ -1455,7 +1457,7 @@ function startFill(id) {
   const model = fillModel || Fill.fillModel(game)
   Fill.agree(game, model)
   save()
-  fillEditing = ''
+  fillEditing = {}
   return fills.start({ project: id, model, ...Fill.titlesFor(game, tasks, id), ...(fillAnswers[id]?.trim() ? { answer: fillAnswers[id].trim() } : {}) })
 }
 function keepDraft(id) {
@@ -7595,7 +7597,8 @@ async function handle(a, id, control) {
         notify('Past bearings cleared.')
       }, (err) => notify(err.message))
     case 'draft-tasks':
-      fillModel = fillEditing = ''
+      fillModel = ''
+      fillEditing = {}
       return go('drafted', id)
     case 'fill-go':
       return startFill(id)
@@ -7613,8 +7616,9 @@ async function handle(a, id, control) {
       return notify('Added to turn ' + game.turn)
     }
     case 'fill-edit':
-      fillEditing = id
-      return showFill(id ? '[data-form="fill-edit"] input' : `[data-act="fill-edit"][data-id="${CSS.escape(control.dataset.from || '')}"]`)
+      if (id) fillEditing[id] = {}
+      else delete fillEditing[control.dataset.from]
+      return showFill(id ? `[data-form="fill-edit"][data-id="${CSS.escape(id)}"] input` : `[data-act="fill-edit"][data-id="${CSS.escape(control.dataset.from || '')}"]`)
     case 'fill-drop': {
       const found = fills.draft(id)
       if (!found) return
@@ -8072,6 +8076,8 @@ dialog.addEventListener('toggle', (e) => {
 }, true)
 dialog.addEventListener('input', (e) => {
   if ('fillAnswer' in e.target.dataset) fillAnswers[state.id] = e.target.value
+  const draft = e.target.closest('[data-form="fill-edit"]')
+  if (draft) fillEditing[draft.dataset.id] = Object.fromEntries(new FormData(draft))
   if (e.target.dataset.weigh === 'aim') weighAim(e.target)
   if (e.target.id === 'note' && state.page === 'review') keepNote()
   if (e.target.id === 'findMember') {
@@ -8244,7 +8250,7 @@ dialog.addEventListener('submit', (e) => {
     if (!title) return notify('Please enter a task title.')
     const done = data.done.split('\n').map((x) => x.trim()).filter(Boolean)
     fills.edit(id, { title, why: data.why.trim(), done })
-    fillEditing = ''
+    delete fillEditing[id]
     return showFill(`#draft-${id}`)
   }
   if (el.dataset.form === 'azure-city') {

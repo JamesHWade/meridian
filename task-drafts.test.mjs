@@ -382,10 +382,31 @@ test('what an agent wrote is shown as text', () => {
   const { game, tasks } = realm()
   const nasty = '<img src=x onerror=alert(1)>"'
   const run = ready({ tasks: [draft({ title: nasty, why: nasty, done: [nasty, nasty], file: nasty, quote: nasty })], question: nasty })
-  for (const html of [page(run, game, tasks()), page(run, game, tasks(), { editing: 'd1' })]) {
+  for (const html of [page(run, game, tasks()), page(run, game, tasks(), { editing: { d1: {} } })]) {
     assert.doesNotMatch(html, /<img/)
     assert.doesNotMatch(html, /="[^"]*onerror=alert\(1\)>"/)
   }
+})
+
+test('a redraw keeps what the player has typed in every open editor', () => {
+  const { game, tasks } = realm()
+  const run = ready({ tasks: [draft(), draft({ id: 'd2', title: 'Print the plan' }), draft({ id: 'd3', title: 'Settle early sunsets' })] })
+  const html = page(run, game, tasks(), { editing: { d1: { title: 'Half a "title', why: '', done: 'One\nTwo' }, d2: {} } })
+  assert.equal(html.match(/data-form="fill-edit"/g).length, 2)
+  assert.match(html, /name="title"[^>]*value="Half a &quot;title"/)
+  assert.match(html, /<textarea name="why"[^>]*><\/textarea>/) // Cleared on purpose, so the old reason stays out.
+  assert.match(html, /<textarea name="done"[^>]*>One\nTwo<\/textarea>/)
+  assert.match(html, /name="title"[^>]*value="Print the plan"/) // Opened, and nothing typed yet.
+  assert.match(html, /id="draft-d3"/)
+})
+
+test('the keeper names the projects whose drafts changed', async () => {
+  const moor = { project: 'moor', model: 'opus', state: 'reading', seconds: 1, tasks: [] }
+  const replies = [{ runs: [ready(), moor] }, { runs: [ready(), { ...moor, seconds: 9 }] }, { runs: [ready(), { ...moor, state: 'failed', error: 'No.' }] }, { runs: [ready()] }]
+  const moved = []
+  const fills = F.createFills({ every: 1e6, changed: (ids) => moved.push(ids), ask: async () => replies.shift() })
+  for (let n = 0; n < 4; n++) await fills.pull()
+  assert.deepEqual(moved, [['lantern', 'moor'], ['moor'], ['moor']])
 })
 
 test('the keeper polls while an agent reads, holds edits and reports a failed start', async () => {

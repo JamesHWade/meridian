@@ -180,7 +180,7 @@ export function createFills({ ask, changed, every = 1500 }) {
     polling
   // What the player has typed over a draft. It goes when the draft does.
   const edits = new Map()
-  const plain = () => JSON.stringify([...runs.values()].map(({ seconds, ...run }) => run))
+  const plain = () => new Map([...runs].map(([id, { seconds, ...run }]) => [id, JSON.stringify(run)]))
   function look(wait) {
     clearTimeout(polling)
     if ([...runs.values()].some(busy)) polling = setTimeout(pull, wait)
@@ -189,7 +189,9 @@ export function createFills({ ask, changed, every = 1500 }) {
     const before = plain()
     runs = new Map((reply.runs || []).map((run) => [run.project, run]))
     look(every)
-    if (plain() !== before) changed()
+    const after = plain()
+    const moved = [...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id))
+    if (moved.length) changed(moved)
   }
   async function pull() {
     try {
@@ -215,17 +217,17 @@ export function createFills({ ask, changed, every = 1500 }) {
     edit: (id, fields) => void edits.set(id, fields),
     async start(job) {
       runs.set(job.project, { project: job.project, model: job.model, state: 'waiting', tasks: [] })
-      changed()
+      changed([job.project])
       try {
         take(await ask('start', job))
       } catch (err) {
         runs.set(job.project, { project: job.project, model: job.model, state: 'failed', error: err.message, tasks: [] })
-        changed()
+        changed([job.project])
       }
     },
     async stop(project) {
       runs.delete(project)
-      changed()
+      changed([project])
       await ask('stop', { project }).then(take, () => {})
     },
   }
@@ -262,12 +264,14 @@ export function undoKeep(game, tasks, draft) {
 const card = (game, tasks, draft, { ownRepo, editing }) => {
   const now = fate(game, draft)
   const live = now?.task && tasks.get(now.task.id)
-  if (editing)
+  if (editing) {
+    const { title, why, done } = { title: draft.title, why: draft.why, done: draft.done.join('\n'), ...editing }
     return `<li class="fillCard"><form data-form="fill-edit" data-id="${draft.id}">
-      <label>Task<input name="title" required maxlength="120" value="${esc(draft.title)}"></label>
-      <label>Why<textarea name="why" rows="2" maxlength="300">${esc(draft.why)}</textarea></label>
-      <label>Finish line · one per line<textarea name="done" rows="3">${esc(draft.done.join('\n'))}</textarea></label>
+      <label>Task<input name="title" required maxlength="120" value="${esc(title)}"></label>
+      <label>Why<textarea name="why" rows="2" maxlength="300">${esc(why)}</textarea></label>
+      <label>Finish line · one per line<textarea name="done" rows="3">${esc(done)}</textarea></label>
       <div class="row"><button type="submit" class="secondary">Save changes</button>${button('fill-edit', 'Cancel', 'text', '', '', `data-from="${draft.id}"`)}</div></form></li>`
+  }
   const body = `<h2 tabindex="-1" id="draft-${draft.id}">${esc(draft.title)}</h2>${draft.why ? `<p>${esc(draft.why)}</p>` : ''}`
   if (now)
     return `<li class="fillCard ${now.how}">${body}<div class="row">${
@@ -286,7 +290,7 @@ const card = (game, tasks, draft, { ownRepo, editing }) => {
     <div class="row">${button('fill-keep', 'Keep in Meridian', 'secondary', draft.id, 'Keep in Meridian: ' + draft.title)}${href ? linkButton(href, 'Open as a GitHub issue', 'secondary', { title: 'Open as a GitHub issue: ' + draft.title }).replace('<a ', `<a data-fill-issue="${draft.id}" `) : ''}${button('fill-edit', 'Edit', 'text', draft.id, 'Edit ' + draft.title)}${button('fill-drop', 'Drop', 'text', draft.id, 'Drop ' + draft.title)}</div></li>`
 }
 
-export function fillPage(run, { game, tasks, project, place, ownRepo = '', model, editing = '', answer = '', unread = '' }) {
+export function fillPage(run, { game, tasks, project, place, ownRepo = '', model, editing = {}, answer = '', unread = '' }) {
   const who = esc(modelName(run?.model || model))
   const warning = unread ? `<p class="caution">${esc(unread)}</p>` : ''
   if (!run && !agreedTo(game))
@@ -306,7 +310,7 @@ export function fillPage(run, { game, tasks, project, place, ownRepo = '', model
   if (!run.tasks.length) return `<div class="fill"><p>${esc(place)}’s files don’t ask for anything more.</p>${again('Draft again')}${by}</div>`
   const left = undecided(game, run).length
   return `<div class="fill"><p>${who} read ${esc(place)} and found ${few(run.tasks.length)} ${run.tasks.length === 1 ? 'thing' : 'things'} its own files ask for. ${left ? 'Keep what you want. Nothing is created until you do.' : 'You’ve decided on all of them.'}</p>
-    <ul class="fillCards">${run.tasks.map((d) => card(game, tasks, d, { ownRepo, editing: editing === d.id })).join('')}</ul>
+    <ul class="fillCards">${run.tasks.map((d) => card(game, tasks, d, { ownRepo, editing: editing[d.id] })).join('')}</ul>
     ${run.question ? `<p class="subtle">${who} also asked: ${esc(run.question)}</p>` : ''}${by}${left ? '' : again('Draft more')}</div>`
 }
 
