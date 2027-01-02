@@ -288,6 +288,91 @@ Nothing is left.`,
   return { ...save, game, inventory: inv, reports }
 }
 
+// The same week once agents have brought work back, each ending its own way. The
+// facts are what the code host or Git would say about each session.
+function returned(save) {
+  const game = structuredClone(save.game)
+  const ask = {
+    'gh:player/tidepool#24': { checklist: ['Every hourly reading is kept for a year', 'One page shows the whole year', 'It’s easy to read on a phone'].map((text) => ({ text, done: false })) },
+    'gh:player/moth#19': { checklist: ['A gap in the chart says why it’s there', 'A test covers a lost reading'].map((text) => ({ text, done: false })) },
+  }
+  const inv = { ...save.inventory, tasks: save.inventory.tasks.map((t) => ({ ...t, ...ask[t.id] })) }
+  const pull = (project, number, title, extra = {}) => ({
+    number, url: `https://github.com/player/${project}/pull/${number}`, title, body: 'Closes #24.', state: 'open', draft: false, mergeable: 'yes', decision: '', base: 'main', branch: 'keep-a-year', reviewers: [], ...extra,
+  })
+  const file = (path, patch, [added, deleted], group = 'then', reasons = ['Small edit']) => ({ path, was: '', kind: 'changed', patch, added, deleted, group, reasons, shown: '', anchor: '' })
+  const year = [
+    file('src/year.mjs', "@@ -12,6 +12,7 @@ export function year(readings) {\n   const days = group(readings)\n-  return days.slice(-365)\n+  const leap = days.length > 365\n+  return days.slice(leap ? -366 : -365)\n }\n", [58, 9], 'first', ['Large change']),
+    file('src/store.mjs', "@@ -3,3 +3,4 @@\n const file = open(path)\n+convert(file)\n export default file\n", [31, 4]),
+    file('year.test.mjs', '@@ -1 +1,2 @@\n test()\n+test()\n', [44, 0], 'test', ['Test']),
+  ]
+  const change = (pull, files, checks) => ({
+    source: 'pull', host: { kind: 'github', name: 'GitHub' }, files, notes: [], problems: {}, checks,
+    pull: { ...pull, changed: files.length, added: files.reduce((n, f) => n + f.added, 0), deleted: files.reduce((n, f) => n + f.deleted, 0) },
+  })
+  const checks = (state, counts, failed = []) => ({ state, failed, running: [], counts: { failed: 0, running: 0, passed: 0, skipped: 0, ...counts }, more: false })
+  const sent = [
+    ['gh:player/tidepool#24', {
+      facts: change(pull('tidepool', 52, 'Keep a year of readings', { draft: true, linked: [{ url: 'https://github.com/player/tidepool/issues/24' }] }), year, checks('running', { running: 2, passed: 12 })),
+      report: `Readings are now kept for a year and drawn on one page. I ran \`node --test\`, and all 214 tests passed.
+
+| Page | Before | After |
+| --- | ---: | ---: |
+| One month | 0.4 s | 0.4 s |
+| One year | 4.1 s | 0.8 s |
+
+Changed: The tide page shows a whole year, where it used to stop after a month.
+The catch: Files from before March are converted once, and the old copies are deleted.
+Look at first: \`src/year.mjs:13\` now counts 366 days in a leap year.
+Not checked: How the page feels on a phone in bright sun.
+
+## Finish line
+
+- [x] Every hourly reading is kept for a year — A test fills 8,784 hours and reads them all back.
+- [x] One page shows the whole year — I opened it with last year’s readings.
+- [ ] It’s easy to read on a phone`,
+    }],
+    ['gh:player/moth#19', {
+      facts: change(pull('moth', 31, 'Say why a reading is missing', { body: '', mergeable: 'no' }), year.slice(0, 2), checks('failed', { failed: 1, passed: 14 }, [{ name: 'Read old tide files', url: 'https://github.com/player/moth/actions', word: 'Failed' }])),
+      report: `A gap in the chart now has a reason beside it.
+
+Changed: Each gap says whether the lamp was dark, the gauge froze or nobody wrote it down.
+The catch: Gaps from before 2020 all say “Nobody knows”, because the old logs don’t give a reason.
+Not checked: The wording for a frozen gauge.
+
+## Finish line
+
+- [x] A gap in the chart says why it’s there — A test draws one gap of each kind.`,
+    }],
+    ['errand:birdsong/unsent', {
+      facts: { source: 'branch', branch: 'main', base: 'origin/main', files: [], notes: [], changed: 0, shared: false, loose: 0, note: 'Nothing here differs from origin/main.' },
+      report: `I read the three commits on \`second-verse\`.
+
+Changed: Nothing yet. All three commits are still only on this computer.
+The catch: Two of them rewrite the chorus, so pushing them would replace what is on GitHub.
+Not checked: Whether you still want the old chorus.`,
+    }],
+    ['gh:player/saltmarsh#22', {
+      facts: { source: 'branch', branch: 'keepers-guide', base: 'main', files: year.slice(1), notes: [], changed: 2, added: 75, deleted: 4, shared: false, loose: 1 },
+      report: 'The guide now covers a keeper’s first week, one evening at a time. I left the old notes at the end.\n\nNothing else changed.',
+    }],
+    ['gh:player/foxglove#20', { status: 'failed', trouble: 'The local agent reached its one-hour limit.', facts: { source: 'branch', branch: 'skip-empty-days', base: 'main', files: [], notes: [], changed: 0, shared: false, loose: 0, note: 'Nothing here differs from main.' }, report: 'The index skips empty days in spring and summer. I ran out of time before the winter pages.' }],
+  ]
+  game.envoys = {}
+  const reports = {}, facts = {}, ended = {}, troubles = {}
+  for (const [n, [id, back]] of sent.entries()) {
+    const t = inv.tasks.find((t) => t.id === id)
+    const thread = 'made-up-back-' + n
+    if (t) G.remember(game, t)
+    game.envoys[id] = { thread, project: id.match(/(?:player\/|errand:)([\w-]+)/)[1], mode: 'build', at: NOW - (20 - n) * HOUR }
+    Object.assign(reports, { [thread]: back.report })
+    Object.assign(facts, { [thread]: back.facts })
+    if (back.status) ended[thread] = back.status
+    if (back.trouble) troubles[thread] = back.trouble
+  }
+  return { ...save, game, inventory: inv, reports, facts, ended, troubles }
+}
+
 // --------------------------------------------------------------- a late game
 function lateGame(tick) {
   const map = [
@@ -601,7 +686,7 @@ export function saves() {
   try {
     const made = {}
     for (const [name, make] of Object.entries({
-      new: newGame, week: ordinaryWeek, scouted: () => scouted(made.week), late: lateGame,
+      new: newGame, week: ordinaryWeek, scouted: () => scouted(made.week), returned: () => returned(made.week), late: lateGame,
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
       bearing: () => bearing(made.late),
@@ -618,7 +703,9 @@ export function saves() {
       // Every wonder has been seen, so none is unveiled over another screen.
       if (save.game) save.game.shown = {}
       const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) =>
-        save.reports ? { ...thread(e.thread, save.game.copies[id].title, false), status: 'idle' } : thread(e.thread, save.game.copies[id].title, n === 0))
+        save.reports
+          ? { ...thread(e.thread, save.game.copies[id]?.title || 'Upkeep', false), status: save.ended?.[e.thread] || 'idle', pull: save.facts?.[e.thread]?.pull || null }
+          : thread(e.thread, save.game.copies[id].title, n === 0))
       Object.assign(save, { agents, passes, threads, today: dayOf(NOW) })
     }
     return made

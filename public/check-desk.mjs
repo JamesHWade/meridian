@@ -1,6 +1,7 @@
 // One question about the last thing left to the player on a task: is it done?
-import { draftFromCheck, followUpForm, inline, link, name, readFollowUp } from './desk.mjs'
+import { draftFromCheck, followUpForm, readFollowUp } from './desk.mjs'
 import { button, esc, ib } from './dom.mjs'
+import { inline, link, name } from './markup.mjs'
 import { answers, boxes, heading, rows } from './question.mjs'
 import { ago } from './say.mjs'
 

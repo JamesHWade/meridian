@@ -134,8 +134,8 @@ Every open task shows who should take it next, with the reason on its page. Use 
 - **Draft this brief** has Claude read the project first and write the brief for you. See [Drafted briefs](#drafted-briefs).
 - **Scout** asks a session to size up the work without changing anything and to end with a finish line. If nobody has said what's left, it reads the merged work and lists only what remains. [The scout's list](#when-a-scout-says-whats-left) then stands in for the task's own. When it returns, the review desk asks whether to build it. If you say so, those checks join the task and a build is drafted with the report attached. Switching between Build and Scout keeps your edits to each.
 - **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
-- **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Detach session** first. A build from a scout's report takes over from that scout.
-- **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session intact.
+- **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Stop watching** first. A build from a scout's report takes over from that scout.
+- **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Stop watching** takes a session off that list. The task stays open and the session is left alone.
 - When three sessions are waiting for you, a new build reminds you to review one first. You can still send it.
 
 ### When a scout says what's left
@@ -143,7 +143,7 @@ Every open task shows who should take it next, with the reason on its page. Use 
 The review desk turns the report into a question, such as **Build the two things left?** It shows what's done and what's left, then what decides it, the catch and what the scout didn't check. A scout that left one of those out didn't say, and the card says so. The whole report is one click away. Reports from before this change open in full.
 
 - **Build these two** sends an agent for those items only. The brief says that a scout found the rest already merged.
-- **If you don't build right away**, choose **Detach session**. The list stays with the task, which goes back to **Send** and says which day's scout made it. After three more pull requests merge, the list is too old to trust and the task asks for a scout again. If a later scout finds something still open that you had ticked, the tick goes.
+- **If you don't build right away**, choose **Stop watching**. The list stays with the task, which goes back to **Send** and says which day's scout made it. After three more pull requests merge, the list is too old to trust and the task asks for a scout again. If a later scout finds something still open that you had ticked, the tick goes.
 - **If nothing is left**, the desk asks **Is this finished?** and offers to open the issue or work item so you can close it. Meridian never closes it for you. Closing it pays what it always has, and the scout pays nothing.
 - **If the scout couldn't tell**, the task still says that nobody has said what's left, and the desk asks whether to ask for more.
 - **If the list is wrong**, choose **Clear the scout's list** on the task's page.
@@ -208,7 +208,21 @@ Pull requests in the same project that merged within ten minutes of the last for
 - **You hear whether you were right.** Three mornings after a verdict, the **Morning report** says what happened. An accept held up if no later work had to repair the batch by then. A problem was real if its follow-up is finished. If Meridian can’t tell yet, it keeps checking for a week from the verdict, and then the report says why it couldn’t. Being right pays no gold, and being wrong takes none away. Meridian follows a day’s first three verdicts. A verdict you gave when the desk still paid for being right keeps the amount it was promised.
 - **Teammate changes stay on your computer.** When none of your own work is waiting, the desk can offer a teammate's merged change from a shared project so you still have something real to judge. It counts toward the three but can’t make a short day, because Meridian doesn’t keep a full list of teammates’ work. It stays local to your save, never appears in the Chronicle or a play report, is never scored against anyone, and only drafts a private note if you choose **Something’s off**. Three mornings later, the report asks you whether you were right, because no agent reads a teammate’s work. The question names the city and the change’s number, and nobody else sees your answer.
 
-Open pull requests and sessions sent from Meridian keep their existing desk. Tick what you have seen work, open the pull request where it is hosted, ask for a second opinion, or send it back with notes that list what is missing. For local tasks without a pull request, use **Mark complete** right on the desk once you judge the work done. When an agent finishes an errand, Meridian checks the checkout and refreshes any GitHub or package information the errand needs. You earn gold automatically once the evidence confirms the work. If the errand stays open, use **Check again** for remote checks or **Check repository** for local work. **Detach session** leaves the task open while stopping tracking for that thread. The desk moves on to the next item until it is clear. Meridian only reads from the code host and your checkout here. Merging stays with you.
+#### When an agent brings work back
+
+The desk asks **Is this ready to merge?**, or **Is this done?** when there's no pull request. If a check failed, the branch conflicts or a reviewer asked for changes, it asks **Send this back?** instead. The answer to this question doesn't count toward the three.
+
+The card starts with the task's finish line. Each point says how the agent checked it, or that only you can say. Below that are what changed, the catch, what to look at first with a few of the changed lines, what the agent didn't check, the checks and what a merge will do to the task. Meridian asks every agent for these lines. If an agent leaves one out, the card says so, and if it leaves them all out, you see how its report begins. The whole report and every changed file open under the card.
+
+- **Something's off** opens a box for what should change. It goes to the same agent, on the same branch. Meridian adds which pull request to update and anything that failed, and **Read the whole message** shows all of it before you send. What you type stays in your browser until you send it, even after a reload, and it never goes into the save. **Add a note** beside a changed file starts a line for that file.
+- **Get a second opinion** sends a new agent to check the work. It's told not to change anything.
+- **Merge on GitHub** opens the pull request. Meridian never merges for you, and it only reads from the code host and your checkout. On Azure DevOps the button names it instead.
+- **Mark it done** finishes a task that has no pull request, once you judge the work done.
+- **Stop watching** leaves the task open and the session alone, and the desk moves on.
+
+When an agent finishes an errand, the card also shows what Meridian can still see in Git. It checks your checkout and refreshes any GitHub or package information the errand needs. You earn gold automatically once the evidence confirms the work. If the errand stays open, choose **Check again**, keep the items you want to leave alone, or leave the whole errand be.
+
+An agent that stopped to ask you something still has the older page, with its last message and a button that opens the session.
 
 #### The last thing left for you
 

@@ -70,7 +70,7 @@ You decide whether the scout is right. Meridian never closes the issue for you. 
 
 ![Morning dispatch, where the scouted task is now under Send with what is left](whats-left/later.webp)
 
-If you don’t want to build right away, choose **Detach session**. The scout’s list stays with the task, along with the day the scout went out, and the task moves back to **Send**. After three more pull requests merge, the list is too old to trust, and Meridian offers a scout again. If the list is wrong, choose **Clear the scout’s list** on the task’s page.
+If you don’t want to build right away, choose **Stop watching**. The scout’s list stays with the task, along with the day the scout went out, and the task moves back to **Send**. After three more pull requests merge, the list is too old to trust, and Meridian offers a scout again. If the list is wrong, choose **Clear the scout’s list** on the task’s page.
 
 ## 6. Plan the day
 

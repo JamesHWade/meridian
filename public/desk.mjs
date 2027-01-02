@@ -1,12 +1,13 @@
 import { callHost } from './host.mjs'
 import { esc, button, ib, morphChildren } from './dom.mjs'
-import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { DAY_VERDICTS, kindLabel } from './batches.mjs'
-import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
-import { checksFrom, findings, finishLine, phases, SIGNAL_KINDS, told } from './handoff.mjs'
-import { closing } from './left.mjs'
+import { KNOWLEDGE_ERRAND_KINDS, count, itemCount } from './errands.mjs'
+import { checksFrom, findings, finishLine, phases, proofs, SIGNAL_KINDS, told } from './handoff.mjs'
+import { closing, progress } from './left.mjs'
+import { diff, githubLink, hostLink, hostNameOf, inline, link, name, plain, prose, reveal, said } from './markup.mjs'
 import { answers, boxes, heading, KEEP, returnAsks, rows, scoutAsks } from './question.mjs'
+import { addsLine, draftFor, keepDraft, returnedActs, returnedCard, starters, troubles } from './returned.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -29,148 +30,6 @@ export function obsidianLink(url) {
 // Review is the slow step now, so one page holds everything a judgment needs.
 // Everything on it that an agent, a diff or GitHub wrote is untrusted text.
 export const waiting = (team) => team.filter((e) => phases[e.phase].yours)
-
-// Characters that hide or reorder text are shown, so what is read is what runs.
-const unseen = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
-const reveal = (text) =>
-  String(text ?? '').replace(unseen, (c) => `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}]`)
-export const plain = (text) => esc(reveal(text))
-// Names sit on one line, whatever they contain.
-const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
-export const name = (text) => plain(oneLine(text))
-// The same for a message, where a hidden character would reach the agent unseen.
-const said = (text) => reveal(oneLine(text)).slice(0, 300)
-
-export function githubLink(url) {
-  try {
-    const { protocol, host, username, password, href } = new URL(url)
-    return protocol === 'https:' && host === 'github.com' && !username && !password ? href : ''
-  } catch {
-    return ''
-  }
-}
-
-const AZURE_LEGACY = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.visualstudio\.com$/
-export function hostLink(url) {
-  try {
-    const { protocol, host, hostname, port, username, password, href } = new URL(url)
-    if (protocol !== 'https:' || username || password || port) return ''
-    if (host === 'github.com' || host === 'dev.azure.com' || AZURE_LEGACY.test(hostname)) return href
-    return ''
-  } catch {
-    return ''
-  }
-}
-
-function hostNameOf(facts, fallbackUrl = '') {
-  if (facts?.host?.name) return facts.host.name
-  const sample = fallbackUrl || facts?.pull?.url || facts?.pulls?.[0]?.url || ''
-  if (sample && !githubLink(sample) && hostLink(sample)) return 'Azure DevOps'
-  return 'GitHub'
-}
-
-export const link = (url, label, cls = 'link') => {
-  const href = hostLink(url)
-  return href
-    ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label}${leaves(14)}</a>`
-    : `<span>${label}</span>`
-}
-
-// Agents write Markdown. Show its shape without letting it make a page.
-const span =
-  /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^()\s]+)\)|(https:\/\/(?:github\.com|dev\.azure\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.visualstudio\.com)\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:])/g
-export function inline(text) {
-  let html = '',
-    at = 0
-  for (const m of text.matchAll(span)) {
-    const [whole, code, bold, label, url, bare] = m
-    html += plain(text.slice(at, m.index))
-    at = m.index + whole.length
-    if (code) html += `<code>${plain(code)}</code>`
-    else if (bold) html += `<strong>${plain(bold)}</strong>`
-    else if (bare) html += link(bare, plain(bare))
-    // A link elsewhere keeps its address in view and is not made clickable.
-    else if (hostLink(url)) html += link(url, plain(label || url))
-    else html += plain(label) + (/^https?:/i.test(url) ? ` (${plain(url)})` : '')
-  }
-  return html + plain(text.slice(at))
-}
-
-export function prose(text = '') {
-  const out = []
-  let kind = '',
-    lines = []
-  const flush = () => {
-    if (lines.length)
-      out.push(
-        kind === 'code' || kind === 'table'
-          ? `<pre>${lines.map(plain).join('\n')}</pre>`
-          : kind === 'list'
-            ? `<ul>${lines.join('')}</ul>`
-            : `<p>${lines.map(inline).join('\n')}</p>`,
-      )
-    lines = []
-  }
-  const into = (next) => {
-    if (kind !== next) flush()
-    kind = next
-  }
-  for (const line of String(text).split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      into(kind === 'code' ? '' : 'code')
-      continue
-    }
-    if (kind === 'code') {
-      lines.push(line)
-      continue
-    }
-    const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/)
-    const item = line.match(/^(\s*)(?:[-*+]|(\d+[.)]))\s+(?:\[([ xX])\]\s+)?(.+)$/)
-    if (heading) {
-      into('')
-      out.push(`<h4>${inline(heading[1])}</h4>`)
-    } else if (item) {
-      into('list')
-      const [, indent, number, tick, body] = item
-      const mark = tick ? i(tick === ' ' ? 'minus' : 'check', 13) : esc(number || '')
-      lines.push(`<li class="${indent.length > 1 ? 'deep' : ''} ${mark ? 'marked' : ''}">${mark ? `<b>${mark}</b>` : ''}<span>${inline(body)}</span></li>`)
-    } else if (!line.trim()) into('')
-    else if (/^\s*\|/.test(line)) {
-      into('table')
-      lines.push(line)
-    } else if (kind === 'list' && /^\s{2,}/.test(line)) lines.push(`<li class="deep more"><span>${inline(line.trim())}</span></li>`)
-    else {
-      into('text')
-      lines.push(line)
-    }
-  }
-  flush()
-  return out.join('')
-}
-
-// One number column leaves a phone room to read the code beside it.
-export function diff(patch) {
-  let before = 0,
-    after = 0
-  return patch
-    .replace(/\n$/, '')
-    .split('\n')
-    .map((line) => {
-      const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/)
-      if (hunk) {
-        before = +hunk[1]
-        after = +hunk[2]
-        return `<div class="hunk"><b></b><span>${hunk[3] ? plain(hunk[3]) : 'Line ' + (after || before)}</span></div>`
-      }
-      const sign = line[0]
-      if (sign === '\\') return ''
-      const gone = sign === '-'
-      const n = gone ? before++ : after++
-      if (sign !== '+' && !gone) before++
-      return `<div class="${gone ? 'gone' : sign === '+' ? 'added' : ''}"><b>${n}</b><i>${gone ? '−' : sign === '+' ? '+' : ' '}</i><span>${plain(line.slice(1))}</span></div>`
-    })
-    .join('')
-}
 
 const list = (...parts) => parts.filter(Boolean).join(' · ')
 
@@ -195,33 +54,34 @@ export function verdict({ state, counts: n = {}, more, unreadPrs = [] } = {}, ho
   return ['Checks can’t be read', `Your ${hostName} login may not cover them.`]
 }
 
-// A first draft of what to say. The player edits it before it goes anywhere.
-export function sendBack({ task, notes = '', facts, scout = false, check = null }) {
+// The player's words, with what the agent needs to act on them. The player can
+// read all of it before it goes anywhere.
+export function sendBack({ task, notes = '', facts, scout = false, check = null, stopped = false, report }) {
   const pull = facts?.pull
   const errand = task?.source === 'errand'
   const knowledge = isKnowledgeTask(task)
   const readOnly = scout || knowledge
-  const open = (task.checklist || []).filter((c) => !c.done).map((c) => '- ' + said(c.text))
+  const unsaid = readOnly || errand || report === undefined ? [] : proofs(report, progress(task).open).filter((p) => p.done === null).map((p) => '- ' + said(p.text))
   const failed = (facts?.checks?.failed || []).map((c) => '- ' + said(c.name))
   const remaining = errand && !pull ? (check?.remaining || []).map((line) => '- ' + said(line)) : []
+  const where = errand && !pull ? 'Keep going in this checkout.' : `Keep going on the same branch${pull ? ` and update PR #${pull.number}` : ''}.`
   return [
     readOnly
       ? 'I read your report and need more before I decide.'
-      : errand && !pull
-        ? 'This is not done yet. Keep going in this checkout.'
-        : `This is not ready yet. Keep going on the same branch${pull ? ` and update PR #${pull.number}` : ''}.`,
-    !readOnly && open.length && 'I could not confirm:\n' + open.join('\n'),
+      : `${stopped ? 'You stopped before this was done.' : errand && !pull ? 'This is not done yet.' : 'This is not ready yet.'} ${where}`,
+    notes.trim() && 'My notes:\n' + notes.trim(),
     remaining.length && `${knowledge ? 'The vault' : 'The repository'} still shows:\n` + remaining.join('\n'),
     failed.length && 'These checks failed:\n' + failed.join('\n'),
     pull?.mergeable === 'no' && `The branch conflicts with ${said(pull.base) || 'its base'}.`,
-    notes.trim() && 'My notes:\n' + notes.trim(),
-    !readOnly && 'When you are done, say how you checked each point.',
+    pull?.decision === 'changes' && 'Someone asked for changes in a review of the pull request. Read it there and make them.',
+    unsaid.length && 'You didn’t say how you checked:\n' + unsaid.join('\n'),
+    !readOnly && 'When you are done, end your report with these lines again: Changed, The catch, Look at first and Not checked. Say how you checked each point.',
   ]
     .filter(Boolean)
     .join('\n\n')
 }
 
-// What can be done next, the likeliest last, where the main button sits.
+// What can be done next, in the order the buttons sit.
 export function choices(e, facts, check = null, { canCharter = true, canReviewed = true, none = false } = {}) {
   const pull = facts?.pull || e.pull
   const errand = e.task?.source === 'errand'
@@ -244,13 +104,13 @@ export function choices(e, facts, check = null, { canCharter = true, canReviewed
   if (pull && ['merged', 'closed'].includes(facts?.pull?.state)) return ['aside', 'pull']
   if (errand && !pull) {
     if (check?.ready)
-      return check.canKeep && check.remainingCount > 0 ? ['aside', 'keep-complete', 'verify'] : ['aside', 'verify']
-    if (check && check.removed > 0 && check.canKeep) return ['aside', 'back', 'keep-complete']
-    return ['aside', 'waive', 'back', 'check']
+      return check.canKeep && check.remainingCount > 0 ? ['aside', 'back', 'keep-complete', 'verify'] : ['aside', 'back', 'verify']
+    if (check && check.removed > 0 && check.canKeep) return ['aside', 'back', 'check', 'keep-complete']
+    return ['aside', 'back', 'waive', 'check']
   }
   if (e.phase === 'failed') return ['aside', 'back', 'session']
   if (e.mode === 'scout') return ['aside', 'back', none ? 'issue' : 'build']
-  return ['aside', 'second', 'back', pull ? 'pull' : 'complete']
+  return ['aside', 'back', 'second', pull ? 'pull' : 'complete']
 }
 
 async function read(e, signal) {
@@ -283,8 +143,7 @@ async function readBatch(batch, signal) {
   return result
 }
 
-// What was read, and notes in progress, last until the tab closes. None of it
-// goes into the save.
+// What was read lasts until the tab closes. None of it goes into the save.
 const shelf = new Map()
 const batchShelf = new Map()
 const FOLDED = ['test', 'generated', 'lock']
@@ -361,20 +220,6 @@ export function filesView(facts, opened = new Set(), notable = true) {
   )
   return `${risky ? '<p class="hush">Places to look first are marked. A mark is not a fault.</p>' : ''}
     <div class="files">${main.slice(0, shown).map(row).join('')}${fold('/more', count(main.length - shown, 'more file'), main.slice(shown))}${fold('/folded', kinds, folded)}</div>`
-}
-
-const itemWords = {
-  idle: ['old branch', 'old branches'],
-  loose: ['change', 'changes'],
-  unsent: ['commit', 'commits'],
-  behind: ['commit', 'commits'],
-  cooling_draft: ['cooling draft', 'cooling drafts'],
-  open_followups: ['note', 'notes'],
-  loose_inbox: ['inbox note', 'inbox notes'],
-}
-const itemCount = (n, kind) => {
-  const [one, many] = itemWords[kind] || ['item', 'items']
-  return count(n, one, many)
 }
 
 const reviewerMood = {
@@ -775,6 +620,8 @@ export function draftPrivateNote({ batch, projectName = '', notes = '', linked =
     .join('\n\n')
 }
 
+const STOP = 'Stop watching this session. The task stays open and the session is left alone.'
+
 // Show one returned task. The finish line is there at once. The report and the
 // change fill in as T3 and GitHub answer.
 export function openDesk({
@@ -809,7 +656,10 @@ export function openDesk({
   const scout = isScoutDesk({ ...e, task: t })
   // A scout's report is a question with a card of its own.
   const card = scout && !knowledge && e.phase === 'back'
-  const kept = shelf.get(e.thread) || { opened: new Set(), notes: '' }
+  // So is work an agent brought back, however that ended. One that stopped to ask
+  // you something still has the older page.
+  const returned = !scout && !knowledge && e.phase !== 'asking'
+  const kept = shelf.get(e.thread) || { opened: new Set(), notes: draftFor(e.thread) }
   shelf.set(e.thread, kept)
   const touch = matchMedia('(pointer: coarse)').matches
   const stop = new AbortController()
@@ -827,44 +677,61 @@ export function openDesk({
       ? ib('desk', 'right', hasBatchesInQueue ? 'Next on desk' : `Next · ${place < 0 ? 1 : ((place + 1) % queue.length) + 1} of ${queue.length}`, next.id)
       : ''
   const where = pager && !hasBatchesInQueue ? `<p class="deskPlace">${place < 0 ? queue.length + ' waiting' : `${place + 1} of ${queue.length}`}</p>` : ''
-  const status = card ? 'A scout is back' : e.phase === 'back' ? (scout ? 'Scout report' : 'Back for review') : phases[e.phase].name
-  const canSendBack = !card && choices(e, kept.facts?.value, check()).includes('back')
+  const status = card ? 'A scout is back' : e.phase === 'back' ? (scout ? 'Scout report' : 'An agent is back') : phases[e.phase].name
+  const facts = () => kept.facts?.value
+  const report = () => kept.report?.value
+  // Undefined until the report has been read, and empty if the agent left none.
+  const words = () => report() && (report().text || '')
+  const stateCheck = () => (errand ? check() : null)
+  const can = () => {
+    const nothing = !!e.left && findings(words())?.left.length === 0
+    return choices(e, facts(), stateCheck(), {
+      none: nothing && !!hostLink(t.url),
+      canCharter: typeof charter === 'function',
+      canReviewed: typeof reviewed === 'function',
+    })
+      .filter((key) => key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable)
+      .filter((key) => !card || (key !== 'aside' && (key !== 'build' || scoutAsks(e, words()).build)))
+  }
   // What the desk is asking, or nothing when the page only says how things stand.
   const asks = () => {
-    if (card) return scoutAsks(e, kept.report?.value && (kept.report.value.text || '')).ask
-    if (e.phase !== 'back' || scout || errand) return ''
-    const pull = kept.facts?.value?.pull
-    return returnAsks({ pull: pull || e.pull, merged: ['merged', 'closed'].includes(pull?.state) })
+    if (card) return scoutAsks(e, words()).ask
+    if (!returned) return ''
+    return returnAsks({
+      phase: e.phase,
+      pull: facts()?.pull || e.pull,
+      settled: ['merged', 'closed'].includes(facts()?.pull?.state),
+      trouble: !!troubles(facts()).length,
+      reply: can().includes('back'),
+    })
   }
   const top = () => {
     const ask = asks()
-    return heading({ kicker: `${esc(project)} · ${esc(status)}`, ask: ask ? esc(ask) : name(title), about: ask && name(title) })
+    const pull = returned && (facts()?.pull || e.pull)
+    const to = pull && hostLink(pull.url) ? `<span class="askPull${ask ? ' by' : ''}">${link(pull.url, `PR #${esc(pull.number)}`)}</span>` : ''
+    return heading({ kicker: `${esc(project)} · ${esc(status)}`, ask: ask ? esc(ask) : name(title), about: (ask ? name(title) : '') + to })
   }
   page(
     title,
-    card
+    card || returned
       ? `${shared}<div class="deskBody askBody" tabindex="-1">
-      <section class="deskFinish" aria-label="What the scout found"></section>
-      <section class="deskReport" aria-label="The whole report"></section>
-      <p class="askLinks">${button('task', 'Open task', 'text', t.id)}${button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session is left alone.')}</p>
+      <section class="deskFinish" aria-label="What the ${card ? 'scout found' : 'agent did'}"></section>
+      ${card ? '<section class="deskReport" aria-label="The whole report"></section>' : ''}
+      <div class="askLinks">${card ? button('task', 'Open task', 'text', t.id) + button('aside', 'Stop watching', 'text', e.id, STOP) : ''}</div>
+      ${returned ? '<section class="deskReport" id="deskReport" aria-label="The whole report" hidden></section><section class="deskChange" id="deskChange" aria-label="All changes" hidden></section>' : ''}
     </div><div class="deskFoot"></div>`
       : `${shared}<div class="deskBody" tabindex="-1">
       <section class="deskFinish" aria-label="${e.left ? 'What’s left' : 'Finish line'}"></section>
-      <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section>
-      ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout || knowledge ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
+      <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section></div>
       <section class="deskReport" aria-label="The agent’s report"></section>
       <section class="deskChange" aria-label="The change"></section>
     </div><div class="deskFoot"></div>`,
-    'desk' + (card ? ' asks' : scout ? ' scouting' : ''),
+    'desk' + (card || returned ? ' asks' : scout ? ' scouting' : ''),
     '',
     `${stacked ? ib('back', 'left', 'Back') : ''}${crest}<div class="askHead">${top()}</div>${where}${pager}${ib('close', 'cross', 'Close')}`,
   )
   const root = document.querySelector('.deskBody').parentElement
   const $ = (selector) => root.querySelector(selector)
-  const facts = () => kept.facts?.value
-  const report = () => kept.report?.value
-  const notes = $('.deskNotes textarea')
-  const stateCheck = () => (errand ? check() : null)
 
   function tally() {
     const box = $('.tally')
@@ -880,8 +747,10 @@ export function openDesk({
   const paintTop = () => morphChildren(document.querySelector('.askHead'), top())
 
   function paintFinish() {
-    if (card) {
-      return morphChildren($('.deskFinish'), scoutCard(e, report() && (report().text || ''), kept.report?.error))
+    if (card) return morphChildren($('.deskFinish'), scoutCard(e, words(), kept.report?.error))
+    if (returned) {
+      const error = { report: kept.report?.error, session: report()?.error, facts: kept.facts?.error }
+      return morphChildren($('.deskFinish'), returnedCard({ e, t, text: words(), facts: facts(), check: stateCheck(), busy, error, host: hostNameOf(facts(), e.pull?.url) }))
     }
     const text = report() ? report().text : kept.report?.error ? '' : undefined
     const proposed = text === undefined ? undefined : finishLine(text)
@@ -896,10 +765,33 @@ export function openDesk({
     tally()
   }
 
+  // The card has what decides it. The rest opens under these.
+  function paintLinks() {
+    if (!returned) return
+    const list = can()
+    const fold = (key, id, label) => {
+      const open = kept.opened.has(key)
+      return `<button type="button" class="text" data-desk="fold" data-key="${key}" aria-expanded="${open}" aria-controls="${id}">${i(open ? 'down' : 'right', 13)}${label}</button>`
+    }
+    const total = facts()?.pull?.changed ?? facts()?.changed ?? facts()?.files?.length
+    morphChildren($('.askLinks'), [
+      words()?.trim() && fold('/report', 'deskReport', 'Whole report'),
+      (total || facts()?.problems?.files) && fold('/changes', 'deskChange', 'All changes' + (total ? ` · ${count(total, 'file')}` : '')),
+      button('task', errand ? 'Open errand' : 'Open task', 'text', t.id),
+      e.phase !== 'lost' && !list.includes('session') && button('envoy', 'Open session', 'text', e.id),
+      asks() && list.includes('aside') && button('aside', 'Stop watching', 'text', e.id, STOP),
+    ].filter(Boolean).join(''))
+  }
+
   function paintReport() {
     const { value, error } = kept.report || {}
     const text = value?.text
     const description = !scout && facts()?.pull?.body
+    if (returned) {
+      const box = $('.deskReport')
+      box.hidden = !kept.opened.has('/report') || !text?.trim()
+      return morphChildren(box, box.hidden ? '' : `<div class="prose whole">${prose(text)}</div>`)
+    }
     if (card) {
       // The card says what decides it. Without those lines the report has to.
       if (value && !kept.unfolded) {
@@ -944,6 +836,13 @@ export function openDesk({
   function paintChange() {
     if (card || (scout && !errand)) return
     const { error } = kept.facts || {}
+    if (returned) {
+      const box = $('.deskChange')
+      box.hidden = !kept.opened.has('/changes') || !facts()
+      const about = facts()?.pull?.body
+      return morphChildren(box, box.hidden ? '' : changeView({ facts: facts(), error, opened: kept.opened, notable: can().includes('back'), errand: errand ? t : null })
+        + (about ? `<details class="deskFold" data-key="/about" data-fold="/about" ${kept.opened.has('/about') ? 'open' : ''}><summary>Pull request description</summary><div class="prose whole">${prose(about)}</div></details>` : ''))
+    }
     morphChildren(
       $('.deskChecks'),
       checksView({
@@ -962,59 +861,67 @@ export function openDesk({
       )
       return
     }
-    morphChildren($('.deskChange'), changeView({ facts: facts(), error, opened: kept.opened, notable: !!notes, errand: errand ? t : null }))
+    morphChildren($('.deskChange'), changeView({ facts: facts(), error, opened: kept.opened, notable: false, errand: errand ? t : null }))
+  }
+
+  const message = () =>
+    sendBack({ task: t, notes: kept.notes, facts: facts(), scout, check: stateCheck(), stopped: e.phase === 'failed', report: words() })
+
+  // What goes with the player's words can change while they type.
+  function paintMessage() {
+    $('.sendsTo span').textContent = addsLine({ t, facts: facts(), check: stateCheck(), reading: scout || knowledge })
+    const box = $('.wholeMessage')
+    if (!box.hidden) box.textContent = message()
   }
 
   function paintFoot() {
     const box = $('.deskFoot')
     box.classList.toggle('composing', composing)
+    box.classList.toggle('askActs', returned && !composing)
     root.classList.toggle('writing', composing)
     const c = stateCheck()
     if (composing) {
-      box.innerHTML = `<label>Message to the same session<textarea rows="9" maxlength="32000"></textarea></label>
-        <div class="sendLine"><span role="status">Uses the same agent and workspace.</span><button type="button" class="secondary" data-desk="cancel">Cancel</button><button type="button" class="gold" data-desk="send" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Send</button></div>`
+      const from = returned ? starters(words()) : []
+      box.innerHTML = `<label>${scout || knowledge ? 'What else do you need to know?' : e.phase === 'failed' ? 'Anything to add?' : 'What should change?'}<textarea rows="3" maxlength="8000"></textarea></label>
+        ${from.length ? `<p class="startFrom">Start from ${from.map((s) => `<button type="button" data-desk="start" data-key="${s.key}">${s.label}</button>`).join('')}</p>` : ''}
+        <p class="sendsTo"><span></span> <button type="button" class="text" data-desk="message" aria-expanded="false" aria-controls="wholeMessage">Read the whole message</button></p>
+        <pre class="wholeMessage" id="wholeMessage" tabindex="0" aria-label="The whole message" hidden></pre>
+        <div class="sendLine"><span role="status"></span><button type="button" class="secondary" data-desk="cancel">Cancel</button><button type="button" class="gold" data-desk="send" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Send to the ${scout ? 'scout' : 'agent'}</button></div>`
       const text = box.querySelector('textarea')
-      text.value = kept.draft ?? sendBack({ task: t, notes: notes?.value, facts: facts(), scout, check: c })
+      text.value = kept.notes
+      paintMessage()
       if (!touch) {
         text.focus()
         text.setSelectionRange(text.value.length, text.value.length)
       }
-      text.scrollTop = 0
       return
     }
-    const pull = facts()?.pull || e.pull
-    const { build } = card ? scoutAsks(e, report() && (report().text || '')) : {}
-    const nothing = !!e.left && findings(report()?.text)?.left.length === 0
-    const list = choices(e, facts(), c, {
-      none: nothing && !!hostLink(t.url),
-      canCharter: typeof charter === 'function',
-      canReviewed: typeof reviewed === 'function',
-    }).filter((key) =>
-      key !== 'back' || !e.thread.startsWith('local/') || report()?.resumable,
-    ).filter((key) => !card || (key !== 'aside' && (key !== 'build' || build)))
+    const list = can()
+    if (returned) {
+      // With something to decide, leaving it alone is a smaller choice than the rest.
+      const keys = list.filter((key) => key !== 'aside' || !asks())
+      return morphChildren(box, returnedActs(keys, { e, t, facts: facts(), check: c, reward, busy, read: !!(report() || facts()), draft: kept.notes }))
+    }
+    const { build } = card ? scoutAsks(e, words()) : {}
     // When the page asks something, no answer is dressed as the right one.
     const last = asks() && list.includes('back') ? 'secondary' : 'gold'
     const goldText = (n) => (n ? ` · +${n} gold` : '')
     const noteHref = obsidianLink(t.uri)
     const made = {
-      aside: button('aside', 'Detach session', 'text', e.id, 'Stop watching this session. The task stays open and the session is left alone.'),
+      aside: button('aside', 'Stop watching', 'text', e.id, STOP),
       reviewed: `<button type="button" class="text" data-desk="reviewed">Mark reviewed</button>`,
       'open-note': noteHref ? `<a class="btn secondary" href="${esc(noteHref)}">Open note</a>` : '',
       charter: `<button type="button" class="gold" data-desk="charter" ${report()?.text ? '' : 'disabled'}>Charter into city</button>`,
-      // The brief names the branch, so wait until something has said which.
-      second: `<button type="button" class="secondary" data-desk="second" ${report() || facts() ? '' : 'disabled'}>Second opinion</button>`,
-      back: `<button type="button" class="secondary" data-desk="back">${knowledge ? 'Send follow-up' : scout ? 'Ask for more' : 'Send back'}</button>`,
+      back: `<button type="button" class="secondary" data-desk="back">${knowledge ? 'Send follow-up' : 'Ask for more'}</button>`,
       session: button('envoy', 'Open session', 'gold', e.id),
       answer: button('envoy', 'Answer in the session', 'gold', e.id),
       talk: button('envoy', 'Talk it over', 'text askAside', e.id, 'Open the session'),
       build: `<button type="button" class="${last}" data-desk="build">${esc(build || 'Build it')}</button>`,
       issue: link(t.url, t.source === 'azure' ? 'Open work item' : 'Open issue on GitHub', 'btn ' + last),
-      pull: pull && hostLink(pull.url) ? link(pull.url, 'Open pull request', 'btn ' + last) : '',
-      complete: `<button type="button" class="${last}" data-desk="complete">${last === 'gold' ? i('check', 16) : ''}Mark complete${goldText(reward)}</button>`,
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
       'keep-complete': `<button type="button" class="${c?.ready ? 'secondary' : 'gold'}" data-desk="keep-complete">${c?.ready ? 'Keep remaining & complete' : `Keep remaining & complete${goldText(c?.reward)}`}</button>`,
       waive: `<button type="button" class="secondary" data-desk="waive">${c?.canKeep ? 'Leave these be' : 'Leave it be'}</button>`,
-      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : c?.estate ? 'Rescan notes' : SIGNAL_KINDS.includes(c?.kind) ? 'Check again' : 'Check repository'}</button>`,
+      check: `<button type="button" class="gold" data-desk="again" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Rescan notes'}</button>`,
     }
     morphChildren(box, (card ? ['talk', ...list] : list).map((key) => made[key]).join(''))
   }
@@ -1022,10 +929,13 @@ export function openDesk({
   const paint = () => {
     const within = root.contains(document.activeElement)
     paintTop()
-    if (scout || errand) paintFinish()
+    // The older page has ticks in its finish line, and a repaint would undo them.
+    if (scout || errand || returned) paintFinish()
+    paintLinks()
     paintReport()
     paintChange()
-    if (!composing) paintFoot()
+    if (composing) paintMessage()
+    else paintFoot()
     // "Try again" goes away once it works. Keep the keyboard on the page.
     if (within && !root.contains(document.activeElement)) $('.deskBody').focus({ preventScroll: true })
   }
@@ -1082,15 +992,19 @@ export function openDesk({
   async function post() {
     if (posting) return
     const box = $('.deskFoot textarea')
-    const message = box.value.trim()
-    const error = message ? draftError({ message }) : 'Write a message first.'
-    if (error) return say(error, true)
+    // A failed check says enough by itself. Otherwise the player has to.
+    const enough = kept.notes.trim() || (returned && (e.phase === 'failed' || troubles(facts()).length || (!facts()?.pull && stateCheck()?.remaining?.length)))
+    const error = enough ? draftError({ message: message() }) : scout || knowledge ? 'Say what you need to know first.' : 'Say what should change first.'
+    if (error) {
+      say(error, true)
+      return box.focus()
+    }
     posting = true
     root.querySelectorAll('.deskFoot :is(button, textarea)').forEach((el) => (el.disabled = true))
     say('Sending to the agent…')
     try {
-      const { delivery } = await request('send', { project: e.project, thread: e.thread, message })
-      shelf.delete(e.thread)
+      const { delivery } = await request('send', { project: e.project, thread: e.thread, message: message() })
+      done()
       sent(delivery)
     } catch (err) {
       posting = false
@@ -1101,11 +1015,44 @@ export function openDesk({
     }
   }
 
+  // Nothing read or typed here is needed once the work is settled.
+  function done() {
+    shelf.delete(e.thread)
+    keepDraft(e.thread, '')
+  }
+
+  // Put a line in the message without touching what is already there.
+  function write(line) {
+    const box = $('.deskFoot textarea')
+    if (!box.value.includes(line)) {
+      const before = box.value.trimEnd()
+      box.value = (before ? before + '\n' : '') + line
+      type(box.value)
+    }
+    box.focus()
+    box.setSelectionRange(box.value.length, box.value.length)
+    box.scrollTop = box.scrollHeight
+  }
+  function type(text) {
+    kept.notes = text
+    keepDraft(e.thread, text)
+    paintMessage()
+  }
+
+  function show(key, open = !kept.opened.has(key)) {
+    kept.opened[open ? 'add' : 'delete'](key)
+    paintLinks()
+    paintReport()
+    paintChange()
+    if (open) $(key === '/report' ? '.deskReport' : '.deskChange').scrollIntoView({ block: 'nearest' })
+  }
+
   function compose(open) {
     if (posting) return
     composing = open
     paintFoot()
-    if (!open) $('[data-desk="back"]')?.focus()
+    if (open) $('.deskFoot').scrollIntoView({ block: 'nearest' })
+    else $('[data-desk="back"]')?.focus()
   }
 
   root.onclick = (event) => {
@@ -1117,42 +1064,44 @@ export function openDesk({
       kept.whole = !kept.whole
       paintReport()
       if (!kept.whole) $('.deskReport').scrollIntoView({ block: 'nearest' })
+    } else if (act === 'fold') show(el.dataset.key)
+    else if (act === 'file') {
+      const at = +el.dataset.fileAt
+      // The file may sit in a fold of its own, such as the one for tests.
+      for (const key of [facts().files[at].path, '/more', '/folded']) kept.opened.add(key)
+      show('/changes', true)
+      const row = $(`.deskChange [data-file="${at}"]`)
+      row.scrollIntoView({ block: 'start' })
+      row.querySelector('summary').focus({ preventScroll: true })
     } else if (act === 'back') compose(true)
     else if (act === 'cancel') compose(false)
-    else if (act === 'send') post()
+    else if (act === 'start') write(starters(words()).find((s) => s.key === el.dataset.key).line)
+    else if (act === 'message') {
+      const box = $('.wholeMessage')
+      box.hidden = !box.hidden
+      el.setAttribute('aria-expanded', !box.hidden)
+      el.textContent = box.hidden ? 'Read the whole message' : 'Hide the message'
+      paintMessage()
+      if (!box.hidden) $('.sendLine').scrollIntoView({ block: 'nearest' })
+    } else if (act === 'send') post()
     else if (act === 'build') build(checksFrom(e, report().text), report().text)
     else if (act === 'charter') charter?.(report()?.text || '')
-    else if (act === 'reviewed') {
-      shelf.delete(e.thread)
-      reviewed?.()
-    }
     else if (act === 'second') second({ branch: report()?.branch || facts()?.pull?.branch || facts()?.branch })
-    else if (act === 'complete') {
-      shelf.delete(e.thread)
-      complete?.()
-    } else if (act === 'verify') {
-      shelf.delete(e.thread)
-      verify?.()
-    } else if (act === 'keep-complete') {
-      shelf.delete(e.thread)
-      keepComplete?.()
-    } else if (act === 'waive') {
-      shelf.delete(e.thread)
-      waiveErrand?.()
-    } else if (act === 'keep' && el.dataset.key) {
+    else if (act === 'keep' && el.dataset.key) {
       if (keepOne?.(el.dataset.key)) paint()
     } else if (act === 'note') {
       const f = facts().files[+el.closest('[data-file]').dataset.file]
-      const before = notes.value.trimEnd()
-      notes.value = kept.notes = (before ? before + '\n' : '') + said(f.path) + ': '
-      notes.focus()
-      notes.setSelectionRange(notes.value.length, notes.value.length)
-      notes.scrollTop = notes.scrollHeight
+      if (!composing) compose(true)
+      write(said(f.path) + ': ')
+    } else {
+      const settle = { reviewed, complete, verify, 'keep-complete': keepComplete, waive: waiveErrand }[act]
+      if (!settle) return
+      done()
+      settle()
     }
   }
   root.oninput = (event) => {
-    if (event.target === notes) kept.notes = notes.value
-    else if (event.target.matches('.deskFoot textarea')) kept.draft = event.target.value
+    if (event.target.matches('.deskFoot textarea')) type(event.target.value)
   }
   // The game saves the tick. This only keeps the count beside it honest.
   root.onchange = (event) => {
@@ -1162,7 +1111,7 @@ export function openDesk({
     tally()
   }
   root.onkeydown = (event) => {
-    if (!event.target.matches('.deskFoot textarea') || event.isComposing) return
+    if (!composing || event.isComposing || !event.target.closest('.deskFoot')) return
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.repeat) {
       event.preventDefault()
       post()
@@ -1180,16 +1129,15 @@ export function openDesk({
     if (!key) return
     kept.opened[el.open ? 'add' : 'delete'](key)
     const box = f && el.querySelector('.patch')
-    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), !!notes)
+    if (f && el.open && !box.firstChild) box.innerHTML = patchView(f, facts(), returned && can().includes('back'))
   }
   root.addEventListener('toggle', toggled, true)
   // Coming back from GitHub or T3 is when the facts are most likely to be old.
-  const returned = () => {
+  const refocused = () => {
     if (!busy && Date.now() - (kept.at || 0) > 15000) load()
   }
-  window.addEventListener('focus', returned)
+  window.addEventListener('focus', refocused)
 
-  if (notes) notes.value = kept.notes
   paintFinish()
   paint()
   $('.deskBody').scrollTop = kept.scroll || 0
@@ -1198,7 +1146,7 @@ export function openDesk({
     closed = true
     kept.scroll = $('.deskBody')?.scrollTop
     stop.abort()
-    window.removeEventListener('focus', returned)
+    window.removeEventListener('focus', refocused)
     root.removeEventListener('toggle', toggled, true)
     root.onclick = root.oninput = root.onchange = root.onkeydown = null
   }

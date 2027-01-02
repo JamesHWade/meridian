@@ -73,9 +73,10 @@ export function findings(text = '') {
   return said.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null
 }
 
-// The short lines a scout writes for the question on the desk, and what it
+// The short lines an agent writes for the question on the desk, and what it
 // ticked as done. A line it left out stays missing, so nothing stands in for it.
-const SHORT = { found: 'found', snag: '(?:the )?catch', unchecked: 'not checked' }
+// A scout says what it found, and a build says what changed and where to look.
+const SHORT = { found: 'found', changed: '(?:what )?changed', snag: '(?:the )?catch', first: 'look at first', unchecked: 'not checked' }
 const label = (word) => new RegExp(`^[\\s>*_#-]*${word}[*_]*\\s*:[*_]*\\s*(.*)$`, 'i')
 const LABELS = Object.values(SHORT).map(label)
 export function told(text = '') {
@@ -96,6 +97,39 @@ export function told(text = '') {
   const end = lines.slice(lines.findLastIndex((line) => /^\W*finish line/i.test(line)) + 1)
   const done = end.map((line) => line.match(/^\s*[-*+]\s+\[[xX]\]\s+(.+)$/)?.[1].trim().slice(0, 400)).filter(Boolean)
   return { ...read, done }
+}
+
+// How an agent says it checked each thing the task asked for. `done` is null when
+// it didn't say, which is never the same as done. With nothing asked for, this is
+// the agent's own list.
+const same = (text) => text.replace(/[*_`~]/g, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().replace(/[.:;,]+$/, '').toLowerCase()
+export function proofs(text = '', asked = []) {
+  const lines = text.split('\n')
+  const start = lines.findLastIndex((line) => /^\W*finish line\b/i.test(line))
+  const said = []
+  let under = false
+  for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+    const box = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/)
+    if (box) said.push({ done: box[1] !== ' ', text: box[2].trim() })
+    // How it was checked can sit on a line of its own, set in under the item.
+    else if (under && /^\s{2,}\S/.test(line)) said.at(-1).text += ' — ' + line.trim().replace(/^[-*+]\s+/, '')
+    under = !!said.length && !!line.trim() && (!!box || (under && /^\s{2,}/.test(line)))
+  }
+  const cut = (row, at, after) => ({ ...row, text: row.text.slice(0, at), how: row.text.slice(after).trim().slice(0, 600) })
+  if (!asked.length)
+    return said.map((row) => {
+      const dash = row.text.match(/[:.]?\s+[—–]\s+/)
+      return dash ? cut(row, dash.index, dash.index + dash[0].length) : { ...row, how: '' }
+    })
+  return asked.map((item) => {
+    for (const row of said) {
+      if (same(row.text) === same(item)) return { text: item, done: row.done, how: '' }
+      for (const gap of row.text.matchAll(/[:.]?\s+[—–-]+\s+|[:.]\s+/g)) {
+        if (same(row.text.slice(0, gap.index)) === same(item)) return { ...cut(row, gap.index, gap.index + gap[0].length), text: item }
+      }
+    }
+    return { text: item, done: null, how: '' }
+  })
 }
 
 // The checks a build from this report would be held to.
