@@ -37,7 +37,7 @@ const reveal = (text) =>
 export const plain = (text) => esc(reveal(text))
 // Names sit on one line, whatever they contain.
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
-const name = (text) => plain(oneLine(text))
+export const name = (text) => plain(oneLine(text))
 // The same for a message, where a hidden character would reach the agent unseen.
 const said = (text) => reveal(oneLine(text)).slice(0, 300)
 
@@ -69,7 +69,7 @@ function hostNameOf(facts, fallbackUrl = '') {
   return 'GitHub'
 }
 
-const link = (url, label, cls = 'link') => {
+export const link = (url, label, cls = 'link') => {
   const href = hostLink(url)
   return href
     ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noreferrer">${label}${leaves(14)}</a>`
@@ -79,7 +79,7 @@ const link = (url, label, cls = 'link') => {
 // Agents write Markdown. Show its shape without letting it make a page.
 const span =
   /`([^`\n]+)`|\*\*([^*\n]+)\*\*|!?\[([^\]\n]*)\]\(([^()\s]+)\)|(https:\/\/(?:github\.com|dev\.azure\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.visualstudio\.com)\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:])/g
-function inline(text) {
+export function inline(text) {
   let html = '',
     at = 0
   for (const m of text.matchAll(span)) {
@@ -288,6 +288,7 @@ async function readBatch(batch, signal) {
 const shelf = new Map()
 const batchShelf = new Map()
 const FOLDED = ['test', 'generated', 'lock']
+const DID_SHOWN = 6
 
 const size = (f) =>
   `<span class="lineCount">${f.added ? `<b class="plus">+${f.added.toLocaleString('en')}</b>` : ''}${f.deleted ? `<b class="less">−${f.deleted.toLocaleString('en')}</b>` : ''}</span>`
@@ -641,25 +642,17 @@ export function clearDesk({ out, finished, ready, outlook = {}, judged = true })
     <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
 }
 
-// Shown once the day is made. There is no limit, so another batch is one press
-// away, without ever showing a count of unjudged work. `gold` is what the day
-// has just paid, or nothing when the player comes back to this page later.
-export function dayMadeDesk({
-  judgedCount = 3,
-  gold = 0,
-  extraBatchId = '',
-  extraSessionId = '',
-  out = 0,
-  finished = 0,
-  ready = false,
-} = {}) {
-  return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
-    <h2>The day is made</h2>
-    ${aside('wren', pages.deskDone())}
-    <p>${gold ? `<strong>+${gold} gold</strong>, paid once a day. ` : ''}You gave ${esc(count(judgedCount, 'verdict'))} today.${extraBatchId ? ' There’s more if you want it. It pays nothing extra.' : ''}</p>
-    ${finished ? `<p class="hush">${count(finished, 'task')} finished today.</p>` : ''}
-    ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
-    <div class="row">${button('close', 'Back to the map', 'gold')}${extraSessionId ? button('desk', 'Open returned session', 'secondary', extraSessionId) : ''}${extraBatchId ? button('desk', 'Another batch', 'secondary', extraBatchId) : ''}${!extraBatchId && !extraSessionId && ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
+// Shown once the day is made. It says what each answer did. There is no limit, so
+// another question is one press away, without ever showing how many there are.
+// `gold` is what the day paid, and `did` holds what each answer changed, as HTML.
+export const dayMadeHead = (gold) =>
+  `<div class="askHead">${heading({ kicker: 'Review desk', ask: 'The day is made', about: gold ? `<strong>+${gold} gold</strong>, paid once a day` : '' })}</div>${ib('close', 'cross', 'Close')}`
+export function dayMadeDesk({ did = [], followed = false, nextId = '', ready = false } = {}) {
+  const shown = did.slice(-DID_SHOWN)
+  return `<div class="deskBody askBody" tabindex="-1">${rows(...shown)}
+    ${did.length > shown.length ? `<p class="hush">Earlier answers today: ${did.length - shown.length}.</p>` : ''}
+    <div class="askMore">${followed ? '<p>In three days, the morning report says whether what you kept held up.</p>' : ''}${nextId ? '<p>There’s more if you want it. It pays nothing extra.</p>' : ''}</div></div>
+    <div class="deskFoot">${nextId ? button('desk', 'Another question', 'secondary', nextId) : ready ? button('morning', 'Send out more work', 'secondary') : ''}${button('close', 'Back to the map', 'gold')}</div>`
 }
 
 // Draft a Follow-up task from the player's notes and batch context, with a
@@ -718,6 +711,43 @@ export function draftFollowUp({ batch, projectName = '', notes = '', linked = []
     .join('\n\n')
 
   return { title, notes: body, checklist: checks }
+}
+
+// The same for the last thing left on a task, which the player found wasn't right.
+export function draftFromCheck({ t, text, pull, projectName = '' }) {
+  return {
+    title: `Follow-up · ${said(t.title)}`.slice(0, 140),
+    checklist: [said(text), 'Add or update a test covering the fix'],
+    notes: [
+      `I checked “${said(text)}”${projectName ? ' in ' + said(projectName) : ''}, and something was off.`,
+      'What I saw: ',
+      `Task: ${said(t.title)}${hostLink(t.url) ? ` (${hostLink(t.url)})` : ''}\nNewest merged change: PR #${pull.number} · ${said(pull.title)} (${hostLink(pull.url)})`,
+    ].join('\n\n'),
+  }
+}
+
+export const followUpForm = (draft, project, canSend) => `<div class="deskFollowUp">
+        <div class="deskFollowUpGrid">
+          <label>Follow-up task<input type="text" data-followup="title" maxlength="320" value="${esc(draft.title)}"></label>
+          <label>Finish line · one check per line<textarea data-followup="checklist" rows="3" maxlength="8000">${esc((draft.checklist || []).join('\n'))}</textarea></label>
+          <label>Notes for the agent<textarea data-followup="notes" rows="4" maxlength="16000">${esc(draft.notes || '')}</textarea></label>
+        </div>
+        <div class="sendLine">
+          <span role="status">Records your answer and drafts this follow-up in ${esc(project)}.</span>
+          <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
+          <button type="button" class="${canSend ? 'secondary' : 'gold'}" data-desk="save-followup">Save follow-up</button>
+          ${canSend ? '<button type="button" class="gold" data-desk="send-followup" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Save &amp; draft for agent</button>' : ''}
+        </div>
+      </div>`
+
+// What the form holds, or what it still needs and where.
+export function readFollowUp(box) {
+  const field = (key) => box.querySelector(`[data-followup="${key}"]`)
+  const title = field('title').value.trim()
+  const checklist = field('checklist').value.split('\n').map((x) => x.trim()).filter(Boolean)
+  if (!title) return { needs: 'Give the follow-up task a title first.', at: field('title') }
+  if (!checklist.length) return { needs: 'Add at least one finish-line check.', at: field('checklist') }
+  return { title, checklist, notes: field('notes').value.trim() }
 }
 
 // Draft a strictly local private note for a teammate's merged change. Never
@@ -1466,23 +1496,7 @@ export function openBatchDesk({
         linked,
         facts: live,
       }))
-      box.innerHTML = `<div class="deskFollowUp">
-        <div class="deskFollowUpGrid">
-          <label>Follow-up task<input type="text" data-followup="title" maxlength="320" value="${esc(draft.title)}"></label>
-          <label>Finish line · one check per line<textarea data-followup="checklist" rows="3" maxlength="8000"></textarea></label>
-          <label>Notes for the agent<textarea data-followup="notes" rows="3" maxlength="16000"></textarea></label>
-        </div>
-        <div class="sendLine">
-          <span role="status">Records your answer and drafts this follow-up in ${esc(project)}.</span>
-          <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
-          <button type="button" class="${canSendFollowUp ? 'secondary' : 'gold'}" data-desk="save-followup">Save follow-up</button>
-          ${canSendFollowUp ? '<button type="button" class="gold" data-desk="send-followup" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Save &amp; draft for agent</button>' : ''}
-        </div>
-      </div>`
-      const checksEl = box.querySelector('[data-followup="checklist"]')
-      const notesEl = box.querySelector('[data-followup="notes"]')
-      checksEl.value = (draft.checklist || []).join('\n')
-      notesEl.value = draft.notes || ''
+      box.innerHTML = followUpForm(draft, project, canSendFollowUp)
       if (!touch) box.querySelector('[data-followup="title"]')?.focus()
       return
     }
@@ -1596,27 +1610,13 @@ export function openBatchDesk({
   }
 
   function submitFollowUp(sendNow) {
-    const titleEl = $('.deskFoot [data-followup="title"]')
-    const checksEl = $('.deskFoot [data-followup="checklist"]')
-    const notesEl = $('.deskFoot [data-followup="notes"]')
-    const titleText = (titleEl?.value || '').trim()
-    const checklist = (checksEl?.value || '')
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-    const notesText = (notesEl?.value || '').trim()
-    if (!titleText) {
-      say('Give the follow-up task a title first.', true)
-      titleEl?.focus()
-      return
-    }
-    if (!checklist.length) {
-      say('Add at least one finish-line check.', true)
-      checksEl?.focus()
-      return
+    const { needs, at, ...followUp } = readFollowUp($('.deskFoot'))
+    if (needs) {
+      say(needs, true)
+      return at.focus()
     }
     batchShelf.delete(batch.id)
-    judge?.('problem', { title: titleText, notes: notesText, checklist, sendNow })
+    judge?.('problem', { ...followUp, sendNow })
   }
 
   function setComposing(mode) {

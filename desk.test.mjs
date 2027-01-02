@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, reviewersView, checksView, changeView,
-  finishView, clearDesk, dayMadeDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
+  finishView, clearDesk, dayMadeDesk, dayMadeHead, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
   draftFollowUp, draftPrivateNote,
 } from './public/desk.mjs'
 import { handoff } from './public/handoff.mjs'
@@ -34,9 +34,9 @@ const hostile = [
 ]
 // Walk every tag the page would make. Only these may appear, with only these
 // attributes, and a link may only lead to GitHub.
-const TAGS = 'a b bdi button code details div h2 h3 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
+const TAGS = 'a b bdi button code dd details div dl dt h1 h2 h3 h4 i img input label li p path pre section small span strong summary svg textarea ul circle rect'.split(' ')
 const ATTRS =
-  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-tick data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style'.split(' ')
+  'class href target rel type data-key data-file data-fold data-desk data-act data-id data-task data-tick data-batch-check open checked hidden disabled title role alt src draggable placeholder rows maxlength viewBox fill stroke stroke-width stroke-linecap stroke-linejoin d width height cx cy r x y rx aria-label aria-hidden aria-busy aria-expanded style id tabindex'.split(' ')
 function safe(html, message, allowedHost = /^https:\/\/(github\.com|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)\//) {
   const rest = html.replace(/<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*\/?>/g, (whole, end, tag, attrs) => {
     assert.ok(TAGS.includes(tag), `${message}: <${tag}> in ${whole}`)
@@ -740,19 +740,24 @@ test('Found a problem drafts a Follow-up task with finish line ready to send to 
 
 test('the desk says what makes the day, and never counts what is left', () => {
   const uncounted = (html) => assert.doesNotMatch(html, /waiting|remaining|left to judge|\d+ more/i)
-  const paid = dayMadeDesk({ judgedCount: 3, gold: 435, extraBatchId: 'batch:gh:o/r#99', out: 0, finished: 2, ready: false })
+  const did = [['Keep it', '<b>Ring the bell</b> in Tidepool stays as it is.'], ['Something’s off', '<b>Follow-up · Mend the lamp</b> is ready for the next Morning dispatch.']]
+  const paid = dayMadeHead(435) + dayMadeDesk({ did, followed: true, nextId: 'batch:gh:o/r#99' })
   safe(paid, 'day made desk')
   uncounted(paid)
   assert.match(paid, /The day is made/)
   assert.match(paid, /<strong>\+435 gold<\/strong>, paid once a day/)
-  assert.match(paid, /You gave 3 verdicts today\. There’s more if you want it\. It pays nothing extra\./)
-  assert.match(paid, /data-id="batch:gh:o\/r#99"[^>]*>Another batch/)
+  assert.match(paid, /<dt>Something’s off<\/dt><dd><b>Follow-up · Mend the lamp<\/b> is ready/)
+  assert.match(paid, /In three days, the morning report says/)
+  assert.match(paid, /data-id="batch:gh:o\/r#99"[^>]*>Another question/)
   // Nothing else merged, so there is nothing more to offer.
-  const last = dayMadeDesk({ judgedCount: 7, gold: 435 })
-  assert.match(last, /You gave 7 verdicts today/)
-  assert.doesNotMatch(last, /There’s more|Another batch/)
+  assert.doesNotMatch(dayMadeDesk({ did }), /There’s more|Another question|In three days/)
+  // A long day keeps to what was answered last.
+  const long = dayMadeDesk({ did: Array.from({ length: 9 }, (_, n) => ['Keep it', 'Change ' + n]) })
+  assert.match(long, /Change 8/)
+  assert.doesNotMatch(long, /Change 2</)
+  assert.match(long, /Earlier answers today: 3\./)
   // A day made in an older version was paid verdict by verdict.
-  assert.doesNotMatch(dayMadeDesk({ judgedCount: 3, gold: 0 }), /\+\d| gold\b/)
+  assert.doesNotMatch(dayMadeHead(0), /\+\d| gold\b/)
 
   const open = { id: 'b1', status: 'open', prs: [{ number: 1 }] }
   const foot = (given, batch = open, gold = 435) => batchFoot(batch, null, { outlook: { given, gold } })

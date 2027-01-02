@@ -7,6 +7,7 @@
 // open before a survey has settled its days. `waiting` holds what it could say
 // of each, so the next report tells the rest.
 
+import { answersOnDay } from './answers.mjs'
 import { batchDeskId, DAY_VERDICTS, findBatch, verdictsOnDay } from './batches.mjs'
 import { dayAfter, dayBefore, dayEnd, daysAfter, weekday } from './calendar.mjs'
 import { milestone, planned, site, stageName, vista } from './cities.mjs'
@@ -382,8 +383,8 @@ function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
 
   const full = story.bonus.reduce((n, b) => n + b.gold, 0)
   const bonus = full ? line(seal('flag'), story.bonus.length > 1 ? plural(story.bonus.length, 'full plan') : 'Full plan', 'All three planned tasks finished', full) : ''
-  const given = (e) => verdictsOnDay(game, G.dayFor(game, e)).length
-  const atDesk = (e) => (given(e) >= DAY_VERDICTS ? `You gave ${few(given(e))} verdicts` : 'You judged all your merged work')
+  const given = (e) => verdictsOnDay(game, G.dayFor(game, e)).length + answersOnDay(game, G.dayFor(game, e)).length
+  const atDesk = (e) => (given(e) >= DAY_VERDICTS ? `You answered ${few(given(e))} questions` : 'You judged all your merged work')
   const made = story.made.length
     ? line(seal('scroll'), story.made.length > 1 ? `${Few(story.made.length)} days made at the review desk` : 'A day made at the review desk',
         story.made.length > 1 ? '' : atDesk(story.made[0]), sum(story.made),

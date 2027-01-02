@@ -1,10 +1,12 @@
 # One question at a time
 
-**Approved on January 2, 2027, and being built.** The review desk will ask you one clear question at a time and put what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. The desk learns from your answers how to ask better.
+**Approved on January 2, 2027, and being built.** The review desk asks you one clear question at a time and puts what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. Later, the desk will learn from your answers how to ask better.
 
-This builds on the *What’s left* walkthrough, which is approved and comes first. That one shows what’s left of a task before you send an agent. This one brings the decisions back to you, and [your answers change what’s left](#3-your-answers-change-whats-left).
+**Built so far:** the pay, no daily limit, and one question at a time without agents. That covers merged batches, scouts’ reports and checks only you can do. [Where the build differs](#where-the-build-differs) lists what changed along the way. The rest of this page is still the plan.
 
-The pictures are mock-ups. They show the real game with an invented realm and the proposed desk drawn in.
+This builds on [*What’s left*](whats-left.md). That one shows what’s left of a task before you send an agent. This one brings the decisions back to you, and [your answers change what’s left](#3-your-answers-change-whats-left).
+
+The pictures are mock-ups, except [the one of what’s built](#where-the-build-differs). They show the real game with an invented realm and the proposed desk drawn in.
 
 ## Why change it
 
@@ -255,7 +257,7 @@ Each of these gets its own pictures and approval before it’s built.
 
 ## Build it in this order
 
-*What’s left* merges first. Steps 1 and 2 don’t have to wait for it. Step 3 does, because both change the desk.
+*What’s left* came first. Steps 2 and 3 are built.
 
 1. **Test the questions.** Draft them for real days, from merges and sessions, and read them without the game. Turn on step 4 only if the player can answer eight of ten without opening the pull request. The first day is drafted and checked.
 2. **Remove the limit and change the pay.**
@@ -266,6 +268,17 @@ Each of these gets its own pictures and approval before it’s built.
 7. **Use the card for a waiting agent,** then for drafted briefs.
 
 **Left** and **Done when** keep the meanings *What’s left* gives them. **Question** and **Spot check** join the glossary here.
+
+## Where the build differs
+
+![Two pictures from the game. The card asks whether the bell is done, with what merged and three answers. The page after the third answer says what each one did](review-desk/built.webp)
+
+- **Is this done?** comes up only when one thing is left on a task. In the realm we measured, 9 of the 23 issues marked for a person said what was left and had merged work. Most of those listed several things, and an agent could do many of them. A question about each would have been a poor one. Their lists stay on the task’s page.
+- **Not yet** replaces **Not today** on that card. It waits until more of the task merges. Coming back every morning would be nagging, and the task is still under **Yours**.
+- **The answers are** Not yet, Something’s off and It’s done. Wording that fits each check, such as **I heard it**, waits for agents to write it.
+- **A batch with no linked task** shows its report first, because it has no finish line to show.
+- **A build that came back** gets a question for a heading too. It doesn’t count toward the three.
+- **Batches still settle overnight.** Keeping a question for seven days waits for step 4, along with the first visit’s question about agents, the group that needs nothing, the spot check, **Something’s missing** and **Not a useful question**.
 
 ## How we’ll know it works
 

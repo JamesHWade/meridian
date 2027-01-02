@@ -45,7 +45,7 @@ What the review desk asks the player to decide about one piece of work, with wha
 _Avoid_: Prompt, review item, card
 
 **Made day**:
-A day the player finished at the review desk, with three **Verdicts** or by judging every **Batch** of their own that merged. It pays once, and the player can keep going.
+A day the player finished at the review desk, with three answers about merged work or by judging every **Batch** of their own that merged. A **Verdict** on a batch is one such answer. It pays once, and the player can keep going.
 _Avoid_: Daily limit, quota, streak
 
 **Calling**:

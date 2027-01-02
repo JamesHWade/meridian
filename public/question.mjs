@@ -1,13 +1,15 @@
 // The desk asks one question at a time. These are the questions it can ask
 // without an agent's help, and the parts that every question's card shares.
+import { answerTo } from './answers.mjs'
 import { few } from './dialogue.mjs'
 import { esc } from './dom.mjs'
-import { findings } from './handoff.mjs'
+import { buildHold, findings } from './handoff.mjs'
+import { progress } from './left.mjs'
 
 export const KEEP = 'Is this good to keep?'
 
 // Both answers look alike, because neither is the one the game wants.
-export const answers = { keep: 'Keep it', off: 'Something’s off' }
+export const answers = { keep: 'Keep it', done: 'It’s done', off: 'Something’s off', later: 'Not yet' }
 
 // What to ask about a scout's report. `build` is the answer that sends an agent,
 // and it's missing when there is nothing to build. `text` is undefined until the
@@ -24,6 +26,29 @@ export function scoutAsks(e, text) {
     ? { ask: 'Build the one thing left?', build: 'Build it' }
     : { ask: `Build the ${few(left.length)} things left?`, build: `Build these ${few(left.length)}` }
 }
+
+// The last thing left on a task that's marked for a person, once some of it has
+// merged. With more than one thing left, an agent can often do some of them, so
+// the task's own page is the place to sort them out.
+export const CHECK = 'check:'
+export const checkIdFrom = (id) => (typeof id === 'string' && id.startsWith(CHECK) ? id.slice(CHECK.length) : '')
+export function lastLeft(t) {
+  if (t?.role !== 'ready-for-human' || t.archived || t.missing || t.awaiting || !['todo', 'doing'].includes(t.status) || buildHold(t)) return null
+  const { state, open, items } = progress(t)
+  const pulls = (t.merged?.pulls || []).filter((p) => p.url)
+  if (state !== 'left' || open.length !== 1 || !pulls.length) return null
+  return { text: open[0], done: items.filter((c) => c.done).map((c) => c.text), pulls, pull: pulls[0].url }
+}
+
+// The ones the desk brings up by itself: work that merged in the last week, and
+// that the player hasn't answered about since. The rest wait under Yours.
+const WEEK = 7 * 86_400_000
+export const checksToAsk = (game, tasks, now = Date.now()) =>
+  tasks
+    .map((t) => ({ t, left: !game.envoys?.[t.id] && lastLeft(t) }))
+    .filter(({ t, left }) => left && now - Date.parse(left.pulls[0].at) < WEEK && !answerTo(game, t.id, left.pull))
+    .sort((a, b) => Date.parse(b.left.pulls[0].at) - Date.parse(a.left.pulls[0].at))
+    .map(({ t }) => t)
 
 // What to ask about a build that came back, or nothing if there is nothing to
 // decide. `merged` covers a pull request that was closed as well.

@@ -13,6 +13,7 @@ import { tidyGroups } from './groups.mjs'
 import { tidyBearing } from './bearing.mjs'
 import { tidyTaskDrafts } from './task-drafts.mjs'
 import { buildHold, handoff } from './handoff.mjs'
+import { tidyAnswers } from './answers.mjs'
 import { facts, tidyScouted } from './left.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
@@ -541,6 +542,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   const scouted = tidyScouted(game.scouted)
   if (scouted) game.scouted = scouted
   else delete game.scouted
+  const answers = tidyAnswers(game.answers)
+  if (answers) game.answers = answers
+  else delete game.answers
   const groups = tidyGroups(game.groups, game.envoys)
   if (groups) game.groups = groups
   else delete game.groups
