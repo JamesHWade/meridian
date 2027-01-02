@@ -1011,6 +1011,93 @@ test('resupply retains prerelease pins and evaluates all declared specs across m
   assert.ok(game.gold > goldBefore)
 })
 
+test('resupply asks only for a version limit that leaves the upstream version out', () => {
+  const entries = (declaredSpec, upstreamVersion = '1.2.0', rest = {}) =>
+    evidence('resupply', tidy(), NOW, null, null, {
+      project: 'app',
+      supplyLines: [{
+        from: 'core', to: 'app', kind: 'dependency', ecosystem: 'PyPI', package: 'core-lib', manifest: 'pyproject.toml', source: 'manifest',
+        declaredVersion: declaredSpec.match(/[\d.]+/)?.[0] || '', declaredSpec, declaredSpecs: [declaredSpec], upstreamVersion, ...rest,
+      }],
+    })
+  const quiet = ['Update pinned upstream dependencies to the latest upstream version']
+  // A minimum version already allows the newer one. There is nothing to raise.
+  for (const allowed of ['>=1.0.0', '>1.0', '>= 1.1.0.9000', '^1.0.0', '~=1.0', '>=1.0,<2', '1.0.0 || ^1.1.0'])
+    assert.deepEqual(entries(allowed), quiet, allowed)
+  // The upstream checkout is the one that is behind here.
+  for (const ahead of ['>=1.3.0', '==1.3.0', '^1.4.0']) assert.deepEqual(entries(ahead), quiet, ahead)
+  assert.deepEqual(entries('==1.0.0'), ['core-lib pinned at 1.0.0 (upstream core is 1.2.0) · pyproject.toml'])
+  assert.deepEqual(entries('1.0.0'), ['core-lib pinned at 1.0.0 (upstream core is 1.2.0) · pyproject.toml'])
+  assert.deepEqual(entries('>=1.0,<1.2'), ['core-lib limited to >=1.0,<1.2 (upstream core is 1.2.0) · pyproject.toml'])
+  assert.deepEqual(entries('~1.1.0'), ['core-lib limited to ~1.1.0 (upstream core is 1.2.0) · pyproject.toml'])
+  // Allowing a later version as well doesn't free it from the earlier one.
+  for (const either of ['1.0.0 || 3.0.0', '3.0.0 || 1.0.0', '^1.0.0 <1.2 || >=3'])
+    assert.deepEqual(entries(either), [`core-lib limited to ${either} (upstream core is 1.2.0) · pyproject.toml`])
+  assert.deepEqual(entries('1.3.0 || 3.0.0'), quiet)
+})
+
+test('a minimum version leaves an older resupply errand without pay', () => {
+  const published = (id) => ({ id, name: id, repo: 'player/' + id, path: id, packages: [{ ecosystem: 'CRAN', name: id, version: '1.2.0' }] })
+  const app = { id: 'app', name: 'App', repo: 'player/app', path: 'app' }
+  const all = [published('core'), published('tools'), app]
+  const projects = new Map(all.map((p) => [p.id, p]))
+  const survey = { cities: Object.fromEntries(all.map((p) => [p.id, tidy()])) }
+  const line = (from, spec) => ({
+    from, to: 'app', kind: 'dependency', ecosystem: 'CRAN', package: from, declaredVersion: spec.match(/[\d.]+/)[0], declaredSpec: spec, declaredSpecs: [spec], upstreamVersion: '1.2.0', manifest: 'DESCRIPTION', source: 'manifest',
+  })
+  const id = 'errand:app/resupply'
+  const later = (e, ...lines) => {
+    const game = G.initial({ projects: all, tasks: [] })
+    game.errands = { [id]: { kind: 'resupply', project: 'app', at: NOW - DAY, goal: 0, removed: 0, ...e } }
+    const { gold } = game
+    const check = errandCheck(game, id, survey, projects, 'player', NOW, null, null, lines, [])
+    const { cleared } = applySurvey(game, survey, projects, 'player', NOW, null, null, lines, [])
+    assert.equal(check.ready, cleared.length > 0, 'the desk says the same')
+    assert.equal(cleared.length > 0, game.gold > gold)
+    const left = game.errands[id]
+    return cleared[0]?.title || (left ? `${left.left} left of ${left.n}` : 'dropped')
+  }
+  const one = { n: 1, raw: 1, left: 1, seen: ['core:core'] }
+  const two = { n: 2, raw: 2, left: 2, seen: ['core:core', 'tools:tools'] }
+  // Posted by a version that read a minimum as a pin. Nobody did anything.
+  assert.equal(later(one, line('core', '>=1.0.0')), 'dropped')
+  assert.equal(later(two, line('core', '>=1.0.0'), line('tools', '==1.0.0')), '1 left of 1')
+  // Raising the minimum was the work that version asked for.
+  assert.equal(later(one, line('core', '>=1.2.0')), 'Resupplied 1 dependency')
+  assert.equal(later(two, line('core', '>=1.0.0'), line('tools', '>=1.2.0')), 'Resupplied 1 dependency')
+  // Now that only real limits are posted, loosening one is the work.
+  assert.equal(later({ ...one, basis: 'limits' }, line('core', '>=1.0.0')), 'Resupplied 1 dependency')
+  assert.equal(later({ ...one, basis: 'limits' }, line('core', '1.0.0 || 3.0.0')), '1 left of 1')
+})
+
+test('a resupply errand pays for a changed limit, not for an upstream that moved', () => {
+  const published = (id) => ({ id, name: id, repo: 'player/' + id, path: id, packages: [{ ecosystem: 'PyPI', name: id, version: '2.0.0' }] })
+  const all = [published('core'), published('tools'), { id: 'app', name: 'App', repo: 'player/app', path: 'app' }]
+  const projects = new Map(all.map((p) => [p.id, p]))
+  const survey = { cities: Object.fromEntries(all.map((p) => [p.id, tidy()])) }
+  const line = (from, declaredSpec, upstreamVersion = '2.0.0') => ({
+    from, to: 'app', kind: 'dependency', ecosystem: 'PyPI', package: from, declaredVersion: '1.0.0', declaredSpec, declaredSpecs: [declaredSpec], upstreamVersion, manifest: 'pyproject.toml', source: 'manifest',
+  })
+  const later = (first, ...looks) => {
+    const game = G.initial({ projects: all, tasks: [] })
+    const look = (lines, n) => applySurvey(game, survey, projects, 'player', NOW + n, null, null, lines, [])
+    look(first, 0)
+    assert.ok(game.errands['errand:app/resupply'])
+    const { gold } = game
+    const cleared = looks.flatMap((lines, n) => look(lines, n + 1).cleared)
+    assert.equal(cleared.length > 0, game.gold > gold)
+    const left = game.errands['errand:app/resupply']
+    return cleared[0]?.title || (left ? `${left.left} left of ${left.n}` : 'dropped')
+  }
+  const held = line('core', '==1.0.0')
+  // Another branch of the upstream is checked out. The manifest still says the same.
+  for (const moved of ['0.9.0', '1.0.0']) assert.equal(later([held], [line('core', '==1.0.0', moved)]), 'dropped')
+  assert.equal(later([held, line('tools', '<2')], [line('core', '==1.0.0', '0.9.0'), line('tools', '<2')]), '1 left of 1')
+  // A changed limit is the work, even when it is ahead of the upstream checkout.
+  for (const spec of ['>=1.0.0', '==2.0.0', '>=2.1.0']) assert.equal(later([held], [line('core', spec)]), 'Resupplied 1 dependency')
+  assert.equal(later([held], []), 'Resupplied 1 dependency')
+})
+
 test('upstream peril surfaces non-punitive tethers and clearing upstream threat pays capped Keystone bonus', () => {
   const projects = new Map([
     ['core', { id: 'core', name: 'Core', repo: 'player/core' }],
