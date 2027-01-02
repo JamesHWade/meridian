@@ -1,8 +1,6 @@
 # One question at a time
 
-**Proposed, not built.** The review desk asks you one clear question at a time and puts what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. The desk learns from your answers how to ask better.
-
-The maintainer has chosen one question at a time, paying for the day, and reading both merges and sessions. The rest still needs approval.
+**Approved on January 2, 2027, and being built.** The review desk will ask you one clear question at a time and put what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. The desk learns from your answers how to ask better.
 
 This builds on the *What’s left* walkthrough, which is approved and comes first. That one shows what’s left of a task before you send an agent. This one brings the decisions back to you, and [your answers change what’s left](#3-your-answers-change-whats-left).
 
@@ -124,11 +122,11 @@ The desk brings up a check like this by itself only when the work merged since y
 
 The third answer makes the day and pays once. The desk then says what each answer did. If fewer than three questions are waiting, answering them all makes the day.
 
-Any question on the desk counts, including a scout’s report and a check only you can do. Sending a scout still pays nothing, and the day pays once however many you send.
+Only questions about merged work count, including checks only you can do. A scout’s question never counts, because nothing has been built yet. Sending a scout still pays nothing.
 
 You can keep going for as long as you like. The desk says there’s more, but not how much, so a busy day doesn’t look like a debt.
 
-**One of the first three is a spot check,** if anything merged. So scouts’ reports alone can’t make the day when there’s merged work to look at. It’s picked at random from the batches that seemed to need nothing. It tests whether Meridian leaves out the right things.
+**One of the first three is a spot check.** It’s picked at random from the batches that seemed to need nothing. It tests whether Meridian leaves out the right things.
 
 **Batches that need nothing** sit in one group below the question. **See them** lists each one with its reason. They settle overnight as light accepts, as unjudged work does now.
 
@@ -205,7 +203,7 @@ None of these studied a game like this one, so the checks below matter more.
 
 **Related rules:**
 
-- Ages and Sparks still count held-up verdicts on merged work, up to three a day. Otherwise one long day could finish the deed for two ages. Answers about a scout’s report don’t count there, because nothing has merged yet.
+- Ages and Sparks still count held-up verdicts on merged work, up to three a day. Otherwise one long day could finish the deed for two ages. Answers to a scout’s question don’t count there either.
 - **Hear the Court** doubles the third verdict today. It would add 40 gold to the day’s pay instead, about what the other decrees pay. Check this in the replay first.
 - A verdict given before the change still pays what the desk promised.
 
@@ -240,7 +238,7 @@ Meridian also asks you things in other places. Once the desk works, they can use
 
 ![An agent is waiting. The card compares two ways to date old letters and says which one the agent suggests](review-desk/agent.webp)
 
-The waiting agent comes first. In the trial, an agent asked twice whether to update the player’s app and never got an answer. These don’t count toward the three, so a day’s pay doesn’t depend on how often agents get stuck.
+The waiting agent comes first. In the trial, an agent asked twice whether to update the player’s app and never got an answer. These don’t count toward the three either.
 
 Each of these gets its own pictures and approval before it’s built.
 
