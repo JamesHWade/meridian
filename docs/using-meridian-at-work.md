@@ -19,10 +19,10 @@ Game data lives in Git-ignored `.private/` or your `--data` folder.
 - `projects.json`: project ID to folder path and remote key map.
 - `github.json`, `azure.json`, `signals.json`, `correspondents.json`: caches of open GitHub issue excerpts, Azure DevOps work item excerpts and team scopes, repository health/package/outreach signals, and vault task/inquiry metadata.
 - `portfolio.json`, `cloudflare.json`, `story-packs/`: optional user config and private story packs.
-- `bearings.json`: your last 14 bearings, until you clear them.
-- `drafts.json`: a daily count of drafted briefs. Drafts stay in memory.
+- `bearings.json`, `next-bearing.json`: your last 14 bearings and the next list, until cleared or turned off.
+- `drafts.json`: a daily count of drafted briefs, which stay in memory.
 - `agent-sessions.json`: routing IDs, timestamps, and SHA-256 brief hashes for direct CLI sessions (live messages stay in memory).
-- `server.log`, `server-error.log`: written only by the macOS launcher (`Play Meridian.command`).
+- `server.log`, `server-error.log`: from the macOS launcher (`Play Meridian.command`).
 
 Source diffs, agent prompts and transcripts, raw Obsidian note bodies, advisor outputs, secret values, and GitHub/Azure tokens are never written to `save.json` or `activity.json`.
 
@@ -50,9 +50,9 @@ Every AI feature is off until you use it or turn it on, and Meridian holds no AI
 
 - **Coding sessions** (`claude`, `codex`, `copilot`, `t3` on `127.0.0.1`, or a custom command in `~/.config/meridian/agents.json`, including [inhouse_agent.py](../integrations/inhouse_agent.py)): nothing runs until you start a session or approve Morning dispatch. Meridian sends the reviewed brief (without *My notes*) and runs the agent in the checkout or a T3 worktree, sending code and context to your provider. Build mode can edit files; Scout, Second opinion, and vault sessions enforce or request read-only tools (vaults allow only `claude`, `codex`, `copilot`, or **Copy brief**).
 - **Drafted briefs and tasks**: off until you ask, or choose **Ahead of Morning dispatch** for briefs (up to six a day). `claude` reads the project's checkout. It can't change it, leave it, or open `.git`, `.env` files, keys and likely credentials, and it loads no personal settings, hooks or memories. The files it opens go to your Claude provider. A brief adds the task and its issue with comments (read with `gh`), and drafting tasks adds that project's open, finished and dropped titles. **Open as a GitHub issue** only fills in GitHub's page.
-- **Today’s bearing**: off until you press **Ask once** or choose **Ready each morning** (once a day). Sends open tasks' titles, states, links, finish lines and first lines, league names, each roadmap's next step, and 14 days of planned and finished tasks. Leaves out *My notes*, code, paths and web addresses. You see the list first. `claude` gets no tools. `codex` is read-only but could open other files, so it never runs by itself.
+- **Today’s bearing**: off until you press **Ask once** or choose **Ready each morning** (4 a.m., at most twice daily). Sends open tasks' titles, states, links, finish and first lines, league names, roadmap next steps, and 14 days of planned and finished tasks. Leaves out *My notes*, code, paths and web addresses. You see the list first. `claude` gets no tools. `codex` is read-only but could open other files, so it never runs alone.
 - **Daily agent**: off by default in **Settings → Agents**. Runs at most once a day, plus once when a city hits 12, 24, or 36 completions to classify merged batches, link repairs, and suggest city callings. Sends merged PR titles, linked tasks, bounded changed paths/diffs and earlier same-project batch titles.
-- **On-demand advisor passes and Suggest themes**: advisor passes start off and run only when clicked, after a preview. **Suggest themes** shows an **Exact preview** (anonymized refs, masked paths/backticks) before calling `claude`.
+- **Advisor passes and Suggest themes**: passes start off and run only when clicked, after a preview. **Suggest themes** shows one (anonymized refs, masked paths/backticks) before calling `claude`.
 - **Optional desktop bridge** (`integrations/meridian-mcp.mjs`): off unless registered in a desktop AI app. Talks only to `127.0.0.1` over standard input/output and returns quest and brief data to that app.
 
 ## How to turn off every outside connection

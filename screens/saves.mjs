@@ -380,7 +380,9 @@ function bearing(save) {
       unsure: 'I couldn’t tell whether anyone is waiting for the market to open. Nobody has read Kite.',
     },
   }
-  const before = (n, outcome, more = {}) => ({ ...today, day: dayOf(NOW - n * DAY), at: NOW - n * DAY, answer: { ...today.answer, outcome }, ...more })
+  // It was read overnight, from the list as the player left it.
+  today.ahead = NOW - 10 * HOUR
+  const before = (n, outcome, more = {}) => ({ ...today, ahead: 0, day: dayOf(NOW - n * DAY), at: NOW - n * DAY, answer: { ...today.answer, outcome }, ...more })
   const days = [today, before(1, 'Keepers can find the winter tables'), before(2, 'The lamp relights itself after a storm', { fate: 'away', reason: 'not ready' })]
   return { ...save, game, inventory, bearing: { state: 'idle', day: '', agent: '', seconds: 0, error: '', automatic: true, days } }
 }

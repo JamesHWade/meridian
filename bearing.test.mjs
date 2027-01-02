@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  askPanel, bearingCard, bearingSettings, buildList, course, createBearings, dueNow, fateOf, follow, LIST, notYet, pace, recentDays,
-  standout, tidyBearing, toPlan, turnLine,
+  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, createVisit, dueNow, fateOf, follow, holdFor, LIST,
+  nextMorning, notYet, pace, recentDays, standout, tidyBearing, toPlan, turnLine,
 } from './public/bearing.mjs'
 import * as G from './public/game.mjs'
 import { dayPage } from './public/morning.mjs'
@@ -238,6 +238,14 @@ test('a bearing kept from an earlier day says which day it was read', (t) => {
   assert.match(html, /on Wednesday, March 18/)
 })
 
+test('an early bearing says how old its list was', (t) => {
+  clock(t)
+  const { game, tasks } = realm()
+  const card = bearingCard({ game, tasks, projectName: names, entry: entry({ ahead: +new Date('2026-03-17T23:12'), kept: true }) })
+  assert.match(card, /Claude Opus read 5 tasks in 4 projects before you arrived, as they stood on Tuesday at 11:12/)
+  assert.doesNotMatch(card, /Nothing has changed since/)
+})
+
 test('a day going by is not a change, but a fix for a siege is', (t) => {
   clock(t)
   const world = realm()
@@ -275,6 +283,122 @@ test('Meridian asks by itself only after the player agreed to this list', (t) =>
   assert.equal(due({}, { ...status, days: [{ ...last, fate: 'away' }] }), 'ask')
   delete game.bearing
   assert.equal(dueNow(game, status, { day: DAY, list }), '')
+})
+
+test('the list for the next morning counts today as over', (t) => {
+  clock(t)
+  const { game, tasks, ...world } = realm()
+  game.turn = 4
+  game.day = DAY
+  game.plan = [commas, quote]
+  game.history = turn('2026-03-17', 3, [commas], [{ task: oil, project: 'lantern' }])
+  game.history.unshift({ kind: 'complete', task: quote, title: 'Quote crew names on export', time: Date.now(), turn: 4, day: DAY, project: 'tidepool', gold: 10, origin: 'issue' })
+  const before = structuredClone(game)
+  const then = asOfMorning(game, '2026-03-19')
+  const { sent } = buildList({ game: then, tasks, ...world, day: '2026-03-19' })
+  assert.deepEqual(game, before, 'the game in play is left alone')
+  assert.equal(sent.today, 'Thursday, March 19')
+  assert.equal(sent.recent[0].day, 'Wednesday, March 18')
+  assert.deepEqual(sent.recent[0].planned.map((p) => [p.title, p.finished, p.carriedDays]), [['Read names that contain commas', false, 1], ['Quote crew names on export', true, undefined]])
+  assert.deepEqual(asOfMorning(game, DAY), before, 'a morning that has begun needs nothing')
+})
+
+test('the server gets ready for tomorrow, or for today if nobody is here yet', () => {
+  assert.equal(nextMorning({ ahead: true, days: [] }, '2026-12-31', true), '2027-01-01')
+  assert.equal(nextMorning({ ahead: true, days: [] }, DAY, false), DAY)
+  assert.equal(nextMorning({ ahead: false, days: [] }, DAY, false), '', 'it has looked already')
+  assert.equal(nextMorning({ ahead: true, days: [entry()] }, DAY, false), '', 'one is waiting')
+})
+
+test('nothing is left for the morning unless the player chose that', (t) => {
+  clock(t)
+  const { game } = realm()
+  const job = { day: '2026-03-19', list: {} }
+  const made = { ready: 5, sent: { slots: 3 } }
+  assert.deepEqual(holdFor(game, made, job), {})
+  game.bearing = { when: 'morning', agreed: LIST }
+  assert.deepEqual(holdFor(game, made, job), job)
+  assert.deepEqual(holdFor(game, { ...made, ready: 3 }, job), {}, 'three ready tasks are simply the plan')
+  game.bearing = { when: 'morning', agreed: LIST - 1 }
+  assert.deepEqual(holdFor(game, made, job), {})
+  game.bearing = { when: 'asked', agreed: LIST }
+  assert.deepEqual(holdFor(game, made, job), {})
+})
+
+test('an early bearing is read again only if the night overtook it', (t) => {
+  clock(t)
+  const { game, tasks } = realm()
+  game.bearing = { when: 'morning', agreed: LIST, aim: '', out: [] }
+  const list = { ready: 5, mark: 'other', sent: { slots: 3 } }
+  const due = (more = {}, arriving = true, status = {}) =>
+    dueNow(game, { state: 'idle', automatic: true, days: [entry({ ahead: 1, ...more })], ...status }, { day: DAY, list, tasks, arriving })
+  assert.equal(due(), '', 'other news can wait')
+  tasks.get(commas).openPulls = [1]
+  assert.equal(due(), 'ask')
+  assert.equal(due({}, false), '', 'what the player does today is not news')
+  assert.equal(due({ ahead: 0 }), '')
+  assert.equal(due({ fate: 'away' }), '')
+  assert.equal(due({}, true, { automatic: false }), '')
+  tasks.delete(commas)
+  assert.equal(due(), 'ask')
+})
+
+// What the server says, in the order the page might hear it.
+const said = (held, state = 'idle') => ({ held, state })
+test('the player has just arrived while the server still holds today’s list', () => {
+  const just = (held) => {
+    const visit = createVisit()
+    visit.wake(DAY)
+    assert.equal(visit.just(), false, 'nothing is known yet')
+    visit.hear(said(held), DAY)
+    return visit.just()
+  }
+  assert.equal(just(DAY), true)
+  assert.equal(just('2026-03-15'), true, 'after days away')
+  assert.equal(just('2026-03-19'), false, 'they have been here and left tomorrow’s')
+  assert.equal(just(''), false)
+  assert.equal(just(true), false, 'a server from before this')
+})
+
+test('arriving is over once the refreshed backlog was compared with a finished bearing', () => {
+  const visit = createVisit()
+  visit.wake(DAY)
+  assert.equal(visit.here(DAY), true)
+  assert.equal(visit.here('2026-03-19'), false)
+  visit.hear(null, DAY)
+  visit.compared(null)
+  visit.hear(said(DAY), DAY)
+  assert.equal(visit.just(), true, 'a server that was slow to answer changes nothing')
+  visit.hear(said('2026-03-19'), DAY)
+  assert.equal(visit.just(), true, 'nor does leaving tomorrow’s list first')
+  assert.equal(visit.again(said(DAY)), false)
+  visit.compared(said(DAY))
+  assert.equal(visit.just(), false)
+  visit.wake(DAY)
+  visit.hear(said(DAY), DAY)
+  assert.equal(visit.just(), false, 'looking back at the page isn’t arriving')
+  visit.wake('2026-03-19')
+  visit.hear(said('2026-03-19'), '2026-03-19')
+  assert.equal(visit.just(), true)
+})
+
+test('arriving while an early run is going waits for its answer', () => {
+  const visit = createVisit()
+  visit.wake(DAY)
+  const going = said(DAY, 'weighing')
+  visit.hear(going, DAY)
+  visit.compared(going)
+  assert.equal(visit.just(), true)
+  assert.equal(visit.again(going), false)
+  assert.equal(visit.again(said(DAY)), true, 'compare again as soon as it ends')
+  assert.equal(visit.again(said(DAY)), false, 'once')
+  visit.compared(said(DAY))
+  assert.equal(visit.just(), false)
+  // A new day forgets what the last one was waiting for.
+  visit.wake('2026-03-19')
+  visit.compared(going)
+  visit.wake('2026-03-20')
+  assert.equal(visit.again(said('2026-03-20')), false)
 })
 
 test('the mark changes with the work and not with the day', (t) => {

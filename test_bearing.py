@@ -310,6 +310,190 @@ def test_an_unchanged_morning_keeps_the_bearing_without_asking(world):
     assert len(world.calls()) == 1
 
 
+def held(world: World, day: str = "2026-03-19", **more: Any) -> dict[str, Any]:
+    return world.bearings.handle({"action": "hold", "day": day, "mark": "m", "list": sent(), "ids": IDS, **more})
+
+
+def test_the_bearing_is_ready_before_the_player_arrives(world):
+    world.bearings = world.make(clock=lambda: 1_000.0)
+    assert held(world)["held"] == "2026-03-19"
+    world.bearings.ahead()
+    assert world.calls() == [], "the day hasn't turned yet"
+    world.day = "2026-03-19"
+    world.bearings = world.make(clock=lambda: 2_000.0)  # A restart forgets nothing.
+    assert world.bearings.status()["ahead"] is True
+    world.bearings.ahead()
+    now = world.bearings.status()
+    assert now["state"] == "idle" and now["ahead"] is False and now["automatic"] is True
+    assert [(d["day"], d["ahead"], d["kept"]) for d in now["days"]] == [("2026-03-19", 1_000_000, False)]
+    assert json.loads(world.calls()[0]["stdin"]) == sent(), "it gets the very list that was left"
+    world.bearings.ahead()
+    world.make().ahead()
+    assert len(world.calls()) == 1
+
+
+def test_the_server_says_which_morning_its_list_is_for(world):
+    held(world)
+    for day in ("2026-03-19", "2026-03-20"):
+        world.day = day
+        world.bearings = world.make()
+        world.bearings.ahead()
+        assert world.bearings.status()["held"] == day, "nobody has been here yet"
+    held(world, day="2026-03-21")
+    assert world.make().status()["held"] == "2026-03-21"
+    world.bearings.next.write_text("{", encoding="utf-8")
+    assert world.bearings.status()["held"] == ""
+
+
+def test_days_away_cost_nothing_more(world):
+    held(world)
+    for n in range(19, 26):
+        world.day = f"2026-03-{n}"
+        world.bearings.ahead()
+    days = world.bearings.status()["days"]
+    assert [(d["day"], d["kept"]) for d in days] == [("2026-03-25", False)], "one unread bearing waits"
+    assert len(world.calls()) == 1
+
+
+def test_an_unchanged_list_keeps_the_last_bearing_ahead_of_time(world):
+    world.ask()
+    world.settled()
+    held(world)
+    world.day = "2026-03-19"
+    world.bearings.ahead()
+    days = world.bearings.status()["days"]
+    assert [(d["day"], d["kept"], bool(d["ahead"])) for d in days] == [("2026-03-19", True, True), ("2026-03-18", False, False)]
+    world.bearings.handle({"action": "fate", "day": world.day, "fate": "away", "reason": "wrong"})
+    held(world, "2026-03-20")
+    world.day = "2026-03-20"
+    world.bearings.ahead()
+    assert len(world.calls()) == 2, "one that was put away is weighed again"
+
+
+def test_an_early_failure_is_quiet_and_leaves_the_page_its_turn(world):
+    held(world)
+    world.says(stdout="{}", code=1)
+    world.day = "2026-03-19"
+    world.bearings.ahead()
+    now = world.bearings.status()
+    assert (now["state"], now["error"], now["automatic"], now["ahead"], now["days"]) == ("idle", "", True, False, [])
+    world.bearings = world.make()
+    world.bearings.ahead()
+    assert len(world.calls()) == 1, "it isn't tried again and again"
+    world.says()
+    world.ask(automatic=True)
+    assert len(world.settled()["days"]) == 1
+
+
+def test_a_list_that_failed_early_waits_for_the_player_or_for_new_work(world):
+    held(world)
+    world.says(stdout="{}", code=1)
+    for day in ("2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22"):
+        world.day = day
+        world.bearings = world.make()
+        world.bearings.ahead()
+        # A page that was left open keeps the list up to date.
+        held(world, day=day)
+        world.bearings.ahead()
+    assert len(world.calls()) == 1, "days away can't cost a try each"
+    held(world, day="2026-03-23", mark="new work")
+    world.day = "2026-03-23"
+    world.bearings.ahead()
+    assert len(world.calls()) == 2
+    # An answer clears it, so the same list can be read early again.
+    world.says()
+    world.ask(automatic=True, mark="new work")
+    world.settled()
+    world.bearings.handle({"action": "fate", "day": "2026-03-23", "fate": "away", "reason": ""})
+    held(world, day="2026-03-24", mark="new work")
+    world.day = "2026-03-24"
+    world.bearings.ahead()
+    assert len(world.calls()) == 4
+
+
+def test_the_page_may_replace_an_early_bearing_once(world):
+    held(world)
+    world.day = "2026-03-19"
+    world.bearings.ahead()
+    world.ask(automatic=True, mark="new")
+    days = world.settled()["days"]
+    assert [(d["day"], d["mark"], d["ahead"]) for d in days] == [("2026-03-19", "new", 0)]
+    with pytest.raises(bearing.BearingLimit):
+        world.ask(automatic=True)
+    assert len(world.calls()) == 2
+
+
+def test_nothing_is_sent_once_the_player_changes_their_mind(world):
+    held(world)
+    assert world.bearings.handle({"action": "hold"})["held"] == ""
+    world.day = "2026-03-19"
+    world.bearings.ahead()
+    held(world)
+    world.bearings = world.make(wanted=lambda: False)
+    world.bearings.ahead()
+    assert world.calls() == [] and world.bearings.status()["ahead"] is True
+    world.bearings = world.make()
+    world.bearings.handle({"action": "clear"})
+    now = world.bearings.status()
+    assert (now["held"], now["automatic"], now["ahead"]) == ("", False, False)
+
+
+def test_a_day_that_was_already_weighed_is_left_alone(world):
+    held(world)
+    world.day = "2026-03-19"
+    world.ask()
+    world.settled()
+    world.bearings.ahead()
+    assert len(world.calls()) == 1 and world.bearings.status()["days"][0]["ahead"] == 0
+
+
+def test_a_late_start_names_the_right_day_and_an_old_list_is_not_sent(world):
+    held(world, list=sent(projects=[{"name": "Crewlist", "lastWorked": "yesterday"}]))
+    world.day = "2026-03-21"
+    world.bearings.ahead()
+    said = json.loads(world.calls()[0]["stdin"])
+    assert said["today"] == "Saturday, March 21" and said["projects"] == [{"name": "Crewlist"}]
+    held(world, "2026-03-22", mark="other")
+    world.day = "2026-03-26"
+    world.bearings.ahead()
+    assert len(world.calls()) == 1 and world.bearings.status()["ahead"] is True
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", "{}", '{"day": "soon", "at": 1, "mark": "m", "list": {}, "ids": {}}'])
+def test_a_damaged_list_is_ignored(world, text):
+    world.data.mkdir()
+    world.bearings.next.write_text(text)
+    world.bearings.ahead()
+    assert world.calls() == [] and world.bearings.status()["state"] == "idle"
+
+
+def test_stopping_an_early_run_stops_the_day(world):
+    world.says(sleep=30)
+    held(world)
+    world.day = "2026-03-19"
+    early = threading.Thread(target=world.bearings.ahead)
+    early.start()
+    until = time.time() + 10
+    while not world.calls() and time.time() < until:
+        time.sleep(0.01)
+    assert world.bearings.status()["state"] == "weighing"
+    now = world.bearings.handle({"action": "stop"})
+    early.join(10)
+    assert now["state"] == "idle" and now["automatic"] is False and world.bearings.status()["days"] == []
+
+
+def test_the_clock_waits_for_a_computer_that_just_woke(world, monkeypatch):
+    times = iter([0.0, 60.0, 4_000.0, 4_060.0])
+    waits = iter([False, False, False, True])
+    world.bearings = world.make(clock=lambda: next(times))
+    looked: list[int] = []
+    monkeypatch.setattr(world.bearings._closed, "wait", lambda _: next(waits))
+    monkeypatch.setattr(world.bearings, "ahead", lambda: looked.append(1))
+    world.bearings._loop()
+    assert len(looked) == 2
+    monkeypatch.undo()
+
+
 def test_what_the_player_did_is_kept_for_two_weeks_and_can_be_cleared(world):
     for n in range(1, 17):
         world.day = f"2026-03-{n:02}"
@@ -340,6 +524,20 @@ def test_missing_agents_say_so(world):
     assert [row["state"] for row in world.bearings.agents()] == ["missing", "missing"]
     with pytest.raises(bearing.BearingError, match="isn’t installed"):
         world.ask()
+
+
+def test_the_save_says_whether_to_have_a_bearing_ready(tmp_path):
+    (tmp_path / "root").mkdir()
+    app = server.MeridianServer(("127.0.0.1", 0), server.MeridianRequestHandler, root=tmp_path / "root", data=tmp_path / "data")
+    try:
+        assert app._bearing_wanted() is False, "there is no save yet"
+        for version, (game, wanted) in enumerate([({}, False), ({"bearing": {"when": "asked"}}, False), ({"bearing": {"when": "morning"}}, True), ({"bearing": []}, False)]):
+            assert app.state.save(version, game)[0]
+            assert app._bearing_wanted() is wanted
+        (tmp_path / "data" / "save.json").write_text("{broken")
+        assert app._bearing_wanted() is False
+    finally:
+        app.server_close()
 
 
 def test_the_server_only_answers_the_game(tmp_path):

@@ -4,12 +4,15 @@ The page sends one list of everything open. The model gets that list and nothing
 else, and answers once. This checks the list on the way in and the answer on the
 way out, so a bearing can only name tasks that were sent and can be started.
 
-- One run at a time. Meridian may start one by itself once a day, and only with
-  an agent that can't open files.
+- One run at a time. Meridian may start one by itself only if the player chose
+  that, and only with an agent that can't open files.
+- The page leaves a list here for the next morning. Just after the day turns, the
+  server has it read, so the bearing is there when the player arrives. The page
+  may ask once more that day, if the early answer failed or has been overtaken.
 - Titles and notes are text that anyone may have written. The model is told so,
   has no tools to act with, and can't add a task or a link of its own.
 - The last two weeks of answers, and what the player did with them, stay in one
-  file beside the save.
+  file beside the save. The list for the next morning is in another.
 """
 
 from __future__ import annotations
@@ -36,6 +39,10 @@ else:
     from daily_agent import _meridian_day
 
 FILE_NAME = "bearings.json"
+NEXT_NAME = "next-bearing.json"
+TICK = 60
+# A list this much older than the morning it was for is too old to send.
+HELD_DAYS = 3
 TIMEOUT = 180
 KEPT_DAYS = 14
 MAX_LIST = 600_000
@@ -363,6 +370,8 @@ class _Run:
     agent: str
     automatic: bool
     began: float
+    # When the list was made, if it was left for the morning. 0 if the player is here.
+    ahead: int = 0
     state: str = "weighing"
     error: str = ""
     stopped: bool = False
@@ -389,15 +398,21 @@ class Bearings:
         day: Callable[[], str] = _meridian_day,
         clock: Callable[[], float] = time.time,
         timeout: float = TIMEOUT,
+        wanted: Callable[[], bool] = lambda: True,
     ) -> None:
         self.file = Path(data) / FILE_NAME
+        self.next = Path(data) / NEXT_NAME
         self._commands = commands or (lambda: agent_commands.discover()[0])
         self._day = day
         self._clock = clock
         self._timeout = timeout
+        # Whether the save still says to have a bearing ready each morning.
+        self._wanted = wanted
         self._lock = threading.RLock()
         self._run: _Run | None = None
-        self._closed = False
+        self._closed = threading.Event()
+        # The last day that was looked at, so the rest of it costs nothing.
+        self._looked = ""
 
     def handle(self, body: Mapping[str, Any]) -> dict[str, Any]:
         action = body.get("action")
@@ -406,7 +421,9 @@ class Bearings:
         if action == "ask":
             self.ask(body)
         elif action == "stop":
-            self.stop()
+            self.stop(asked=True)
+        elif action == "hold":
+            self.hold(body)
         elif action == "keep":
             self.keep(self._named_day(body), _text(body, "mark", 100))
         elif action == "fate":
@@ -441,7 +458,11 @@ class Bearings:
                 "agent": run.agent if run else "",
                 "seconds": int(self._clock() - run.began) if run else 0,
                 "error": run.error if run else "",
+                # Whether the page, and the server before it, may still ask today.
                 "automatic": kept is not None and kept["automatic"] != self._day(),
+                "ahead": kept is not None and self._day() not in (kept["automatic"], kept["ahead"]),
+                # The morning the list is for. It's still today's until the player is here.
+                "held": (self._held() or {}).get("day", ""),
                 "days": kept["days"] if kept else [],
             }
 
@@ -451,7 +472,7 @@ class Bearings:
         try:
             raw = json.loads(self.file.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {"version": 1, "automatic": "", "days": []}
+            return {"version": 1, "automatic": "", "ahead": "", "tried": "", "days": []}
         except (OSError, ValueError):
             return None
         if not isinstance(raw, dict) or not isinstance(raw.get("days"), list):
@@ -460,15 +481,19 @@ class Bearings:
             row for row in raw["days"]
             if isinstance(row, dict) and isinstance(row.get("day"), str) and isinstance(row.get("answer"), dict)
         ]  # fmt: skip
-        automatic = raw.get("automatic")
-        return {"version": 1, "automatic": automatic if isinstance(automatic, str) else "", "days": days}
+        asked = {name: raw[name] if isinstance(raw.get(name), str) else "" for name in ("automatic", "ahead", "tried")}
+        return {"version": 1, **asked, "days": days}
 
     def _write(self, kept: dict[str, Any]) -> None:
         kept["days"] = sorted(kept["days"], key=lambda row: row["day"], reverse=True)[:KEPT_DAYS]
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        fresh = self.file.with_name(self.file.name + ".tmp")
-        fresh.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
-        os.replace(fresh, self.file)
+        self._replace(self.file, kept)
+
+    @staticmethod
+    def _replace(file: Path, data: dict[str, Any]) -> None:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        fresh = file.with_name(file.name + ".tmp")
+        fresh.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(fresh, file)
 
     def _named_day(self, body: Mapping[str, Any]) -> str:
         """The day the player is playing. Travel can put it a day either side."""
@@ -481,6 +506,17 @@ class Bearings:
             raise ValueError("Reload Meridian to catch up with today.")
         return day
 
+    @staticmethod
+    def _sendable(body: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+        sent, ids = check_list(body.get("list")), body.get("ids")
+        if (
+            not isinstance(ids, dict)
+            or ids.keys() != {task["ref"] for task in sent["tasks"]}
+            or not all(isinstance(id, str) and 0 < len(id) <= 500 for id in ids.values())
+        ):
+            raise ValueError("This list can’t be sent. Reload Meridian, then try again.")
+        return sent, dict(ids)
+
     def ask(self, body: Mapping[str, Any]) -> None:
         agent = AGENTS.get(_text(body, "agent", 20) or "opus")
         if agent is None:
@@ -490,21 +526,14 @@ class Bearings:
         day, mark = self._named_day(body), _text(body, "mark", 100)
         if automatic and not agent["alone"]:
             raise ValueError(f"{agent['name']} only answers when you ask.")
-        sent = check_list(body.get("list"))
-        ids = body.get("ids")
-        if (
-            not isinstance(ids, dict)
-            or ids.keys() != {task["ref"] for task in sent["tasks"]}
-            or not all(isinstance(id, str) and 0 < len(id) <= 500 for id in ids.values())
-        ):
-            raise ValueError("This list can’t be sent. Reload Meridian, then try again.")
+        sent, ids = self._sendable(body)
         command = self._commands().get(agent["protocol"])
         if command is None or command.state != "ready":
             raise BearingError(
                 command.unavailable_message() if command else f"{agent['name']} isn’t installed."
             )
         with self._lock:
-            if self._closed:
+            if self._closed.is_set():
                 raise BearingError("Meridian is closing.")
             # Two windows can ask at once. They share the one that's running.
             if self._run and self._run.state == "weighing":
@@ -513,14 +542,104 @@ class Bearings:
             if automatic:
                 if kept is None or kept["automatic"] == self._day():
                     raise BearingLimit("Meridian has already asked by itself today.")
-                if any(row["day"] == day for row in kept["days"]):
+                # An early answer can be overtaken by what happened overnight.
+                if any(row["day"] == day and not row.get("ahead") for row in kept["days"]):
                     return
                 # Count it before it runs, so a crash can't ask again and again.
                 self._write({**kept, "automatic": self._day()})
             run = self._run = _Run(day, key, automatic, self._clock())
         threading.Thread(
-            target=self._work, args=(run, command, sent, dict(ids), mark), daemon=True
+            target=self._work, args=(run, command, sent, ids, mark), daemon=True
         ).start()
+
+    def hold(self, body: Mapping[str, Any]) -> None:
+        """Keep the list for the next morning. Without one, forget what was kept."""
+        if body.get("list") is None:
+            with self._lock:
+                self.next.unlink(missing_ok=True)
+            return
+        day, mark = self._named_day(body), _text(body, "mark", 100)
+        sent, ids = self._sendable(body)
+        with self._lock:
+            at = int(self._clock() * 1000)
+            self._replace(self.next, {"day": day, "at": at, "mark": mark, "list": sent, "ids": ids})
+            self._looked = ""
+
+    def _held(self) -> dict[str, Any] | None:
+        try:
+            held = json.loads(self.next.read_text(encoding="utf-8"))
+            held["list"], held["ids"] = self._sendable(held)
+            dt.date.fromisoformat(held["day"])
+            return held if isinstance(held["at"], int) and isinstance(held["mark"], str) else None
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            return None
+
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="meridian-bearing", daemon=True).start()
+
+    def _loop(self) -> None:
+        last = self._clock()
+        while not self._closed.wait(TICK):
+            now = self._clock()
+            slept, last = now - last > 3 * TICK, now
+            # A computer that has just woken may not be online yet.
+            if slept:
+                continue
+            try:
+                self.ahead()
+            except Exception:
+                # The page asks by itself if there is no bearing when it opens.
+                continue
+
+    def ahead(self) -> None:
+        """Have today's bearing ready before the player arrives, from the list they left."""
+        today = self._day()
+        with self._lock:
+            if self._looked == today or self._closed.is_set() or (self._run and self._run.state == "weighing"):
+                return
+            held = self._held()
+            if not held or held["day"] > today:
+                return
+            self._looked = today
+            kept = self._read()
+            if (
+                kept is None
+                or today in (kept["automatic"], kept["ahead"])
+                or any(row["day"] >= today for row in kept["days"])
+                or not self._wanted()
+            ):
+                return
+            last = kept["days"][0] if kept["days"] else None
+            same = last is not None and last.get("mark") == held["mark"] and last.get("fate") != "away"
+            unread = same and bool(last.get("ahead")) and last["day"] == held["day"]
+            late = (dt.date.fromisoformat(today) - dt.date.fromisoformat(held["day"])).days
+            # A list that was tried early and got no answer isn't tried again while the
+            # player is away. It waits for them, or for a change in the work.
+            if not same and (late > HELD_DAYS or kept["tried"] == held["mark"]):
+                return
+            if same:
+                # Nothing is sent. A bearing that nobody has opened moves to today,
+                # and one from a day of play stays beside it.
+                row = {**last, "day": today, "ahead": held["at"], "fate": "", "reason": ""}
+                kept["days"][: 1 if unread else 0] = [row if unread else {**row, "kept": True}]
+            else:
+                # Count it before it runs, so a crash can't ask again and again.
+                kept["ahead"], kept["tried"] = today, held["mark"]
+                run = self._run = _Run(today, "opus", True, self._clock(), ahead=held["at"])
+            self._write(kept)
+            self._replace(self.next, {**held, "day": today})
+        if same:
+            return
+        command = self._commands().get(AGENTS["opus"]["protocol"])
+        if command is None or command.state != "ready":
+            return self._fail(run, "")
+        sent = held["list"]
+        if late:
+            # The computer was off. "Yesterday" would name the wrong day by now.
+            day = dt.date.fromisoformat(today)
+            projects = [{k: v for k, v in row.items() if k != "lastWorked"} for row in sent["projects"]]
+            sent = {**sent, "today": f"{day:%A, %B} {day.day}", "projects": projects}
+        self._work(run, command, sent, held["ids"], held["mark"])
 
     def keep(self, day: str, mark: str) -> None:
         """Nothing has changed, so yesterday's bearing stays and nothing is sent."""
@@ -529,7 +648,7 @@ class Bearings:
             last = kept["days"][0] if kept and kept["days"] else None
             if not kept or not last or last["day"] >= day or not mark or last.get("mark") != mark:
                 return
-            kept["days"].insert(0, {**last, "day": day, "kept": True, "fate": "", "reason": ""})
+            kept["days"].insert(0, {**last, "day": day, "ahead": 0, "kept": True, "fate": "", "reason": ""})
             self._write(kept)
 
     def fate(self, day: str, fate: str, reason: str) -> None:
@@ -546,13 +665,17 @@ class Bearings:
     def clear(self) -> None:
         self.stop()
         with self._lock:
-            kept = self._read()
-            # Clearing what is kept doesn't buy another automatic run today.
-            self._write({"version": 1, "automatic": kept["automatic"] if kept else self._day(), "days": []})
+            # The list for tomorrow names past bearings too. The page leaves a new one.
+            self.next.unlink(missing_ok=True)
+            # Nothing runs by itself again today.
+            self._write({"version": 1, "automatic": self._day(), "ahead": "", "tried": "", "days": []})
 
-    def stop(self) -> None:
+    def stop(self, *, asked: bool = False) -> None:
         with self._lock:
             run, self._run = self._run, None
+            # The player stopped an early run, so the page shouldn't start another.
+            if asked and run and run.ahead and run.state == "weighing" and (kept := self._read()):
+                self._write({**kept, "automatic": self._day()})
             if run:
                 run.stopped = True
                 if run.process and run.process.poll() is None:
@@ -560,7 +683,7 @@ class Bearings:
 
     def close(self) -> None:
         with self._lock:
-            self._closed = True
+            self._closed.set()
         self.stop()
 
     def _work(
@@ -573,17 +696,18 @@ class Bearings:
             with self._lock:
                 if run.stopped:
                     return
-                kept = self._read() or {"version": 1, "automatic": self._day(), "days": []}
+                kept = self._read() or {"version": 1, "automatic": self._day(), "ahead": "", "tried": "", "days": []}
                 kept["days"] = [row for row in kept["days"] if row["day"] != run.day]
                 kept["days"].append(
                     {
                         "day": run.day, "at": int(self._clock() * 1000), "agent": run.agent, "ranOn": ran_on,
                         "seconds": int(self._clock() - run.began), "cost": cost, "mark": mark,
                         "tasks": len(sent["tasks"]), "projects": len({t["project"] for t in sent["tasks"]}),
-                        "unread": sent["unread"], "kept": False, "fate": "", "reason": "", "answer": answer,
+                        "unread": sent["unread"], "ahead": run.ahead, "kept": False, "fate": "", "reason": "",
+                        "answer": answer,
                     }
                 )  # fmt: skip
-                self._write(kept)
+                self._write({**kept, "tried": ""})
                 self._run = None
         except BearingError as exc:
             self._fail(run, str(exc))
@@ -595,6 +719,9 @@ class Bearings:
         with self._lock:
             run.process = None
             run.state, run.error = "failed", error
+            # Nobody was waiting for an early run. The page asks when it opens.
+            if run.ahead and self._run is run:
+                self._run = None
 
     def _answer(
         self, run: _Run, command: agent_commands.Command, sent: dict
