@@ -13,6 +13,6 @@ The game can't tell care from luck yet. Of 284 batches nobody judged in one real
 
 ## Consequences
 
-A **Made day** is one entry in the Chronicle, and that entry is the only record that the day was paid. A short day waits up to a week for every code host to answer, and then stays unpaid. Verdicts are saved with a `share` of 0, which means they were promised nothing for holding up. One without a `share`, or with a larger one, was given under the old rule and still pays what it was promised.
+A **Made day** is one entry in the Chronicle, and that entry is the only record that the day was paid. A short day waits up to a week for every code host where the player's work merged that week to answer, and then stays unpaid. Verdicts are saved with a `share` of 0, which means they were promised nothing for holding up. One without a `share`, or with a larger one, was given under the old rule and still pays what it was promised.
 
 Only a day's first three verdicts are followed for what held up, so one long day can't finish the deed for two ages.
