@@ -19,11 +19,13 @@ from typing import Any, Mapping
 if __package__:
     from . import lockfiles, roadmap
     from .gitread import GitError as SurveyError
+    from .gitread import default_ref
     from .gitread import git as _git
 else:
     import lockfiles
     import roadmap
     from gitread import GitError as SurveyError
+    from gitread import default_ref
     from gitread import git as _git
 
 DAY = 86400
@@ -140,6 +142,7 @@ def _branches(path: Path) -> list[dict[str, Any]]:
             "%(refname:short)",
             "%(committerdate:unix)",
             "%(upstream:short)",
+            "%(upstream)",
             "%(upstream:track,nobracket)",
             "%(worktreepath)",
             "%(contents:subject)",
@@ -150,9 +153,9 @@ def _branches(path: Path) -> list[dict[str, Any]]:
         "\n"
     ):
         cells = line.split("\0")
-        if len(cells) != 6:
+        if len(cells) != 7:
             continue
-        name, at, upstream, track, worktree, subject = cells
+        name, at, upstream, remote, track, worktree, subject = cells
         counts = {"ahead": 0, "behind": 0}
         for part in track.split(", "):
             word, _, count = part.partition(" ")
@@ -163,6 +166,7 @@ def _branches(path: Path) -> list[dict[str, Any]]:
                 "name": name,
                 "at": int(at) if at.isdigit() else 0,
                 "upstream": upstream,
+                "upstreamRef": remote,
                 "worktree": worktree,
                 "subject": subject,
                 **counts,
@@ -181,27 +185,79 @@ def _default_branch(path: Path, names: set[str]) -> str:
     return next((n for n in ("main", "master", "develop", "dev") if n in names), "")
 
 
+def _waiting(path: Path, branch: dict[str, Any]) -> list[int]:
+    """When each commit that no remote branch has was made.
+
+    Being ahead of the branch it tracks is not enough. The commits may be on
+    another remote branch, or there already as a rewritten copy.
+    """
+
+    here, there = f"refs/heads/{branch['name']}", branch["upstreamRef"]
+    log = ("log", "--format=%H %ct")
+    rows = _git(path, *log, here, f"^{there}", "--not", "--remotes", "--").splitlines()
+    if rows and branch["behind"]:
+        trees = [_git(path, "rev-parse", f"{ref}^{{tree}}") for ref in (here, there)]
+        if trees[0] == trees[1]:
+            return []
+        try:
+            # Git compares the two sides, so nothing else can be left out here.
+            alike = ("--no-merges", "--cherry-pick", "--right-only", f"{there}...{here}")
+            new = set(_git(path, *log, *alike, "--").splitlines())
+            # It never compares merges. One counts when it holds text that neither
+            # side had, such as a settled conflict. Leave the player's tools out of it.
+            diff = ("--merges", "--cc", "--no-textconv", "--no-ext-diff", "--format=%x00%H %ct")
+            merges = _git(path, "log", *diff, here, f"^{there}", "--not", "--remotes", "--")
+            for merge in merges.split("\0"):
+                row, _, text = merge.partition("\n")
+                if text.strip():
+                    new.add(row)
+            rows = [row for row in rows if row in new]
+        except SurveyError:
+            pass  # Too much to compare, so count them all.
+    return [int(row.partition(" ")[2]) for row in rows]
+
+
 def _unsent(path: Path, branches: list[dict[str, Any]]) -> dict[str, Any]:
     ahead = [b for b in branches if b["ahead"]]
+    home = default_ref(path) if ahead else ""
+    rows: list[dict[str, Any]] = []
+    aside: list[dict[str, Any]] = []
     since = 0
-    for branch in ahead[:MAX_LISTED]:
-        times = _git(
-            path,
-            "log",
-            "--format=%ct",
-            f"refs/heads/{branch['name']}",
-            f"^{branch['upstream']}",
-            "--",
-        ).split()
-        if times:
-            oldest = min(int(t) for t in times)
-            since = min(since or oldest, oldest)
+    for branch in ahead:
+        name, upstream = branch["name"], branch["upstream"]
+        times = _waiting(path, branch)
+        if not times:
+            # An errand may still be open for this branch, so say why it went quiet.
+            on_remote = not _git(
+                path, "log", "-1", "--format=%h", f"refs/heads/{name}", "--not", "--remotes", "--"
+            )
+            why = "sent" if on_remote else "same"
+            aside.append({"name": name, "count": branch["ahead"], "why": why})
+            continue
+        since = min(since or min(times), *times)
+        if branch["ahead"] > len(times):
+            # Older versions counted these too, so their errands ask for too much.
+            aside.append({"name": name, "count": branch["ahead"] - len(times), "why": "part"})
+        row: dict[str, Any] = {"name": name, "count": len(times)}
+        remote = branch["upstreamRef"].startswith("refs/remotes/")
+        copy = upstream.partition("/")[2] == name
+        # A branch that tracks the default one falls behind as that moves on. That
+        # doesn't make them two copies of the same work.
+        apart = remote and branch["behind"] and (copy or branch["upstreamRef"] != home)
+        if apart or (remote and not copy):
+            row["tracks"] = upstream
+        if apart:
+            row["behind"] = branch["behind"]
+            if home and branch["upstreamRef"] != home and _git(
+                path, "for-each-ref", f"--merged={home}", "--format=%(refname)", branch["upstreamRef"]
+            ):
+                row["merged"] = True
+        rows.append(row)
     return {
-        "count": sum(b["ahead"] for b in ahead),
+        "count": sum(row["count"] for row in rows),
         "since": since,
-        "branches": [
-            {"name": b["name"], "count": b["ahead"]} for b in ahead[:MAX_LISTED]
-        ],
+        "branches": rows[:MAX_LISTED],
+        "aside": aside[:MAX_TRACKED],
     }
 
 

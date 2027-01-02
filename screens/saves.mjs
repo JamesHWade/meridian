@@ -208,7 +208,7 @@ function ordinaryWeek(tick) {
     loose: { count: 4, oldest: seconds(NOW - 6 * DAY), newest: seconds(NOW - 5 * DAY), files: ['notes.md', 'tide.mjs', 'chart.css', 'a/very/long/path/to/a/file/that/nobody/has/opened/in/years.txt'] },
     roadmap: outline(NOW - 12 * DAY),
   })
-  survey.cities.birdsong.unsent = { count: 3, since: seconds(NOW - 9 * DAY), branches: ['main'] }
+  survey.cities.birdsong.unsent = { count: 3, since: seconds(NOW - 9 * DAY), branches: [{ name: 'second-verse', count: 3, tracks: 'origin/second-verse', behind: 4, merged: true }], aside: [] }
   return {
     game, inventory: inv, survey, signals: quietSignals,
     activity: watching(today, [merge('acorn', 88, NOW - 26 * HOUR, { personal: false, author: 'robin' })]),

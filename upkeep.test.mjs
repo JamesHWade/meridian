@@ -565,6 +565,111 @@ test('unsent commits only count as removed when a branch is actually pushed', ()
   assert.deepEqual(r.look(NOW + 3000).posted, [])
 })
 
+const unsent = (branches, aside = []) => ({
+  count: branches.reduce((sum, b) => sum + b.count, 0),
+  since: branches.length ? Math.min(...branches.map((b) => b.at || sec(3))) : 0,
+  branches: branches.map(({ at, ...b }) => b),
+  aside,
+})
+
+test('an unsent branch says where a push would go and when it has to be compared', () => {
+  const branches = [
+    { name: 'main', count: 2 },
+    { name: 'sketch', count: 1, tracks: 'origin/main' },
+    { name: 'harbor', count: 4, tracks: 'origin/harbor-2', behind: 12 },
+    { name: 'quay', count: 1, tracks: 'origin/quay', behind: 1, merged: true },
+  ]
+  assert.deepEqual(evidence('unsent', tidy({ unsent: unsent(branches) }), NOW), [
+    'main · 2 commits to push',
+    'sketch · 1 commit to push under its own name. It tracks origin/main, so a plain push could go there',
+    'harbor · 4 commits to compare with origin/harbor-2, which has 12 commits this branch lacks',
+    'quay · 1 commit to compare with origin/quay, which has 1 commit this branch lacks and is already merged',
+  ])
+  const r = realm({ a: tidy({ unsent: unsent(branches.slice(2)) }), b: tidy({ unsent: unsent(branches) }) })
+  r.look()
+  const title = (id) => r.tasks().get(`errand:${id}/unsent`).title
+  assert.equal(title('a'), 'Compare 5 commits with their remote')
+  assert.equal(title('b'), 'Push 8 commits')
+  // Once one of them can simply be pushed, the errand asks for that.
+  r.survey.cities.a.unsent = unsent([branches[0], branches[3]])
+  r.look(NOW + 1000)
+  assert.equal(title('a'), 'Push 3 commits')
+})
+
+test('a branch that had nothing to send leaves the errand without pay', () => {
+  const sketch = { name: 'sketch', count: 1, tracks: 'origin/main' }
+  const quay = { name: 'quay', count: 2 }
+  const id = 'errand:a/unsent'
+  const aside = (why, ...list) => list.map(({ name, count }) => ({ name, count, why }))
+  // `before` edits the errand as posted, to stand for a save from an older version.
+  const later = (next, before = () => {}) => {
+    const r = realm({ a: tidy({ unsent: unsent([sketch, quay]) }) })
+    r.look()
+    before(r.game.errands[id])
+    const { gold } = r.game
+    r.survey.cities.a.unsent = next
+    const check = errandCheck(r.game, id, r.survey, r.projects(), 'player', NOW + 1000)
+    const { cleared } = r.look(NOW + 1000)
+    const e = r.game.errands[id]
+    assert.equal(check.ready, cleared.length > 0, 'the desk says the same')
+    assert.equal(cleared.length > 0, r.game.gold > gold)
+    return cleared[0]?.title || (e ? `${e.left} left of ${e.n}` : 'dropped')
+  }
+  const old = (e) => delete e.basis
+  const unnamed = (e) => ['basis', 'seen', 'commits', 'raw'].forEach((key) => delete e[key])
+
+  // Pushing a branch under its own name is the work, whatever it tracks.
+  assert.equal(later(unsent([], aside('sent', sketch, quay))), 'Sent 3 commits')
+  assert.equal(later(unsent([], aside('same', sketch, quay))), 'dropped')
+  assert.equal(later(unsent([quay], aside('same', sketch))), '2 left of 2')
+  assert.equal(later(unsent([], aside('same', sketch))), 'Sent 2 commits', 'the other one was pushed')
+
+  // An older version posted these for commits that a remote already had.
+  assert.equal(later(unsent([], aside('sent', sketch, quay)), old), 'dropped')
+  assert.equal(later(unsent([], aside('sent', sketch)), old), 'Sent 2 commits')
+  assert.equal(later(unsent([quay], aside('sent', sketch)), old), '2 left of 2')
+  assert.equal(later(unsent([{ name: 'new', count: 5 }], aside('sent', sketch, quay)), old), '5 left of 5')
+  // Work begun since then is no reason to pay for the errand either.
+  const fresh = { name: 'new', count: 1, at: sec(-0.01) }
+  assert.equal(later(unsent([fresh], aside('sent', sketch, quay)), old), 'dropped')
+  // A branch can hold commits a remote already had next to some that still have to go.
+  const both = (real, had, at) => unsent([{ ...sketch, ...(at && { at }) }, { ...quay, count: real, ...(at && { at }) }], aside('part', { ...quay, count: had }))
+  assert.equal(later(both(1, 1), old), '2 left of 2')
+  assert.equal(later(both(1, 1)), '2 left of 3', 'pushing some of it is the work')
+  const most = (e) => Object.assign(e, { n: 7, raw: 7, seen: ['quay'], commits: { quay: 7 }, basis: undefined })
+  const next = { ...quay, count: 1, at: sec(-0.01) }
+  assert.equal(later(unsent([next], aside('part', { ...quay, count: 7 })), most), 'dropped', 'one new commit sends nothing')
+  assert.equal(later(unsent([next], aside('part', { ...quay, count: 7 })), (e) => (most(e), unnamed(e))), 'dropped')
+  // The oldest saves kept a number and no names.
+  assert.equal(later(unsent([], aside('sent', sketch, quay)), unnamed), 'dropped')
+  assert.equal(later(unsent([], aside('sent', sketch)), unnamed), 'Sent 2 commits')
+  // An older server can't say, so nothing changes until it restarts.
+  const { aside: _, ...silent } = unsent([sketch, quay])
+  assert.equal(later(silent, old), '3 left of 3')
+})
+
+test('an older errand pays only for the commits that had to be sent', () => {
+  const r = realm({ a: tidy({ unsent: unsent([{ name: 'quay', count: 2 }], [{ name: 'quay', count: 5, why: 'part' }]) }) })
+  const id = 'errand:a/unsent'
+  const at = NOW - DAY
+  r.game.errands = { [id]: { kind: 'unsent', project: 'a', at, goal: 0, n: 7, since: NOW - 3 * DAY, left: 7, raw: 7, seen: ['quay'], commits: { quay: 7 } } }
+  for (let n = 1; n < 4; n++) r.look(NOW + n * 1000)
+  const { n, commits, at: since } = r.game.errands[id]
+  assert.deepEqual([n, commits, since], [2, { quay: 2 }, at], 'the same errand, with its age')
+  r.survey.cities.a.unsent = unsent([])
+  assert.equal(r.look(NOW + 9000).cleared[0].title, 'Sent 2 commits')
+})
+
+test('an errand settles its reading once, however often it is checked', () => {
+  const r = realm({ a: tidy({ unsent: unsent([{ name: 'quay', count: 2 }], [{ name: 'sketch', count: 1, why: 'sent' }]) }) })
+  const id = 'errand:a/unsent'
+  r.game.errands = { [id]: { kind: 'unsent', project: 'a', at: NOW - DAY, goal: 0, n: 3, since: NOW - 3 * DAY, left: 3 } }
+  for (let n = 1; n < 4; n++) r.look(NOW + n * 1000)
+  assert.equal(r.game.errands[id].n, 2)
+  r.survey.cities.a.unsent = unsent([])
+  assert.equal(r.look(NOW + 9000).cleared[0].title, 'Sent 2 commits')
+})
+
 test('5-at-a-time batch cleared with remaining kept never returns on the next turn', () => {
   const b = (name) => ({ name, at: sec(50), subject: name, merged: false })
   const all = ['d1', 'd2', 'd3', 'd4', 'd5', 'keep1', 'keep2']

@@ -438,6 +438,7 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
       since: raw.since || 0,
       items: open.map((b) => b.name),
       commits,
+      apart: open.reduce((sum, b) => sum + (b.behind ? b.count || 0 : 0), 0),
       allNames,
       complete,
     }
@@ -552,7 +553,14 @@ function findingFor(kind, city, light, view, now) {
   }
   if (kind === 'unsent') {
     if (view.count && now - ms(view.since) >= DAY)
-      return { n: view.count, since: ms(view.since), seen: view.items, commits: view.commits, raw: view.rawCount }
+      return {
+        n: view.count,
+        since: ms(view.since),
+        seen: view.items,
+        commits: view.commits,
+        raw: view.rawCount,
+        ...(view.apart ? { apart: view.apart } : {}),
+      }
     return undefined
   }
   if (kind === 'beacon')
@@ -612,6 +620,55 @@ function findingFor(kind, city, light, view, now) {
 function settleTarget(e) {
   e.target = branchTarget(e)
   e.n = Math.max(e.n, e.left || 0)
+}
+
+// What a finding is measured against. An older save doesn't say, and neither
+// does a reading from a server that hasn't restarted since the update.
+function basisOf(kind, city) {
+  if (kind === 'unsent') return city?.unsent?.aside ? 'remotes' : undefined
+  return undefined
+}
+
+// Items that went quiet although nobody worked on them, and how much each one
+// counted for. Either Meridian now reads them better or they needed nothing.
+function lapsedItems(e, city, basis) {
+  const stale = e.basis !== basis
+  if (e.kind === 'unsent') {
+    // Only part of a branch may have been counted by mistake. The rest stays.
+    const all = (b) => (b.why === 'part' ? 0 : e.commits?.[b.name] || 0)
+    return new Map(
+      (city.unsent.aside || [])
+        .filter((b) => stale || b.why === 'same')
+        .map((b) => [b.name, Math.max(b.count || 1, all(b))]),
+    )
+  }
+  return new Map()
+}
+
+// Take those items off an errand, so it never pays for them. What is left to
+// pay for is what the player did. Returns null when nothing is left of what it
+// was posted for. Anything found since then can post an errand of its own.
+function settled(e, city, view) {
+  const basis = basisOf(e.kind, city)
+  if (!basis) return e
+  const lapsed = lapsedItems(e, city, basis)
+  const named = e.seen?.length > 0
+  const gone = named ? e.seen.filter((key) => lapsed.has(key)) : e.basis === basis ? [] : [...lapsed.keys()]
+  if (!gone.length) return e.basis === basis ? e : { ...e, basis }
+  const had = (key) => e.commits?.[key] || 1
+  const still = (key) => had(key) - (lapsed.get(key) || 0)
+  const size = gone.reduce((sum, key) => sum + (named ? Math.min(had(key), lapsed.get(key)) : lapsed.get(key)), 0)
+  const seen = named ? e.seen.filter((key) => still(key) > 0) : undefined
+  const n = e.n - size
+  if (named ? !seen.length : n <= 0) return null
+  return {
+    ...e,
+    basis,
+    n: Math.max(1, n),
+    ...(e.raw == null ? {} : { raw: Math.max(1, e.raw - size) }),
+    ...(named ? { seen } : {}),
+    ...(named && e.commits ? { commits: Object.fromEntries(seen.map((key) => [key, still(key)])) } : {}),
+  }
 }
 
 // Measure real progress proven by Git/signals since this errand was posted.
@@ -751,7 +808,7 @@ export function applySurvey(
     for (const kind of orderedKinds) {
       if (!isPinned && kind !== 'envoy_reply') continue
       const id = errandId(project, kind)
-      const e = errands[id]
+      let e = errands[id]
       if (!hasSource(kind, city, signal, supplyLines, { project, projects, supplyUnread, errand: e, keptList: waived[id] }))
         continue
       const light = lights(game, survey, new Map([[project, allProjects.get(project)]]), owner, now, portfolio).get(project)
@@ -796,6 +853,17 @@ export function applySurvey(
       const view = errandView(kind, city, kept, signal, now, ctx)
       const finding = awake ? findingFor(kind, city, light, view, now) : undefined
       if (e) {
+        const next = settled(e, city, view)
+        if (next !== e) {
+          changed = true
+          if (next) Object.assign(e, next)
+          else {
+            drop(id)
+            e = null
+          }
+        }
+      }
+      if (e) {
         if (kind === 'idle' && e.target == null) {
           settleTarget(e)
           changed = true
@@ -836,7 +904,8 @@ export function applySurvey(
               (kind === 'cve' &&
                 (!!e.critical !== !!view.critical || !!e.high !== !!view.high || (e.unfixed || 0) !== view.stuck.length)) ||
               (kind === 'cran' && e.status !== view.status) ||
-              (kind === 'conflicts' && e.state !== view.state)
+              (kind === 'conflicts' && e.state !== view.state) ||
+              (kind === 'unsent' && (e.apart || 0) !== view.apart)
             if (e.left !== view.count || (ITEM_KINDS.has(kind) && e.removed !== removed) || extraChanged) {
               e.left = view.count
               if (ITEM_KINDS.has(kind)) e.removed = removed
@@ -848,6 +917,7 @@ export function applySurvey(
               }
               if (kind === 'cran') e.status = view.status
               if (kind === 'conflicts') e.state = view.state
+              if (kind === 'unsent') e.apart = view.apart
               e.n = Math.max(e.n, e.left)
               changed = true
             }
@@ -859,7 +929,8 @@ export function applySurvey(
           changed = true
         }
       } else if (finding) {
-        errands[id] = { kind, project, at: now, goal: 0, ...finding, left: finding.n }
+        const basis = basisOf(kind, city)
+        errands[id] = { kind, project, at: now, goal: 0, ...finding, left: finding.n, ...(basis ? { basis } : {}) }
         posted.push(id)
         changed = true
       }
@@ -925,8 +996,10 @@ export function errandCheck(
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const kept = keptOf(game, id)
   const view = errandView(e.kind, city, kept, signal, now, ctx)
-  const removed = removedCount(e, view)
-  const ready = !!light && (e.kind === 'envoy_reply' ? light.stance === 'foreign' : light.rhythm !== 'resting') && finished(e, city, light, view, removed)
+  // The next survey drops an errand with nothing left to settle.
+  const current = settled(e, city, view)
+  const removed = current ? removedCount(current, view) : 0
+  const ready = !!current && !!light && (e.kind === 'envoy_reply' ? light.stance === 'foreign' : light.rhythm !== 'resting') && finished(current, city, light, view, removed)
   const { items, extra } = evidenceItems(e.kind, city, now, kept, signal, ctx)
   const remaining = [...items.map((x) => x.text), ...(extra ? [`and ${extra} more`] : [])]
   return {
@@ -974,6 +1047,12 @@ export function keepItems(
   const ctx = { project: e.project, supplyLines, lights: allLights }
   const existing = keptOf(game, id)
   const view = errandView(e.kind, city, existing, signal, now, ctx)
+  const next = settled(e, city, view)
+  if (!next) {
+    dropErrand(game, id)
+    return { cleared: [], waived: false, kept: 0, changed: true }
+  }
+  Object.assign(e, next)
   const all = !keys || !keys.length
   if (all && !view.complete) {
     const removed = removedCount(e, view)
