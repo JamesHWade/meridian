@@ -336,6 +336,27 @@ test('advisories that were only in an old checkout leave without pay', () => {
   // Losing the remote leaves only the checkout to read, and that proves no patch.
   assert.equal(later(at([vuln(1)], main), at([], { ref: '' })), 'dropped')
   assert.equal(later(at([vuln(1), vuln(2)], main), at([vuln(2)], { ref: '' })), '1 left of 1')
+  // GitHub reads main itself, so what it says still counts.
+  const both = (alerts, vulns, rest) => {
+    const sig = at(vulns, rest)
+    sig.cities.alpha.github = { alerts }
+    return sig
+  }
+  const lost = { ref: '' }
+  assert.equal(later(both([vuln(1)], [], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(1)], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(2)], main), both([], [], lost)), 'Patched 1 security advisory')
+  assert.equal(later(both([vuln(1)], [vuln(2)], main), both([vuln(1)], [], lost)), '1 left of 1')
+  // So does a patch seen while the remote could still be read, whichever one it was.
+  for (const first of [1, 2]) {
+    const s = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2)], main))
+    for (const sig of [at([vuln(1), vuln(2)], main), at([vuln(3 - first)], main)]) s.look(NOW, sig)
+    assert.equal(s.look(NOW + 1000, at([], lost)).cleared[0].title, 'Patched 1 security advisory')
+  }
+  // The last look says who listed it, not the first.
+  const t = makeRealm({ alpha: baseCity() }, both([vuln(1)], [vuln(1)], main))
+  for (const sig of [both([vuln(1)], [vuln(1)], main), both([], [vuln(1)], main)]) t.look(NOW, sig)
+  assert.deepEqual([t.look(NOW + 1000, both([], [], lost)).cleared, t.game.errands[id]], [[], undefined])
   assert.deepEqual(evidence('cve', baseCity(), NOW, null, at([vuln(1)], main).cities.alpha), [
     'HIGH · CVE-1 · a · uv.lock on origin/main',
   ])

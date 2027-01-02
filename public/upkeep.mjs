@@ -470,6 +470,7 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
       rest(signal?.github?.alertsTotal, signal?.github?.alerts) + rest(signal?.osv?.total, signal?.osv?.vulns)
     const allNames = new Set(list.map((v) => v.key))
     const open = kept ? list.filter((v) => !kept.has(v.key)) : list
+    const alerts = new Set((signal?.github?.alerts || []).map(vulnKey))
     const critical = open.some((v) => v.severity === 'CRITICAL')
     const high = open.some((v) => v.severity === 'HIGH')
     return {
@@ -480,6 +481,8 @@ function errandView(kind, city, kept, signal = null, now = Date.now(), extraCont
       high,
       since: 0,
       items: open.map((v) => v.key),
+      // GitHub doesn't list these, so only OSV.dev can say when they go.
+      onlyOsv: new Set(list.map((v) => v.key).filter((key) => !alerts.has(key))),
       allNames,
       complete: !unlisted,
     }
@@ -594,6 +597,7 @@ function findingFor(kind, city, light, view, now) {
           high: !!view.high,
           ...(view.stuck.length ? { unfixed: view.stuck.length } : {}),
           seen: view.items,
+          onlyOsv: view.items.filter((key) => view.onlyOsv.has(key)),
           raw: view.rawCount,
         }
       : undefined
@@ -660,12 +664,12 @@ function lapsedItems(e, view, { city, signal, supplyLines }, stale) {
   if (e.kind === 'cve' && stale) {
     // The server says when main left each version an older one had listed. Those it
     // left before this was posted were only in the checkout. After any other move,
-    // such as a lost remote, a missing advisory proves no patch. Keep the ones an
-    // earlier look already counted.
-    const missing = e.basis
-      ? (e.seen || []).filter((key) => !view.allNames.has(key)).slice(e.removed || 0)
-      : (signal.osv.strays || []).filter((v) => ms(v.left) < e.at).map(vulnKey).filter((key) => !view.allNames.has(key))
-    return new Map(missing.map((key) => [key, 1]))
+    // such as a lost remote, a missing advisory proves no patch unless GitHub had
+    // listed it too, or an earlier look already saw it go.
+    const doubted = e.basis
+      ? e.onlyOsv || []
+      : (signal.osv.strays || []).filter((v) => ms(v.left) < e.at).map(vulnKey)
+    return new Map(doubted.filter((key) => !view.allNames.has(key)).map((key) => [key, 1]))
   }
   return new Map()
 }
@@ -925,9 +929,13 @@ export function applySurvey(
               changed = true
             }
           } else {
+            const onlyOsv = kind === 'cve' ? (e.seen || []).filter((key) => view.onlyOsv.has(key)) : []
             const extraChanged =
               (kind === 'cve' &&
-                (!!e.critical !== !!view.critical || !!e.high !== !!view.high || (e.unfixed || 0) !== view.stuck.length)) ||
+                (!!e.critical !== !!view.critical ||
+                  !!e.high !== !!view.high ||
+                  (e.unfixed || 0) !== view.stuck.length ||
+                  String(e.onlyOsv || []) !== String(onlyOsv))) ||
               (kind === 'cran' && e.status !== view.status) ||
               (kind === 'conflicts' && e.state !== view.state) ||
               (kind === 'unsent' && (e.apart || 0) !== view.apart)
@@ -938,6 +946,7 @@ export function applySurvey(
                 e.critical = !!view.critical
                 e.high = !!view.high
                 e.unfixed = view.stuck.length
+                e.onlyOsv = onlyOsv
                 if (e.shipped) e.shipped = e.shipped.filter((key) => view.items.includes(key))
               }
               if (kind === 'cran') e.status = view.status
