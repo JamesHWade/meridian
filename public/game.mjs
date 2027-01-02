@@ -13,7 +13,7 @@ import { tidyGroups } from './groups.mjs'
 import { tidyBearing } from './bearing.mjs'
 import { tidyTaskDrafts } from './task-drafts.mjs'
 import { buildHold, handoff } from './handoff.mjs'
-import { facts } from './left.mjs'
+import { facts, tidyScouted } from './left.mjs'
 import { march, tidy } from './campaigns.mjs'
 import { tidyTalk } from './dialogue.mjs'
 import { tidyCities } from './delight.mjs'
@@ -190,6 +190,7 @@ export function catalog(inventory, game, now = Date.now(), correspondents = null
     const task = {
       ...t,
       ...game.changes[id],
+      ...(game.scouted?.[id] && { scouted: game.scouted[id] }),
       unlocks: [],
       sourceBlocked: t.sourceBlocked ?? (t.status === 'blocked' && !t.blockedBy?.length && !t.requires),
     }
@@ -537,6 +538,9 @@ export function migrate(raw, inventory = { projects: [], tasks: [] }) {
   }
   if (Object.keys(lookouts).length) game.lookouts = lookouts
   else delete game.lookouts
+  const scouted = tidyScouted(game.scouted)
+  if (scouted) game.scouted = scouted
+  else delete game.scouted
   const groups = tidyGroups(game.groups, game.envoys)
   if (groups) game.groups = groups
   else delete game.groups
@@ -596,6 +600,7 @@ export function remember(game, t) {
     delete copy.openPulls
     delete copy.pullsStale
     delete copy.merged
+    delete copy.scouted
     delete copy.candidates
     game.copies[t.id] = copy
   }
@@ -619,7 +624,10 @@ export function change(game, t, fields) {
   remember(game, t)
   game.changes[t.id] = { ...game.changes[t.id], ...fields }
   // Finished or shelved work has nobody left to wait for.
-  if (fields.archived || fields.status === 'done') delete game.envoys?.[t.id]
+  if (fields.archived || fields.status === 'done') {
+    delete game.envoys?.[t.id]
+    delete game.scouted?.[t.id]
+  }
   if (fields.archived || fields.status === 'blocked') game.plan = game.plan.filter((id) => id !== t.id)
 }
 // Tick one thing a task lists, by its words, wherever the player found it.

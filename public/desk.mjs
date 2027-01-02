@@ -4,7 +4,8 @@ import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
-import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
+import { checksFrom, findings, finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
+import { closing } from './left.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
@@ -221,7 +222,7 @@ export function sendBack({ task, notes = '', facts, scout = false, check = null 
 }
 
 // What can be done next, the likeliest last, where the main button sits.
-export function choices(e, facts, check = null, { canCharter = true, canReviewed = true } = {}) {
+export function choices(e, facts, check = null, { canCharter = true, canReviewed = true, none = false } = {}) {
   const pull = facts?.pull || e.pull
   const errand = e.task?.source === 'errand'
   const knowledge = isKnowledgeTask(e.task)
@@ -248,7 +249,7 @@ export function choices(e, facts, check = null, { canCharter = true, canReviewed
     return ['aside', 'waive', 'back', 'check']
   }
   if (e.phase === 'failed') return ['aside', 'back', 'session']
-  if (e.mode === 'scout') return ['aside', 'back', 'build']
+  if (e.mode === 'scout') return ['aside', 'back', none ? 'issue' : 'build']
   return ['aside', 'second', 'back', pull ? 'pull' : 'complete']
 }
 
@@ -544,7 +545,8 @@ export function changeView({ facts, error, opened, notable, errand = null }) {
     ${facts.notes?.length ? `<p class="hush">${esc(facts.notes.join(' '))}</p>` : ''}`
 }
 
-export function finishView(t, { scout = false, proposed, check = null } = {}) {
+// `found` is what a scout sent to find the rest came back with.
+export function finishView(t, { scout = false, proposed, check = null, left = false, found } = {}) {
   const own = t.checklist || []
   if (isKnowledgeTask(t) && t.source !== 'errand') {
     const noteHref = obsidianLink(t.uri)
@@ -585,11 +587,19 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
       : ''
     return `${head}${lead}${list}`
   }
+  const points = (texts) => `<ul class="proposed">${texts.map((text) => `<li>${inline(text)}</li>`).join('')}</ul>`
+  // This scout read the merged work, so its list stands in for the task's own.
+  if (left)
+    return `<div class="deskHead"><h2>What’s left</h2></div>${
+      found === undefined ? '<p class="hush">Waiting for the report…</p>'
+      : !found ? '<p>The scout didn’t say. Read its report, or ask for more.</p>'
+      : found.left.length ? points(found.left)
+      : `<p><strong>Nothing, says the scout.</strong> ${closing(t)}</p>`}`
   if (scout && !own.length) {
     const body = !proposed
       ? '<p class="hush">Waiting for the report…</p>'
       : proposed.length
-        ? `<ul class="proposed">${proposed.map((text) => `<li>${inline(text)}</li>`).join('')}</ul>`
+        ? points(proposed)
         : '<p>The scout didn’t propose one. You can still build from its report.</p>'
     return `<div class="deskHead"><h2>Proposed finish line</h2></div>${body}`
   }
@@ -800,6 +810,7 @@ export function openDesk({
   sent,
   second,
   build,
+  found = null,
 }) {
   // Ticks made here change this copy, so a message to the agent never lists a
   // point the player has just confirmed.
@@ -830,7 +841,7 @@ export function openDesk({
   page(
     title,
     `${shared}<div class="deskBody" tabindex="-1">
-      <section class="deskFinish" aria-label="Finish line"></section>
+      <section class="deskFinish" aria-label="${e.left ? 'What’s left' : 'Finish line'}"></section>
       <div class="deskRail"><section class="deskChecks" aria-label="${errand ? (knowledge ? 'Vault check' : 'Repository check') : 'Checks'}"></section>
       ${canSendBack ? `<label class="deskNotes">Notes for the agent<textarea rows="4" maxlength="8000" placeholder="${scout || knowledge ? 'What else do you need to know?' : 'What should change?'}"></textarea></label>` : ''}</div>
       <section class="deskReport" aria-label="The agent’s report"></section>
@@ -860,18 +871,14 @@ export function openDesk({
   const needsPrePrompt = () => e.phase === 'back' && !kept.promptAnswer
 
   function paintFinish() {
-    const proposed =
-      needsPrePrompt()
-        ? undefined
-        : report()
-          ? finishLine(report().text)
-          : kept.report?.error
-            ? []
-            : undefined
+    const text = needsPrePrompt() ? undefined : report() ? report().text : kept.report?.error ? '' : undefined
+    const proposed = text === undefined ? undefined : finishLine(text)
     $('.deskFinish').innerHTML =
       finishView(t, {
         scout,
         proposed,
+        left: !!e.left,
+        found: text === undefined ? undefined : findings(text),
         check: stateCheck(),
       }) + button('task', 'Open task', 'text', t.id)
     tally()
@@ -950,8 +957,10 @@ export function openDesk({
       return
     }
     const pull = facts()?.pull || e.pull
-    const checks = scout && report() ? finishLine(report().text).length : 0
+    const checks = scout && report() ? checksFrom(e, report().text).length : 0
+    const nothing = !!e.left && !needsPrePrompt() && findings(report()?.text)?.left.length === 0
     const list = choices(e, facts(), c, {
+      none: nothing && !!hostLink(t.url),
       canCharter: typeof charter === 'function',
       canReviewed: typeof reviewed === 'function',
     }).filter((key) =>
@@ -970,6 +979,7 @@ export function openDesk({
       session: button('envoy', 'Open session', 'gold', e.id),
       answer: button('envoy', 'Answer in the session', 'gold', e.id),
       build: `<button type="button" class="gold" data-desk="build" ${report()?.text ? '' : 'disabled'}>Build from this${checks ? ' · ' + count(checks, 'check') : ''}</button>`,
+      issue: link(t.url, t.source === 'azure' ? 'Open work item' : 'Open issue on GitHub', 'gold'),
       pull: pull && hostLink(pull.url) ? link(pull.url, 'Open pull request', 'gold') : '',
       complete: `<button type="button" class="gold" data-desk="complete">${i('check', 16)}Mark complete${goldText(reward)}</button>`,
       verify: `<button type="button" class="gold" data-desk="verify">${i('check', 16)}Complete${goldText(c?.reward)}</button>`,
@@ -1019,7 +1029,10 @@ export function openDesk({
     await Promise.all([
       fill('report', async () => {
         const { thread, messages, error } = await request('show', { project: e.project, thread: e.thread })
-        return { text: messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || '', error, branch: thread?.branch, resumable: thread?.resumable }
+        const text = messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || ''
+        // An older answer must not replace a newer one.
+        if (!closed && turn === serial) found?.(text)
+        return { text, error, branch: thread?.branch, resumable: thread?.resumable }
       }),
       scout || knowledge || fill('facts', () => read(e, stop.signal)),
       errand && resurvey ? resurvey(manual).catch(() => {}) : null,
@@ -1074,6 +1087,8 @@ export function openDesk({
       kept.promptAnswer = el.dataset.id
       if (scout) paintFinish()
       paintReport()
+      // What the scout found can change the main button.
+      if (e.left && !composing) paintFoot()
       const sec = $('.deskReport')
       if (sec) {
         sec.setAttribute('tabindex', '-1')
@@ -1086,7 +1101,7 @@ export function openDesk({
     } else if (act === 'back') compose(true)
     else if (act === 'cancel') compose(false)
     else if (act === 'send') post()
-    else if (act === 'build') build(finishLine(report().text), report().text)
+    else if (act === 'build') build(checksFrom(e, report().text), report().text)
     else if (act === 'charter') charter?.(report()?.text || '')
     else if (act === 'reviewed') {
       shelf.delete(e.thread)

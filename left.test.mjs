@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs'
 import * as G from './public/game.mjs'
 import { brief, draftedBrief, draftKey, scoutBrief } from './public/brief.mjs'
 import { cleanupSteps } from './public/cleanup.mjs'
-import { batchFinishView, finishView } from './public/desk.mjs'
+import { batchFinishView, choices, finishView } from './public/desk.mjs'
 import { rank } from './public/dispatch.mjs'
-import { handoff } from './public/handoff.mjs'
-import { facts, firstLine, leftLine, leftPanel, line, MENTIONS, progress } from './public/left.mjs'
+import { checksFrom, envoys, findings, finishLine, handoff, keepFindings, send } from './public/handoff.mjs'
+import { facts, firstLine, leftLine, leftPanel, line, MENTIONS, progress, scoutOf, tidyScouted } from './public/left.mjs'
 import { dayPage } from './public/morning.mjs'
 import { ago } from './public/say.mjs'
 
-const AT = Date.parse('2026-03-18T09:00:00Z')
+// Noon on a Wednesday, wherever this runs.
+const AT = +new Date(2026, 2, 18, 12)
 const DAY = 86_400_000
 const pull = (number, days = 1, repo = 'player/tidepool') => ({
   repo,
@@ -232,4 +233,190 @@ test('every box that ticks a task names the words it ticks', () => {
   const t = task({ checklist: line3 })
   assert.match(finishView(t), /data-task="gh:player\/tidepool#24" data-tick="Say so on the tide page"/)
   assert.match(batchFinishView({ linked: [{ ...t, inMeridian: true, meridianChecklist: true }] }), /data-tick="Say so in the letter"/)
+})
+
+// ------------------------------------------------------------ the scout's return
+
+const SOME = 'Two things are left.\n\n## Finish line\n\n- [x] Old files are read\n- [ ] A reading from the leap day shows\n- [ ] The page opens within a second'
+const NONE = '**Nothing is left.** I checked each thing.\n\n## Finish line\n\nNothing is left.'
+const list = ['A reading from the leap day shows', 'The page opens within a second']
+const TUESDAY = AT - DAY // A Tuesday. AT is the Wednesday after it.
+
+test('a scout’s own words decide what it found, and silence is not nothing', () => {
+  assert.deepEqual(findings(SOME), { left: list })
+  assert.deepEqual(findings(NONE), { left: [] })
+  assert.deepEqual(findings('**Nothing is left.** The issue was never closed.'), { left: [] })
+  // An item can say that something else isn't sure.
+  assert.deepEqual(findings('## Finish line\n- [ ] Not sure pages say so'), { left: ['Not sure pages say so'] })
+  // Cut short, it would say that the rest was done.
+  const long = Array.from({ length: 30 }, (_, n) => 'Part ' + n)
+  const report = '## Finish line\n' + long.map((x) => '- [ ] ' + x).join('\n')
+  assert.deepEqual(findings(report), { left: long })
+  assert.deepEqual(finishLine(report), long)
+  assert.deepEqual(tidyScouted({ a: { at: TUESDAY, left: long } }).a.left, long)
+  for (const text of ['', undefined, 'I ran out of time.', '## Finish line\n\nNot sure. Nothing is left in the code, but the docs may be.\nNothing is left.', '## Finish line\n- a plain bullet', 'Nothing is left.\n\n## Finish line\n\nNot sure.', 'It said "nothing is left" before.', '## Finish line\n\nNot sure. These would settle it:\n\n- [ ] Open a file from a leap year\n- [ ] Time the page'])
+    assert.equal(findings(text), null, String(text))
+})
+
+test('only a scout sent to find the rest leaves a list behind, and only once it is back', () => {
+  const { game, world } = realm({ merged: merged(1, 2, 3) }, { title: 'Investigate the fog', merged: merged() }, { merged: merged(4, 5, 6) })
+  const t = (n) => world().tasks.get('gh:player/tidepool#' + n)
+  send(game, t(1), { thread: 'a', mode: 'scout', now: TUESDAY })
+  send(game, t(2), { thread: 'b', mode: 'scout', now: TUESDAY })
+  send(game, t(3), { thread: 'c', mode: 'build', now: TUESDAY })
+  assert.deepEqual([1, 2, 3].map((n) => game.envoys[t(n).id].left), [true, undefined, undefined])
+  const e = (n, status) => envoys(game, world().tasks, new Map(['a', 'b', 'c'].map((id) => [id, { status }]))).find((x) => x.id === t(n).id)
+  assert.equal(keepFindings(game, e(1, 'running'), SOME), false)
+  assert.equal(keepFindings(game, e(2, 'idle'), SOME), false)
+  assert.equal(game.scouted, undefined)
+  assert.equal(keepFindings(game, e(1, 'idle'), ''), false)
+  assert.equal(keepFindings(game, e(1, 'idle'), SOME), true)
+  assert.deepEqual(game.scouted, { [t(1).id]: { at: TUESDAY, left: list } })
+  // Reading the same report again isn't news.
+  assert.equal(keepFindings(game, e(1, 'idle'), SOME), false)
+  // Asked for more, the same scout can change its mind or withdraw.
+  assert.equal(keepFindings(game, e(1, 'idle'), NONE), true)
+  assert.deepEqual(game.scouted[t(1).id].left, [])
+  assert.equal(keepFindings(game, e(1, 'idle'), '## Finish line\nNot sure.'), true)
+  assert.deepEqual(game.scouted, {})
+  // A later scout that can't tell leaves the earlier list alone.
+  game.scouted[t(1).id] = { at: TUESDAY - 9 * DAY, left: list }
+  assert.equal(keepFindings(game, e(1, 'idle'), 'I ran out of time.'), false)
+  assert.equal(game.scouted[t(1).id].left.length, 2)
+  // A reply can come after its session was detached, or after another scout left.
+  const late = e(1, 'idle')
+  game.scouted = {}
+  delete game.envoys[t(1).id]
+  assert.equal(keepFindings(game, late, SOME), false)
+  send(game, t(1), { thread: 'd', mode: 'scout', now: AT })
+  assert.equal(keepFindings(game, late, SOME), false)
+  assert.deepEqual(game.scouted, {})
+})
+
+test('a build is offered with the checks it would be held to', () => {
+  const unsure = '## Finish line\nNot sure.\n- [ ] Time the page'
+  assert.deepEqual(checksFrom({ left: true }, SOME), list, 'what is already done is not a check')
+  assert.deepEqual(checksFrom({ left: true }, unsure), [])
+  assert.deepEqual(checksFrom({ left: true }, NONE), [])
+  // Any other scout proposes a whole finish line.
+  assert.equal(checksFrom({}, SOME).length, 3)
+  assert.deepEqual(checksFrom({}, unsure), ['Time the page'])
+})
+
+test('a tick counts until a later report says the item is still open', () => {
+  const { game, world } = realm({ merged: merged(1, 2, 3) })
+  const t = () => world().tasks.get('gh:player/tidepool#1')
+  const hear = (thread, at, text) => {
+    send(game, t(), { thread, mode: 'scout', now: at })
+    const back = () => envoys(game, world().tasks, new Map([[thread, { status: 'idle' }]]))[0]
+    // `left` stands for a task whose last list is out of date.
+    game.envoys[t().id].left = true
+    return keepFindings(game, back(), text)
+  }
+  hear('a', TUESDAY, SOME)
+  list.forEach((text) => G.tick(game, t(), text, true))
+  G.tick(game, t(), 'Something else', true)
+  assert.equal(progress(t()).state, 'none')
+  hear('b', AT - DAY / 2, '## Finish line\n- [ ] ' + list[0])
+  assert.deepEqual(progress(t()).open, [list[0]])
+  assert.deepEqual(t().ticks.map((x) => x.text), [list[1], 'Something else'])
+  // Ticked after that report, it stays ticked when the same report is read again.
+  G.tick(game, t(), list[0], true)
+  assert.equal(hear('b', AT - DAY / 2, '## Finish line\n- [ ] ' + list[0]), false)
+  assert.equal(progress(t()).state, 'none')
+})
+
+const seen = (fields = {}) => task({ checklist: line3, role: 'needs-triage', merged: merged(5, 4, 3, 2, 1), scouted: { at: AT - 0.75 * DAY, left: list }, ...fields })
+const newer = (n) => ({ ...merged(1, 2, 3), count: 3 + n, pulls: [...Array.from({ length: n }, (_, i) => ({ ...pull(90 + i), at: new Date(AT - 1000).toISOString() })), ...merged(1, 2, 3).pulls] })
+
+test('the scout’s list moves the task back to Send until three more merge', () => {
+  assert.deepEqual(line(seen()), { word: 'Left', text: list[0] })
+  assert.equal(handoff(seen()).lane, 'send')
+  assert.equal(handoff(seen({ role: 'ready-for-human' })).lane, 'self')
+  assert.deepEqual(facts(seen({ scouted: { at: TUESDAY, left: list }, merged: newer(0) }), AT), ['2 left, says yesterday’s scout', 'Nothing merged since'])
+  assert.deepEqual(facts(seen({ merged: newer(2) }), AT)[1], '2 merged since')
+  assert.equal(progress(seen({ merged: newer(2) })).state, 'left')
+  assert.equal(progress(seen({ merged: newer(3) })).state, 'unsaid')
+  assert.equal(handoff(seen({ merged: newer(3) })).lane, 'scout')
+  // An outage must not read as nothing merged since.
+  assert.deepEqual(facts(seen({ merged: undefined }), AT), ['2 left, says yesterday’s scout'])
+  // Someone has written down what remains since then, so that wins.
+  assert.deepEqual(line(seen({ remaining: ['Oil it'] })), { word: 'Left', text: 'Oil it' })
+})
+
+test('a scout is named by its day', () => {
+  const day = (n) => scoutOf(AT - n * DAY, AT)
+  assert.deepEqual([0, 1, 2, 6, 7].map(day), ['today’s scout', 'yesterday’s scout', 'Monday’s scout', 'Thursday’s scout', 'the scout of March 11'])
+})
+
+test('nothing left is the player’s to settle: it pays nothing and closes nothing', () => {
+  const none = seen({ scouted: { at: TUESDAY, left: [] }, merged: newer(0) })
+  assert.equal(progress(none).state, 'none')
+  assert.deepEqual(handoff(none), { lane: 'self', why: 'The scout found nothing left' })
+  assert.equal(line(none), null)
+  assert.match(leftPanel(none, AT), /Nothing, says yesterday’s scout\.<\/b> Nothing has merged since\. If you agree, close the issue on GitHub/)
+
+  const { game, world } = realm({ merged: merged(1, 2, 3) })
+  const t = () => world().tasks.get('gh:player/tidepool#1')
+  send(game, t(), { thread: 'a', mode: 'scout', now: TUESDAY })
+  const [gold, history] = [game.gold, game.history.length]
+  keepFindings(game, envoys(game, world().tasks, new Map([['a', { status: 'idle' }]]))[0], NONE)
+  G.settle(game)
+  assert.deepEqual([game.gold, game.history.length, t().status], [gold, history, 'todo'])
+  assert.ok(!rank(world()).send.includes(t().id))
+  // Closing it, here or on GitHub, takes the scout's list with it.
+  G.change(game, t(), { status: 'done' })
+  assert.deepEqual(game.scouted, {})
+})
+
+test('the desk shows what is left first, whatever the task’s own list says', () => {
+  const show = (found, t = task({ checklist: line3 })) => finishView(t, { scout: true, left: true, found })
+  assert.match(show(undefined), /<h2>What’s left<\/h2>[\s\S]*Waiting for the report/)
+  assert.match(show({ left: list }), /<li>A reading from the leap day shows<\/li>/)
+  assert.ok(!show({ left: list }).includes('checkbox'))
+  assert.match(show(null), /The scout didn’t say/)
+  assert.match(show({ left: [] }), /Nothing, says the scout\.<\/strong> If you agree, close the issue on GitHub\. Meridian clears the task when it sees that\./)
+  assert.match(show({ left: [] }, task({ source: 'azure' })), /close the work item in Azure DevOps/)
+  const back = { mode: 'scout', phase: 'back', task: task({}) }
+  assert.deepEqual(choices(back, null, null, { none: true }), ['aside', 'back', 'issue'])
+  assert.deepEqual(choices(back, null, null), ['aside', 'back', 'build'])
+  // Other scouts propose a finish line, as before.
+  assert.match(finishView(task({}), { scout: true, proposed: ['One'] }), /Proposed finish line/)
+})
+
+test('a build from the scout’s list does only that, and reads only what came after', () => {
+  const { game, world } = realm({ checklist: line3, merged: newer(1) })
+  const id = 'gh:player/tidepool#1'
+  game.scouted = { [id]: { at: AT - 0.75 * DAY, left: list } }
+  const { projects, tasks } = world()
+  const text = brief(tasks.get(id), projects, tasks)
+  assert.match(text, /a scout read the merged work on Mar 17, 2026 and found only these still to do\. Build these\. Everything else the task asks for is already there\.\n- A reading/)
+  assert.match(text, /merged pull request #90 mentions this task, and the scout hasn’t seen it\. If it already finished it/)
+  assert.ok(!text.includes('#1 '))
+  assert.notEqual(draftKey(tasks.get(id), 'sovereign'), draftKey({ ...tasks.get(id), scouted: undefined }, 'sovereign'))
+  G.tick(game, tasks.get(id), list[0], true)
+  assert.deepEqual(line(world().tasks.get(id)), { word: 'Left', text: list[1] })
+})
+
+test('a wrong list can be cleared, but not while its scout still has the task', () => {
+  assert.match(leftPanel(seen(), AT), /data-act="unscout"/)
+  assert.ok(!leftPanel(seen(), AT, { out: true }).includes('unscout'))
+  assert.ok(!leftPanel(task({ checklist: two }), AT).includes('unscout'))
+  assert.match(leftPanel(seen({ merged: newer(3) }), AT), /The last list is out of date\.<\/b> Three pull requests have merged since yesterday’s scout/)
+})
+
+test('the save keeps a scout’s list and drops a damaged one', () => {
+  const good = { at: TUESDAY, left: list }
+  assert.deepEqual(tidyScouted({ a: good, b: { at: TUESDAY, left: [] }, c: { at: 0, left: [] }, d: { at: TUESDAY }, e: { at: TUESDAY, left: [7, ' '] }, f: null, g: { at: TUESDAY, left: [...list, 7] } }), { a: good, b: { at: TUESDAY, left: [] } })
+  for (const bad of [undefined, null, [], 'x', {}]) assert.equal(tidyScouted(bad), null)
+  const many = Object.fromEntries(Array.from({ length: 120 }, (_, n) => ['t' + n, { at: n + 1, left: ['x'] }]))
+  assert.equal(Object.keys(tidyScouted(many)).length, 100)
+  assert.ok(tidyScouted(many).t119)
+  const { game, inventory } = realm({ merged: merged(1, 2, 3) })
+  assert.ok(!('scouted' in G.migrate(structuredClone(game), inventory)))
+  game.scouted = { 'gh:player/tidepool#1': good }
+  assert.deepEqual(G.migrate(structuredClone(game), inventory).scouted, game.scouted)
+  const { tasks } = G.catalog(inventory, game, AT)
+  G.remember(game, tasks.get('gh:player/tidepool#1'))
+  assert.ok(!('scouted' in game.copies['gh:player/tidepool#1']))
 })

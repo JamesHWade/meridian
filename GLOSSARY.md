@@ -13,7 +13,7 @@ The one outcome most worth working toward in a **Turn**, chosen from everything 
 _Avoid_: Recommendation, goal, quest
 
 **Left**:
-What someone has recorded as still open on a task, by ticking the rest or by listing what remains. Never used for a finish line with nothing ticked.
+What someone has recorded as still open on a task, by ticking the rest or by listing what remains. A scout's list counts until three more pull requests merge. Never used for a finish line with nothing ticked.
 _Avoid_: Remaining work, progress, to do
 
 **Done when**:

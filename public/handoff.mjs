@@ -35,11 +35,11 @@ export function handoff(t) {
   if (t.awaiting) return lane('self', `Closed on ${t.awaiting}, not merged yet`)
   if (t.role === 'needs-info') return lane('self', 'Waiting for information')
   if (t.role === 'ready-for-human') return lane('self', 'Marked for a person')
-  const { state, items } = progress(t)
-  if (state === 'none') return lane('self', 'Every item is ticked')
+  const { state, items, scout } = progress(t)
+  if (state === 'none') return lane('self', items.length ? 'Every item is ticked' : 'The scout found nothing left')
   // Whoever builds it would first have to work out what is already there.
   if (state === 'unsaid') return lane('scout', 'Nobody has said what’s left', true)
-  if (t.role === 'needs-triage') return lane('scout', 'Not triaged yet')
+  if (t.role === 'needs-triage' && !scout) return lane('scout', 'Not triaged yet')
   const finish = !!items.length
   if (t.role === 'ready-for-agent')
     return lane('send', finish ? 'Agent-ready, with a finish line' : 'Marked ready for an agent', finish)
@@ -56,7 +56,44 @@ export function finishLine(text = '') {
     .slice(start + 1)
     .map((line) => line.match(/^\s*[-*+]\s+\[[ xX]\]\s+(.+)$/)?.[1].trim().slice(0, 400))
     .filter(Boolean)
-    .slice(0, 12)
+}
+
+// What a scout that was asked for the rest says is left. Nothing at all, if it
+// couldn't tell. Only its own words make an empty list, never a missing one.
+export function findings(text = '') {
+  const lines = text.split('\n')
+  const end = lines.slice(lines.findLastIndex((line) => /^\W*finish line/i.test(line)) + 1)
+  const box = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/
+  const said = end.filter((line) => !box.test(line))
+  // Then any items are what would settle it, not what is left.
+  if (said.some((line) => /^\W*not sure\b/i.test(line))) return null
+  const boxes = end.map((line) => line.match(box)).filter(Boolean)
+  const left = boxes.filter(([, tick]) => tick === ' ').map(([, , text]) => text.trim().slice(0, 400))
+  if (left.length) return { left }
+  return said.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null
+}
+
+// The checks a build from this report would be held to.
+export const checksFrom = (e, text) => (e.left ? findings(text)?.left || [] : finishLine(text))
+
+// Keep that with the task, apart from the report. Says whether the save changed.
+export function keepFindings(game, e, text) {
+  if (!e.left || e.phase !== 'back' || !text?.trim()) return false
+  // A slow answer can come after the session was detached or another one sent.
+  if (game.envoys?.[e.id]?.thread !== e.thread) return false
+  const was = game.scouted?.[e.id]
+  const found = findings(text)
+  const next = found && { at: e.at, ...found }
+  // A later answer from the same scout can take back its first.
+  if (next ? JSON.stringify(was) === JSON.stringify(next) : was?.at !== e.at) return false
+  if (!next) delete game.scouted[e.id]
+  else {
+    ;(game.scouted ||= {})[e.id] = next
+    // What it found open is open, even if an earlier list had it ticked.
+    const change = game.changes[e.id]
+    if (change?.ticks) change.ticks = change.ticks.filter((x) => !next.left.includes(x.text))
+  }
+  return true
 }
 
 // T3 says what a thread is doing. This says what it means for you.
@@ -83,7 +120,8 @@ export function phase(report) {
 
 // The save remembers where a task went. It never keeps what was said there.
 export function send(game, t, { thread, mode, group, now = Date.now() }) {
-  ;(game.envoys ||= {})[t.id] = { thread, project: t.project, mode, at: now, ...(group && { group }) }
+  const left = mode === 'scout' && progress(t).state === 'unsaid'
+  ;(game.envoys ||= {})[t.id] = { thread, project: t.project, mode, at: now, ...(group && { group }), ...(left && { left }) }
 }
 
 export function envoys(game, tasks, reports) {
