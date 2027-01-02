@@ -173,6 +173,8 @@ def test_a_rebased_commit_the_remote_already_has_is_not_unsent(city: Path) -> No
         {"name": "harbor", "count": 1, "tracks": "origin/harbor", "behind": 1}
     ]
     assert found["since"] == NOW - 6 * DAY
+    # An older version counted both, so say how many it should not have.
+    assert found["aside"] == [{"name": "harbor", "count": 1, "why": "part"}]
 
 
 def test_a_rewritten_branch_with_the_same_files_has_nothing_to_send(city: Path) -> None:

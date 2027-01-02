@@ -632,12 +632,32 @@ test('a branch that had nothing to send leaves the errand without pay', () => {
   // Work begun since then is no reason to pay for the errand either.
   const fresh = { name: 'new', count: 1, at: sec(-0.01) }
   assert.equal(later(unsent([fresh], aside('sent', sketch, quay)), old), 'dropped')
+  // A branch can hold commits a remote already had next to some that still have to go.
+  const both = (real, had, at) => unsent([{ ...sketch, ...(at && { at }) }, { ...quay, count: real, ...(at && { at }) }], aside('part', { ...quay, count: had }))
+  assert.equal(later(both(1, 1), old), '2 left of 2')
+  assert.equal(later(both(1, 1)), '2 left of 3', 'pushing some of it is the work')
+  const most = (e) => Object.assign(e, { n: 7, raw: 7, seen: ['quay'], commits: { quay: 7 }, basis: undefined })
+  const next = { ...quay, count: 1, at: sec(-0.01) }
+  assert.equal(later(unsent([next], aside('part', { ...quay, count: 7 })), most), 'dropped', 'one new commit sends nothing')
+  assert.equal(later(unsent([next], aside('part', { ...quay, count: 7 })), (e) => (most(e), unnamed(e))), 'dropped')
   // The oldest saves kept a number and no names.
   assert.equal(later(unsent([], aside('sent', sketch, quay)), unnamed), 'dropped')
   assert.equal(later(unsent([], aside('sent', sketch)), unnamed), 'Sent 2 commits')
   // An older server can't say, so nothing changes until it restarts.
   const { aside: _, ...silent } = unsent([sketch, quay])
   assert.equal(later(silent, old), '3 left of 3')
+})
+
+test('an older errand pays only for the commits that had to be sent', () => {
+  const r = realm({ a: tidy({ unsent: unsent([{ name: 'quay', count: 2 }], [{ name: 'quay', count: 5, why: 'part' }]) }) })
+  const id = 'errand:a/unsent'
+  const at = NOW - DAY
+  r.game.errands = { [id]: { kind: 'unsent', project: 'a', at, goal: 0, n: 7, since: NOW - 3 * DAY, left: 7, raw: 7, seen: ['quay'], commits: { quay: 7 } } }
+  for (let n = 1; n < 4; n++) r.look(NOW + n * 1000)
+  const { n, commits, at: since } = r.game.errands[id]
+  assert.deepEqual([n, commits, since], [2, { quay: 2 }, at], 'the same errand, with its age')
+  r.survey.cities.a.unsent = unsent([])
+  assert.equal(r.look(NOW + 9000).cleared[0].title, 'Sent 2 commits')
 })
 
 test('an errand settles its reading once, however often it is checked', () => {

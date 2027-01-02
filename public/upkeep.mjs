@@ -633,8 +633,15 @@ function basisOf(kind, city) {
 // counted for. Either Meridian now reads them better or they needed nothing.
 function lapsedItems(e, city, basis) {
   const stale = e.basis !== basis
-  if (e.kind === 'unsent')
-    return new Map((city.unsent.aside || []).filter((b) => stale || b.why !== 'sent').map((b) => [b.name, b.count || 1]))
+  if (e.kind === 'unsent') {
+    // Only part of a branch may have been counted by mistake. The rest stays.
+    const all = (b) => (b.why === 'part' ? 0 : e.commits?.[b.name] || 0)
+    return new Map(
+      (city.unsent.aside || [])
+        .filter((b) => stale || b.why === 'same')
+        .map((b) => [b.name, Math.max(b.count || 1, all(b))]),
+    )
+  }
   return new Map()
 }
 
@@ -648,12 +655,20 @@ function settled(e, city, view) {
   const named = e.seen?.length > 0
   const gone = named ? e.seen.filter((key) => lapsed.has(key)) : e.basis === basis ? [] : [...lapsed.keys()]
   if (!gone.length) return e.basis === basis ? e : { ...e, basis }
-  const size = gone.reduce((sum, key) => sum + ((named ? e.commits?.[key] : lapsed.get(key)) || 1), 0)
-  const seen = named ? e.seen.filter((key) => !lapsed.has(key)) : undefined
+  const had = (key) => e.commits?.[key] || 1
+  const still = (key) => had(key) - (lapsed.get(key) || 0)
+  const size = gone.reduce((sum, key) => sum + (named ? Math.min(had(key), lapsed.get(key)) : lapsed.get(key)), 0)
+  const seen = named ? e.seen.filter((key) => still(key) > 0) : undefined
   const n = e.n - size
-  if (named ? seen.length : n > 0)
-    return { ...e, basis, n: Math.max(1, n), ...(e.raw == null ? {} : { raw: Math.max(1, e.raw - size) }), ...(named ? { seen } : {}) }
-  return null
+  if (named ? !seen.length : n <= 0) return null
+  return {
+    ...e,
+    basis,
+    n: Math.max(1, n),
+    ...(e.raw == null ? {} : { raw: Math.max(1, e.raw - size) }),
+    ...(named ? { seen } : {}),
+    ...(named && e.commits ? { commits: Object.fromEntries(seen.map((key) => [key, still(key)])) } : {}),
+  }
 }
 
 // Measure real progress proven by Git/signals since this errand was posted.

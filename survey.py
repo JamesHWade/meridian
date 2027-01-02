@@ -235,6 +235,9 @@ def _unsent(path: Path, branches: list[dict[str, Any]]) -> dict[str, Any]:
             aside.append({"name": name, "count": branch["ahead"], "why": why})
             continue
         since = min(since or min(times), *times)
+        if branch["ahead"] > len(times):
+            # Older versions counted these too, so their errands ask for too much.
+            aside.append({"name": name, "count": branch["ahead"] - len(times), "why": "part"})
         row: dict[str, Any] = {"name": name, "count": len(times)}
         remote = branch["upstreamRef"].startswith("refs/remotes/")
         copy = upstream.partition("/")[2] == name
