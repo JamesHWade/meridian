@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   waiting, plain, githubLink, hostLink, prose, diff, verdict, sendBack, choices, patchView, filesView, reviewersView, checksView, changeView,
-  finishView, clearDesk, judgingDoneDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
+  finishView, clearDesk, dayMadeDesk, isScoutDesk, batchTitle, batchFinishView, batchPullsView, batchReportView, batchChangeView, batchFoot,
   preReportPrompt, preReportView, draftFollowUp, draftPrivateNote,
 } from './public/desk.mjs'
 import { handoff } from './public/handoff.mjs'
@@ -774,30 +774,35 @@ test('Found a problem drafts a Follow-up task with finish line ready to send to 
   assert.match(privateNote, /unit-auth/)
 })
 
-test('judgingDoneDesk and batchFoot never reveal unjudged batch counts and communicate daily pay clearly', () => {
-  const doneHtml = judgingDoneDesk({ judgedCount: 3, extraBatchId: 'batch:gh:o/r#99', out: 0, finished: 2, ready: false })
-  safe(doneHtml, 'judging done desk')
-  assert.match(doneHtml, /Today’s judging is done/)
-  assert.match(doneHtml, /pay nothing extra/)
-  assert.match(doneHtml, /Open another batch/)
-  assert.doesNotMatch(doneHtml, /waiting|remaining|left to judge/i)
+test('the desk says what makes the day, and never counts what is left', () => {
+  const uncounted = (html) => assert.doesNotMatch(html, /waiting|remaining|left to judge|\d+ more/i)
+  const paid = dayMadeDesk({ judgedCount: 3, gold: 435, extraBatchId: 'batch:gh:o/r#99', out: 0, finished: 2, ready: false })
+  safe(paid, 'day made desk')
+  uncounted(paid)
+  assert.match(paid, /The day is made/)
+  assert.match(paid, /<strong>\+435 gold<\/strong>, paid once a day/)
+  assert.match(paid, /You gave 3 verdicts today\. There’s more if you want it\. It pays nothing extra\./)
+  assert.match(paid, /data-id="batch:gh:o\/r#99"[^>]*>Another batch/)
+  // Nothing else merged, so there is nothing more to offer.
+  const last = dayMadeDesk({ judgedCount: 7, gold: 435 })
+  assert.match(last, /You gave 7 verdicts today/)
+  assert.doesNotMatch(last, /There’s more|Another batch/)
+  // A day made in an older version was paid verdict by verdict.
+  assert.doesNotMatch(dayMadeDesk({ judgedCount: 3, gold: 0 }), /\+\d| gold\b/)
 
-  const openBatch = { id: 'b1', status: 'open', prs: [{ number: 1 }] }
-  const normalFoot = batchFoot(openBatch, null, { payout: { gold: 5, doubled: false }, doneToday: false })
-  assert.match(normalFoot, /Both verdicts pay \+5 gold/)
+  const open = { id: 'b1', status: 'open', prs: [{ number: 1 }] }
+  const foot = (given, batch = open, gold = 435) => batchFoot(batch, null, { outlook: { given, gold } })
+  for (const given of [0, 1]) assert.match(foot(given), /Three verdicts make the day · \+435 gold, whichever you choose/)
+  assert.match(foot(2), /This one makes the day · \+435 gold, whichever you choose/)
+  for (const given of [3, 12]) assert.match(foot(given), /The day is made\. More verdicts pay nothing extra/)
+  assert.match(foot(0, { ...open, teammate: true }), /Stays on your computer · Three verdicts make the day/)
+  for (const given of [0, 2, 3]) uncounted(foot(given))
+})
 
-  const courtFoot = batchFoot(openBatch, null, { payout: { gold: 10, doubled: true }, doneToday: false })
-  assert.match(courtFoot, /Hear the Court · Your third verdict pays double \(\+10 gold\)/)
-
-  const extraFoot = batchFoot(openBatch, null, { payout: { gold: 0, doubled: false }, doneToday: true })
-  assert.match(extraFoot, /Today’s judging is done · Extra verdicts pay nothing extra/)
-
-  const teamFoot = batchFoot({ ...openBatch, teammate: true }, null, { payout: { gold: 5, doubled: false }, doneToday: false })
-  assert.match(teamFoot, /Stays on your computer/)
-
-  // The larger share follows a usual day, but the player's word pays the least.
-  const promise = (share, provable) => batchFoot(openBatch, null, { payout: { gold: 5, doubled: false, share, provable } })
-  assert.match(promise(205, true), /\+5 gold now and \+205 if you’re right/)
-  assert.match(promise(205, false), /\+5 gold now, then \+205 if proven or \+30 on your word/)
-  assert.match(promise(30, false), /\+5 gold now and \+30 if you’re right/)
+test('a clear desk says whether the day is made, or will be in the morning', () => {
+  const clear = (outlook) => clearDesk({ out: 0, finished: 0, ready: false, outlook })
+  assert.match(clear({ made: true, gold: 200 }), /The day is made\./)
+  assert.match(clear({ short: true, gold: 200 }), /If nothing else of yours merges today, the day is made and pays \+200 gold in the morning\./)
+  for (const none of [undefined, { made: false, short: false, gold: 200 }]) assert.doesNotMatch(clear(none), /day is made|\+\d/)
+  safe(clear({ short: true, gold: 200 }), 'clear desk')
 })

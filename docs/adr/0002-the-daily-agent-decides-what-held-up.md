@@ -1,6 +1,6 @@
 # The daily agent decides what held up
 
-A **Verdict** pays more when the work it covered held up, so something has to decide that. The daily agent links later repairs to the **Batch** they fixed, and the player can dispute it. When the agent is off, the morning report asks the player.
+The morning report says whether a **Verdict** held up, and verdicts that did count toward the next age, so something has to decide that. The daily agent links later repairs to the **Batch** they fixed, and the player can dispute it. When the agent is off, the morning report asks the player.
 
 ## Considered Options
 

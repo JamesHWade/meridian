@@ -6,6 +6,7 @@
 import { pathToFileURL } from 'node:url'
 import { advance } from '../public/ages.mjs'
 import { BATCH_KINDS, judgeBatch, settleBatches, syncBatches } from '../public/batches.mjs'
+import { payDays } from '../public/day-pay.mjs'
 import { markSeen, selectBreakthrough, syncBreakthroughs } from '../public/breakthrough-rules.mjs'
 import { breakthroughs } from '../public/breakthroughs.mjs'
 import { LIST } from '../public/bearing.mjs'
@@ -150,7 +151,8 @@ function playDay(game, time, { cities, inv, judge = 2, errands = 0, full = true,
       project: cities[k % cities.length], task: `errand:${cities[k % cities.length]}/quiet@${time}`, origin: 'errand',
       errand: k ? 'ci' : 'quiet', gold: 30, ...(k ? { defense: true } : {}),
     })
-  for (const batch of game.batches.filter((b) => b.status === 'open').slice(0, judge)) judgeBatch(game, batch.id, 'accept', { share: 30 })
+  for (const batch of game.batches.filter((b) => b.status === 'open').slice(0, judge)) judgeBatch(game, batch.id, 'accept')
+  payDays(game, { heard: () => time })
   for (const batch of game.batches.filter((b) => !b.kind && b.status !== 'open')) {
     batch.kind = BATCH_KINDS[batch.prs[0].number % BATCH_KINDS.length].id
     batch.sortedBy = 'practice'
@@ -208,7 +210,7 @@ function ordinaryWeek(tick) {
   selectBreakthrough(game, 'paper')
   const week = [12, 9, 8, 7, 6, 5, 2, 1]
   week.forEach((ago, n) => playDay(game, NOW - ago * DAY - 2 * HOUR, {
-    cities: [ids[n % 5], ids[(n + 1) % 5], ids[n % 3], ...(n % 2 ? [ids[0]] : [])], inv, judge: n % 3, full: n % 3 !== 1, tick,
+    cities: [ids[n % 5], ids[(n + 1) % 5], ids[n % 3], ...(n % 2 ? [ids[0]] : [])], inv, judge: n % 4, full: n % 3 !== 1, tick,
   }))
   tick(NOW - HOUR)
   selectBreakthrough(game, 'printing')
@@ -219,7 +221,7 @@ function ordinaryWeek(tick) {
   game.breakthroughs.creditedDays.push(dayOf())
   game.gold = 185
   G.build(game, 1)
-  const today = [merge('tidepool', 2101, NOW - 70 * 60000), merge('tidepool', 2102, NOW - 66 * 60000), merge('moth', 2103, NOW - 40 * 60000)]
+  const today = [merge('tidepool', 2101, NOW - 70 * 60000), merge('tidepool', 2102, NOW - 66 * 60000), merge('moth', 2103, NOW - 40 * 60000), merge('foxglove', 2104, NOW - 30 * 60000), merge('kite', 2105, NOW - 20 * 60000)]
   syncBatches(game, inv, today)
   game.envoys = { 'gh:player/moth#17': { thread: 'made-up-thread', project: 'moth', mode: 'scout', at: NOW - 3 * HOUR } }
   G.remember(game, tasks[3])

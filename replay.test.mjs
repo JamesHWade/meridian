@@ -25,7 +25,7 @@ test('a replay pays each day as one turn under the game’s own rules', () => {
   const monday = on(result, '2026-03-02')
   assert.deepEqual([monday.done, monday.cities], [6, 2])
   // Tribute is the base and a level: 2 + 2 for four finished tasks, 2 + 1 for two.
-  assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0, verdicts: 0, held: 0 })
+  assert.deepEqual(monday.paid, { tasks: 55, errands: 0, wonders: 0, plan: 30, tribute: 7, milestones: 0, desk: 0 })
   // Decree totals are net of catches (Wager 60 - 20 stake; Tour 30 - 27 repeat cut; Focus 20 - 3 other tribute).
   assert.deepEqual(monday.decrees, { lamps: -3, harbor: -15, roads: 0, tour: 3, focus: 17, wager: 40, bulwark: 0, gates: 0, court: 0 })
   assert.deepEqual(monday.best, ['wager'])
@@ -127,11 +127,11 @@ test('the command reads a server save, writes nothing and names no projects', ()
 })
 
 test('each decree’s rule and catch name the numbers they use', () => {
-  for (const id of ['harbor', 'roads', 'tour', 'focus', 'wager', 'bulwark', 'gates'])
+  for (const id of ['harbor', 'roads', 'tour', 'focus', 'wager', 'bulwark', 'gates', 'court'])
     assert.match(decrees[id].rule, new RegExp(`\\b${rules[id]}\\b`), id)
   assert.match(decrees.focus.rule, new RegExp(`up to ${rules.focusMost}\\b`))
   assert.match(decrees.tour.rule, /up to four cities/)
-  assert.match(decrees.court.rule, /third verdict pays double/i)
+  for (const id of ['court', 'harbor']) assert.ok(decrees[id].short.includes(String(rules[id])), id)
   for (const [id, d] of Object.entries(decrees)) assert.ok(d.catch && d.catch.length > 5, id)
   assert.match(decrees.harbor.catch, new RegExp(`\\b${rules.planned}-gold\\b`))
   assert.match(decrees.tour.catch, new RegExp(`\\b${rules.taskRest}-gold\\b`))
@@ -246,6 +246,11 @@ test('no decree pays best on more than 40% of days in the sample and diverse mul
     task(14, 13, 'saltmarsh', 3)
   })
   const divRes = checkShare('diverse-15d', diverse)
+  // Hear the Court has to leave room for the others even when every day is made.
+  for (const [label, save] of [['sample', bare()], ['diverse-15d', diverse]]) {
+    const { best } = checkShare(`${label}, three verdicts a day`, save, { verdicts: 3 })
+    assert.ok(best.court >= 1, label)
+  }
   for (const id of ['lamps', 'harbor', 'roads', 'tour', 'wager', 'bulwark', 'gates']) {
     assert.ok(divRes.best[id] >= 1, `expected ${id} to win at least once in diverse portfolio`)
   }
@@ -254,169 +259,108 @@ test('no decree pays best on more than 40% of days in the sample and diverse mul
   assert.ok(noPlan.best.focus >= 1, 'One Great Work wins deep single-city days without a full plan')
 })
 
-test('replay includes capped base verdict pay in income separately from Hear the Court', () => {
+// Verdicts on the day of `noon`, as the desk records them now.
+const MONDAY = '2026-03-02'
+const verdictsAt = (noon, day, count) =>
+  Array.from({ length: count }, (_, n) => ({
+    kind: 'verdict', title: `Verdict #${n + 1}`, project: 'tidepool', batch: `github:player/tidepool#${n + 1}`,
+    verdict: n === 1 ? 'problem' : 'accept', gold: 0, time: noon + n * 1000, turn: 1, day,
+  }))
+const incomeOn = (result, day) => result.breakthroughs.spendDays.find((d) => d.day === day).income
+
+test('three verdicts pay for the day once, and Hear the Court adds to it', () => {
   const base = replay(bare())
-  const save = bare()
-  const mondayNoon = +new Date(2026, 2, 2, 13)
-  // Four verdicts on Monday: base pay caps at 3 * verdict; Court adds 1 * verdict on top.
-  for (let n = 0; n < 4; n++) {
-    save.history.unshift({
-      kind: 'verdict',
-      title: `Verdict #${n + 1}`,
-      project: 'tidepool',
-      verdict: n === 1 ? 'problem' : 'accept',
-      gold: n < 3 ? rules.verdict : 0,
-      time: mondayNoon + n * 1000,
-      turn: 1,
-      day: '2026-03-02',
-    })
+  const judged = (count) => {
+    const save = bare()
+    save.history.unshift(...verdictsAt(+new Date(2026, 2, 2, 13), MONDAY, count))
+    return replay(save)
   }
-  // A verdict-only day on Saturday with one +5 verdict (no tasks finished).
-  const satNoon = +new Date(2026, 2, 7, 13)
-  save.history.unshift({
-    kind: 'verdict',
-    title: 'Verdict #5',
-    project: 'tidepool',
-    verdict: 'accept',
-    gold: rules.verdict,
-    time: satNoon,
-    turn: 6,
-    day: '2026-03-07',
-  })
-
-  const withVerdicts = replay(save)
-  const monday = on(withVerdicts, '2026-03-02')
-  const saturday = on(withVerdicts, '2026-03-07')
-  assert.equal(monday.paid.verdicts, 3 * rules.verdict)
-  assert.equal(monday.decrees.court, rules.verdict)
-  assert.equal(saturday.paid.verdicts, rules.verdict)
-  assert.equal(saturday.decrees.court, 0)
-  assert.equal(withVerdicts.paid.verdicts, 4 * rules.verdict)
-
-  // Baseline income used by unlock spending includes the verdict payouts.
-  const baseMonIncome = base.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income
-  const nextMonIncome = withVerdicts.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income
-  const satIncome = withVerdicts.breakthroughs.spendDays.find((d) => d.day === '2026-03-07').income
-  assert.equal(nextMonIncome, baseMonIncome + 3 * rules.verdict)
-  assert.equal(satIncome, rules.verdict)
-
-  // Proposed rules.verdict updates both capped base pay and the Court decree bonus.
-  const usual = rules.verdict
-  const raised = replay(save, { proposed: { verdict: 8 } })
-  assert.equal(on(raised, '2026-03-02').paid.verdicts, 24)
-  assert.equal(on(raised, '2026-03-02').decrees.court, 8)
-  assert.equal(on(raised, '2026-03-07').paid.verdicts, 8)
-  assert.equal(on(raised, '2026-03-07').decrees.court, 0)
-  assert.equal(rules.verdict, usual)
+  for (const [count, desk, court] of [[2, 0, 0], [3, rules.dayLeast, rules.court], [8, rules.dayLeast, rules.court]]) {
+    const result = judged(count), monday = on(result, MONDAY)
+    assert.deepEqual([monday.verdicts, monday.made, monday.paid.desk, monday.decrees.court], [count, count >= 3, desk, court])
+    assert.equal(result.paid.desk, desk, 'other days had no verdicts')
+    assert.equal(incomeOn(result, MONDAY), incomeOn(base, MONDAY) + desk, 'the day’s pay counts as income')
+  }
+  const usual = rules.court
+  const raised = replay(bare(), { verdicts: 3, proposed: { court: 8, dayLeast: 50 } })
+  assert.deepEqual([on(raised, MONDAY).paid.desk, on(raised, MONDAY).decrees.court], [50, 8])
+  assert.equal(rules.court, usual)
 })
 
-test('replay includes local teammate verdicts without double-counting personal ones or printing details', () => {
-  const base = replay(bare())
+test('judging everything that merged makes a short day in a replay too', () => {
   const save = bare()
-  const monNoon = +new Date(2026, 2, 2, 13)
-  // Monday: 2 personal verdicts (present in BOTH history and verdicts.days) + 1 teammate verdict
-  // (present ONLY in verdicts.days) => 3 total verdicts, qualifying for Hear the Court,
-  // and 4th verdict (a 2nd teammate verdict) still respects the 3-verdict cap.
-  for (const n of [1, 2]) {
-    save.history.unshift({
-      kind: 'verdict',
-      title: `Verdict (Accepted) · #${n}`,
-      project: 'tidepool',
-      batch: `github:player/tidepool#${n}`,
-      verdict: 'accept',
-      gold: rules.verdict,
-      time: monNoon + n * 1000,
-      turn: 1,
-      day: '2026-03-02',
-    })
-  }
+  save.history.unshift(...verdictsAt(+new Date(2026, 2, 2, 13), MONDAY, 1))
+  const batch = (n, status) => ({ id: `github:player/tidepool#${n}`, project: 'tidepool', day: MONDAY, status, prs: [] })
+  save.batches = [batch(1, 'judged')]
+  assert.equal(on(replay(save), MONDAY).paid.desk, rules.dayLeast)
+  save.batches.push(batch(2, 'light_accept'))
+  assert.equal(on(replay(save), MONDAY).paid.desk, 0)
+})
+
+test('a replay counts teammates’ changes once each and prints nothing about them', () => {
+  const save = bare()
+  const noon = +new Date(2026, 2, 2, 13)
+  // Monday has two of the player's own, in the Chronicle and the ledger, and two
+  // teammates', which only the ledger holds. Sunday has one teammate's alone.
+  save.history.unshift(...verdictsAt(noon, MONDAY, 2))
+  const theirs = (n, at) => ({ id: `teammate:github:team/quay#${n}`, project: 'quay', verdict: 'accept', gold: 0, at, teammate: true, prs: [`github:team/quay#${n}`], share: 0 })
   save.verdicts = {
     days: {
-      '2026-03-02': [
-        { id: 'github:player/tidepool#1', project: 'tidepool', verdict: 'accept', gold: rules.verdict, at: monNoon + 1000, teammate: false },
-        { id: 'github:player/tidepool#2', project: 'tidepool', verdict: 'accept', gold: rules.verdict, at: monNoon + 2000, teammate: false },
-        { id: 'teammate:github:team/quay#41', project: 'quay', verdict: 'problem', gold: rules.verdict, at: monNoon + 3000, teammate: true, prs: ['github:team/quay#41'] },
-        { id: 'teammate:github:team/quay#42', project: 'quay', verdict: 'accept', gold: 0, at: monNoon + 4000, teammate: true, prs: ['github:team/quay#42'] },
+      [MONDAY]: [
+        ...[1, 2].map((n) => ({ id: `github:player/tidepool#${n}`, project: 'tidepool', verdict: 'accept', gold: 0, at: noon + n, teammate: false, share: 0 })),
+        theirs(41, noon + 3000), theirs(42, noon + 4000),
       ],
-      // Sunday: ledger-only day with 1 paid teammate verdict and zero history events.
-      '2026-03-08': [
-        { id: 'teammate:github:team/quay#43', project: 'quay', verdict: 'accept', gold: rules.verdict, at: +new Date(2026, 2, 8, 12), teammate: true, prs: ['github:team/quay#43'] },
-      ],
+      '2026-03-08': [theirs(43, +new Date(2026, 2, 8, 12))],
     },
   }
-
-  const res = replay(save)
-  const monday = on(res, '2026-03-02')
-  const sunday = on(res, '2026-03-08')
-  assert.ok(sunday, 'ledger-only teammate verdict day is included in replay')
-  // Personal verdicts are NOT double-counted; 2 personal + 2 teammate = 4 -> capped at 3 * verdict.
-  assert.equal(monday.paid.verdicts, 3 * rules.verdict)
-  assert.equal(monday.decrees.court, rules.verdict)
-  assert.equal(monday.was.other, 3 * rules.verdict)
-  assert.equal(sunday.paid.verdicts, rules.verdict)
-  assert.equal(sunday.decrees.court, 0)
-  assert.equal(sunday.was.other, rules.verdict)
-
-  const baseMonIncome = base.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income
-  assert.equal(
-    res.breakthroughs.spendDays.find((d) => d.day === '2026-03-02').income,
-    baseMonIncome + 3 * rules.verdict,
-  )
-  assert.equal(res.breakthroughs.spendDays.find((d) => d.day === '2026-03-08').income, rules.verdict)
-
-  // Printed replay output contains totals only — never teammate project or PR identifiers.
+  const result = replay(save)
+  assert.deepEqual([on(result, MONDAY).verdicts, on(result, MONDAY).paid.desk], [4, rules.dayLeast])
+  const sunday = on(result, '2026-03-08')
+  assert.ok(sunday, 'a day with only a teammate’s change is included')
+  assert.deepEqual([sunday.verdicts, sunday.made, sunday.paid.desk], [1, false, 0])
   const printed = describe(save)
   assert.doesNotMatch(printed, /quay|teammate|#41|#42|#43/i)
   assert.match(printed, /Sun, Mar 8/)
 })
 
-test('verdicts that held up are the largest source of gold on a typical day', () => {
+test('what older verdicts paid is shown as it was, and isn’t paid again', () => {
+  const save = bare()
+  const noon = +new Date(2026, 2, 3, 13), day = '2026-03-03'
+  const old = { project: 'tidepool', verdict: 'accept', gold: 5, teammate: false }
+  save.verdicts = { days: { [day]: [
+    { ...old, id: 'a', at: noon, share: 40, outcome: { result: 'held', day: '2026-03-06', gold: 40 } },
+    { ...old, id: 'b', at: noon + 1, share: 40, outcome: { result: 'wrong', day: '2026-03-06', gold: 0 } },
+  ] } }
+  const tuesday = on(replay(save), day)
+  assert.equal(tuesday.was.other, 50)
+  assert.equal(tuesday.paid.desk, 0, 'two verdicts don’t make a day now')
+})
+
+test('making the day keeps pace with the other ways to earn', () => {
   const save = sample()
   const result = replay(save)
-  const day = typicalDay(result)
-  // The sample's assumption, which this comparison rests on.
-  const list = Object.values(save.verdicts.days)
-  assert.equal(list.flat().length / list.length, 2, 'two verdicts a day')
-  assert.equal(list.flat().filter((v) => v.outcome.result === 'held').length / list.flat().length, 0.8)
+  const lists = Object.values(save.verdicts.days)
+  assert.equal(lists.filter((list) => list.length >= 3).length, 7, 'the sample makes seven of its ten days')
+  const { desk, ...others } = typicalDay(result)
+  assert.equal(desk, rules.dayLeast)
+  assert.ok(desk >= others.tasks && desk >= others.plan && desk < 2 * Math.max(...Object.values(others)), JSON.stringify(others))
+  assert.match(describe(save), /typical day, largest first\n\nTribute 43, .*Review desk 30.*\nThis play had 3 verdicts on a typical day, and 7 of 10 days were made/s)
 
-  const { held, ...others } = day
-  assert.equal(held, 2 * rules.verdictHeld)
-  assert.ok(held > Math.max(...Object.values(others)), JSON.stringify(day))
-  const { held: all, ...rest } = result.paid
-  assert.ok(all > Math.max(...Object.values(rest)), 'and over the two weeks')
-  assert.match(describe(save), /typical day, largest first\n\nHeld up 60, Tribute .*\nThis play had 2 verdicts on a typical day, and 2 of them held up/s)
-})
-
-test('two verdicts that held up still lead when a usual day pays far more', () => {
-  // The made-up weeks again, with every finished task done five times over.
-  const save = sample()
-  save.history = save.history.flatMap((e) =>
+  // A usual day that pays far more raises it too, where a flat amount would fall behind.
+  const busy = bare()
+  busy.history = busy.history.flatMap((e) =>
     e.kind === 'complete' ? Array.from({ length: 5 }, (_, n) => ({ ...e, task: `${e.task}-${n}`, time: e.time + n })) : [e])
-  const leads = (options) => {
-    const { held, ...others } = typicalDay(replay(save, { held: 2, ...options }))
-    return held > Math.max(...Object.values(others))
-  }
-  assert.ok(leads())
-  assert.ok(!leads({ proposed: { verdictShare: 0 } }), 'a flat share would fall behind')
-  // The player's own word pays the least there too.
-  const most = replay(save).paid.held
-  for (const v of Object.values(save.verdicts.days).flat()) if (v.outcome.result === 'held') v.outcome.by = 'player'
-  const { days, paid } = replay(save)
-  assert.equal(paid.held, days.reduce((n, d) => n + d.judged.held, 0) * rules.verdictHeld)
-  assert.ok(paid.held < most)
+  const typical = (proposed) => typicalDay(replay(busy, { verdicts: 3, proposed })).desk
+  assert.ok(typical({}) > rules.dayLeast)
+  assert.equal(typical({ dayShare: 0 }), rules.dayLeast)
 })
 
-test('a replay pays the larger share only for verdicts the save says held up', () => {
-  const result = replay(sample())
-  // Tuesday had three verdicts and one was wrong. Wednesday had one that nothing could prove.
-  assert.deepEqual([on(result, '2026-03-03').paid.verdicts, on(result, '2026-03-03').paid.held], [3 * rules.verdict, 2 * rules.verdictHeld])
-  assert.equal(on(result, '2026-03-04').paid.held, 35, 'a third of the 102 and 106 before it')
-  const older = sample()
-  for (const v of Object.values(older.verdicts.days).flat()) delete v.outcome
-  assert.equal(replay(older).paid.held, 0, 'an older save doesn’t say')
-  // Suppose a number instead, to compare a save from before outcomes.
-  assert.equal(on(replay(older, { held: 1 }), '2026-03-03').paid.held, rules.verdictHeld)
-  assert.equal(on(replay(bare(), { held: 3, proposed: { verdictHeld: 10 } }), '2026-03-03').paid.held, 30)
-  assert.match(cli('--sample', '--held', '1').stdout, /supposes that 1 verdict held up/)
-  assert.match(cli('--sample', '--held', '4').stderr, /from 0 to 3/)
+test('--verdicts supposes a number of verdicts on every day with work', () => {
+  const played = replay(bare()).days
+  const supposed = replay(bare(), { verdicts: 3 }).days
+  assert.ok(played.every((d) => !d.made) && supposed.every((d) => d.made))
+  assert.ok(replay(sample(), { verdicts: 0 }).days.every((d) => !d.paid.desk), 'none at all is a fair question')
+  assert.match(cli('--sample', '--verdicts', '1').stdout, /supposes 1 verdict on every day with work, so 0 of 10 days were made/)
+  assert.equal(cli('--sample', '--verdicts', '9').status, 0, 'there is no most')
+  assert.match(cli('--sample', '--verdicts', 'some').stderr, /whole number/)
 })

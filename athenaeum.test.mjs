@@ -582,6 +582,7 @@ test('morning report vista counts paid vault completions only once without infla
       days: [['2026-06-15', []]],
       cities: [],
       bonus: [],
+      made: [],
       tribute: [],
       others: [],
       late: [],

@@ -204,6 +204,7 @@ test('Tolliver opens the morning report with the city in the picture', () => {
   }
   assert.match(D.dawn({ hour: 9, city: 'Foxglove', more: 1 }), /one more roof in Foxglove/)
   assert.match(D.dawn({ hour: 15 }), /^Afternoon! The caravans/)
+  assert.match(D.dawn({ hour: 9, gold: false }), /^Morning! No caravans overnight/)
   assert.match(D.dawn({ hour: 9, away: true, city: 'Foxglove', more: 3 }), /^There you are!/)
   for (const n of [1, 3]) sound(D.labels(n))
 })

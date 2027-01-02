@@ -7,7 +7,7 @@
 // open before a survey has settled its days. `waiting` holds what it could say
 // of each, so the next report tells the rest.
 
-import { batchDeskId, findBatch } from './batches.mjs'
+import { batchDeskId, DAY_VERDICTS, findBatch, verdictsOnDay } from './batches.mjs'
 import { dayAfter, dayBefore, dayEnd, daysAfter, weekday } from './calendar.mjs'
 import { milestone, planned, site, stageName, vista } from './cities.mjs'
 import { decree, decrees, describeDecreeSummary } from './decrees.mjs'
@@ -80,7 +80,8 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
   const cities = [...by(wins, (e) => e.project)]
     .map(([id, events]) => ({ id, events, gold: sum(events), planned: events.filter((e) => plans.get(on(e))?.includes(e.task)).length }))
     .sort((a, b) => b.gold - a.gold || b.events.length - a.events.length)
-  const others = fresh.filter((e) => !['complete', 'turn', 'late'].includes(e.kind) && e.gold > 0)
+  const made = fresh.filter((e) => e.kind === 'made')
+  const others = fresh.filter((e) => !['complete', 'turn', 'late', 'made'].includes(e.kind) && e.gold > 0)
 
   const decreeReports = settled
     .filter((e) => G.isRecord(e) && e.decree && decrees[e.decree.id])
@@ -95,12 +96,12 @@ export function news(game, { read, mark, waiting = {} } = game.rise, { day = tod
   const first = fresh.reduce((d, e) => (on(e) < d ? on(e) : d), day)
   const verdicts = verdictNews(game, { day, told })
   return {
-    cities, tribute, bonus, others, late, grown, verdicts,
+    cities, tribute, bonus, made, others, late, grown, verdicts,
     decrees: decreeReports,
     since: read ? dayAfter(read) : first,
     days: [...by(fresh.filter((e) => e.kind === 'complete' || e.gold > 0), on)].sort(([a], [b]) => (a < b ? -1 : 1)),
     waiting: settled.some((e) => e.owed && !e.settled),
-    total: sum(wins) + sum(settled) + sum(others) + sum(late) + verdicts.gold,
+    total: sum(wins) + sum(settled) + sum(made) + sum(others) + sum(late) + verdicts.gold,
   }
 }
 // A day that only held a plan has nothing to tell. A verdict still waiting on
@@ -230,7 +231,7 @@ function sight(game, story, { away, chosen, projectName, hour }) {
   const row = rows[at]
   const says = (line) => `${face('tolliver', 'player')}<ol class="exchange high" role="list"><li style="--n:0"><b>Tolliver</b> ${esc(line)}</li></ol>`
   if (!row)
-    return `<div class="storyBanner hall"><img class="view" src="art/council-hall.webp" alt="" draggable="false">${says(dawn({ hour, away }))}</div>`
+    return `<div class="storyBanner hall"><img class="view" src="art/council-hall.webp" alt="" draggable="false">${says(dawn({ hour, away, gold: story.total > 0 }))}</div>`
   const { project: id, before: from, after: n } = row
   const name = projectName(id)
   const turn = (step, label, glyph) => {
@@ -381,6 +382,13 @@ function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
 
   const full = story.bonus.reduce((n, b) => n + b.gold, 0)
   const bonus = full ? line(seal('flag'), story.bonus.length > 1 ? plural(story.bonus.length, 'full plan') : 'Full plan', 'All three planned tasks finished', full) : ''
+  const given = (e) => verdictsOnDay(game, G.dayFor(game, e)).length
+  const atDesk = (e) => (given(e) >= DAY_VERDICTS ? `You gave ${few(given(e))} verdicts` : 'You judged all your merged work')
+  const made = story.made.length
+    ? line(seal('scroll'), story.made.length > 1 ? `${Few(story.made.length)} days made at the review desk` : 'A day made at the review desk',
+        story.made.length > 1 ? '' : atDesk(story.made[0]), sum(story.made),
+        story.made.length > 1 ? story.made.map((e) => item(`${weekday(G.dayFor(game, e))}: ${atDesk(e)}`, e.gold)) : [])
+    : ''
   const others = story.others.length > 1
     ? line(seal('star'), 'Other rewards', plural(story.others.length, 'more reason') + ' to celebrate', sum(story.others), story.others.map((e) => item(link(e), e.gold)))
     : story.others.map((e) => line(seal('star'), link(e), '', e.gold)).join('')
@@ -411,7 +419,7 @@ function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
   const lateWins = story.late.filter((e) => e.kind === 'complete')
   const lateText = lateWins.length
     ? `${esc(list(names(lateWins).slice(0, 3)))}${names(lateWins).length > 3 ? ' and others' : ''} finished ${lateWins.length === 1 ? 'one' : few(lateWins.length)} more`
-    : story.late.some((e) => e.after) ? 'Settled after you read the last report' : 'More tribute for work that landed late'
+    : story.late.some((e) => e.after || e.kind === 'made') ? 'Settled after you read the last report' : 'More tribute for work that landed late'
   const lateItems = story.late.flatMap((e) =>
     e.kind === 'turn' || e.kind === 'late'
       ? [e.tribute > 0 && item(e.kind === 'late' && !e.after ? 'More tribute' : 'Tribute', e.tribute), e.gold > e.tribute && item('Full plan', e.gold - e.tribute)].filter(Boolean)
@@ -425,7 +433,7 @@ function ledger(game, story, { crest, projectName, light, now, waiting = [] }) {
     ? `<details class="newsfold"><summary>${seal('scroll')}<span class="what"><strong>${plural(verdicts.length - first, 'more verdict')}</strong></span><b></b>${i('down', 16)}</summary>${verdicts.slice(first).join('')}</details>`
     : ''
   return verdicts.slice(0, first).join('') + more + waitingRow(game, waiting, { projectName, now }) +
-    cities.slice(0, cut).join('') + folded + bonus + tribute + decreeLine + others + late
+    cities.slice(0, cut).join('') + folded + bonus + made + tribute + decreeLine + others + late
 }
 
 export function reportPage({ game, story, chosen, crest, projectName, light, quiet = '', breakthroughHtml = '', waiting = [], now = today(game), hour = new Date().getHours() }) {
@@ -437,7 +445,7 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
         .map(([day, events]) => {
           const wins = events.filter((e) => e.kind === 'complete')
           const where = new Set(wins.map((e) => e.project)).size
-          return `<div class="newsline"><div class="still"><span class="what"><strong>${dayName(day, now).replace(/^y/, 'Y')}</strong><small>${wins.length ? `${plural(wins.length, 'task')} in ${plural(where, 'city', 'cities')}` : 'Tribute'}</small></span><b>+${sum(events)}</b></div></div>`
+          return `<div class="newsline"><div class="still"><span class="what"><strong>${dayName(day, now).replace(/^y/, 'Y')}</strong><small>${wins.length ? `${plural(wins.length, 'task')} in ${plural(where, 'city', 'cities')}` : events.some((e) => e.kind === 'made') ? 'Review desk' : 'Tribute'}</small></span><b>+${sum(events)}</b></div></div>`
         })
         .join('')}${story.verdicts.gold ? `<div class="newsline"><div class="still"><span class="what"><strong>This morning</strong><small>Verdicts that held up</small></span><b>+${story.verdicts.gold}</b></div></div>` : ''}</details>`
     : ''
@@ -446,7 +454,7 @@ export function reportPage({ game, story, chosen, crest, projectName, light, qui
     title: away ? 'Welcome back' : fresh ? greeting(hour) : 'The last report',
     body: `${sight(game, story, { away, chosen, projectName, hour })}
       ${breakthroughHtml}
-      <p class="newsTotal"><strong>${signed(story.total)} gold</strong> since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
+      <p class="newsTotal">${story.total ? `<strong>${signed(story.total)} gold</strong>` : 'News'} since ${name}${/\d$/.test(name) ? '' : ' morning'}</p>
       ${ledger(game, story, { crest, projectName, light, now, waiting })}${days}${quiet ? `<p class="quiet">${esc(quiet)}</p>` : ''}`,
   }
 }

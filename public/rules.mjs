@@ -17,13 +17,10 @@ export const rules = {
   tributeMost: 10,
   // Tribute is multiplied when every waking city is lit.
   radiant: 1.5,
-  // Immediate reward for a daily verdict (Accept or Found a problem), up to 3/day.
-  verdict: 5,
-  // The larger share, paid once on the third morning for a verdict that held up:
-  // about a third of the player's usual day, and never less than `verdictHeld`.
-  // One that rests on the player's word instead of evidence pays the least.
-  verdictShare: 0.33,
-  verdictHeld: 30,
+  // Judging three batches makes the day, which pays once: about a third of the
+  // player's usual day, and never less than `dayLeast`.
+  dayShare: 0.33,
+  dayLeast: 30,
   // Decrees. Lanterns pays its bounties this many times over again.
   lamps: 1,
   harbor: 15,
@@ -36,6 +33,7 @@ export const rules = {
   wagerStake: 20,
   bulwark: 25,
   gates: 10,
+  court: 30,
 }
 
 export const ESTATE_STAGES = [

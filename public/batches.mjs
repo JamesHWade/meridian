@@ -3,12 +3,12 @@
 // light accepts without changing what merges pay.
 
 import { dayOf, isDay, midnightDay } from './calendar.mjs'
-import { rules } from './rules.mjs'
 import { dayOn, decreeOn, slotFor } from './turns.mjs'
 
 export const BATCH_GAP = 10 * 60 * 1000
 export const BATCH_PREFIX = 'batch:'
-export const DAILY_VERDICT_CAP = 3
+// Three verdicts make the day. It's a minimum, and the player can keep going.
+export const DAY_VERDICTS = 3
 export const COURT_MIN_BATCHES = 3
 
 export const BATCH_KINDS = [
@@ -295,9 +295,9 @@ export function pickRandomBatch(batches, day) {
   return best
 }
 
-// What became of a verdict. `held` paid the larger share, `wrong` paid nothing
-// more, and `unproven` ran out of time with `why` naming what was missing. An
-// entry without an outcome is still unknown.
+// What became of a verdict: it `held`, it was `wrong`, or it is `unproven`
+// because time ran out, with `why` naming what was missing. An entry without an
+// outcome is still unknown. Only verdicts from older saves have gold here.
 export const UNPROVEN = ['unsorted', 'unheard', 'unanswered', 'unfinished', 'no-followup']
 function tidyOutcome(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -355,10 +355,12 @@ export function tidyVerdicts(raw) {
         if (Number.isFinite(item.decreeGain) && item.decreeGain > 0) {
           entry.decreeGain = Math.round(item.decreeGain)
         }
+        // What holding up was worth when the verdict was given. Zero is a promise
+        // too: from then on, the desk pays for the day.
+        if (Number.isFinite(item.share) && (item.share > 0 ? !entry.teammate : item.share === 0)) entry.share = Math.round(item.share)
         if (!entry.teammate) {
           if (typeof item.followUp === 'string' && item.followUp) entry.followUp = item.followUp.slice(0, 240)
           if (item.pick === 'random') entry.pick = 'random'
-          if (Number.isFinite(item.share) && item.share > 0) entry.share = Math.round(item.share)
         }
         const outcome = tidyOutcome(item.outcome)
         if (outcome) entry.outcome = outcome
@@ -416,10 +418,6 @@ export function verdictsOnDay(game, day = slotFor(game).day) {
   }
   return [...recorded, ...legacy]
 }
-
-export const isDayJudged = (game, day = slotFor(game).day) => verdictsOnDay(game, day).length >= 1
-export const isJudgingDone = (game, day = slotFor(game).day) =>
-  verdictsOnDay(game, day).length >= DAILY_VERDICT_CAP
 
 // Azure DevOps numbers pull requests across a whole organization, so key Azure
 // teammate PRs by org + PR number (`azure:dev.azure.com/{org}#{number}`),
@@ -513,29 +511,20 @@ function resolveVerdictContext(game, optionsOrNow) {
         : {}
   const now = Number.isFinite(opts.now) ? opts.now : Date.now()
   const slot = slotFor(game, now)
-  const day = isDay(opts.day) ? opts.day : slot.day
-  let activeDecree = ''
-  if (day === slot.day) {
-    activeDecree = decreeOn(game, slot, now)
-  } else {
-    const rec = (game.history || []).find((e) => e.kind === 'turn' && e.day === day)
-    if (rec) activeDecree = rec.decree?.id || ''
-    else if (game.day === day && game.decree?.turn === game.turn) activeDecree = game.decree.id || ''
-  }
-  return { now, slot, day, activeDecree }
+  return { now, slot, day: isDay(opts.day) ? opts.day : slot.day }
 }
 
-// Both Accept and Found a problem pay the same small amount right away, up to
-// three verdicts a day. Under Hear the Court, the third verdict pays double.
-export function verdictPayout(game, optionsOrNow = Date.now()) {
-  const { day, activeDecree } = resolveVerdictContext(game, optionsOrNow)
-  const prior = verdictsOnDay(game, day).length
-  if (prior >= DAILY_VERDICT_CAP) return { gold: 0, doubled: false, nth: prior + 1 }
-  const base = rules.verdict
-  const doubled = prior === DAILY_VERDICT_CAP - 1 && activeDecree === 'court'
-  return { gold: doubled ? base * 2 : base, doubled, nth: prior + 1 }
+// The decree in force on a day. A day that is over keeps it in its own record.
+export function decreeForDay(game, day, now = Date.now()) {
+  const slot = slotFor(game, now)
+  if (day === slot.day) return decreeOn(game, slot, now)
+  const rec = (game.history || []).find((e) => e.kind === 'turn' && e.day === day)
+  if (rec) return rec.decree?.id || ''
+  return game.day === day && game.decree?.turn === game.turn ? game.decree.id || '' : ''
 }
 
+// A verdict pays nothing itself. `payDays` pays for the day.
+//
 // `followUp` names the task drafted from a problem, and `pick` says how the
 // batch was offered. Both are needed later to tell whether the verdict held up.
 export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
@@ -543,26 +532,22 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
   const batch = findBatch(game, id)
   if (!batch || batch.status !== 'open') return null
   const { now, slot, day } = resolveVerdictContext(game, optionsOrNow)
-  const { gold, doubled, nth } = verdictPayout(game, { now, day })
   batch.status = 'judged'
   batch.verdict = verdict
   batch.judgedAt = now
   batch.judgedDay = day
-  batch.verdictGold = gold
   const ledger = ensureVerdicts(game)
   ;(ledger.days[day] ||= []).push({
     id: batch.id,
     project: batch.project,
     verdict,
-    gold,
+    gold: 0,
     at: now,
     teammate: false,
     ...(verdict === 'problem' && optionsOrNow?.followUp ? { followUp: optionsOrNow.followUp } : {}),
     ...(optionsOrNow?.pick === 'random' ? { pick: 'random' } : {}),
-    // What the desk promised if this proves right.
-    ...(optionsOrNow?.share > 0 ? { share: optionsOrNow.share } : {}),
+    share: 0,
   })
-  game.gold = (game.gold || 0) + gold
   if (Array.isArray(game.history)) {
     const label = verdict === 'problem' ? 'Found a problem' : 'Accepted'
     const first = batch.prs?.[0]
@@ -578,11 +563,10 @@ export function judgeBatch(game, id, verdict, optionsOrNow = Date.now()) {
       project: batch.project,
       batch: batch.id,
       verdict,
-      gold,
+      gold: 0,
       time: now,
       turn: slot.turn,
       day,
-      ...(doubled ? { decree: 'court', decreeGain: rules.verdict } : {}),
     })
   }
   return batch
@@ -596,41 +580,37 @@ export function judgeTeammateBatch(game, batch, verdict, optionsOrNow = Date.now
   if (!batch || typeof batch.id !== 'string' || !batch.id || !batch.teammate) return null
   if (isTeammateBatchJudged(game, batch)) return null
   const { now, day } = resolveVerdictContext(game, optionsOrNow)
-  const { gold, doubled, nth } = verdictPayout(game, { now, day })
   const prs = teammateBatchPrKeys(batch)
   const ledger = ensureVerdicts(game)
   ;(ledger.days[day] ||= []).push({
     id: batch.id,
     project: batch.project || '',
     verdict,
-    gold,
+    gold: 0,
     at: now,
     teammate: true,
     ...(prs.length ? { prs } : {}),
-    ...(doubled ? { decree: 'court', decreeGain: rules.verdict } : {}),
+    share: 0,
   })
-  game.gold = (game.gold || 0) + gold
   return {
     ...batch,
     status: 'judged',
     verdict,
     judgedAt: now,
     judgedDay: day,
-    verdictGold: gold,
-    doubled,
-    nth,
   }
 }
 
-// Total Hear the Court bonus paid on local teammate verdicts for a day.
-// Shared by decreeSummary and decreeLocked so teammate verdicts stay out of history.
+// What Hear the Court paid on teammates' changes when it doubled the third
+// verdict, which paid 5. Only saves from that time have any.
+const ONCE_PAID = 5
 export function teammateCourtBonus(game, day, since = 0) {
   if (!day || !Array.isArray(game?.verdicts?.days?.[day])) return 0
   return game.verdicts.days[day].reduce((sum, v) => {
     if (!v?.teammate) return sum
     if (since && Number.isFinite(v.at) && v.at < since) return sum
     if (v.decree === 'court' && Number.isFinite(v.decreeGain) && v.decreeGain > 0) return sum + v.decreeGain
-    if (!v.decree && Number.isFinite(v.gold) && v.gold > rules.verdict) return sum + (v.gold - rules.verdict)
+    if (!v.decree && Number.isFinite(v.gold) && v.gold > ONCE_PAID) return sum + (v.gold - ONCE_PAID)
     return sum
   }, 0)
 }
@@ -692,7 +672,7 @@ export function teammateBatches(
     .sort(compareBatchRisk)
 }
 
-// Choose up to three batches for today: riskiest first, then another risky
+// Choose the three batches that make today: riskiest first, then another risky
 // batch from a different city if possible, then one picked deterministically
 // at random from the rest. Falls back to teammate changes from shared projects
 // when none of the player's own batches are waiting. Preserves Distillation's
@@ -704,7 +684,7 @@ export function dailyBatches(
 ) {
   const todayVerdicts = verdictsOnDay(game, day)
   const judgedCount = todayVerdicts.length
-  const remainingSlots = Math.max(0, DAILY_VERDICT_CAP - judgedCount)
+  const remainingSlots = Math.max(0, DAY_VERDICTS - judgedCount)
   const done = remainingSlots === 0
 
   const personalOpen = Array.isArray(openList)
@@ -759,7 +739,7 @@ export function dailyBatches(
   const offered = []
   const usedCities = new Set(todayVerdicts.map((v) => v.project).filter(Boolean))
 
-  for (let slot = judgedCount; slot < DAILY_VERDICT_CAP; slot++) {
+  for (let slot = judgedCount; slot < DAY_VERDICTS; slot++) {
     let picked = null
     let reason = ''
     if (slot === 0) {

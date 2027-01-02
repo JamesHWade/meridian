@@ -40,6 +40,10 @@ _Avoid_: Bundle, stack, delivery
 The player's own judgment of a **Batch** or a roadmap. It outranks what the checks say.
 _Avoid_: Review, approval, rating
 
+**Made day**:
+A day the player finished at the review desk, with three **Verdicts** or by judging every **Batch** of their own that merged. It pays once, and the player can keep going.
+_Avoid_: Daily limit, quota, streak
+
 **Calling**:
 What a city is known for, taken from the kind of work done there.
 _Avoid_: Specialty, class, type

@@ -551,8 +551,9 @@ const raising = {
   18: (city) => `${city} put up a whole new quarter. I’ve run out of that color ink.`,
   24: (city) => `${city} has a tower. I went up for the view and stayed for the soup.`,
 }
-export function dawn({ hour, away = false, city = '', built = 0, more = 0 }) {
+export function dawn({ hour, away = false, city = '', built = 0, more = 0, gold = true }) {
   const hi = away ? 'There you are!' : greeting(hour)
+  if (!city && !gold) return `${hi} No caravans overnight, but there’s word from the review desk.`
   if (!city) return `${hi} The caravans came in overnight. I counted them twice, for the practice.`
   if (built >= 36) return `${hi} ${city} is hanging lanterns. I’m wearing the good cape.`
   if (raising[built]) return `${hi} ${raising[built](city)}`
@@ -655,7 +656,7 @@ export const pages = {
       ? `${Few(n)} finished ${plural(n, 'task')}, all written down. I’ve only embellished the weather.`
       : 'A blank page! Finish something. Anything. The quill is wet.',
   desk: (judged) => (judged ? 'That’s everything I carried in, and you’ve judged all of it.' : 'Nothing to judge yet. When work comes back, I’ll set it down right here.'),
-  deskDone: () => 'Three verdicts is a full day at the desk. Everything else settles overnight.',
+  deskDone: () => 'Three verdicts make a full day at the desk. Stay as long as you like. Whatever’s left settles overnight.',
   dispatch: 'The boats are loaded. Change what you like, then send it all at once.',
   frontier: 'I’ve already sharpened the pencil.',
   athenaeum: (n) =>

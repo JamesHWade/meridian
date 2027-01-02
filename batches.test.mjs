@@ -5,12 +5,10 @@ import { applyActivity } from './public/arrivals.mjs'
 import {
   BATCH_GAP,
   COURT_MIN_BATCHES,
-  DAILY_VERDICT_CAP,
+  DAY_VERDICTS,
   dailyBatches,
   findBatch,
   groupPulls,
-  isDayJudged,
-  isJudgingDone,
   isTeammateBatchJudged,
   judgeBatch,
   judgeTeammateBatch,
@@ -21,10 +19,10 @@ import {
   teammateBatches,
   tidyBatches,
   tidyVerdicts,
-  verdictPayout,
   verdictsOnDay,
 } from './public/batches.mjs'
-import { canSwapBatch, swapBatch } from './public/breakthrough-rules.mjs'
+import { canSwapBatch, dayPay, swapBatch } from './public/breakthrough-rules.mjs'
+import { isMade, payDays } from './public/day-pay.mjs'
 import { counsel, decreeEarnedCount, decreeLocked, describeDecreeSummary, freshCounsel, proclaim } from './public/decrees.mjs'
 import { buildWeeklyReport, enablePlayReport } from './public/play-report.mjs'
 import { rules } from './public/rules.mjs'
@@ -209,8 +207,8 @@ test('unjudged batches settle overnight as light accepts and pay exact existing 
   assert.ok(judgeBatch(game, mothBatch.id, 'accept'))
   assert.equal(
     game.gold,
-    before + mergeGold + rules.verdict,
-    'judging pays the small immediate verdict reward once',
+    before + mergeGold,
+    'a verdict pays nothing itself',
   )
   assert.deepEqual(
     openBatches(game).map((b) => b.id),
@@ -492,7 +490,7 @@ test('dailyBatches offers riskiest first, then another risky city, then determin
   game.batches = open
 
   const slate1 = dailyBatches(game, openBatches(game), { day: '2026-03-10' })
-  assert.equal(slate1.offered.length, DAILY_VERDICT_CAP)
+  assert.equal(slate1.offered.length, DAY_VERDICTS)
   assert.equal(slate1.offered[0].batch.id, 'gh:player/alpha#1', 'riskiest batch first')
   assert.equal(slate1.offered[0].reason, 'riskiest')
   assert.equal(slate1.offered[1].batch.id, 'gh:player/beta#10', 'riskiest batch from a different city second')
@@ -519,36 +517,36 @@ test('dailyBatches offers riskiest first, then another risky city, then determin
   // Judging slot 1 keeps slot 2 (beta) and the same deterministic slot 3 in place.
   const thirdId = slate1.offered[2].batch.id
   assert.ok(judgeBatch(game, 'gh:player/alpha#1', 'accept', { day: '2026-03-10' }))
-  assert.equal(isDayJudged(game, '2026-03-10'), true)
-  assert.equal(isJudgingDone(game, '2026-03-10'), false)
   const after1 = dailyBatches(game, openBatches(game), { day: '2026-03-10' })
   assert.deepEqual(
     after1.offeredBatches.map((b) => b.id),
     ['gh:player/beta#10', thirdId],
   )
 
-  // Judging slot 2 leaves slot 3; judging slot 3 finishes daily judging.
+  assert.equal(after1.done, false)
+
+  // Judging slot 2 leaves slot 3, and judging slot 3 makes the day.
   assert.ok(judgeBatch(game, 'gh:player/beta#10', 'problem', { day: '2026-03-10' }))
   assert.ok(judgeBatch(game, thirdId, 'accept', { day: '2026-03-10' }))
-  assert.equal(isJudgingDone(game, '2026-03-10'), true)
   const after3 = dailyBatches(game, openBatches(game), { day: '2026-03-10' })
   assert.equal(after3.done, true)
   assert.equal(after3.offered.length, 0)
   assert.equal(after3.extra.length, 29, 'extra batches remain openable voluntarily')
 
-  // Opening and judging a 4th batch still works, but pays 0 extra gold.
-  const goldBefore4th = game.gold
-  const fourth = judgeBatch(game, after3.extra[0].id, 'accept', { day: '2026-03-10' })
-  assert.ok(fourth)
-  assert.equal(fourth.verdictGold, 0)
-  assert.equal(game.gold, goldBefore4th)
+  // There is no limit. Every batch left can be judged, one after another.
+  for (let left = 29; left; left--) {
+    const { extra } = dailyBatches(game, openBatches(game), { day: '2026-03-10' })
+    assert.equal(extra.length, left)
+    assert.ok(judgeBatch(game, extra[0].id, 'accept', { day: '2026-03-10' }))
+  }
+  assert.equal(openBatches(game).length, 0)
 
   // Missed days have zero penalty and break no streak.
   const goldBeforeQuiet = game.gold
   mock.timers.setTime(at(14, 10, 0))
   G.roll(game)
   assert.equal(game.gold, goldBeforeQuiet)
-  assert.equal(isDayJudged(game, '2026-03-14'), false)
+  assert.equal(isMade(game, '2026-03-14'), false)
 })
 
 test('single-city queue falls back cleanly when no different city exists and preserves Distillation swap', () => {
@@ -698,15 +696,13 @@ test('teammate merged change fallback counts as day verdict and stays strictly p
   assert.equal(slate.offered.length, 1)
   assert.equal(slate.offered[0].batch.id, teamOpen[0].id)
 
-  // Judging it counts as the day's verdict and pays the small immediate gold,
-  // while NEVER entering game.batches, game.history, playReport, or storing author info.
+  // Judging it counts toward the day, while NEVER entering game.batches, game.history, playReport, or storing author info.
   enablePlayReport(game)
   const goldBefore = game.gold
   const judged = judgeTeammateBatch(game, teamOpen[0], 'problem', { day: '2026-03-10' })
   assert.ok(judged)
-  assert.equal(judged.verdictGold, rules.verdict)
-  assert.equal(game.gold, goldBefore + rules.verdict)
-  assert.equal(isDayJudged(game, '2026-03-10'), true)
+  assert.equal(game.gold, goldBefore)
+  assert.equal(verdictsOnDay(game, '2026-03-10').length, 1)
   assert.equal(game.batches.length, 0, 'never enters game.batches')
   assert.equal(game.history.length, 0, 'never enters game.history / play reports')
   assert.equal(
@@ -775,10 +771,9 @@ test('teammate verdict remembers judged PRs when the bounded journal trims the f
   )
 
   // Player judges the 5-PR batch and saves/reloads.
-  const goldBefore = game.gold
   const judged = judgeTeammateBatch(game, initialBatches[0], 'accept', { day: '2026-03-10' })
   assert.ok(judged)
-  assert.equal(game.gold, goldBefore + rules.verdict)
+  assert.equal(verdictsOnDay(game, '2026-03-10').length, 1)
   const reloaded = G.migrate(JSON.parse(JSON.stringify(game)), inventory)
 
   // Later, an unrelated PR #6 arrives and _bound_teammates trims PR #1,
@@ -805,7 +800,7 @@ test('teammate verdict remembers judged PRs when the bounded journal trims the f
   )
 
   // Even if only trimmed PRs #2-#5 are present or regrouped manually, they are
-  // treated as already judged and never earn another verdict payment.
+  // treated as already judged and never count again.
   assert.equal(teammateBatches(firstFive.slice(1), inventory, reloaded).length, 0)
   const manualRegroup = {
     ...initialBatches[0],
@@ -813,7 +808,7 @@ test('teammate verdict remembers judged PRs when the bounded journal trims the f
     prs: initialBatches[0].prs.slice(1),
   }
   assert.equal(judgeTeammateBatch(reloaded, manualRegroup, 'accept', { day: '2026-03-10' }), null)
-  assert.equal(reloaded.gold, goldBefore + rules.verdict)
+  assert.equal(verdictsOnDay(reloaded, '2026-03-10').length, 1, 'and never counts toward a day twice')
   const slateManual = dailyBatches(reloaded, [], {
     day: '2026-03-10',
     teammateList: [manualRegroup],
@@ -860,14 +855,13 @@ test('Azure teammate verdicts survive repository rename and recognize legacy sav
   const initial = teammateBatches([oldEvent], oldInv, game)
   assert.equal(initial.length, 1)
 
-  const goldBefore = game.gold
   const judged = judgeTeammateBatch(game, initial[0], 'accept', { day: '2026-03-10' })
   assert.ok(judged)
-  assert.equal(game.gold, goldBefore + rules.verdict)
+  assert.equal(verdictsOnDay(game, '2026-03-10').length, 1)
   assert.deepEqual(game.verdicts.days['2026-03-10'][0].prs, ['azure:dev.azure.com/contoso#7'])
 
   // After renaming the Azure repo while PR #7 remains in the polling window,
-  // it must not be offered again or earn a second verdict payment.
+  // it must not be offered again or count twice.
   const renamedEvent = {
     ...oldEvent,
     repo: newRepo,
@@ -883,7 +877,7 @@ test('Azure teammate verdicts survive repository rename and recognize legacy sav
   assert.equal(isTeammateBatchJudged(reloaded, renamedCandidate), true)
   assert.equal(isTeammateBatchJudged(reloaded, `teammate:azure:${newRepo}#7`), true)
   assert.equal(judgeTeammateBatch(reloaded, renamedCandidate, 'accept', { day: '2026-03-10' }), null)
-  assert.equal(reloaded.gold, goldBefore + rules.verdict)
+  assert.equal(verdictsOnDay(reloaded, '2026-03-10').length, 1, 'and never counts toward a day twice')
 
   // Same PR number in a different Azure organization is distinct and still offered.
   const otherOrgEvent = {
@@ -906,7 +900,7 @@ test('Azure teammate verdicts survive repository rename and recognize legacy sav
       id: `teammate:azure:${oldRepo}#7`,
       project: 'harbor',
       verdict: 'accept',
-      gold: rules.verdict,
+      gold: 5,
       at: at(10, 10, 0),
       teammate: true,
       prs: [`azure:${oldRepo}#7`],
@@ -915,7 +909,7 @@ test('Azure teammate verdicts survive repository rename and recognize legacy sav
       id: `teammate:azure:${oldRepo}#7`,
       project: 'harbor',
       verdict: 'accept',
-      gold: rules.verdict,
+      gold: 5,
       at: at(10, 10, 0),
       teammate: true,
     },
@@ -936,7 +930,7 @@ test('Azure teammate verdicts survive repository rename and recognize legacy sav
   }
 })
 
-test('both verdicts pay the same small amount, and accepting everything never earns more than careful judging', () => {
+test('a day pays the same whatever the verdicts are, and accepting everything never earns more than careful judging', () => {
   mock.timers.setTime(at(10, 10, 0))
   const makeWorld = (useCourt = false) => {
     const { inventory, game } = realm()
@@ -965,6 +959,7 @@ test('both verdicts pay the same small amount, and accepting everything never ea
     for (const b of [...openBatches(rubberStamp)]) {
       judgeBatch(rubberStamp, b.id, 'accept', { day: '2026-03-10' })
     }
+    payDays(rubberStamp)
     const rubberEarned = rubberStamp.gold - startGold
 
     // Strategy B: careful judging on 3 batches (mixed Accept and Found a problem).
@@ -974,6 +969,7 @@ test('both verdicts pay the same small amount, and accepting everything never ea
     slateB.offeredBatches.forEach((b, idx) => {
       judgeBatch(carefulMixed, b.id, verdictsB[idx], { day: '2026-03-10' })
     })
+    payDays(carefulMixed)
     const carefulMixedEarned = carefulMixed.gold - startGold
 
     // Strategy C: careful judging finding problems on all 3.
@@ -982,9 +978,10 @@ test('both verdicts pay the same small amount, and accepting everything never ea
     for (const b of slateC.offeredBatches) {
       judgeBatch(carefulProblems, b.id, 'problem', { day: '2026-03-10' })
     }
+    payDays(carefulProblems)
     const carefulProblemsEarned = carefulProblems.gold - startGold
 
-    const expected = useCourt ? rules.verdict * 4 : rules.verdict * 3
+    const expected = rules.dayLeast + (useCourt ? rules.court : 0)
     assert.equal(rubberEarned, expected)
     assert.equal(carefulMixedEarned, expected)
     assert.equal(carefulProblemsEarned, expected)
@@ -993,7 +990,7 @@ test('both verdicts pay the same small amount, and accepting everything never ea
   }
 })
 
-test('Hear the Court is offered only when enough batches wait, locks on verdict, and doubles the 3rd verdict', () => {
+test('Hear the Court is offered only when enough batches wait, locks on a verdict, and adds to the day’s pay', () => {
   mock.timers.setTime(at(10, 10, 0))
   const { game } = realm()
 
@@ -1014,7 +1011,7 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
   assert.ok(court, 'Hear the Court offered when 3+ batches wait')
   assert.doesNotMatch(court.why, /\d/, 'counsel never displays a count of unjudged batches')
 
-  // Proclaiming Hear the Court doubles the 3rd verdict and locks after a verdict is recorded.
+  // Hear the Court locks once a verdict is given, and pays with the third.
   assert.ok(proclaim(game, 'court', decreeEarnedCount(game)))
   for (let n = 1; n <= 4; n++) {
     game.batches.push({
@@ -1029,27 +1026,29 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
       prs: [{ number: n, title: `PR ${n}`, url: '', at: iso(10, 9, n) }],
     })
   }
-  assert.deepEqual(verdictPayout(game, { day: '2026-03-10' }), { gold: rules.verdict, doubled: false, nth: 1 })
-  assert.equal(judgeBatch(game, 'gh:player/tidepool#1', 'accept', { day: '2026-03-10' }).verdictGold, rules.verdict)
-  // Decree is now locked against swapping because a verdict was earned.
+  const earn = (n, verdict) => {
+    assert.ok(judgeBatch(game, `gh:player/tidepool#${n}`, verdict, { day: '2026-03-10' }))
+    return payDays(game).reduce((sum, e) => sum + e.gold, 0)
+  }
+  const usual = dayPay(game, '2026-03-10')
+  assert.equal(earn(1, 'accept'), 0)
+  // The decree can't be swapped now, because a verdict was given under it.
   assert.equal(proclaim(game, 'tour', decreeEarnedCount(game)), false)
-  assert.equal(judgeBatch(game, 'gh:player/tidepool#2', 'problem', { day: '2026-03-10' }).verdictGold, rules.verdict)
-  assert.deepEqual(verdictPayout(game, { day: '2026-03-10' }), { gold: rules.verdict * 2, doubled: true, nth: 3 })
-  assert.equal(judgeBatch(game, 'gh:player/tidepool#3', 'problem', { day: '2026-03-10' }).verdictGold, rules.verdict * 2)
-  assert.deepEqual(verdictPayout(game, { day: '2026-03-10' }), { gold: 0, doubled: false, nth: 4 })
-  assert.equal(judgeBatch(game, 'gh:player/tidepool#4', 'accept', { day: '2026-03-10' }).verdictGold, 0)
+  assert.equal(earn(2, 'problem'), 0)
+  assert.equal(earn(3, 'problem'), usual + rules.court)
+  assert.equal(earn(4, 'accept'), 0)
 
-  // Day report records Hear the Court's +5 bonus and its non-gold catch cleanly.
+  // The day's report shows what Hear the Court added, and its catch.
   const summary = describeDecreeSummary(G.decreeSummary(game, G.slotFor(game)), { open: true })
-  assert.equal(summary.earnedText, `Earned +${rules.verdict} gold`)
+  assert.equal(summary.earnedText, `Earned +${rules.court} gold`)
   assert.match(summary.gaveUpText, /one fewer build/)
 
-  // Three teammate verdicts under Hear the Court also report the +5 decree
-  // bonus in Close the day and Morning report without entering game.history.
+  // Three teammates' changes make the day too. Only the day's pay enters the
+  // Chronicle, and it says nothing about them.
   const { game: teamGame, inventory: teamInv } = realm()
   assert.ok(proclaim(teamGame, 'court', decreeEarnedCount(teamGame)))
   for (let n = 1; n <= 3; n++) {
-    const res = judgeTeammateBatch(
+    judgeTeammateBatch(
       teamGame,
       {
         id: `teammate:github:team/tidepool#${n}`,
@@ -1062,17 +1061,18 @@ test('Hear the Court is offered only when enough batches wait, locks on verdict,
       'accept',
       { day: '2026-03-10' },
     )
-    assert.equal(res.verdictGold, n === 3 ? rules.verdict * 2 : rules.verdict)
+    assert.equal(payDays(teamGame).length, n === 3 ? 1 : 0)
+    assert.equal(decreeLocked(teamGame, decreeEarnedCount(teamGame)), true, 'a verdict locks the decree')
   }
-  assert.equal(teamGame.history.length, 0, 'teammate verdicts never enter history')
-  assert.equal(decreeLocked(teamGame, 0), true, 'teammate Court bonus locks Hear the Court even with earned=0')
-  assert.equal(proclaim(teamGame, 'tour', 0), false, 'cannot swap away after teammate Court bonus')
+  assert.deepEqual(teamGame.history.map((e) => e.kind), ['made'])
+  assert.doesNotMatch(JSON.stringify(teamGame.history), /Teammate|tidepool/)
+  assert.equal(proclaim(teamGame, 'tour', decreeEarnedCount(teamGame)), false)
   const migratedTeam = G.migrate(JSON.parse(JSON.stringify(teamGame)), teamInv)
-  assert.equal(decreeLocked(migratedTeam, 0), true)
+  assert.equal(decreeLocked(migratedTeam, decreeEarnedCount(migratedTeam)), true)
   const teamRawSummary = G.decreeSummary(migratedTeam, G.slotFor(migratedTeam))
-  assert.equal(teamRawSummary.earned, rules.verdict)
+  assert.equal(teamRawSummary.earned, rules.court)
   const teamSummary = describeDecreeSummary(teamRawSummary, { open: true })
-  assert.equal(teamSummary.earnedText, `Earned +${rules.verdict} gold`)
+  assert.equal(teamSummary.earnedText, `Earned +${rules.court} gold`)
   assert.match(teamSummary.gaveUpText, /one fewer build/)
 })
 
@@ -1098,7 +1098,6 @@ test('older saves without game.verdicts migrate cleanly and recognize legacy jud
   const migrated = G.migrate(game, inventory)
   assert.deepEqual(migrated.verdicts, { days: {} })
   assert.equal(verdictsOnDay(migrated, '2026-03-10').length, 1)
-  assert.equal(isDayJudged(migrated, '2026-03-10'), true)
 
   // tidyVerdicts strips any unauthorized private fields like author, notes, or diff.
   const dirty = tidyVerdicts({
