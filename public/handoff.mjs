@@ -56,7 +56,6 @@ export function finishLine(text = '') {
     .slice(start + 1)
     .map((line) => line.match(/^\s*[-*+]\s+\[[ xX]\]\s+(.+)$/)?.[1].trim().slice(0, 400))
     .filter(Boolean)
-    .slice(0, 12)
 }
 
 // What a scout that was asked for the rest says is left. Nothing at all, if it
@@ -65,7 +64,7 @@ export function findings(text = '') {
   const lines = text.split('\n')
   const end = lines.slice(lines.findLastIndex((line) => /^\W*finish line/i.test(line)) + 1)
   const boxes = end.map((line) => line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/)).filter(Boolean)
-  const left = boxes.filter(([, tick]) => tick === ' ').map(([, , text]) => text.trim().slice(0, 400)).slice(0, 12)
+  const left = boxes.filter(([, tick]) => tick === ' ').map(([, , text]) => text.trim().slice(0, 400))
   if (left.length) return { left }
   if (end.some((line) => /^\W*not sure\b/i.test(line))) return null
   return end.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null

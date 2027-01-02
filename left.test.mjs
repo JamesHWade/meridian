@@ -6,7 +6,7 @@ import { brief, draftedBrief, draftKey, scoutBrief } from './public/brief.mjs'
 import { cleanupSteps } from './public/cleanup.mjs'
 import { batchFinishView, choices, finishView } from './public/desk.mjs'
 import { rank } from './public/dispatch.mjs'
-import { envoys, findings, handoff, keepFindings, send } from './public/handoff.mjs'
+import { envoys, findings, finishLine, handoff, keepFindings, send } from './public/handoff.mjs'
 import { facts, firstLine, leftLine, leftPanel, line, MENTIONS, progress, scoutOf, tidyScouted } from './public/left.mjs'
 import { dayPage } from './public/morning.mjs'
 import { ago } from './public/say.mjs'
@@ -246,6 +246,12 @@ test('a scout’s own words decide what it found, and silence is not nothing', (
   assert.deepEqual(findings(SOME), { left: list })
   assert.deepEqual(findings(NONE), { left: [] })
   assert.deepEqual(findings('**Nothing is left.** The issue was never closed.'), { left: [] })
+  // Cut short, it would say that the rest was done.
+  const long = Array.from({ length: 30 }, (_, n) => 'Part ' + n)
+  const report = '## Finish line\n' + long.map((x) => '- [ ] ' + x).join('\n')
+  assert.deepEqual(findings(report), { left: long })
+  assert.deepEqual(finishLine(report), long)
+  assert.deepEqual(tidyScouted({ a: { at: TUESDAY, left: long } }).a.left, long)
   for (const text of ['', undefined, 'I ran out of time.', '## Finish line\n\nNot sure. Nothing is left in the code, but the docs may be.\nNothing is left.', '## Finish line\n- a plain bullet', 'Nothing is left.\n\n## Finish line\n\nNot sure.', 'It said "nothing is left" before.'])
     assert.equal(findings(text), null, String(text))
 })
@@ -358,7 +364,7 @@ test('a wrong list can be cleared, but not while its scout still has the task', 
 
 test('the save keeps a scout’s list and drops a damaged one', () => {
   const good = { at: TUESDAY, left: list }
-  assert.deepEqual(tidyScouted({ a: good, b: { at: TUESDAY, left: [] }, c: { at: 0, left: [] }, d: { at: TUESDAY }, e: { at: TUESDAY, left: [7, ' '] }, f: null }), { a: good, b: { at: TUESDAY, left: [] } })
+  assert.deepEqual(tidyScouted({ a: good, b: { at: TUESDAY, left: [] }, c: { at: 0, left: [] }, d: { at: TUESDAY }, e: { at: TUESDAY, left: [7, ' '] }, f: null, g: { at: TUESDAY, left: [...list, 7] } }), { a: good, b: { at: TUESDAY, left: [] } })
   for (const bad of [undefined, null, [], 'x', {}]) assert.equal(tidyScouted(bad), null)
   const many = Object.fromEntries(Array.from({ length: 120 }, (_, n) => ['t' + n, { at: n + 1, left: ['x'] }]))
   assert.equal(Object.keys(tidyScouted(many)).length, 100)

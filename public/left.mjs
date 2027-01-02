@@ -50,9 +50,9 @@ export function progress(t) {
 export function tidyScouted(raw) {
   const kept = Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}).flatMap(([id, s]) => {
     if (!id || !Number.isFinite(s?.at) || s.at <= 0 || !Array.isArray(s.left)) return []
-    const left = s.left.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.slice(0, 400)).slice(0, 12)
-    // A damaged list must not read as an empty one.
-    return left.length || !s.left.length ? [[id, { at: s.at, left }]] : []
+    // A damaged list must not read as an empty or a shorter one.
+    if (!s.left.every((x) => typeof x === 'string' && x.trim())) return []
+    return [[id, { at: s.at, left: s.left.map((x) => x.slice(0, 400)) }]]
   })
   kept.sort((a, b) => b[1].at - a[1].at)
   return kept.length ? Object.fromEntries(kept.slice(0, 100)) : null
