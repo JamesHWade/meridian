@@ -322,7 +322,7 @@ Meridian surveys the Git checkouts behind your cities and turns what it finds in
 | Clear CRAN check alert | 35 to 55 | CRAN and R-universe package checks return OK |
 | Unstick stale pull requests | 20 to 35 | No open PRs have merge conflicts or 21+ days of silence |
 | Answer aging issues | 20 to 35 | External issues have a reply and aging bugs are triaged |
-| Patch security advisories (CVEs) | 50 to 115 | No unwaived Dependabot or OSV.dev lockfile alerts remain. [A lookout](#defend-your-cities) pays nothing |
+| Patch security advisories (CVEs) | 50 to 115 | No unwaived advisory remains in Dependabot or, as OSV.dev reads it, in the default branch's lockfiles. [A lookout](#defend-your-cities) pays nothing |
 | Seal exposed secret | 75 | No open secret-scanning alerts or tracked `.env`/key files remain |
 | Tend cooling drafts *(Athenaeum)* | 10 to 20 | The draft is updated, promoted, archived, or kept |
 | Review aging follow-ups *(Athenaeum)* | 10 to 20 | Open checkboxes in older notes are checked off, moved, or kept |
@@ -336,7 +336,7 @@ Unaddressed issues, repo detritus, broken CI, CRAN check warnings/errors, expose
 
 - **Cluttered** (detritus, forgotten stashes): visual ivy/clutter and cleanup bounties; full tribute continues.
 - **Walls strained** (failing CI, failing CRAN checks, merge conflicts, stale PRs, unanswered external issues): storm overlay; halves daily tribute in Standard mode.
-- **Under raid** (high/moderate CVEs from Dependabot or local lockfile scanning via OSV.dev): watchfire aura; pauses city tribute until patched or dismissed.
+- **Under raid** (high/moderate CVEs from Dependabot, or from OSV.dev for the lockfiles on the remote's default branch as of your last fetch): watchfire aura; pauses city tribute until patched or dismissed.
 - **Under siege** (critical CVEs or exposed secrets): crimson siege aura; pauses tribute and blocks the realm-wide radiant bonus until lifted, posting a high-value defense bounty with an agent brief.
 
 Sometimes no release fixes an advisory yet. The errand says **no fix yet**, and you can:

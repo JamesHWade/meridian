@@ -611,6 +611,94 @@ def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(
     assert vulns() == []
 
 
+def _git(path: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(path), "-c", "user.name=Someone", "-c", "user.email=player@example.com", *args],
+        check=True,
+        capture_output=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+    )
+
+
+def _lock(version: str) -> str:
+    source = '{ registry = "https://pypi.org/simple" }'
+    return f'[[package]]\nname = "filelock"\nversion = "{version}"\nsource = {source}\n'
+
+
+def test_advisories_come_from_the_default_branch_not_an_old_checkout(tmp_path: Path) -> None:
+    city, remote = tmp_path / "city", tmp_path / "remote.git"
+    city.mkdir()
+    remote.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(city, "init", "-b", "main")
+    _git(city, "remote", "add", "origin", str(remote))
+    (city / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+    (city / "requirements.txt").write_text("-r more.txt\nflask==1.0\n", encoding="utf-8")
+    (city / "more.txt").write_text("jinja2==2.0\n", encoding="utf-8")
+    _git(city, "add", "-A")
+    _git(city, "commit", "-m", "Start")
+    _git(city, "branch", "old-idea")
+    (city / "uv.lock").write_text(_lock("2.0"), encoding="utf-8")
+    _git(city, "commit", "-am", "Patch")
+    _git(city, "push", "-u", "origin", "main")
+
+    def osv(url, method="GET", headers=None, payload=None, timeout=15):
+        if url.endswith("/querybatch"):
+            bad = [q["package"]["name"] == "filelock" and q["version"] == "1.0" for q in payload["queries"]]
+            return 200, json.dumps({"results": [{"vulns": [{"id": "GHSA-1"}]} if b else {} for b in bad]}).encode()
+        return 200, b"{}"
+
+    def look(previous=None, now=100) -> dict:
+        return signals.fetch_osv_for_checkout(city, http=osv, previous=previous, now=now)
+
+    same = look()
+    assert (same["vulns"], same["ref"], same["differs"]) == ([], "origin/main", False)
+    _git(city, "checkout", "old-idea")
+    found = look()
+    assert (found["vulns"], found["ref"], found["differs"]) == ([], "origin/main", True)
+    # A saved answer about the same lockfile learns where it came from.
+    older = {k: v for k, v in same.items() if k not in ("ref", "differs")}
+    assert look(previous=older, now=200) == {**same, "differs": True}
+    # Files a requirements file includes come from that branch too.
+    (city / "more.txt").write_text("private-thing==1\n", encoding="utf-8")
+    read = lockfiles.read_lockfiles(city, "refs/remotes/origin/main")
+    assert [d["name"] for d in read["dependencies"]] == ["filelock", "flask", "jinja2"]
+    assert (read["files"], read["unread"]) == (["uv.lock", "requirements.txt"], False)
+
+    # With no remote branch to read, the checkout is all there is.
+    _git(city, "remote", "remove", "origin")
+    alone = look()
+    assert [v["id"] for v in alone["vulns"]] == ["GHSA-1"]
+    assert (alone["ref"], alone["differs"]) == ("", False)
+
+
+def test_a_lockfile_git_cannot_read_is_unread_rather_than_empty(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    assert lockfiles.read_lockfiles(tmp_path, "refs/remotes/origin/main")["unread"] is True
+    (tmp_path / "real.lock").write_text(_lock("1.0"), encoding="utf-8")
+    (tmp_path / "uv.lock").symlink_to("real.lock")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Link")
+    read = lockfiles.read_lockfiles(tmp_path, "refs/heads/main")
+    assert (read["dependencies"], read["unread"]) == ([], True)
+
+
+def test_every_advisory_is_named_when_there_are_many(tmp_path: Path) -> None:
+    (tmp_path / "uv.lock").write_text(_lock("1.0"), encoding="utf-8")
+
+    def osv(url, method="GET", headers=None, payload=None, timeout=15):
+        if url.endswith("/querybatch"):
+            return 200, json.dumps({"results": [{"vulns": [{"id": f"GHSA-{n}"} for n in range(40)]}]}).encode()
+        n = url.rpartition("-")[2]
+        severity = "CRITICAL" if n == "39" else "LOW"
+        return 200, json.dumps({"aliases": [f"CVE-2026-{n}"], "database_specific": {"severity": severity}}).encode()
+
+    found = signals.fetch_osv_for_checkout(tmp_path, http=osv, now=100)
+    assert found["total"] == 40
+    assert found["vulns"][0]["id"] == "CVE-2026-39"
+    assert all(v["cve"] for v in found["vulns"])
+
+
 def test_a_lockfile_past_the_limit_is_marked_unread(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "requirements.txt").write_text("a==1\nb==1\nc==1\n", encoding="utf-8")
     assert lockfiles.read_lockfiles(tmp_path)["unread"] is False

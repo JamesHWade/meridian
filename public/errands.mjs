@@ -163,7 +163,7 @@ export const kinds = {
       e.critical
         ? 'Lifted CVE siege · patched ' + count(e.cleared ?? e.n, 'advisory', 'advisories')
         : 'Patched ' + count(e.cleared ?? e.n, 'security advisory', 'security advisories'),
-    clears: () => 'No unwaived vulnerability alerts remain in Dependabot or lockfiles.',
+    clears: () => 'No unwaived advisory remains in Dependabot or in the default branch’s lockfiles.',
     advice:
       'Upgrade the affected dependencies to at least their first patched versions, refresh the lockfile, run the test suite, and open a draft pull request.',
     // What the errand says while no release fixes anything it lists.
@@ -883,7 +883,7 @@ export function evidenceItems(kind, city, now = Date.now(), kept = null, signal 
       items: shown.map((v) => ({
         key: v.key,
         ...(noFix(v) ? { stuck: true } : {}),
-        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : noFix(v) ? ' (no fix yet)' : ''}${v.manifest ? ' · ' + v.manifest : ''}${v.summary ? ' — ' + v.summary : ''}`,
+        text: `${v.severity} · ${v.id} · ${v.package}${v.fixed ? ' (fix >= ' + v.fixed + ')' : noFix(v) ? ' (no fix yet)' : ''}${v.manifest ? ' · ' + v.manifest + (v.source === 'osv' && signal.osv?.ref ? ' on ' + signal.osv.ref : '') : ''}${v.summary ? ' — ' + v.summary : ''}`,
       })),
       extra: Math.max(0, open.length - shown.length),
     }

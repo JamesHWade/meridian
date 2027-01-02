@@ -28,11 +28,13 @@ from typing import Any
 if __package__:
     from . import hosts, lockfiles
     from .github_signals import _SEVERITY_ORDER, _now_iso
+    from .gitread import GitError, default_ref
     from .identity import on_github
 else:
     import hosts
     import lockfiles
     from github_signals import _SEVERITY_ORDER, _now_iso
+    from gitread import GitError, default_ref
     from identity import on_github
 
 
@@ -42,6 +44,9 @@ HTTP_TIMEOUT = 12
 HOST_TTL = 3600
 OSV_TTL = 6 * 3600
 OSV_BATCH = 1000  # The most queries OSV.dev takes at once.
+# An advisory without details has no CVE name, severity or fix to show.
+OSV_DETAILS = 100
+OSV_SILENCES = 3  # Stop asking when it stops answering.
 PACKAGE_TTL = 24 * 3600
 OUTREACH_TTL = 4 * 3600
 
@@ -219,14 +224,28 @@ def fetch_osv_for_checkout(
     http=_http_fetch,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Query OSV.dev querybatch for local lockfile dependencies (cached by lockfile hash)."""
+    """Query OSV.dev querybatch for a project's lockfile dependencies (cached by lockfile hash).
+
+    Dependabot reads the default branch, so this does too. A checkout left on an
+    old branch would list advisories that were patched long ago. ``differs``
+    says that the checkout would have given another answer.
+    """
 
     ts = time.time() if now is None else now
-    locked = lockfiles.read_lockfiles(root)
+    try:
+        ref = default_ref(root)
+    except GitError:
+        ref = ""  # Not a repository Git can read, so the files are all there is.
+    locked = lockfiles.read_lockfiles(root, ref)
+    source = {
+        "ref": ref.removeprefix("refs/remotes/"),
+        "differs": bool(ref)
+        and lockfiles.read_lockfiles(root)["fingerprint"] != locked["fingerprint"],
+    }
     if locked["unread"] and previous and previous.get("vulns"):
         return dict(previous)
     if not locked["dependencies"]:
-        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts)}
+        return {"fingerprint": "", "files": [], "vulns": [], "checkedAt": int(ts), **source}
     if (
         previous
         and not previous.get("error")
@@ -234,7 +253,7 @@ def fetch_osv_for_checkout(
         and ts - float(previous.get("checkedAt") or 0) < OSV_TTL
         and all("unfixed" in v for v in previous.get("vulns") or [])
     ):
-        return dict(previous)
+        return {**previous, **source}
 
     deps = locked["dependencies"]
     queries = [
@@ -266,9 +285,11 @@ def fetch_osv_for_checkout(
             "vulns": None,
             "checkedAt": int(ts),
             "error": "OSV.dev unavailable",
+            **source,
         }
 
     detail_cache: dict[str, Mapping[str, Any]] = {}
+    silences = 0
     vulns: list[dict[str, Any]] = []
     seen_ids: set[tuple[str, str]] = set()
     for dep, entry in zip(deps, results):
@@ -277,10 +298,11 @@ def fetch_osv_for_checkout(
             if not vid or (vid, dep["name"].lower()) in seen_ids:
                 continue
             seen_ids.add((vid, dep["name"].lower()))
-            if vid not in detail_cache and len(detail_cache) < 25:
+            if vid not in detail_cache and len(detail_cache) < OSV_DETAILS and silences < OSV_SILENCES:
                 st, detail = _http_json(
                     http, f"https://api.osv.dev/v1/vulns/{urllib.parse.quote(vid)}"
                 )
+                silences += st == 0
                 detail_cache[vid] = detail if st == 200 and isinstance(detail, Mapping) else {}
             detail = detail_cache.get(vid) or {}
             aliases = [str(a) for a in (detail.get("aliases") or []) if isinstance(a, str)]
@@ -312,6 +334,7 @@ def fetch_osv_for_checkout(
         "vulns": vulns[:30],
         "total": len(vulns),
         "checkedAt": int(ts),
+        **source,
     }
 
 

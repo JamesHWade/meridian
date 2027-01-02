@@ -302,6 +302,37 @@ test('a signal source that does not answer never clears an errand or pays', () =
   for (const id of ids) assert.ok(r.game.errands[id] && !r.game.errands[id].done, id)
 })
 
+test('advisories that were only in an old checkout leave without pay', () => {
+  const id = errandId('alpha', 'cve')
+  const vuln = (n) => ({ id: 'CVE-' + n, cve: 'CVE-' + n, severity: 'HIGH', package: 'a', manifest: 'uv.lock', source: 'osv' })
+  const at = (vulns, rest) => ({ cities: { alpha: { osv: { vulns, total: vulns.length, ...rest } } }, outreach: {} })
+  const later = (first, next) => {
+    const r = makeRealm({ alpha: baseCity() }, first)
+    r.look()
+    const { gold } = r.game
+    const { cleared } = r.look(NOW + 1000, next)
+    assert.equal(cleared.length > 0, r.game.gold > gold)
+    const e = r.game.errands[id]
+    return cleared[0]?.title || (e ? `${e.left} left of ${e.n}` : 'dropped')
+  }
+  const old = at([vuln(1), vuln(2)])
+  const main = { ref: 'origin/main', differs: false }
+  // The version before this one read whatever was checked out.
+  assert.equal(later(old, at([], { ...main, differs: true })), 'dropped')
+  assert.equal(later(old, at([vuln(2)], { ...main, differs: true })), '1 left of 1')
+  // With the same lockfile in both places, a missing advisory was patched.
+  assert.equal(later(old, at([], main)), 'Patched 2 security advisories')
+  // One patched before the update still counts.
+  const r = makeRealm({ alpha: baseCity() }, at([vuln(1), vuln(2), vuln(3)]))
+  for (const sig of [at([vuln(1), vuln(2), vuln(3)]), at([vuln(1), vuln(2)])]) r.look(NOW, sig)
+  assert.equal(r.look(NOW + 1000, at([], { ...main, differs: true })).cleared[0].title, 'Patched 1 security advisory')
+  // From then on main is what counts, whatever is checked out.
+  assert.equal(later(at([vuln(1)], main), at([], { ...main, differs: true })), 'Patched 1 security advisory')
+  assert.deepEqual(evidence('cve', baseCity(), NOW, null, at([vuln(1)], main).cities.alpha), [
+    'HIGH · CVE-1 · a · uv.lock on origin/main',
+  ])
+})
+
 test('an unknown CRAN status or an unread checkout proves nothing', () => {
   const at = (checkStatus, secretAlerts = []) => ({
     cities: { alpha: { github: { secretAlerts }, packages: [{ ecosystem: 'CRAN', name: 'a', checkStatus }] } },

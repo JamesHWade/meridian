@@ -9,10 +9,22 @@ function source(t, project) {
 
 const blocked = (t) => t.status !== 'done' && (t.status === 'blocked' || t.role === 'needs-info')
 
+const fromSignals = ['cve', 'ci', 'cran', 'prs', 'issues', 'review_duty', 'assigned_duty', 'own_pr_stale']
+
+// Signals describe the default branch. The checkout may be somewhere else, where
+// the work would start from old code.
+function branchLine(t, city, signal) {
+  const here = city?.branch
+  const home =
+    fromSignals.includes(t.kind) && (signal?.github?.ci?.branch || signal?.osv?.ref?.split('/').slice(1).join('/'))
+  if (!home || home === here) return here && 'Branch: ' + here
+  return 'Branch: ' + home + (here ? `. The checkout is on ${here}, so work from the remote’s ${home}` : '')
+}
+
 // An errand hands over what the survey or signals saw, so nobody has to find it again.
 function errand(t, project, city, kept, signal, extraContext = null) {
   const seen = evidence(t.kind, city, Date.now(), kept, signal, extraContext)
-  const sourceLabel = ['cve', 'ci', 'cran', 'prs', 'issues', 'review_duty', 'assigned_duty', 'own_pr_stale'].includes(t.kind)
+  const sourceLabel = fromSignals.includes(t.kind)
     ? 'Meridian security & repository signals'
     : t.kind === 'resupply'
       ? 'Meridian local supply-line check'
@@ -23,7 +35,7 @@ function errand(t, project, city, kept, signal, extraContext = null) {
     `${project?.name || t.project} · ${t.title}`,
     project?.path && 'Project: ' + project.path,
     project?.repo && 'GitHub: ' + project.repo,
-    city?.branch && 'Branch: ' + city.branch,
+    branchLine(t, city, signal),
     'Source: ' + sourceLabel,
     seen.length && 'Seen:\n' + seen.map((line) => '- ' + line).join('\n'),
     'Done when: ' + t.clears,
