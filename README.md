@@ -143,7 +143,7 @@ Every open task shows who should take it next, with the reason on its page. Use 
 The review desk shows the scout's list at the top, whatever the task's own checklist says.
 
 - **Build from this** sends an agent for those items only. The brief says that a scout found the rest already merged.
-- **If you don't build right away**, choose **Detach session**. The list stays with the task, which goes back to **Send** and says which day's scout made it. After three more pull requests merge, the list is too old to trust and the task asks for a scout again.
+- **If you don't build right away**, choose **Detach session**. The list stays with the task, which goes back to **Send** and says which day's scout made it. After three more pull requests merge, the list is too old to trust and the task asks for a scout again. If a later scout finds something still open that you had ticked, the tick goes.
 - **If nothing is left**, the main button opens the issue or work item so you can close it. Meridian never closes it for you. Closing it pays what it always has, and the scout pays nothing.
 - **If the scout couldn't tell**, the task still says that nobody has said what's left. Choose **Ask for more**.
 - **If the list is wrong**, choose **Clear the scout's list** on the task's page.

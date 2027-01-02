@@ -80,8 +80,13 @@ export function keepFindings(game, e, text) {
   const next = found && { at: e.at, ...found }
   // A later answer from the same scout can take back its first.
   if (next ? JSON.stringify(was) === JSON.stringify(next) : was?.at !== e.at) return false
-  if (next) (game.scouted ||= {})[e.id] = next
-  else delete game.scouted[e.id]
+  if (!next) delete game.scouted[e.id]
+  else {
+    ;(game.scouted ||= {})[e.id] = next
+    // What it found open is open, even if an earlier list had it ticked.
+    const change = game.changes[e.id]
+    if (change?.ticks) change.ticks = change.ticks.filter((x) => !next.left.includes(x.text))
+  }
   return true
 }
 

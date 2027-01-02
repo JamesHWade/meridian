@@ -291,6 +291,29 @@ test('only a scout sent to find the rest leaves a list behind, and only once it 
   assert.deepEqual(game.scouted, {})
 })
 
+test('a tick counts until a later report says the item is still open', () => {
+  const { game, world } = realm({ merged: merged(1, 2, 3) })
+  const t = () => world().tasks.get('gh:player/tidepool#1')
+  const hear = (thread, at, text) => {
+    send(game, t(), { thread, mode: 'scout', now: at })
+    const back = () => envoys(game, world().tasks, new Map([[thread, { status: 'idle' }]]))[0]
+    // `left` stands for a task whose last list is out of date.
+    game.envoys[t().id].left = true
+    return keepFindings(game, back(), text)
+  }
+  hear('a', TUESDAY, SOME)
+  list.forEach((text) => G.tick(game, t(), text, true))
+  G.tick(game, t(), 'Something else', true)
+  assert.equal(progress(t()).state, 'none')
+  hear('b', AT - DAY / 2, '## Finish line\n- [ ] ' + list[0])
+  assert.deepEqual(progress(t()).open, [list[0]])
+  assert.deepEqual(t().ticks.map((x) => x.text), [list[1], 'Something else'])
+  // Ticked after that report, it stays ticked when the same report is read again.
+  G.tick(game, t(), list[0], true)
+  assert.equal(hear('b', AT - DAY / 2, '## Finish line\n- [ ] ' + list[0]), false)
+  assert.equal(progress(t()).state, 'none')
+})
+
 const seen = (fields = {}) => task({ checklist: line3, role: 'needs-triage', merged: merged(5, 4, 3, 2, 1), scouted: { at: AT - 0.75 * DAY, left: list }, ...fields })
 const newer = (n) => ({ ...merged(1, 2, 3), count: 3 + n, pulls: [...Array.from({ length: n }, (_, i) => ({ ...pull(90 + i), at: new Date(AT - 1000).toISOString() })), ...merged(1, 2, 3).pulls] })
 
