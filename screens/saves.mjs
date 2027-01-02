@@ -8,6 +8,7 @@ import { advance } from '../public/ages.mjs'
 import { BATCH_KINDS, judgeBatch, settleBatches, syncBatches } from '../public/batches.mjs'
 import { markSeen, selectBreakthrough, syncBreakthroughs } from '../public/breakthrough-rules.mjs'
 import { breakthroughs } from '../public/breakthroughs.mjs'
+import { LIST } from '../public/bearing.mjs'
 import { dayOf } from '../public/calendar.mjs'
 import { pickCalling } from '../public/calling.mjs'
 import { raiseDistrict } from '../public/calling-districts.mjs'
@@ -408,17 +409,18 @@ function charted(save) {
 }
 
 // The late game on a morning with no plan yet. One task frees work in two
-// leagues, and an agent has named it today's bearing.
+// leagues, and an agent has named it today's bearing. All that's left of it is for
+// a person to check.
 function bearing(save) {
   const game = structuredClone(save.game)
   const at = (project, number, title, fields = {}) => issue(project, number, { title, ...fields })
   const after = (...ids) => ({ blockedBy: ids.map((id) => 'gh:player/' + id) })
   const added = [
-    at('tidepool', 9001, 'Read names that contain commas', { notes: 'The importer splits on every comma, so “Reed, Ana” becomes two people.', checklist: [{ text: 'A quoted name with a comma stays whole', done: false }, { text: 'The old files still read', done: false }] }),
-    at('moth', 9002, 'Quote crew names on export'),
-    at('quartz', 9003, 'Accept crew lists from the harbor', after('tidepool#9001')),
-    at('foxglove', 9004, 'Pay crews by their full names', after('tidepool#9001')),
-    at('moth', 9005, 'Test a crew list going out and back', after('tidepool#9001', 'moth#9002')),
+    at('tidepool', 9001, 'Ring the bell when the lamp goes out', { role: 'ready-for-human', notes: 'The bell is cast and wired to the lamp.', checklist: [{ text: 'The bell rings when the lamp goes out', done: true }, { text: 'Hear it ring from the pier', done: false }], ...mentioned('tidepool', [9028, 'Ring twice in fog', 2], [9024, 'Wire the bell to the lamp', 6], [9021, 'Cast the bell', 9]) }),
+    at('moth', 9002, 'Say which lamp went out', { checklist: [{ text: 'The bell names the lamp', done: false }], ...mentioned('moth') }),
+    at('quartz', 9003, 'Send a boat when the bell rings', after('tidepool#9001')),
+    at('foxglove', 9004, 'Log every bell in the keeper’s book', after('tidepool#9001')),
+    at('moth', 9005, 'Practice a night with no lamps', after('tidepool#9001', 'moth#9002')),
     at('pebble', 9006, 'Choose the lamp oil supplier before the longest night of the year'),
   ]
   const inventory = { ...save.inventory, tasks: [...added, ...save.inventory.tasks] }
@@ -431,12 +433,12 @@ function bearing(save) {
     day: dayOf(NOW), at: NOW - HOUR, agent: 'opus', ranOn: 'claude-opus-5-6', seconds: 15, cost: 0.31, mark: 'made-up', tasks: 58, projects: 21,
     unread: ['Kite: its issues haven’t been read'], kept: false, fate: '', reason: '',
     answer: {
-      decision: 'recommend', outcome: 'Crew names survive the trip from harbor to market', why: 'Names with commas split into two people. One fix frees work in two leagues.',
-      enough: '“Reed, Ana” imports as one person, and the old files still read.',
-      tasks: [row(0, 'first', 'Two tasks open up once this is done, and the round trip needs it too.'), row(1, 'alongside', 'This is the sending half of the same problem. It can slip to tomorrow if the day runs short.'), row(2, 'after', 'This is the step that lets the market take crews from the harbor.')],
+      decision: 'recommend', outcome: 'Keepers on the pier know when a lamp goes out', why: 'The bell is built and merged. What’s left is to hear it from the pier, and only a person can do that.',
+      enough: 'You stood on the pier and heard it ring.',
+      tasks: [row(0, 'first', 'Two tasks open up once someone has heard it, and the practice night needs it too.'), row(1, 'alongside', 'Keepers will want the name as soon as they hear the bell. It can slip to tomorrow if the day runs short.'), row(2, 'after', 'This is the step that lets the market act on the bell.')],
       leagues: [
-        { name: 'The Harbor League', part: 'leads', why: 'Both halves of the trip start here.', task: row(0) },
-        { name: 'The Trade League', part: 'helps', why: 'It can accept crew lists once names arrive whole.', task: row(2) },
+        { name: 'The Harbor League', part: 'leads', why: 'The bell hangs in this harbor.', task: row(0) },
+        { name: 'The Trade League', part: 'helps', why: 'It can send a boat once the bell is trusted.', task: row(2) },
         { name: 'The Lamp League', part: 'can wait', why: 'Nothing here is late.', task: null },
       ],
       instead: { id: added[5].id, title: added[5].title, project: names.pebble, when: 'Choose this if an offer is about to expire.' },
@@ -447,7 +449,18 @@ function bearing(save) {
   today.ahead = NOW - 10 * HOUR
   const before = (n, outcome, more = {}) => ({ ...today, ahead: 0, day: dayOf(NOW - n * DAY), at: NOW - n * DAY, answer: { ...today.answer, outcome }, ...more })
   const days = [today, before(1, 'Keepers can find the winter tables'), before(2, 'The lamp relights itself after a storm', { fate: 'away', reason: 'not ready' })]
+  game.bearing = { when: 'morning', aim: '', agreed: LIST, out: [] }
   return { ...save, game, inventory, bearing: { state: 'idle', day: '', agent: '', seconds: 0, error: '', automatic: true, days } }
+}
+
+// The same morning for a player who agreed to the first list, before it held what's
+// left. Here nobody has marked the bell for a person, so two tasks can go together.
+function agreed(save) {
+  const tasks = save.inventory.tasks.map((t) => (t.id === 'gh:player/tidepool#9001' ? { ...t, role: '' } : t))
+  return {
+    ...save, inventory: { ...save.inventory, tasks },
+    game: { ...structuredClone(save.game), bearing: { when: 'morning', aim: '', agreed: 1, out: [] } },
+  }
 }
 
 // The same morning in a project with one task left. An agent has drafted more. The
@@ -584,6 +597,7 @@ export function saves() {
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
       bearing: () => bearing(made.late),
+      agreed: () => agreed(made.bearing),
       thin: () => thin(made.bearing),
       follies: () => follies(made.late), 'follies-dusk': () => closed(made.follies), paid: () => paidUp(made.follies),
     })) {

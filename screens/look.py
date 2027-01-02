@@ -143,7 +143,8 @@ SCREENS = {
     "bearing-why": {"act": "day", "press": ["[data-act=bearing-why]", ".whys summary"], "in": "bearing"},
     "map-bearing": {"act": "day", "press": ["[data-act=bearing-plan]"], "then": ("close", ""), "in": "bearing"},
     "bearing-planned": {"act": "day", "press": ["[data-act=bearing-plan]"], "in": "bearing"},
-    "bearing-together": {"act": "day", "press": ["[data-act=bearing-why]", "[data-act=bearing-together]"], "in": "bearing"},
+    "bearing-together": {"act": "day", "press": ["[data-act=bearing-why]", "[data-act=bearing-together]"], "in": "agreed"},
+    "bearing-new": {"act": "day", "in": "agreed"},
     "bearing-first": {"act": "day", "weigh": "none", "in": "bearing"},
     "bearing-weighing": {"act": "day", "weigh": "weighing", "in": "bearing"},
     "bearing-failed": {"act": "bearing", "weigh": "failed", "in": "bearing late"},
@@ -151,6 +152,7 @@ SCREENS = {
     "weigh": {"act": "weigh", "in": "bearing week", "wait": 150},
     "weigh-list": {"act": "weigh", "press": [".weigh [data-fold=out] > summary", ".weigh .leaveOut summary"], "in": "bearing"},
     "weigh-sent": {"act": "weigh", "press": [".weigh [data-fold=sent] > summary"], "in": "bearing"},
+    "weigh-new": {"act": "day", "press": ["[data-act=bearing-new]", ".weigh [data-fold=sent] > summary"], "in": "agreed"},
     "settings-bearing": {"act": "settings", "id": "agents", "press": ["#bearingOptions summary"], "in": "bearing"},
     "city-thin": {"act": "city", "id": "lanternfish", "see": "[data-act=draft-tasks]", "in": "thin"},
     "day-thin": {"act": "day", "see": "#thin p", "in": "thin", "wait": 250},
@@ -529,7 +531,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("only", nargs="*", help="screens to open, as names or patterns. All of them if left out")
     parser.add_argument("--sizes", type=lambda v: v.split(","), default=list(SIZES), help="some of " + ",".join(SIZES))
-    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted, follies, paid, bearing, thin. Add -dusk to any but new for the evening")
+    parser.add_argument("--saves", type=lambda v: v.split(","), help="new, week, late, named, stages, charted, follies, paid, bearing, agreed, thin. Add -dusk to any but new for the evening")
     parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "meridian-screens"))
     parser.add_argument("--long", action="store_true", help="also save each page at its full height")
     parser.add_argument("--focus", action="store_true", help="also walk through each screen with the Tab key")

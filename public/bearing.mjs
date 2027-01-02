@@ -11,12 +11,15 @@ import * as G from './game.mjs'
 import { buildHold } from './handoff.mjs'
 import { callHost } from './host.mjs'
 import { icon as i } from './icons.mjs'
+import { progress } from './left.mjs'
 import { count, num, timeOf } from './say.mjs'
 import { finishersOf, finishes, isRecord, turnOver } from './turns.mjs'
 
-// What the list holds. Raise this when it holds something new, and the player is
-// shown the new list before it's sent by itself again.
-export const LIST = 1
+// What the list holds. Raise this when it holds something new. A player who agreed
+// to an older list keeps sending that one until they have seen the new one.
+export const LIST = 2
+// The first list that says what's left and how much has merged.
+const SAYS_LEFT = 2
 export const DAYS = 14
 const MAX_AIM = 300
 const MAX_OUT = 2000
@@ -39,9 +42,12 @@ export function tidyBearing(raw) {
     aim: typeof raw.aim === 'string' ? raw.aim.trim().slice(0, MAX_AIM) : '',
     agreed: Number.isInteger(raw.agreed) && raw.agreed > 0 ? raw.agreed : 0,
     out: [...new Set(out)].slice(-MAX_OUT),
+    // The newest list the player has turned down, so nobody asks again.
+    ...(Number.isInteger(raw.declined) && raw.declined > 0 && !(raw.agreed >= raw.declined) ? { declined: raw.declined } : {}),
   }
 }
-export const agreed = (game) => (tidyBearing(game.bearing)?.agreed || 0) >= LIST
+// The list the player has agreed to send, or 0.
+export const agreedList = (game) => Math.min(tidyBearing(game.bearing)?.agreed || 0, LIST)
 
 // ---------------------------------------------------------------------------
 // The list.
@@ -138,9 +144,29 @@ function asOf({ ref, planned, ...row }) {
   return { ...row, title: still(row.title), note: still(row.note) }
 }
 
-// Everything the agent would get. `ids` ties each short reference back to its
-// task, and never leaves this computer.
-export function buildList({ game, tasks, projects, leagues = [], roads = () => '', lastWorked = () => null, unread = [], past = [], slots = 3, day, out = [], aim = '' }) {
+// How far along a task is. An empty `left` says that nothing is, so it's only sent
+// when that is what someone recorded.
+const some = (texts) => texts.map((text) => clean(text, 120)).filter(Boolean)
+function howFar(t) {
+  const { state, open, merged } = progress(t)
+  const rows = some(open)
+  const finish = state === 'finish' || state === 'unsaid' ? rows.slice(0, 5) : []
+  return {
+    ...(finish.length ? { finishLine: finish } : {}),
+    ...(state === 'none' || (state === 'left' && rows.length)
+      ? { left: rows.length > 6 ? [...rows.slice(0, 5), `and ${rows.length - 5} more`] : rows } : {}),
+    ...(state === 'unsaid' ? { leftUnknown: true } : {}),
+    ...(merged === null ? {} : { merged }),
+  }
+}
+function unticked(t) {
+  const rows = some((t.checklist || []).filter((c) => !c.done).map((c) => c.text)).slice(0, 5)
+  return rows.length ? { finishLine: rows } : {}
+}
+
+// Everything the agent would get. `holds` is the list the player agreed to. `ids`
+// ties each short reference back to its task, and never leaves this computer.
+export function buildList({ game, tasks, projects, leagues = [], roads = () => '', lastWorked = () => null, unread = [], past = [], slots = 3, day, out = [], aim = '', holds = LIST }) {
   const left = new Set(out)
   // A task can leave the backlog, so its receipt or its bearing also says where it was.
   const leftOut = (id, project) => [id, project, tasks.get(id)?.project].some((x) => left.has(x))
@@ -155,7 +181,6 @@ export function buildList({ game, tasks, projects, leagues = [], roads = () => '
     .filter((l, n, all) => l.name && l.members.length && all.findIndex((x) => x.name === l.name) === n)
   const rows = work.map((t) => {
     const [waitsFor, frees] = [refs(t.waiting), refs(t.unlocks)]
-    const finishLine = (t.checklist || []).filter((c) => !c.done).map((c) => clean(c.text, 120)).filter(Boolean).slice(0, 5)
     const note = clean(t.source === 'errand' ? t.story || t.notes : t.notes, 200)
     return {
       ref: ref.get(t.id),
@@ -168,7 +193,7 @@ export function buildList({ game, tasks, projects, leagues = [], roads = () => '
       ...(/^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? { due: t.due } : {}),
       ...(waitsFor.length ? { waitsFor } : {}),
       ...(frees.length ? { frees } : {}),
-      ...(finishLine.length ? { finishLine } : {}),
+      ...(holds >= SAYS_LEFT ? howFar(t) : unticked(t)),
       ...(note ? { note } : {}),
     }
   })
@@ -288,8 +313,8 @@ export const notYet = (view, ready) =>
     .filter((r) => r.task && r.now !== 'done' && !ready.some((x) => x.id === r.id))
     .map((r) => ({ id: r.id, why: r.now === 'waiting' ? 'Waiting for another task' : 'Not ready to send', follows: r.now === 'waiting' }))
 
-// Nothing runs by itself until the player has chosen that and seen this list.
-const byItself = (game) => tidyBearing(game.bearing)?.when === 'morning' && agreed(game)
+// Nothing runs by itself until the player has chosen that and seen a list.
+const byItself = (game) => tidyBearing(game.bearing)?.when === 'morning' && agreedList(game) > 0
 // With so few tasks ready, they're simply the plan.
 const worthAsking = (list) => list.ready > list.sent.slots
 
@@ -561,6 +586,14 @@ export function turnLine(game, tasks, entry, limit) {
     next ? button('bearing-take', i('plus', 15) + 'Add the next one', 'secondary small', next.id, 'Add ' + next.title) : ''}</div>`
 }
 
+// Whoever sends a list each morning never sees the page that shows it, so a new
+// list needs its own question. They are asked once.
+export function askNewList(game) {
+  if (!byItself(game) || agreedList(game) >= LIST || tidyBearing(game.bearing).declined >= LIST) return ''
+  return `<div class="bearingAsk"><span><b>Your bearing can go by what’s left.</b> Claude would also get what’s left in each task and how many merged pull requests mention it. Until you agree, it gets the same list as before.</span>
+    ${button('bearing-new', 'See the new list', 'secondary small')}${button('bearing-old', 'Keep the old one', 'text')}</div>`
+}
+
 // The page that shows the list before anything is sent.
 export function askPanel({ made, draft, agents, groups, days, projectName }) {
   const agent = agents?.find((a) => a.id === draft.agent)
@@ -571,9 +604,11 @@ export function askPanel({ made, draft, agents, groups, days, projectName }) {
     ? `It gets ${size}. Codex can’t change anything, but it can’t be kept from opening other files on this computer either. It uses your ChatGPT account and may cost money.`
     : `It gets ${size} and can’t open files or use tools. It uses your Claude account and may cost money.`
   const { planned, finished } = pace(days)
+  const holdsLeft = !draft.offer || draft.left
   return `<div class="weigh">
     <p><strong>${esc(agentName(draft.agent))} will read a list of your open work.</strong> ${how}</p>
     ${ready ? '' : `<p class="caution">${esc(agent.id === 'astra' ? 'Codex' : 'Claude Code')} ${fix[0]}.${fix[1] ? ` Run <code>${esc(fix[1])}</code> in a terminal.` : ''}</p>`}
+    ${draft.offer ? `<label class="inline weighNew"><input type="checkbox" data-weigh="left"${draft.left ? ' checked' : ''}><span><b>Also send what’s left in each task, and how many merged pull requests mention it.</b> This is new since you last agreed. It helps the agent tell work to build from work to check.</span></label>` : ''}
     <label class="weighAim">What are you aiming for? <small>Optional. It matters most when few tasks have due dates.</small>
       <textarea data-weigh="aim" rows="2" maxlength="${MAX_AIM}" placeholder="What you’d like to be true in a few weeks">${esc(draft.aim)}</textarea></label>
     <details class="extras" data-fold="out" ${draft.open.has('out') ? 'open' : ''}><summary>Leave something out${draft.out.size ? ` · ${num(draft.out.size)} left out` : ''}</summary>
@@ -583,13 +618,13 @@ export function askPanel({ made, draft, agents, groups, days, projectName }) {
           ${off ? '' : `<details data-fold="${esc(id)}" ${draft.open.has(id) ? 'open' : ''}><summary>Choose tasks</summary><ul>${tasks.map((t) => `<li><label><input type="checkbox" data-weigh="out" value="${esc(t.id)}" ${draft.out.has(t.id) ? '' : 'checked'}>${esc(t.title)}</label></li>`).join('')}</ul></details>`}</li>`
       }).join('')}</ul></details>
     <details class="extras" data-fold="sent" ${draft.open.has('sent') ? 'open' : ''}><summary>See exactly what’s sent</summary>
-      <p>Each task’s title, state, links, finish line and first lines. Your leagues, and what each roadmap says comes next. ${days.length ? `Your last ${count(days.length, 'day')}: ${num(finished)} of ${count(planned, 'planned task')} finished.` : 'No earlier days yet.'} Your private notes, code, file paths, web addresses and conversations stay here.</p>
+      <p>Each task’s title, state, links and first lines, ${holdsLeft ? 'what’s left or its finish line, and how many merged pull requests mention it' : 'and its finish line'}. Your leagues, and what each roadmap says comes next. ${days.length ? `Your last ${count(days.length, 'day')}: ${num(finished)} of ${count(planned, 'planned task')} finished.` : 'No earlier days yet.'} Your private notes, code, file paths, web addresses and conversations stay here.</p>
       <pre tabindex="0" aria-label="The list">${esc(JSON.stringify(made.sent, null, 1))}</pre></details>
     <div class="weighActs">
       <label>Agent<select data-weigh="agent">${Object.entries(names).map(([id, label]) => `<option value="${id}" ${id === draft.agent ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       ${draft.agent === 'opus' ? `<label class="inline"><input type="checkbox" data-weigh="daily" ${draft.daily ? 'checked' : ''}><span>Have this ready each morning, before I arrive.</span></label>` : ''}
     </div>
-    <div class="row">${button('bearing-send', 'Ask once', 'gold', '', '', made.tasks && ready ? '' : 'disabled')}${button('back', 'Not now', 'text')}</div>
+    <div class="row">${button('bearing-send', 'Ask once', 'gold', '', '', made.tasks && ready ? '' : 'disabled')}${draft.offer === 'morning' && draft.left && draft.daily && draft.agent === 'opus' ? button('bearing-agree', 'Use it from tomorrow', 'secondary') : ''}${button('back', 'Not now', 'text')}</div>
   </div>`
 }
 
