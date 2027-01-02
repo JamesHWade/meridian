@@ -231,6 +231,20 @@ def test_work_past_a_merged_remote_branch_is_still_unsent(city: Path) -> None:
     assert found["branches"] == [{"name": "prototype", "count": 1, "tracks": "origin/main"}]
 
 
+def test_a_default_branch_that_split_from_its_remote_says_so(city: Path) -> None:
+    commit(city, "a", 30)
+    with_remote(city)
+    git(city, "checkout", "--detach")
+    commit(city, "theirs", 6)
+    git(city, "push", "origin", "HEAD:main")
+    git(city, "checkout", "main")
+    commit(city, "mine", 4)
+    found = survey.inspect(city, NOW)["unsent"]
+    assert found["branches"] == [
+        {"name": "main", "count": 1, "tracks": "origin/main", "behind": 1}
+    ]
+
+
 def test_idle_branches_skip_the_default_current_and_recent_ones(city: Path) -> None:
     commit(city, "a", 400)
     git(city, "branch", "merged")

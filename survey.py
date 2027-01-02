@@ -237,14 +237,15 @@ def _unsent(path: Path, branches: list[dict[str, Any]]) -> dict[str, Any]:
         since = min(since or min(times), *times)
         row: dict[str, Any] = {"name": name, "count": len(times)}
         remote = branch["upstreamRef"].startswith("refs/remotes/")
-        # The default branch moves on without this one. That doesn't make them two
-        # copies of the same work.
-        apart = remote and branch["behind"] and branch["upstreamRef"] != home
-        if apart or (remote and upstream.partition("/")[2] != name):
+        copy = upstream.partition("/")[2] == name
+        # A branch that tracks the default one falls behind as that moves on. That
+        # doesn't make them two copies of the same work.
+        apart = remote and branch["behind"] and (copy or branch["upstreamRef"] != home)
+        if apart or (remote and not copy):
             row["tracks"] = upstream
         if apart:
             row["behind"] = branch["behind"]
-            if home and _git(
+            if home and branch["upstreamRef"] != home and _git(
                 path, "for-each-ref", f"--merged={home}", "--format=%(refname)", branch["upstreamRef"]
             ):
                 row["merged"] = True
