@@ -555,13 +555,13 @@ export function skipQuestion(game, id, day = slotFor(game).day) {
 // Income-scaled rising daily purchases with undo-until-used (#97).
 
 // What each day before `currentDay` earned, oldest first.
-function goldByDay(game, currentDay, { shares = true } = {}) {
+function goldByDay(game, currentDay, { desk = true } = {}) {
   const byDay = new Map()
   const historyVerdictIdsByDay = new Map()
   const historyUnnamedVerdictsByDay = new Map()
   for (const e of game?.history || []) {
     if (!e || !(e.gold > 0)) continue
-    if (!['complete', 'turn', 'late', 'renown', 'dispatch', 'verdict'].includes(e.kind)) continue
+    if (!['complete', 'turn', 'late', 'renown', 'dispatch', 'verdict'].includes(e.kind) && !(desk && e.kind === 'made')) continue
     const d = dayFor(game, e)
     if (!isDay(d) || (isDay(currentDay) && d >= currentDay)) continue
     byDay.set(d, (byDay.get(d) || 0) + e.gold)
@@ -578,9 +578,9 @@ function goldByDay(game, currentDay, { shares = true } = {}) {
   // Include local verdict ledger payments (such as teammate verdicts kept out
   // of history/Chronicle), deduplicating personal verdicts already in history.
   const ledgerDays = tidyVerdicts(game?.verdicts).days
-  // The share for holding up belongs to the day that paid it.
+  // Older verdicts paid a share for holding up. It belongs to the day that paid it.
   for (const { outcome } of heldVerdicts({ verdicts: { days: ledgerDays } })) {
-    if (shares && outcome.gold && isDay(outcome.day) && !(isDay(currentDay) && outcome.day >= currentDay))
+    if (desk && outcome.gold && isDay(outcome.day) && !(isDay(currentDay) && outcome.day >= currentDay))
       byDay.set(outcome.day, (byDay.get(outcome.day) || 0) + outcome.gold)
   }
   for (const [d, list] of Object.entries(ledgerDays)) {
@@ -621,11 +621,11 @@ export function recentDailyIncome(game, currentDay = slotFor(game).day) {
   return earned.length ? Math.max(25, Math.min(240, usualDay(earned))) : 45
 }
 
-// The larger share for a verdict given on `day` and proven right. It leaves out
-// earlier shares, or each one would raise the next.
-export const heldShare = (game, day) => shareOf(goldByDay(game, day, { shares: false }))
-export const shareOf = (earned) =>
-  Math.max(rules.verdictHeld, earned.length < 2 ? 0 : Math.round((usualDay(earned) * rules.verdictShare) / 5) * 5)
+// What making `day` at the review desk pays. It leaves out what the desk paid
+// before, or each day made would raise the next.
+export const dayPay = (game, day) => dayPayFrom(goldByDay(game, day, { desk: false }))
+export const dayPayFrom = (earned) =>
+  Math.max(rules.dayLeast, earned.length < 2 ? 0 : Math.round((usualDay(earned) * rules.dayShare) / 5) * 5)
 
 function dayPurchases(game, day) {
   const bt = ensureBreakthroughs(game)

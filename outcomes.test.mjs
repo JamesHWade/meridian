@@ -5,14 +5,13 @@ import { dailyBatches, heldVerdicts, judgeBatch, judgeTeammateBatch, syncBatches
 import { batchNeedsSorting, disputeRepairLink, restoreRepairLink, tidyDailyAgent } from './public/daily-agent.mjs'
 import {
   answerVerdict,
-  promised,
   repairRates,
   settleVerdicts,
   tellVerdicts,
   verdictNews,
   waitingVerdicts,
 } from './public/outcomes.mjs'
-import { heldShare, recentDailyIncome } from './public/breakthrough-rules.mjs'
+import { dayPay, recentDailyIncome } from './public/breakthrough-rules.mjs'
 import { rules } from './public/rules.mjs'
 import { heardFrom } from './public/watch.mjs'
 
@@ -64,40 +63,48 @@ function realm({ agent = true } = {}) {
   return r
 }
 const id = (n, project = 'tidepool') => `github:player/${project}#${n}`
-const HELD = rules.verdictHeld
+// The desk used to pay 5 for a verdict and a share for one that held up. Turn a
+// verdict into one from that time, with the share it was promised.
+const LEAST = rules.dayLeast
+const fromBefore = (v, share) => {
+  Object.assign(v, { gold: 5 })
+  if (share) v.share = share
+  else delete v.share
+  return v
+}
 
-test('an accept that held up pays the larger share on the third morning, once', () => {
+test('an accept held up if nothing repaired it by the third morning, and being right pays nothing', () => {
   const r = realm()
   r.merge(1, MONDAY)
   judgeBatch(r.game, id(1), 'accept')
-  assert.equal(r.game.gold, rules.verdict)
+  assert.equal(r.game.gold, 0)
   r.merge(2, MONDAY + 1)
   r.go(MONDAY + 1)
   r.go(MONDAY + 2)
-  assert.equal(r.game.gold, rules.verdict, 'nothing more before the third morning')
+  assert.equal(r.verdict(1).outcome, undefined, 'nothing is said before the third morning')
 
   const { settled } = r.go(THURSDAY)
   assert.equal(settled.length, 1)
-  assert.deepEqual(r.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: HELD })
-  assert.equal(r.game.gold, rules.verdict + HELD)
+  assert.deepEqual(r.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: 0 })
+  assert.equal(r.game.gold, 0)
 
-  // Reading it again, on this day or any later one, pays nothing more.
+  // Reading it again, on this day or any later one, changes nothing.
   r.settle()
   r.reload()
   r.settle()
   r.go(20)
-  assert.equal(r.game.gold, rules.verdict + HELD)
+  assert.equal(r.game.gold, 0)
   assert.equal(heldVerdicts(r.game).length, 1)
 })
 
-test('a repair makes an accept wrong, which pays nothing more and takes nothing back', () => {
+test('a repair makes an accept wrong, which takes nothing back', () => {
   const r = realm()
   r.merge(1, MONDAY)
   judgeBatch(r.game, id(1), 'accept')
   r.merge(2, MONDAY + 2, { repairs: 1 })
   r.go(THURSDAY)
   assert.deepEqual(r.verdict(1).outcome, { result: 'wrong', day: name(THURSDAY), gold: 0 })
-  assert.equal(r.game.gold, rules.verdict)
+  assert.equal(r.game.gold, 0)
 })
 
 test('only repairs merged before the third morning count, whenever the game is opened', () => {
@@ -112,7 +119,7 @@ test('only repairs merged before the third morning count, whenever the game is o
   }
   assert.equal(visit(THURSDAY), 'held')
   assert.equal(visit(THURSDAY + 2), 'held')
-  assert.equal(visit(25), 'held', 'evidence that is all there still pays after a long absence')
+  assert.equal(visit(25), 'held', 'evidence that is all there still counts after a long absence')
 })
 
 test('an unsorted batch or a silent host leaves the verdict waiting, then unproven after a week', () => {
@@ -131,7 +138,7 @@ test('an unsorted batch or a silent host leaves the verdict waiting, then unprov
   r.sort(later)
   r.settle()
   assert.equal(r.verdict(1).outcome.result, 'unproven')
-  assert.equal(r.game.gold, rules.verdict)
+  assert.equal(r.game.gold, 0)
 
   // The host last answered on Wednesday night, before the last work could land.
   const quiet = realm()
@@ -175,18 +182,17 @@ test('without the daily agent the player says, and silence settles nothing for a
   assert.equal(answerVerdict(yes.game, id(1), true), null, 'not asked yet')
   yes.go(THURSDAY)
   assert.deepEqual(verdictNews(yes.game).asks.map((v) => [v.id, v.given]), [[id(1), name(MONDAY)]])
-  assert.equal(yes.game.gold, rules.verdict, 'an open question pays nothing')
   answerVerdict(yes.game, id(1), true)
   assert.equal(answerVerdict(yes.game, id(1), true), null, 'one answer')
-  assert.deepEqual(yes.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: HELD, by: 'player' })
-  assert.equal(yes.game.gold, rules.verdict + HELD)
+  assert.deepEqual(yes.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: 0, by: 'player' })
+  assert.equal(yes.game.gold, 0)
 
   const no = setup()
   no.go(THURSDAY)
   answerVerdict(no.game, id(1), false)
   no.go(THURSDAY + 1)
   assert.deepEqual(no.verdict(1).outcome, { result: 'wrong', day: name(THURSDAY), gold: 0, by: 'player' })
-  assert.equal(no.game.gold, rules.verdict)
+  assert.equal(no.game.gold, 0)
 
   const silent = setup()
   silent.go(MONDAY + 6)
@@ -194,10 +200,10 @@ test('without the daily agent the player says, and silence settles nothing for a
   silent.go(MONDAY + 7)
   assert.equal(verdictNews(silent.game).asks.length, 0)
   assert.equal(silent.verdict(1).outcome.why, 'unanswered')
-  assert.equal(silent.game.gold, rules.verdict)
+  assert.equal(silent.game.gold, 0)
 })
 
-test('a problem was real if its follow-up was finished, and pays the same as an accept', () => {
+test('a problem was real if its follow-up was finished', () => {
   const setup = (followUp = 'task:fix') => {
     const r = realm()
     r.merge(1, MONDAY)
@@ -207,10 +213,10 @@ test('a problem was real if its follow-up was finished, and pays the same as an 
   const soon = setup()
   soon.finish('task:fix', MONDAY + 1)
   soon.go(THURSDAY)
-  assert.deepEqual(soon.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: HELD })
-  assert.equal(soon.game.gold, rules.verdict + HELD)
+  assert.deepEqual(soon.verdict(1).outcome, { result: 'held', day: name(THURSDAY), gold: 0 })
+  assert.equal(soon.game.gold, 0)
 
-  // Finished on the last day of the week, it pays the next morning.
+  // Finished on the last day of the week, it counts the next morning.
   const later = setup()
   later.go(THURSDAY)
   assert.deepEqual(later.waits(), ['unfinished'])
@@ -240,7 +246,7 @@ test('a problem was real if its follow-up was finished, and pays the same as an 
   assert.deepEqual(reopened.waits(), ['unfinished'])
   reopened.go(MONDAY + 7)
   assert.equal(reopened.verdict(1).outcome.why, 'unfinished')
-  assert.equal(reopened.game.gold, rules.verdict)
+  assert.equal(reopened.game.gold, 0)
 })
 
 test('a problem with no follow-up, or a deleted one, is never taken for finished', () => {
@@ -249,7 +255,7 @@ test('a problem with no follow-up, or a deleted one, is never taken for finished
   judgeBatch(none.game, id(1), 'problem')
   none.go(THURSDAY)
   assert.equal(none.verdict(1).outcome.why, 'no-followup')
-  assert.equal(none.game.gold, rules.verdict)
+  assert.equal(none.game.gold, 0)
 
   const deleted = realm()
   deleted.merge(1, MONDAY)
@@ -286,7 +292,7 @@ test('a disputed repair turns a wrong verdict around once, and restoring it take
   disputeRepairLink(r.game, id(3))
   assert.equal(r.settle().settled.length, 1)
   assert.equal(r.verdict(1).outcome.result, 'held')
-  assert.equal(r.game.gold, rules.verdict + HELD)
+  assert.equal(r.game.gold, 0)
 
   for (let n = 0; n < 2; n++) {
     restoreRepairLink(r.game, id(3))
@@ -298,10 +304,10 @@ test('a disputed repair turns a wrong verdict around once, and restoring it take
   r.reload()
   r.go(THURSDAY + 1)
   assert.equal(r.verdict(1).outcome.result, 'held')
-  assert.equal(r.game.gold, rules.verdict + HELD)
+  assert.equal(r.game.gold, 0)
 })
 
-test('a dispute never pays while other work is still unsorted', () => {
+test('a dispute settles nothing while other work is still unsorted', () => {
   const r = realm()
   r.merge(1, MONDAY)
   judgeBatch(r.game, id(1), 'accept')
@@ -313,7 +319,7 @@ test('a dispute never pays while other work is still unsorted', () => {
   r.sort(other, 1)
   r.settle()
   assert.equal(r.verdict(1).outcome.result, 'wrong')
-  assert.equal(r.game.gold, rules.verdict)
+  assert.equal(r.game.gold, 0)
 })
 
 test('with the agent switched off, disputing its link is the player’s answer', () => {
@@ -328,7 +334,7 @@ test('with the agent switched off, disputing its link is the player’s answer',
   mock.timers.setTime(at(20))
   disputeRepairLink(r.game, id(2))
   r.settle()
-  assert.deepEqual(r.verdict(1).outcome, { result: 'held', day: name(20), gold: HELD, by: 'player' })
+  assert.deepEqual(r.verdict(1).outcome, { result: 'held', day: name(20), gold: 0, by: 'player' })
 })
 
 test('each verdict settles on its own, in any order and from either window', () => {
@@ -349,61 +355,64 @@ test('each verdict settles on its own, in any order and from either window', () 
   settleVerdicts(other, { heard: () => at(THURSDAY + 1) })
   assert.deepEqual(other.verdicts, r.game.verdicts)
   assert.equal(other.gold, r.game.gold)
-  assert.equal(r.game.gold, 3 * rules.verdict + 2 * HELD)
+  assert.equal(r.game.gold, 0)
 })
 
-// Three earlier days whose middle one earned 600.
+// Three earlier days whose middle one earned 600, and verdicts from before the
+// desk paid for the day.
 const busy = (options) => {
   const r = realm(options)
   for (const [date, gold] of [[2, 400], [3, 900], [4, 600]])
     r.game.history.push({ kind: 'complete', title: 'Work', project: 'tidepool', gold, time: at(date), turn: 1, day: name(date) })
-  r.judge = (n, verdict, more = {}) => judgeBatch(r.game, id(n), verdict, { day: name(MONDAY), share: heldShare(r.game, name(MONDAY)), ...more })
+  r.judge = (n, verdict, { project = 'tidepool', share = 200, followUp } = {}) => {
+    judgeBatch(r.game, id(n, project), verdict, { day: name(MONDAY), followUp })
+    fromBefore(r.verdict(n, project), share)
+  }
   return r
 }
 const paidFor = (r, n, project) => r.verdict(n, project).outcome.gold
 
-test('a verdict proven right pays a third of a usual day, and never less than the least', () => {
+test('an older verdict proven right still pays the share it was promised', () => {
   const r = busy()
-  assert.equal(heldShare(r.game, name(MONDAY)), 200)
-  assert.equal(heldShare(r.game, name(4)), 215, 'the middle of 400 and 900 is 650, to the nearest five')
-  assert.equal(heldShare(r.game, name(3)), HELD, 'one day is no guide')
-  assert.equal(heldShare(realm().game, name(MONDAY)), HELD)
-
   r.merge(1, MONDAY)
-  r.merge(2, MONDAY)
   r.merge(3, MONDAY, { project: 'moth' })
   r.game.copies['task:fix'] = { id: 'task:fix', project: 'moth', title: 'Fix it' }
   r.judge(1, 'accept')
-  judgeBatch(r.game, id(3, 'moth'), 'problem', { day: name(MONDAY), share: heldShare(r.game, name(MONDAY)), followUp: 'task:fix' })
-  const usual = recentDailyIncome(r.game, name(MONDAY))
+  r.judge(3, 'problem', { project: 'moth', followUp: 'task:fix' })
   // A quiet stretch follows. The desk promised 200, so 200 it is.
   r.game.history = r.game.history.filter((e) => e.kind !== 'complete')
   r.finish('task:fix', MONDAY + 1)
   r.reload()
   r.go(THURSDAY)
   assert.deepEqual([paidFor(r, 1), paidFor(r, 3, 'moth')], [200, 200], 'both verdicts pay the same')
-  assert.equal(usual, 240, 'prices still stop rising at their own limit')
+  r.go(THURSDAY + 1)
+  assert.equal(r.game.gold, 400, 'once')
 })
 
-test('one share never raises the next', () => {
+test('a day’s pay follows the usual day and leaves out what the desk paid before', () => {
   const r = busy()
+  assert.equal(dayPay(r.game, name(MONDAY)), 200)
+  assert.equal(dayPay(r.game, name(4)), 215, 'the middle of 400 and 900 is 650, to the nearest five')
+  assert.equal(dayPay(r.game, name(3)), LEAST, 'one day is no guide')
+  assert.equal(dayPay(realm().game, name(MONDAY)), LEAST)
   r.merge(1, MONDAY)
   r.judge(1, 'accept')
   r.go(THURSDAY)
   r.verdict(1).outcome.gold = 9000
-  assert.equal(heldShare(r.game, name(THURSDAY + 1)), 165, 'the middle of 5, 400, 600 and 900')
+  assert.equal(dayPay(r.game, name(THURSDAY + 1)), 165, 'the middle of 5, 400, 600 and 900')
+  assert.equal(recentDailyIncome(r.game, name(MONDAY)), 240, 'prices still stop rising at their own limit')
 })
 
-test('the player’s word pays the least: an answer, a dispute or a teammate’s change', () => {
+test('the player’s word pays the least on an older verdict: an answer, a dispute or a teammate’s change', () => {
   const off = busy({ agent: false })
   const theirs = { id: 'teammate:kite#7', project: 'kite', teammate: true, prs: [{ number: 7, repo: 'player/kite', host: 'github' }] }
-  const mine = off.merge(1, MONDAY)
-  assert.deepEqual(promised(off.game, mine), { share: 200, provable: false })
-  assert.equal(promised(off.game, theirs).share, HELD)
+  off.merge(1, MONDAY)
   off.judge(1, 'accept')
   judgeTeammateBatch(off.game, theirs, 'accept', { day: name(MONDAY) })
+  fromBefore(Object.values(off.game.verdicts.days).flat().find((v) => v.teammate))
+  off.reload()
   off.go(THURSDAY)
-  for (const v of ['teammate:kite#7', id(1)]) assert.equal(answerVerdict(off.game, v, true).outcome.gold, HELD)
+  for (const v of ['teammate:kite#7', id(1)]) assert.equal(answerVerdict(off.game, v, true).outcome.gold, LEAST)
 
   const on = busy()
   on.merge(1, MONDAY)
@@ -414,20 +423,21 @@ test('the player’s word pays the least: an answer, a dispute or a teammate’s
   disputeRepairLink(on.game, id(2))
   on.settle()
   const { result, gold, by } = on.verdict(1).outcome
-  assert.deepEqual({ result, gold, by }, { result: 'held', gold: HELD, by: 'player' })
+  assert.deepEqual({ result, gold, by }, { result: 'held', gold: LEAST, by: 'player' })
 })
 
 test('a verdict from before shares were saved is worked out from the day it was given', () => {
   const r = busy()
   r.merge(1, MONDAY)
-  r.judge(1, 'accept', { share: undefined })
+  r.judge(1, 'accept', { share: null })
   assert.equal('share' in r.verdict(1), false)
   r.reload()
   r.go(THURSDAY)
   assert.equal(paidFor(r, 1), 200)
-  // A share the game didn't write is no share at all.
-  for (const share of [-5, '200', Infinity, NaN])
-    assert.equal('share' in tidyVerdicts({ days: { [name(MONDAY)]: [{ id: 'a', verdict: 'accept', share }] } }).days[name(MONDAY)][0], false)
+  // A share the game didn't write is no share at all. Zero is one it does write.
+  const kept = (share) => tidyVerdicts({ days: { [name(MONDAY)]: [{ id: 'a', verdict: 'accept', share }] } }).days[name(MONDAY)][0]
+  for (const share of [-5, '200', '0', null, Infinity, NaN]) assert.equal('share' in kept(share), false)
+  assert.equal(kept(0).share, 0)
 })
 
 test('only the first three verdicts of a day are followed', () => {
@@ -440,7 +450,7 @@ test('only the first three verdicts of a day are followed', () => {
   assert.equal(r.game.verdicts.days[name(MONDAY)].length, 5)
   r.go(THURSDAY)
   assert.equal(heldVerdicts(r.game).length, 3)
-  assert.equal(r.game.gold, 3 * rules.verdict + 3 * HELD)
+  assert.equal(r.game.gold, 0)
 })
 
 test('an older save brings recent verdicts along and leaves old ones unknown', () => {
@@ -463,7 +473,7 @@ test('an older save brings recent verdicts along and leaves old ones unknown', (
   answerVerdict(r.game, id(2), true)
   r.reload()
   assert.equal(r.verdict(2).outcome.result, 'held')
-  assert.equal(r.game.gold, gold + HELD)
+  assert.equal(r.game.gold, gold + LEAST)
 
   // The three that had their week before now stay unknown for good.
   r.go(30)
@@ -497,7 +507,7 @@ test('a verdict on a teammate’s change is the player’s to settle and stays i
   assert.deepEqual(verdictNews(r.game).asks.map((v) => [v.teammate, v.verdict]), [[true, 'problem']], 'asked even with the agent on')
   answerVerdict(r.game, change.id, true)
   r.reload()
-  assert.equal(r.game.gold, rules.verdict + HELD)
+  assert.equal(r.game.gold, 0)
   assert.deepEqual([r.game.history, r.game.batches], [history, batches])
   assert.doesNotMatch(JSON.stringify(r.game), /robin|Their work/)
   assert.deepEqual(repairRates(r.game).random, { total: 0, repaired: 0 })
@@ -509,11 +519,14 @@ test('an outcome waits to be told, and is told once', () => {
   judgeBatch(r.game, id(1), 'accept')
   r.go(THURSDAY)
   const news = verdictNews(r.game)
-  assert.deepEqual([news.settled.length, news.gold], [1, HELD])
+  assert.deepEqual([news.settled.length, news.gold], [1, 0])
   tellVerdicts(r.game, name(THURSDAY))
   r.reload()
   assert.equal(verdictNews(r.game).settled.length, 0)
-  assert.equal(verdictNews(r.game, { told: name(THURSDAY) }).gold, HELD)
+  assert.equal(verdictNews(r.game, { told: name(THURSDAY) }).settled.length, 1, 'a report can read it again')
+  // One from an older save brings the gold it was promised.
+  r.verdict(1).outcome.gold = LEAST
+  assert.equal(verdictNews(r.game, { told: name(THURSDAY) }).gold, LEAST)
 })
 
 test('the saved ledger keeps outcomes and nothing it doesn’t know', () => {

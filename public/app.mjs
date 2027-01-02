@@ -2,7 +2,7 @@ import * as G from './game.mjs'
 import { rules } from './rules.mjs'
 import { startComparison, themePanel, choose, askOnce, addFromTheme, sendable, themeItems } from './themes.mjs'
 import { portfolio, portfolioPanel, matchesWork, filters as workFilters, projectLabels } from './portfolio.mjs'
-import { dayEnd } from './calendar.mjs'
+import { dayEnd, weekday } from './calendar.mjs'
 import { beyond, sea as seaData, realms, musicTracks, anthem } from './world.mjs'
 import { icon as i, coin, gem, meridianIcon, sun } from './icons.mjs'
 import { callHost, troubleSaving } from './host.mjs'
@@ -54,7 +54,7 @@ import { firstSight, homecoming, cityPortrait, replaySet, playback } from './hom
 import { offlineNotice, visitTown } from './town.mjs'
 import { workScenes, observeSessions } from './town-work.mjs'
 import { couriers, createMorning } from './dispatch.mjs'
-import { clearDesk, isKnowledgeTask, judgingDoneDesk, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
+import { clearDesk, isKnowledgeTask, dayMadeDesk, obsidianLink, openBatchDesk, openDesk, waiting } from './desk.mjs'
 import {
   advisorButton,
   advisorEnabled,
@@ -80,11 +80,11 @@ import { aCalling, calling, callingNews, callingOf, callingView, pickCalling, se
 import { applyActivity } from './arrivals.mjs'
 import {
   COURT_MIN_BATCHES,
+  DAY_VERDICTS,
   batchDeskId,
   batchIdFromDesk,
   dailyBatches,
   findBatch,
-  isDayJudged,
   judgeBatch,
   judgeTeammateBatch,
   kindLabel,
@@ -93,10 +93,10 @@ import {
   projectHost,
   settleBatches,
   teammateBatches,
-  verdictPayout,
   verdictsOnDay,
 } from './batches.mjs'
-import { answerVerdict, promised, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
+import { dayOutlook, payDays } from './day-pay.mjs'
+import { answerVerdict, repairRates, settleVerdicts, tellVerdicts, waitingVerdicts } from './outcomes.mjs'
 import { embark, sail, steer, islands, voyage } from './voyage.mjs'
 import { leg, lightShores, ocean, seaControls, seaStage, veil, chartPanel, islandPanel, lapName } from './sea.mjs'
 import { animate } from './atmosphere.mjs'
@@ -837,10 +837,17 @@ function collect(initial = false) {
 
 // A host's answer proves nothing until the work it brought is in the save.
 const heard = (host) => (watch.checked === appliedCheck ? hostWatch.heardFrom(watch, host) : 0)
-// Settle verdicts that have had three mornings. A report on screen tells the
-// outcome itself. Otherwise the next one will.
+// Settle verdicts that have had three mornings, and pay a short day that is now
+// over. A report on screen tells the rest itself. Otherwise the next one will.
 function followVerdicts() {
-  const { settled, changed } = settleVerdicts(game, { heard })
+  const { settled, changed: news } = settleVerdicts(game, { heard })
+  const made = payDays(game, { heard })
+  const changed = made.length > 0 || news
+  // The next report lists it, but gold that arrives after today's needs a word.
+  const late = made.filter((e) => e.day < G.slotFor(game).day)
+  if (late.length && M.readToday(game)) {
+    notify(`You judged everything from ${weekday(late[0].day)}, so the day is made · +${late.reduce((n, e) => n + e.gold, 0)} gold`)
+  }
   if (settled.some((v) => v.outcome.gold)) advanceBreakthroughs({ announce: false })
   if (changed && onReport() && game.rise.on === G.slotFor(game).day) {
     tellVerdicts(game, game.rise.on)
@@ -1860,8 +1867,9 @@ function deskPage() {
     if (slate.done) {
       return page(
         'Review desk',
-        judgingDoneDesk({
+        dayMadeDesk({
           judgedCount: slate.judgedCount,
+          gold: dayOutlook(game, day).paid,
           extraBatchId: slate.extra[0] ? batchDeskId(slate.extra[0].id) : '',
           extraSessionId: waitingSession,
           out: team().length,
@@ -1873,7 +1881,7 @@ function deskPage() {
     }
     return page(
       'Review desk',
-      clearDesk({ out: team().length, finished, ready, judgedToday: slate.judgedCount, judged: !!finished || game.history.some((e) => e.kind === 'verdict') }),
+      clearDesk({ out: team().length, finished, ready, outlook: dayOutlook(game, day), judged: !!finished || game.history.some((e) => e.kind === 'verdict') }),
       'desk cleared',
     )
   }
@@ -1891,7 +1899,6 @@ function deskPage() {
             return { ...check, showReason: /two days in a row/.test(check.reason || '') }
           })()
         : null
-    const payout = batch.status === 'open' ? { ...verdictPayout(game, { day }), ...promised(game, batch, day) } : null
     const canSendFollowUp = !batch.teammate && !!projects.get(batch.project)?.path
     closeSessions = openBatchDesk({
       page,
@@ -1912,9 +1919,7 @@ function deskPage() {
         notify('Repair link dispute cleared.')
       },
       swap: swapCheck,
-      payout,
-      judgedToday: slate.judgedCount,
-      doneToday: slate.done,
+      outlook: dayOutlook(game, day),
       reason: chosen.reason || '',
       canSendFollowUp,
       onSwap: () => {
@@ -1938,26 +1943,30 @@ function deskPage() {
         }),
       judge: (verdict, followUp = null) => {
         const currentDay = G.slotFor(game).day
-        const next = nextOnDesk(chosen.id)
+        const queued = nextOnDesk(chosen.id)
+        // The third verdict makes the day, and the desk says so. After that it
+        // moves straight on to the next batch for as long as the player likes.
+        const moveOn = (gold) => {
+          const { done, extra } = todayBatchSlate()
+          showDesk(!done ? queued : !gold && extra[0] ? batchDeskId(extra[0].id) : '__done__')
+        }
+        const payDay = () => payDays(game, { heard }).filter((e) => e.day === currentDay).reduce((sum, e) => sum + e.gold, 0)
+        const madeNote = (gold) => (gold ? ` · The day is made · +${gold} gold` : '')
         if (batch.teammate) {
-          const res = judgeTeammateBatch(game, batch, verdict, { day: currentDay })
+          const clear = todayBatchSlate().allOpen.every((b) => b.id === batch.id)
+          const res = judgeTeammateBatch(game, batch, verdict, { day: currentDay, clear })
           if (!res) return
+          const gold = payDay()
           save()
           renderWorld()
-          const after = todayBatchSlate()
-          showDesk(after.done ? '__done__' : next)
-          const payNote = res.verdictGold ? ` · +${res.verdictGold} gold` : ''
-          const milestoneNote = after.done
-            ? ' · Today’s judging is done'
-            : after.judgedCount === 1
-              ? ' · Day counts as judged'
-              : ''
-          notify(`Verdict recorded${payNote}${milestoneNote}`)
+          moveOn(gold)
+          notify('Verdict recorded' + madeNote(gold))
           return
         }
         const followUpId = verdict === 'problem' && followUp?.title ? 'task:' + crypto.randomUUID() : ''
-        const res = judgeBatch(game, batch.id, verdict, { day: currentDay, followUp: followUpId, pick: chosen.reason, share: payout?.share })
+        const res = judgeBatch(game, batch.id, verdict, { day: currentDay, followUp: followUpId, pick: chosen.reason })
         if (!res) return
+        const gold = payDay()
         recordVerdict(game, verdict === 'problem' ? 'batch_problem' : 'batch_accept', currentDay)
         if (followUpId) {
           game.copies[followUpId] = {
@@ -1985,19 +1994,13 @@ function deskPage() {
         })
         save()
         renderWorld()
-        const after = todayBatchSlate()
-        const payNote = res.verdictGold ? ` · +${res.verdictGold} gold` : ''
-        const milestoneNote = after.done
-          ? ' · Today’s judging is done'
-          : after.judgedCount === 1
-            ? ' · Day counts as judged'
-            : ''
+        const made = madeNote(gold)
         if (followUpId && followUp?.sendNow && canDispatch(tasks.get(followUpId))) {
           go('dispatch', followUpId, true)
-          notify(`Follow-up drafted${payNote}${milestoneNote}`)
+          notify(`Follow-up drafted${made}`)
           return
         }
-        showDesk(after.done ? '__done__' : next)
+        moveOn(gold)
         const actionBtn = followUpId && canDispatch(tasks.get(followUpId))
           ? button('dispatch', 'Draft for agent', 'small', followUpId)
           : followUpId
@@ -2013,15 +2016,11 @@ function deskPage() {
           )
         } else if (btRes.sparked.length) {
           sound.play('spark')
-          notify(`Verdict recorded${payNote} · Spark lit for ${btRes.sparked[0].title}`, actionBtn)
+          notify(`Verdict recorded${made} · Spark lit for ${btRes.sparked[0].title}`, actionBtn)
         } else if (followUpId) {
-          notify(`Follow-up drafted${payNote}${milestoneNote}`, actionBtn)
+          notify(`Follow-up drafted${made}`, actionBtn)
         } else {
-          notify(
-            (verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted') +
-              payNote +
-              milestoneNote,
-          )
+          notify((verdict === 'problem' ? 'Verdict recorded · Found a problem' : 'Verdict recorded · Accepted') + made)
         }
       },
     })
@@ -2141,7 +2140,8 @@ function showDesk(id) {
   state.id = id
   show()
   if (!deskQueue().length) sound.play('focusDone')
-  $('.heading [data-act="desk"], .deskClear .gold')?.focus()
+  // The last one has no next, so start at the top of what there is to read.
+  ;($('.heading [data-act="desk"], .deskClear .gold') || $('.deskBody'))?.focus()
 }
 
 // Where a task went can change under any open screen. Leave a list alone while
@@ -2718,7 +2718,7 @@ function envoyStrip(room) {
       : hasBatches
         ? slate.judgedCount === 0
           ? 'Ready to judge'
-          : `Day judged · ${slate.judgedCount} today`
+          : `${slate.judgedCount} of ${DAY_VERDICTS} to make the day`
         : list.length
           ? count(list.length, 'session') + ' out'
           : 'Day’s judging done'
@@ -3004,7 +3004,7 @@ function dock() {
   if (step === 'plan') return lead('day', 'Plan the day')
   const waitingEnvoys = waiting(team())
   const slate = todayBatchSlate()
-  const needsVerdict = !isDayJudged(game, G.slotFor(game).day) && slate.offeredBatches.length > 0
+  const needsVerdict = slate.offeredBatches.length > 0
   const reviewTarget = waitingEnvoys[0]?.id || (needsVerdict ? batchDeskId(slate.offeredBatches[0].id) : '')
   const next = G.nextMove(game, tasks)
   const offer = E.offer(game, {
@@ -7553,7 +7553,7 @@ async function handle(a, id, control) {
       sound.play(yes ? 'complete' : 'plan', { gold: answered.outcome.gold })
       update()
       nextQuestion()
-      return notify(yes ? `You were right · +${answered.outcome.gold} gold` : 'Noted. A wrong verdict takes nothing back.', button('undo', 'Undo', 'text'), prior)
+      return notify(yes ? 'You were right' + (answered.outcome.gold ? ` · +${answered.outcome.gold} gold` : '') : 'Noted. A wrong verdict takes nothing back.', button('undo', 'Undo', 'text'), prior)
     }
     case 'dispute-repair':
       if (!disputeRepair(id)) return

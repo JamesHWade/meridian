@@ -128,6 +128,8 @@ SCREENS = {
     "morning": {"act": "morning", "wait": 350},
     "desk": {"act": "desk", "wait": 250},
     "desk-merged": {"act": "desk", "id": {"week": "batch:github:player/tidepool#2101", "late": f"batch:github:player/{LONG}#3100"}, "in": "week late", "wait": 250},
+    "desk-third": {"act": "desk", "id": "batch:github:player/tidepool#2101", "press": ["[data-desk=verdict-accept]", "[data-desk=verdict-accept]"], "see": "[data-desk=verdict-accept]", "in": "week", "wait": 250},
+    "desk-made": {"act": "desk", "id": "batch:github:player/tidepool#2101", "press": ["[data-desk=verdict-accept]", "[data-desk=verdict-accept]", "[data-desk=verdict-accept]"], "in": "week", "wait": 250},
     "report": {"act": "report", "in": "week late"},
     "council": {"act": "council", "in": "week late"},
     "day": {"act": "day", "in": "week late"},

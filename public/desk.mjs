@@ -2,13 +2,12 @@ import { callHost } from './host.mjs'
 import { esc, button, ib, morphChildren } from './dom.mjs'
 import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
-import { kindLabel } from './batches.mjs'
+import { DAY_VERDICTS, kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
 import { finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
 import { pages } from './dialogue.mjs'
-import { rules } from './rules.mjs'
 
 export const isKnowledgeTask = (t) =>
   !!(t && (t.source === 'notes' || t.estate || KNOWLEDGE_ERRAND_KINDS.has(t.kind)))
@@ -601,20 +600,22 @@ export function finishView(t, { scout = false, proposed, check = null } = {}) {
   return `${head}<p>Nobody wrote one for this task, so judge it by what you asked for.</p>${t.notes ? `<p class="asked">${inline(t.notes)}</p>` : ''}`
 }
 
-export function clearDesk({ out, finished, ready, judgedToday = 0, judged = true }) {
+export function clearDesk({ out, finished, ready, outlook = {}, judged = true }) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
     <h2>The desk is clear</h2>
     ${aside('wren', pages.desk(judged))}
-    ${judgedToday >= 1 ? '<p>The day counts as judged.</p>' : ''}
+    ${outlook.made ? '<p>The day is made.</p>' : outlook.short ? `<p>If nothing else merges today, the day is made and pays +${outlook.gold} gold in the morning.</p>` : ''}
     ${finished ? `<p>${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
     <div class="row">${button('world', 'Back to the map', 'gold')}${ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
 }
 
-// Shown once the player has recorded three verdicts today. Extra batches can
-// still be opened voluntarily, without ever showing a count of unjudged work.
-export function judgingDoneDesk({
+// Shown once the day is made. There is no limit, so another batch is one press
+// away, without ever showing a count of unjudged work. `gold` is what the day
+// has just paid, or nothing when the player comes back to this page later.
+export function dayMadeDesk({
   judgedCount = 3,
+  gold = 0,
   extraBatchId = '',
   extraSessionId = '',
   out = 0,
@@ -622,12 +623,12 @@ export function judgingDoneDesk({
   ready = false,
 } = {}) {
   return `<div class="deskClear"><div class="deskView"><img src="art/council-hall.webp" alt="" draggable="false"></div>
-    <h2>Today’s judging is done</h2>
+    <h2>The day is made</h2>
     ${aside('wren', pages.deskDone())}
-    <p>You recorded ${esc(count(judgedCount, 'verdict'))} today. You can still open another batch to look closer, though extra verdicts today pay nothing extra.</p>
+    <p>${gold ? `<strong>+${gold} gold</strong>, paid once a day. ` : ''}You gave ${esc(count(judgedCount, 'verdict'))} today.${extraBatchId ? ' There’s more if you want it. It pays nothing extra.' : ''}</p>
     ${finished ? `<p class="hush">${count(finished, 'task')} finished today.</p>` : ''}
     ${out ? `<p class="hush">${count(out, 'session is', 'sessions are')} still at work. The map tells you when one returns.</p>` : ''}
-    <div class="row">${button('close', 'Back to the map', 'gold')}${extraSessionId ? button('desk', 'Open returned session', 'secondary', extraSessionId) : ''}${extraBatchId ? button('desk', 'Open another batch', 'secondary', extraBatchId) : ''}${!extraBatchId && !extraSessionId && ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
+    <div class="row">${button('close', 'Back to the map', 'gold')}${extraSessionId ? button('desk', 'Open returned session', 'secondary', extraSessionId) : ''}${extraBatchId ? button('desk', 'Another batch', 'secondary', extraBatchId) : ''}${!extraBatchId && !extraSessionId && ready ? button('morning', 'Send out more work', 'secondary') : ''}</div></div>`
 }
 
 // Ask one short question answerable with a tap before showing the agent's or
@@ -1318,7 +1319,7 @@ export function batchChangeView({ batch, facts, error, opened = new Set(), notab
     ${facts.files?.length ? filesView(facts, opened, notable) : problem ? '' : `<p class="hush">${esc(facts.note || 'No files changed.')}</p>`}`
 }
 
-export function batchFoot(batch, swap = null, { payout = null, doneToday = false } = {}) {
+export function batchFoot(batch, swap = null, { outlook = null } = {}) {
   if (batch.status === 'open') {
     const swapBtn = swap
       ? swap.ok
@@ -1327,26 +1328,14 @@ export function batchFoot(batch, swap = null, { payout = null, doneToday = false
           ? `<button type="button" class="text" disabled title="${esc(swap.reason)}">${i('repeat', 15)}Swap unavailable</button>`
           : ''
       : ''
-    const least = rules.verdictHeld
-    const { share = least, provable = true } = payout || {}
-    const later =
-      provable || share === least
-        ? ` now and +${share} if you’re right`
-        : ` now, then +${share} if proven or +${least} on your word`
-    const hint =
-      swap && !swap.ok && swap.showReason
-        ? swap.reason
-        : batch.teammate
-          ? payout?.gold
-            ? `Stays on your computer · Both verdicts pay +${payout.gold} gold${later}`
-            : 'Stays on your computer · Extra verdicts today pay nothing extra'
-          : doneToday
-            ? 'Today’s judging is done · Extra verdicts pay nothing extra'
-            : payout?.doubled
-              ? `Hear the Court · Your third verdict pays double (+${payout.gold} gold)${later}`
-              : payout?.gold
-                ? `Both verdicts pay +${payout.gold} gold${later} · Unjudged batches settle overnight`
-                : 'Unjudged batches settle overnight as light accepts.'
+    const { given = 0, gold = 0 } = outlook || {}
+    const pays =
+      given >= DAY_VERDICTS
+        ? 'The day is made. More verdicts pay nothing extra'
+        : given === DAY_VERDICTS - 1
+          ? `This one makes the day · +${gold} gold, whichever you choose`
+          : `Three verdicts make the day · +${gold} gold, whichever you choose`
+    const hint = swap && !swap.ok && swap.showReason ? swap.reason : (batch.teammate ? 'Stays on your computer · ' : '') + pays
     return `<span class="batchHint">${esc(hint)}</span>${swapBtn}<button type="button" class="secondary" data-desk="verdict-problem">Found a problem</button><button type="button" class="gold" data-desk="verdict-accept">${i('check', 16)}Accept</button>`
   }
   const status =
@@ -1379,9 +1368,7 @@ export function openBatchDesk({
   judge,
   swap = null,
   onSwap = null,
-  payout = null,
-  judgedToday = 0,
-  doneToday = false,
+  outlook = null,
   reason = '',
   canSendFollowUp = false,
 }) {
@@ -1398,13 +1385,10 @@ export function openBatchDesk({
   const deskId = 'batch:' + batch.id
   const place = queue.findIndex((x) => x.id === deskId)
   const next = queue[(place + 1) % queue.length]
-  // Never display a count of unjudged batches. Only show today's judging state
-  // and a Next button when another offered item is ready.
-  const progressText = doneToday
-    ? 'Day’s judging done'
-    : judgedToday >= 1
-      ? `Day judged · ${judgedToday} today`
-      : 'First verdict today'
+  // Never display a count of unjudged batches. Only show how far along the day
+  // is, and a Next button when another offered item is ready.
+  const given = outlook?.given || 0
+  const progressText = given >= DAY_VERDICTS ? 'The day is made' : `${given} of ${DAY_VERDICTS} to make the day`
   const pager = next && next.id !== deskId ? ib('desk', 'right', 'Next on desk', next.id) : ''
   const status =
     batch.status === 'light_accept'
@@ -1476,7 +1460,6 @@ export function openBatchDesk({
         linked,
         facts: live,
       }))
-      const payText = payout?.gold ? ` · +${payout.gold} gold` : ''
       box.innerHTML = `<div class="deskFollowUp">
         <div class="deskFollowUpGrid">
           <label>Follow-up task<input type="text" data-followup="title" maxlength="320" value="${esc(draft.title)}"></label>
@@ -1484,7 +1467,7 @@ export function openBatchDesk({
           <label>Notes for the agent<textarea data-followup="notes" rows="3" maxlength="16000"></textarea></label>
         </div>
         <div class="sendLine">
-          <span role="status">Records “Found a problem”${esc(payText)} and drafts this follow-up in ${esc(project)}.</span>
+          <span role="status">Records “Found a problem” and drafts this follow-up in ${esc(project)}.</span>
           <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
           <button type="button" class="${canSendFollowUp ? 'secondary' : 'gold'}" data-desk="save-followup">Save follow-up</button>
           ${canSendFollowUp ? '<button type="button" class="gold" data-desk="send-followup" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Save &amp; draft for agent</button>' : ''}
@@ -1510,13 +1493,12 @@ export function openBatchDesk({
           facts: live,
         })
       kept.privateNote = noteText
-      const payText = payout?.gold ? ` (+${payout.gold} gold)` : ''
       box.innerHTML = `<label>Private note — stays on your computer, never shared or put in a play report<textarea data-private-note rows="6" maxlength="16000"></textarea></label>
         <div class="sendLine">
           <span role="status">Local only. Never sent to a host or scored against anyone.</span>
           <button type="button" class="secondary" data-desk="cancel-compose">Cancel</button>
           <button type="button" class="secondary" data-desk="copy-note">${i('copy', 15)}Copy private note</button>
-          <button type="button" class="gold" data-desk="save-private-problem" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Record verdict${esc(payText)}</button>
+          <button type="button" class="gold" data-desk="save-private-problem" title="⌘ / Ctrl + Enter" aria-keyshortcuts="Meta+Enter Control+Enter">Record verdict</button>
         </div>`
       const area = box.querySelector('[data-private-note]')
       area.value = noteText
@@ -1526,7 +1508,7 @@ export function openBatchDesk({
       }
       return
     }
-    morphChildren(box, batchFoot(batch, swap, { payout, doneToday }))
+    morphChildren(box, batchFoot(batch, swap, { outlook }))
   }
 
   function paint() {

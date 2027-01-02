@@ -83,9 +83,9 @@ export const decrees = {
     name: 'Hear the Court',
     icon: 'scroll',
     advisor: 'courier',
-    rule: 'Your third verdict pays double today.',
+    rule: 'Making the day at the review desk pays 30 extra gold.',
     catch: 'Morning dispatch suggests one fewer build.',
-    short: '3rd verdict ×2',
+    short: 'day made +30',
     catchShort: '1 fewer build',
   },
 }
@@ -306,14 +306,14 @@ export function forecastDecree(id, game = {}, signals = {}) {
 
   if (id === 'court') {
     const ready = batches >= COURT_MIN_BATCHES
-    const gain = ready ? rules.verdict : 0
+    const gain = ready ? rules.court : 0
     return {
       net: gain,
       gain,
       cost: 0,
       summary: `Estimate: ${signedGold(gain)}`,
       detail: ready
-        ? 'third verdict pays double; 1 fewer build in Morning dispatch'
+        ? 'pays with your third verdict; 1 fewer build in Morning dispatch'
         : 'waits until enough batches are on the desk',
       affordable: true,
       stake: 0,

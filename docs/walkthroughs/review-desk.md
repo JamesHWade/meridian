@@ -24,7 +24,7 @@ Most later repairs were for things someone noticed by using the work, or for cho
 
 That sort was too generous. When we drafted real questions from the same day, [a second reader threw out nearly half](#what-the-first-trial-showed). Expect fewer real questions than the 26 above.
 
-The limit of three was meant as a minimum. It became a maximum because only three verdicts pay.
+The limit of three was meant as a minimum. It became a maximum because only three verdicts paid.
 
 ## What the first trial showed
 
@@ -120,7 +120,7 @@ The desk brings up a check like this by itself only when the work merged since y
 
 ![The day is made. It pays 410 gold, says what each of the three answers did and offers another question](review-desk/day-made.webp)
 
-The third answer makes the day and pays once. The desk then says what each answer did. If fewer than three questions are waiting, answering them all makes the day.
+The third answer makes the day and pays once. The desk then says what each answer did. If fewer than three batches merge, answering everything makes the day too. More can merge until the day is over, so a short day pays the next morning.
 
 Only questions about merged work count, including checks only you can do. A scout’s question never counts, because nothing has been built yet. Sending a scout still pays nothing.
 
@@ -175,7 +175,7 @@ A new player starts with the same five-part card and an empty list.
 
 **Gold pays for the day, not for each answer or for being right.**
 
-| | Now | Proposed |
+| | Before | Now |
 | --- | --- | --- |
 | Each answer | 5 gold, for the first three | Nothing |
 | The third answer | 5 gold | A third of your usual day, at least 30 gold |
@@ -184,7 +184,7 @@ A new player starts with the same five-part card and an empty list.
 | Sending a scout | Nothing | Nothing |
 | A missed day | Costs nothing | Costs nothing |
 
-In the realm we measured, a usual day earns 1,242 gold. Three verdicts that hold up add 1,245, so they double it. The proposal would pay 410.
+In the realm we measured, a usual day earns 1,242 gold. Three verdicts that held up added 1,245, so they doubled it. A made day now pays 410. Replayed under both rules, that realm’s 14 days come to 14,125 gold before and 14,080 after.
 
 **Why not pay for being right?** The game can’t yet tell care from luck. Of 284 batches nobody judged, 276 have had no repair linked to them. Someone who accepts everything unread would earn about 98% of what a careful player earns. Someone who sends everything back would earn slightly more than either, because a finished follow-up counts as proof. Without the limit, a day of 26 questions could pay more than 10,000 gold for not reading. These figures assume a careful player catches 60% of real problems and sends back 5% of good work.
 
@@ -204,12 +204,14 @@ None of these studied a game like this one, so the checks below matter more.
 **Related rules:**
 
 - Ages and Sparks still count held-up verdicts on merged work, up to three a day. Otherwise one long day could finish the deed for two ages. Answers to a scout’s question don’t count there either.
-- **Hear the Court** doubles the third verdict today. It would add 40 gold to the day’s pay instead, about what the other decrees pay. Check this in the replay first.
+- **Hear the Court** adds 30 gold to the day’s pay. It used to double the third verdict. At 40 gold it would have been the best decree on half of the days in the made-up weeks, for someone who makes every day.
 - A verdict given before the change still pays what the desk promised.
+
+This part is built. [The decision](../adr/0005-gold-pays-for-the-day.md) says what else was considered.
 
 ## 8. A quiet day
 
-- **One or two questions:** answering them makes the day.
+- **One or two questions:** answer them, and the day is made the next morning if nothing else merged.
 - **Nothing of yours merged:** the desk offers a teammate’s change, as it does now.
 - **Nothing at all:** the desk says so. Nothing is paid, and nothing is missed.
 

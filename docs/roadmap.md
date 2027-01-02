@@ -10,13 +10,13 @@ Each part below links to an issue that holds its tasks. A task can start as soon
 
 ## Now · Judge what comes back
 
-[Judging merged work is the heart of the game.](https://github.com/JamesHWade/meridian/issues/75) Batches reach the review desk wherever they started, and three verdicts a day is enough. A verdict should pay most when the work holds up, on the third morning. The work nobody judged should show whether it was safe to accept.
+[Judging merged work is the heart of the game.](https://github.com/JamesHWade/meridian/issues/75) Batches reach the review desk wherever they started, and three verdicts make the day. [Gold pays for the day](adr/0005-gold-pays-for-the-day.md), and the morning report says what held up. The work nobody judged should show whether it was safe to accept.
 
 [Azure DevOps support](https://github.com/JamesHWade/meridian/issues/74) is built. It still needs one full day played with work items from a real organization, because those have only been tested with made-up answers. A free organization with sample work is enough.
 
 ### How we’ll know
 
-On the busiest day, the desk still asks for no more than three verdicts, and there’s something worth judging without agents. A random daily pick shows whether the work nobody judged was safe to accept. Merged work and work items in a real Azure DevOps organization drive a full day of play.
+On the busiest day, three verdicts still make the day, and the player sometimes chooses to keep going. There’s something worth judging without agents. A random daily pick shows whether the work nobody judged was safe to accept. Merged work and work items in a real Azure DevOps organization drive a full day of play.
 
 ## Next · Give gold something to do
 

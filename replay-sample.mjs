@@ -2,13 +2,12 @@
 // invented, and the times are local so each day lands where it should.
 import { pins } from './fixtures.mjs'
 import { dayOf, daysAfter } from './public/calendar.mjs'
-import { rules } from './public/rules.mjs'
 
 const at = (day, hour, minute = 0) => +new Date(2026, 2, 2 + day, hour, minute)
 
-// The player gives about two verdicts a day here, between the one that makes a
-// day count and the three that end its judging. Four in five hold up. Both are
-// guesses until real saves can say. Pass `verdicts: false` for play without any.
+// The player makes the day on seven of ten here, and gives one or two verdicts on
+// the rest. Four in five hold up. Both are guesses until real saves can say. Pass
+// `verdicts: false` for play without any.
 export function sample({ verdicts = true } = {}) {
   const history = []
   const ledger = {}
@@ -26,9 +25,9 @@ export function sample({ verdicts = true } = {}) {
     results.forEach((result, k) => {
       const time = at(day, 16, k), given = dayOf(time)
       const id = `github:player/${project}#${900 + 10 * day + k}`
-      log(day, 16, 'verdict', { project, batch: id, verdict: 'accept', gold: rules.verdict, day: given }, k)
-      const outcome = { result, day: daysAfter(given, 3), gold: result === 'held' ? rules.verdictHeld : 0, ...(result === 'unproven' ? { why: 'unsorted' } : {}) }
-      ;(ledger[given] ||= []).push({ id, project, verdict: 'accept', gold: rules.verdict, at: time, teammate: false, outcome })
+      log(day, 16, 'verdict', { project, batch: id, verdict: 'accept', day: given }, k)
+      const outcome = { result, day: daysAfter(given, 3), gold: 0, ...(result === 'unproven' ? { why: 'unsorted' } : {}) }
+      ;(ledger[given] ||= []).push({ id, project, verdict: 'accept', gold: 0, at: time, teammate: false, share: 0, outcome })
     })
 
   // Week one. A busy Monday, one city all Tuesday, then a wide Wednesday.
@@ -65,15 +64,15 @@ export function sample({ verdicts = true } = {}) {
   log(11, 18, 'turn', { gold: 60, tribute: 45, full: true })
 
   if (verdicts) {
-    judge(0, 'tidepool', 'held', 'held')
+    judge(0, 'tidepool', 'held', 'held', 'held')
     judge(1, 'tidepool', 'held', 'held', 'wrong')
-    judge(2, 'moth', 'held', 'unproven')
+    judge(2, 'moth', 'held', 'unproven', 'held')
     judge(3, 'saltmarsh', 'held')
-    judge(4, 'tidepool', 'held', 'held')
-    judge(7, 'foxglove', 'held', 'held')
-    judge(8, 'tidepool', 'held', 'wrong')
+    judge(4, 'tidepool', 'held', 'held', 'held', 'wrong')
+    judge(7, 'foxglove', 'held', 'held', 'held')
+    judge(8, 'tidepool', 'held', 'wrong', 'held')
     judge(9, 'moth', 'held')
-    judge(10, 'acorn', 'held', 'held')
+    judge(10, 'acorn', 'held')
     judge(11, 'moth', 'held', 'held', 'wrong')
     history.sort((a, b) => a.time - b.time)
   }

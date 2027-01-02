@@ -5,6 +5,7 @@ import * as M from './public/morning.mjs'
 import { applyActivity } from './public/arrivals.mjs'
 import { judgeBatch, judgeTeammateBatch, syncBatches } from './public/batches.mjs'
 import { tidyDailyAgent } from './public/daily-agent.mjs'
+import { payDays } from './public/day-pay.mjs'
 import { proclaim } from './public/decrees.mjs'
 import { answerVerdict, settleVerdicts, tellVerdicts, waitingVerdicts } from './public/outcomes.mjs'
 import { rules } from './public/rules.mjs'
@@ -422,12 +423,13 @@ function judged({ agent = true } = {}) {
   return r
 }
 
-test('the morning report says what became of each verdict and adds up what it paid', () => {
+test('the morning report says what became of each verdict, and being right pays nothing', () => {
   const r = judged()
   const [kept, broken, real] = ['tidepool', 'moth', 'foxglove'].map((id, n) => r.merge(id, n + 1, 5))
   judgeBatch(r.game, kept.id, 'accept')
   judgeBatch(r.game, broken.id, 'accept')
   judgeBatch(r.game, real.id, 'problem', { followUp: 'foxglove1' })
+  payDays(r.game)
   r.finish('foxglove1')
   const fix = r.merge('moth', 9, 6, { kind: 'repair', repairOf: { batchId: broken.id, reason: 'Restores the <b>lamp</b>', disputed: false } })
   r.go(7)
@@ -435,12 +437,14 @@ test('the morning report says what became of each verdict and adds up what it pa
   r.go(8)
   assert.equal(M.stepOf(r.game), 'report', 'the news is worth a report on its own')
   const story = r.read()
-  assert.equal(story.total, 2 * rules.verdictHeld)
+  assert.equal(story.total, 0)
   const { body } = r.page()
-  assert.match(words(body), new RegExp(`\\+${2 * rules.verdictHeld} gold since yesterday`))
-  assert.match(words(body), new RegExp(`Tidepool · Held up You accepted #1 on Monday, and no later work had to repair it\\. \\+${rules.verdictHeld}`))
-  assert.match(words(body), new RegExp(`Foxglove · The problem was real You found a problem in #3 on Monday, and its follow-up is finished\\. \\+${rules.verdictHeld}`))
-  assert.match(words(body), new RegExp(`Moth · Needed a repair You accepted #2 on Monday\\. #9 repaired it: Restores the &lt;b&gt;lamp&lt;/b&gt;\\. You keep the ${rules.verdict} gold it paid\\.`))
+  assert.match(words(body), /No caravans overnight, but there’s word from the review desk\. News since yesterday morning/)
+  assert.doesNotMatch(words(body), /\+\d/)
+  assert.match(words(body), /Tidepool · Held up You accepted #1 on Monday, and no later work had to repair it\./)
+  assert.match(words(body), /Foxglove · The problem was real You found a problem in #3 on Monday, and its follow-up is finished\./)
+  assert.match(words(body), new RegExp(`Moth · Needed a repair You accepted #2 on Monday\\. #9 repaired it: Restores the &lt;b&gt;lamp&lt;/b&gt;\\.`))
+  assert.doesNotMatch(words(body), /You keep the/)
   assert.match(body, new RegExp(`data-act="dispute-repair" data-id="${fix.id}"[^>]*>#9 wasn’t a repair`))
 
   // Read once. The last report still tells it, and the next one doesn't.
@@ -467,7 +471,7 @@ test('a question makes a report, and other waiting doesn’t', () => {
   answerVerdict(asked.game, batch.id, true)
   tellVerdicts(asked.game, asked.game.rise.on)
   assert.match(words(asked.page().body), /Tidepool · Held up You accepted #1 on Monday, and you say it held up\./)
-  assert.equal(M.lastReport(asked.game).total, rules.verdictHeld)
+  assert.equal(M.lastReport(asked.game).total, 0)
 
   const waits = judged()
   waits.finish('moth1')
@@ -483,7 +487,7 @@ test('a question makes a report, and other waiting doesn’t', () => {
   waits.go(12)
   assert.equal(M.stepOf(waits.game), 'report')
   assert.equal(waits.read().total, 0)
-  assert.match(words(waits.page().body), new RegExp(`Moth · Can’t tell You accepted #2 on October 5\\. The daily agent didn’t sort all the later work in Moth within a week\\. You keep the ${rules.verdict} gold it paid\\.`))
+  assert.match(words(waits.page().body), new RegExp(`Moth · Can’t tell You accepted #2 on October 5\\. The daily agent didn’t sort all the later work in Moth within a week\\.`))
 })
 
 test('a question about a teammate’s change names nobody, and many verdicts fold', () => {
@@ -508,4 +512,49 @@ test('a question about a teammate’s change names nobody, and many verdicts fol
   const html = busy.page().body
   assert.match(words(html), /4 more verdicts/)
   assert.equal(html.match(/newsline outcomeLine/g).length, 9)
+})
+
+test('the morning report says how a day was made, and lists two together', () => {
+  const r = judged()
+  const give = (date, ...numbers) => {
+    for (const n of numbers) judgeBatch(r.game, r.merge(cities[n % 3], n, date).id, 'accept')
+    return payDays(r.game, { heard: () => Date.now() })
+  }
+  const [{ gold }] = give(5, 1, 2, 3, 4)
+  r.finish('tidepool1')
+  const task = r.game.history[0].gold
+  r.go(6)
+  assert.equal(M.stepOf(r.game), 'report')
+  assert.equal(r.read().cities[0].gold, task)
+  assert.equal(M.lastReport(r.game).total, r.game.gold - G.initial(r.inventory).gold, 'it adds up to what the day brought')
+  assert.match(words(r.page().body), new RegExp(`A day made at the review desk You gave four verdicts \\+${gold}`))
+
+  // Two days with nothing finished are news too: one made by three verdicts, and
+  // one by judging the only batch.
+  give(6, 11, 12, 13)
+  r.go(7)
+  assert.equal(give(7, 21).length, 0)
+  r.go(8)
+  const [short] = payDays(r.game, { heard: () => Date.now() })
+  assert.equal(short.day, '2026-10-07')
+  assert.equal(M.stepOf(r.game), 'report')
+  r.read()
+  const html = words(r.page().body)
+  assert.match(html, /Two days made at the review desk \+\d+ Wednesday: You judged everything that merged \+\d+ Tuesday: You gave three verdicts \+\d+/)
+})
+
+test('a short day paid after the report was read is told the next morning', () => {
+  const r = judged()
+  judgeBatch(r.game, r.merge('tidepool', 1, 5).id, 'accept')
+  r.finish('tidepool1')
+  r.go(6)
+  r.read()
+  const [{ gold }] = payDays(r.game, { heard: () => Date.now() })
+  assert.doesNotMatch(words(r.page().body), /review desk/, 'the report reads as it did')
+  r.go(7)
+  assert.equal(M.stepOf(r.game), 'report')
+  assert.equal(r.read().total, gold)
+  const html = words(r.page().body)
+  assert.match(html, new RegExp(`Late news from Monday Settled after you read the last report \\+${gold} A day made at the review desk`))
+  assert.doesNotMatch(html, /tribute for work/)
 })

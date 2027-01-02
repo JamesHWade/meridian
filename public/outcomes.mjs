@@ -1,18 +1,19 @@
 // What became of each verdict.
 //
 // On the third morning after a verdict, the game looks at what happened to the
-// work since. A verdict that held up pays the larger share, once. One that
-// didn't pays nothing more and takes nothing back. The outcome is saved beside
-// the verdict in `game.verdicts`, and everything else reads it from there.
+// work since and tells the player. Being right pays nothing, and being wrong
+// takes nothing back. The outcome is saved beside the verdict in
+// `game.verdicts`, and everything else reads it from there.
 //
-// The share follows the player's usual day when the save can prove the verdict.
-// When it rests on the player's word, it pays the least a share can.
+// Missing evidence proves nothing. The game waits up to a week for it, then
+// leaves the verdict unproven and says what was missing.
 //
-// Missing evidence never pays. The game waits up to a week for it, then leaves
-// the verdict with what it already paid and says what was missing.
+// The desk used to pay a share for a verdict that held up. Any verdict given
+// then is still paid what it was promised, or the least if only the player's
+// word can settle it.
 
-import { DAILY_VERDICT_CAP, ensureVerdicts, findBatch, judgedDayOf, verdictsOnDay } from './batches.mjs'
-import { heldShare } from './breakthrough-rules.mjs'
+import { DAY_VERDICTS, ensureVerdicts, findBatch, judgedDayOf, verdictsOnDay } from './batches.mjs'
+import { dayPay } from './breakthrough-rules.mjs'
 import { daysAfter, dayStart } from './calendar.mjs'
 import { activeRepairsOfBatch, batchNeedsSorting, batchOrderBefore, dailyAgentEnabled, repairsOfBatch } from './daily-agent.mjs'
 import { rules } from './rules.mjs'
@@ -32,9 +33,10 @@ function daysOf(game, day) {
   for (const b of game.batches || []) if (b?.status === 'judged') given.add(judgedDayOf(game, b))
   return [...given].filter((d) => readyOn(d) <= day && lateOn(d) > since).sort()
 }
-// Only the first three verdicts of a day pay, so only those are followed.
+// A day's first three verdicts are followed, so one long day can't finish an
+// age's deed.
 const followedOn = (game, given) =>
-  verdictsOnDay(game, given).sort((a, b) => a.at - b.at).slice(0, DAILY_VERDICT_CAP)
+  verdictsOnDay(game, given).sort((a, b) => a.at - b.at).slice(0, DAY_VERDICTS)
 
 // Did later work in the same project have to repair this batch? "No repair
 // linked" says something only once the daily agent has sorted all of that work,
@@ -83,16 +85,10 @@ function evidence(game, v, given, { day, heard = () => 0 }) {
   return found.disputed ? { result: 'held', by: 'player' } : { why: 'unanswered', ask: true }
 }
 
-// What the desk can promise for a verdict given on `day`, if it turns out right.
-// Nothing but the player's word can settle a teammate's change, or, with the
-// daily agent off, an accept.
-export const promised = (game, batch, day = slotFor(game).day) => ({
-  share: batch.teammate ? rules.verdictHeld : heldShare(game, day),
-  provable: dailyAgentEnabled(game),
-})
-
 function write(game, v, given, day, result, { by, why } = {}) {
-  const gold = result !== 'held' ? 0 : by ? rules.verdictHeld : v.share || heldShare(game, given)
+  // Verdicts from before shares were saved don't say what they were promised.
+  const owed = v.share === 0 ? 0 : by ? rules.dayLeast : v.share || dayPay(game, given)
+  const gold = result === 'held' ? owed : 0
   v.outcome = {
     result,
     day,
