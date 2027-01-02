@@ -5,7 +5,7 @@ import { leaves, shortDate } from './say.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
 import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
-import { buildHold, finishLine, lanes, phases } from './handoff.mjs'
+import { buildHold, findings, finishLine, lanes, phases } from './handoff.mjs'
 import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
 import { button as gameButton, morphChildren } from './dom.mjs'
 import { keepPlace, refit } from './drafts.mjs'
@@ -383,7 +383,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         `<div class="envoyBar ${phases[envoy.phase].yours ? 'yours' : ''}"><span><strong>${phases[envoy.phase].name}</strong> · ${esc(modes[envoy.mode] || modes.build)} · ${esc(envoy.title)}</span>
         ${envoy.pull ? `<a href="${esc(envoy.pull.url)}" target="_blank" rel="noreferrer">PR #${envoy.pull.number}${leaves(14)}</a>` : ''}
         ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
-        ${back && envoy.mode === 'scout' && !isVault() ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
+        ${back && envoy.mode === 'scout' && !isVault() && !(envoy.left && findings(report)?.left.length === 0) ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
         ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
         ${button('aside', 'Detach session', 'text')}</div>`,
       )

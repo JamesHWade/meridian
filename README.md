@@ -132,11 +132,21 @@ Every open task shows who should take it next, with the reason on its page. Use 
 
 - **Build** hands over the task, its acceptance checks, what's left and a pointer to the full issue or ticket. It names the merged pull requests that mention the task, and asks the agent to stop if they already finished it. It asks for the whole job, not the smallest edit that would close the task. In a repository you own, the agent may redesign, replace or delete code to get there. In an allied repository or one outside GitHub, it proposes wider changes instead of making them. It asks for one draft PR that closes the issue or ticks the ticket, so your merge finishes the task here too. Repositories you don't own get a contained change on a local branch and no PR.
 - **Draft this brief** has Claude read the project first and write the brief for you. See [Drafted briefs](#drafted-briefs).
-- **Scout** asks a session to size up the work without changing anything and to end with a finish line. If nobody has said what's left, it reads the merged work and lists only what remains. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
+- **Scout** asks a session to size up the work without changing anything and to end with a finish line. If nobody has said what's left, it reads the merged work and lists only what remains. [The scout's list](#when-a-scout-says-whats-left) then stands in for the task's own. When it returns, **Build from this** adds those checks to the task and drafts a build with the report attached. Switching between Build and Scout keeps your edits to each.
 - **Skills** in T3 can go with a new Claude Code or Codex session, up to three of the ones you have installed. Most tasks need none. If one clearly fits, Meridian suggests it and says why. It never picks one for you. Meridian reads only their names and descriptions, and the prompt shows exactly what will be sent.
 - **One task has one session.** From the moment you send a task, its row, its page and the turn panel show **Sending…**, then **At work** or **Back for review**, and the button opens that session. A second window or your phone can't send it again. To start over, choose **Detach session** first. **Build from this** takes over from its own scout.
 - **With agents** in the turn panel counts the sessions that are out and names the one to look at next. The game chimes when something returns and stops suggesting that task. **Detach session** stops tracking the session while leaving the task open and the session intact.
 - When three sessions are waiting for you, a new build reminds you to review one first. You can still send it.
+
+### When a scout says what's left
+
+The review desk shows the scout's list at the top, whatever the task's own checklist says.
+
+- **Build from this** sends an agent for those items only. The brief says that a scout found the rest already merged.
+- **If you don't build right away**, choose **Detach session**. The list stays with the task, which goes back to **Send** and says which day's scout made it. After three more pull requests merge, the list is too old to trust and the task asks for a scout again.
+- **If nothing is left**, the main button opens the issue or work item so you can close it. Meridian never closes it for you. Closing it pays what it always has, and the scout pays nothing.
+- **If the scout couldn't tell**, the task still says that nobody has said what's left. Choose **Ask for more**.
+- **If the list is wrong**, choose **Clear the scout's list** on the task's page.
 
 ### Morning dispatch
 
@@ -847,7 +857,7 @@ uvx --with playwright==1.66.1 python screens/look.py map 'square.*' --sizes 390,
 
 Add `--focus` to walk each screen with the Tab key, which also checks that a city's name comes into the clear when you reach it, `--long` to save each page at its full height, or `--motion` to leave animations on. If Playwright has no browser yet, run `uvx playwright@1.66.1 install chromium-headless-shell` once.
 
-The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `bearing`, is the late game on a morning with no plan, where an agent has answered. A third, `stages`, has cities from open land to a festival, with some fading, misted or at rest, and an Estate at each stage. When you add a screen, add it to the list in `screens/look.py`.
+The check needs Node and [uv](https://docs.astral.sh/uv/). It serves only the game's own files and answers every other request itself, so it never reads your projects, touches a save or starts an agent. `screens/saves.mjs` makes the saves. One of them, `named`, is the late game with short names on its nameplates. Another, `bearing`, is the late game on a morning with no plan, where an agent has answered. In `scouted`, scouts are back from finding out what is left. A third, `stages`, has cities from open land to a festival, with some fading, misted or at rest, and an Estate at each stage. When you add a screen, add it to the list in `screens/look.py`.
 
 ### Try different pay rules
 

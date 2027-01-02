@@ -42,7 +42,7 @@ import {
 } from './azure-work-items.mjs'
 import { groupName, groupOf, groupWaiting, join, mates, outings, sharedNote, strayed } from './groups.mjs'
 import { leftPanel, listed, progress, tickList } from './left.mjs'
-import { buildHold, envoys, flights, handoff, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
+import { buildHold, envoys, flights, handoff, keepFindings, lanes, phases, returnVerified, returnedErrands, REVIEW_LIMIT, send, SIGNAL_KINDS, yours } from './handoff.mjs'
 import { realmMap, siteBadge } from './realm-map.mjs'
 import { navigation, knowledgeMatch, studyAction, studyDesk, linkedCity, unavailableCity, linkedRealm, realmPreviews, realmTitles, returningFromRealm } from './destinations.mjs'
 import { agentOptions, staleRefresh } from './setup.mjs'
@@ -1769,7 +1769,11 @@ function handoffFor(task) {
     },
     // Hold the builder to the checks its scout proposed.
     build(id, checks, report) {
-      if (checks.length && !tasks.get(id).checklist?.length) {
+      const e = envoyOf(id)
+      // What a scout says is left isn't the whole finish line.
+      if (e?.left) {
+        if (keepFindings(game, e, report)) save()
+      } else if (checks.length && !tasks.get(id).checklist?.length) {
         G.change(game, tasks.get(id), { checklist: checks.map((text) => ({ text, done: false })) })
         save()
       }
@@ -2109,6 +2113,9 @@ function deskPage() {
     second(thread) {
       follow = handoffFor().review(e.id, thread)
       go('follow', e.id)
+    },
+    found(report) {
+      if (keepFindings(game, e, report)) save()
     },
     build(checks, report) {
       const btRes = advanceBreakthroughs({ sparkKinds: ['scout_or_research'], announce: true, autoOpen: false })
@@ -5746,7 +5753,7 @@ function taskPage(t) {
         : button('city', 'Go to project', 'text', t.project),
     )}
     ${t.unlocks.length ? `<details class="unlocks"><summary>Opens up ${t.unlocks.length} ${t.unlocks.length === 1 ? 'task' : 'tasks'}</summary>${t.unlocks.map((id) => button('task', esc(projectName(tasks.get(id).project) + ' · ' + tasks.get(id).title), 'text dependency', id)).join('')}</details>` : ''}
-    ${leftPanel(t)}
+    ${leftPanel(t, Date.now(), { out: !!envoyOf(t.id) })}
     ${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ''}
     ${t.memo ? `<h3>My notes</h3><p class="notes">${esc(t.memo)}</p>` : ''}
     ${t.checklist?.length && (done || listed(t) !== t.checklist) ? `<h3>Checklist</h3>${tickList(t, t.checklist)}` : ''}
@@ -7050,7 +7057,12 @@ async function handle(a, id, control) {
       if (id.startsWith('inquiry:')) delete game.copies[id]
       update()
       if (state.page === 'desk') showDesk(state.id)
-      return notify(`Session detached. The ${kind} stays open.`)
+      return notify(`Session detached. The ${kind} stays open.` + (game.scouted?.[id] ? ' It keeps the scout’s list.' : ''))
+    }
+    case 'unscout': {
+      delete game.scouted?.[id]
+      update()
+      return notify('The scout’s list is gone. The task stays open.')
     }
     case 'check':
       return inspect(t)

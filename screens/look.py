@@ -112,6 +112,7 @@ SCREENS = {
     "task": {"act": "task", "id": {"new": "gh:player/tidepool#3", "week": "gh:player/tidepool#15", "late": f"gh:player/{LONG}#90"}},
     "task-unsaid": {"act": "task", "id": "gh:player/tidepool#24", "in": "week"},
     "task-left": {"act": "task", "id": "gh:player/moth#19", "in": "week"},
+    "task-scouted": {"act": "task", "id": "gh:player/acorn#25", "in": "scouted"},
     "errand": {"act": "task", "id": "errand:birdsong/unsent", "in": "week"},
     "siege": {"act": "task", "id": "errand:quartz/cve", "in": "late"},
     "siege-lookout": {"act": "lookout", "id": "errand:quartz/cve", "then": ("city", "quartz"), "in": "late"},
@@ -128,7 +129,10 @@ SCREENS = {
     "cleanup": {"act": "cleanup", "id": "tidepool", "in": "week", "wait": 250},
     "roadmap": {"act": "roadmap", "id": "tidepool", "in": "week", "wait": 250},
     "morning": {"act": "morning", "wait": 350},
+    "morning-scouted": {"act": "morning", "in": "scouted", "wait": 350},
     "desk": {"act": "desk", "wait": 250},
+    "desk-left": {"act": "desk", "id": "gh:player/tidepool#24", "press": ["[data-desk=prompt-choice]"], "in": "scouted", "wait": 250},
+    "desk-nothing": {"act": "desk", "id": "gh:player/saltmarsh#22", "press": ["[data-desk=prompt-choice]"], "in": "scouted", "wait": 250},
     "desk-merged": {"act": "desk", "id": {"week": "batch:github:player/tidepool#2101", "late": f"batch:github:player/{LONG}#3100"}, "in": "week late", "wait": 250},
     "report": {"act": "report", "in": "week late"},
     "council": {"act": "council", "in": "week late"},
@@ -302,6 +306,8 @@ def answer(save: dict, path: str, body: dict | None, weigh: str = "", fill: str 
         if action == "show":
             said = [{"role": "user", "text": "Keep the lamp lit through the storm."}, {"role": "assistant", "text": "The lamp now relights itself. Should it also ring the bell?"}]
             chosen = next((t for t in threads if t["id"] == body.get("thread")), threads[0] if threads else None)
+            if report := save.get("reports", {}).get(body.get("thread")):
+                said = [{"role": "user", "text": "Find out what is left of this task."}, {"role": "assistant", "text": report}]
             return 200, {"thread": chosen, "threads": threads, "messages": said}
         return 200, {"tasks": [], "groups": [], "skills": [{"name": "keep-it-short", "description": "Write short, plain sentences."}], "starts": []}
     return 404, {"error": "Not found."}

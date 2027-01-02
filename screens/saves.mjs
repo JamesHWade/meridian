@@ -16,6 +16,7 @@ import { campaigns, conclude, follow } from '../public/campaigns.mjs'
 import { customizeCity } from '../public/delight.mjs'
 import { taskFrom } from '../public/task-drafts.mjs'
 import * as G from '../public/game.mjs'
+import { send } from '../public/handoff.mjs'
 import { applyActivity } from '../public/arrivals.mjs'
 import { read as readReport } from '../public/morning.mjs'
 import { settleVerdicts } from '../public/outcomes.mjs'
@@ -234,6 +235,48 @@ function ordinaryWeek(tick) {
     activity: watching(today, [merge('acorn', 88, NOW - 26 * HOUR, { personal: false, author: 'robin' })]),
     correspondents: noNotes,
   }
+}
+
+// The same week once scouts have been sent to find what is left. One came back
+// with two things and one with none. A third list is from Monday.
+function scouted(save) {
+  const game = structuredClone(save.game)
+  const merges = (project, first) => mentioned(project, ...[2, 5, 9].map((ago, n) => [first - n * 4, titles[(first + n) % titles.length], ago]))
+  const more = {
+    'gh:player/saltmarsh#22': { title: 'Read the old harbor logs', ...merges('saltmarsh', 63) },
+    'gh:player/acorn#25': merges('acorn', 90),
+  }
+  const inv = { ...save.inventory, tasks: save.inventory.tasks.map((t) => ({ ...t, ...more[t.id] })) }
+  const sent = { 'gh:player/tidepool#24': 'made-up-some', 'gh:player/saltmarsh#22': 'made-up-none' }
+  game.envoys = {}
+  for (const [id, thread] of Object.entries(sent)) {
+    const t = inv.tasks.find((t) => t.id === id)
+    G.remember(game, t)
+    send(game, t, { thread, mode: 'scout', now: NOW - 20 * HOUR })
+  }
+  game.scouted = { 'gh:player/acorn#25': { at: NOW - 2 * DAY, left: ['The harbor’s own page names the new version', 'An old chart still opens'] } }
+  const reports = {
+    'made-up-some': `**Two things are left.** The five merged pull requests store a year of readings and draw them on one page. The tests cover both.
+
+- The leap day is missing. \`year.mjs\` counts 365 days, so the last day of a leap year is dropped.
+- The page takes four seconds with a full year. Nobody has tried it with more than a month.
+
+## Finish line
+
+- [ ] A reading from the leap day shows on the year page
+- [ ] The year page opens within a second with 8,760 readings`,
+    'made-up-none': `I checked each thing the issue asks for against the code on \`main\`.
+
+- Every log since 1998 opens. Pull requests #55 and #59 did this, and \`logs.test.mjs\` covers it.
+- A torn page says so instead of stopping the import. Pull request #63 did this.
+
+The issue is still open because no pull request said it closed it.
+
+## Finish line
+
+Nothing is left.`,
+  }
+  return { ...save, game, inventory: inv, reports }
 }
 
 // --------------------------------------------------------------- a late game
@@ -537,7 +580,7 @@ export function saves() {
   try {
     const made = {}
     for (const [name, make] of Object.entries({
-      new: newGame, week: ordinaryWeek, late: lateGame,
+      new: newGame, week: ordinaryWeek, scouted: () => scouted(made.week), late: lateGame,
       named: () => named(made.late), 'named-dusk': () => closed(made.named),
       stages: () => stages(made.late), 'stages-dusk': () => closed(made.stages),
       bearing: () => bearing(made.late),
@@ -552,7 +595,8 @@ export function saves() {
     for (const save of Object.values(made)) {
       // Every wonder has been seen, so none is unveiled over another screen.
       if (save.game) save.game.shown = {}
-      const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) => thread(e.thread, save.game.copies[id].title, n === 0))
+      const threads = Object.entries(save.game?.envoys || {}).map(([id, e], n) =>
+        save.reports ? { ...thread(e.thread, save.game.copies[id].title, false), status: 'idle' } : thread(e.thread, save.game.copies[id].title, n === 0))
       Object.assign(save, { agents, passes, threads, today: dayOf(NOW) })
     }
     return made
