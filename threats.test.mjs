@@ -362,6 +362,46 @@ test('advisories that were only in an old checkout leave without pay', () => {
   ])
 })
 
+test('checks that never started are not broken CI', () => {
+  const id = errandId('alpha', 'ci')
+  const at = (ci) => ({ cities: { alpha: { github: { ci: { branch: 'main', ...ci } } } }, outreach: {} })
+  const failing = at({ state: 'FAILURE', failing: ['macos', 'lint'] })
+  const unstarted = at({ state: 'UNSTARTED', reason: 'The job was not started because recent account payments have failed.' })
+  const seen = (signals) => evidence('ci', baseCity(), NOW, null, signals.cities.alpha)
+  assert.deepEqual(seen(failing), ['Default branch (main) checks are FAILURE: macos, lint'])
+  assert.deepEqual(seen(at({ state: 'FAILURE' })), ['Default branch (main) checks are FAILURE'])
+  assert.deepEqual(seen(unstarted), [
+    'Default branch (main) checks never started, so they say nothing about the code. GitHub: The job was not started because recent account payments have failed.',
+  ])
+  assert.deepEqual(makeRealm({ alpha: baseCity() }, unstarted).look().posted, [])
+
+  // An errand for a real failure waits, because nobody knows whether it is fixed.
+  const r = makeRealm({ alpha: baseCity() }, failing)
+  assert.deepEqual(r.look().posted, [id])
+  const { gold } = r.game
+  assert.deepEqual(r.look(NOW + 1000, unstarted).cleared, [])
+  assert.ok(r.game.errands[id])
+  assert.equal(r.look(NOW + 2000, at({ state: 'SUCCESS' })).cleared.length, 1)
+  assert.ok(r.game.gold > gold)
+
+  // An older version couldn't tell them apart. Its errand leaves without pay when
+  // GitHub had already refused the jobs long before it was posted.
+  const later = (refusedAt) => {
+    const old = makeRealm({ alpha: baseCity() }, at({ state: 'FAILURE' }))
+    old.look()
+    const before = old.game.gold
+    const waiting = at({ state: 'UNSTARTED', reason: 'The job was not started.', refusedAt })
+    assert.equal(old.look(NOW + 1000, waiting).cleared.length, 0)
+    assert.equal(old.game.gold, before)
+    if (!old.game.errands[id]) return 'dropped'
+    return old.look(NOW + 2000, at({ state: 'SUCCESS' })).cleared[0].title
+  }
+  const hours = (n) => (NOW + n * 3600_000) / 1000
+  assert.equal(later(hours(-5)), 'dropped')
+  // Otherwise the code may really have been broken, and mending it still pays.
+  for (const unsure of [hours(-1), hours(0), undefined]) assert.equal(later(unsure), 'Repaired default-branch CI')
+})
+
 test('an unknown CRAN status or an unread checkout proves nothing', () => {
   const at = (checkStatus, secretAlerts = []) => ({
     cities: { alpha: { github: { secretAlerts }, packages: [{ ecosystem: 'CRAN', name: 'a', checkStatus }] } },

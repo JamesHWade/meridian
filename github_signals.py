@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 import time
 from collections.abc import Mapping
@@ -600,6 +601,66 @@ def _keep_unread(
                 parsed[field] = previous.get(field)
 
 
+_CHECKS_QUERY = """query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { target { ... on Commit { statusCheckRollup { contexts(first: 100) {
+      totalCount
+      nodes {
+        __typename
+        ... on CheckRun { name conclusion completedAt annotations(first: 5) { nodes { message } } }
+        ... on StatusContext { context state }
+      }
+    } } } } }
+  }
+}"""
+_CHECK_FAILED = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"})
+_NEVER_STARTED = re.compile(r"\bjob was not started\b", re.IGNORECASE)
+
+
+def _read_checks(ci: dict[str, Any], repo: str, previous: Mapping[str, Any], run_gh) -> None:
+    """Name the failing checks, and tell them from jobs GitHub never started.
+
+    When an account runs out of Actions minutes, GitHub fails every job without
+    running it. That says nothing about the code.
+    """
+
+    owner, name = repo.split("/", 1)
+    try:
+        completed = run_gh(_CHECKS_QUERY, {"owner": owner, "name": name})
+        target = json.loads(completed.stdout)["data"]["repository"]["defaultBranchRef"]["target"]
+        contexts = target["statusCheckRollup"]["contexts"]
+        nodes = [node for node in contexts["nodes"] if isinstance(node, Mapping)]
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+        if previous.get("state") == "UNSTARTED":
+            ci.update(previous)
+        return
+    failing: list[str] = []
+    cancelled: list[str] = []
+    reason = ""
+    refused_at = 0.0
+    for node in nodes:
+        label = str(node.get("name") or node.get("context") or "")
+        outcome = node.get("conclusion") or node.get("state")
+        notes = [
+            str(note.get("message") or "")
+            for note in (node.get("annotations") or {}).get("nodes") or []
+            if isinstance(note, Mapping)
+        ]
+        refused = next((note for note in notes if _NEVER_STARTED.search(note)), "")
+        if refused:
+            reason = reason or refused
+            refused_at = max(refused_at, _parse_iso(node.get("completedAt")))
+        elif outcome in _CHECK_FAILED:
+            failing.append(label)
+        elif outcome == "CANCELLED":
+            cancelled.append(label)
+    unseen = int(contexts.get("totalCount") or 0) > len(nodes)
+    if reason and not failing and not unseen:
+        ci.update(state="UNSTARTED", reason=reason[:200], refusedAt=int(refused_at))
+    elif names := failing or cancelled:
+        ci["failing"] = names[:12]
+
+
 def _next_page(run_gh, repo: str, source: str, cursor: str) -> Mapping[str, Any] | None:
     field, order, fields, _ = _GITHUB_LISTS[source]
     query = f"""query($owner: String!, $name: String!, $after: String!) {{
@@ -829,6 +890,8 @@ def fetch_github_signals(
             prev_gh = ((previous or {}).get(pid) or {}).get("github") or {}
             _keep_unread(parsed, repo_data, prev_gh)
             _read_further(parsed, repo_data, repo, viewer, prev_gh, run_gh, ts)
+            if parsed["ci"]["state"] in ("FAILURE", "ERROR"):
+                _read_checks(parsed["ci"], repo, prev_gh.get("ci") or {}, run_gh)
             # Cache community profile for 24h to avoid redundant REST calls.
             if not parsed["isPrivate"]:
                 prev_comm = prev_gh.get("community")

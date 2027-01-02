@@ -1,4 +1,4 @@
-import { dayEnd, isDay } from './calendar.mjs'
+import { dayEnd, HOUR, isDay } from './calendar.mjs'
 import * as G from './game.mjs'
 import {
   BRANCHES,
@@ -636,6 +636,7 @@ function settleTarget(e) {
 function basisOf(kind, { city, signal }) {
   if (kind === 'unsent') return city?.unsent?.aside ? 'remotes' : undefined
   if (kind === 'resupply') return 'limits'
+  if (kind === 'ci') return signal?.github?.ci?.failing ? 'checks' : undefined
   const { vulns, ref } = signal?.osv || {}
   if (kind === 'cve' && Array.isArray(vulns) && ref !== undefined) return ref || 'checkout'
   return undefined
@@ -838,6 +839,15 @@ export function applySurvey(
       if (!isPinned && kind !== 'envoy_reply') continue
       const id = errandId(project, kind)
       let e = errands[id]
+      // Until the checks run, a real failure stays posted. An older version also
+      // posted one when they had never run, and that one has nothing to repair.
+      // GitHub must have refused them first, and a reading can be two hours old.
+      const { state, refusedAt } = signal?.github?.ci || {}
+      const refused = state === 'UNSTARTED' && refusedAt && ms(refusedAt) < e?.at - 2 * HOUR
+      if (kind === 'ci' && e && !e.done && !e.basis && refused) {
+        drop(id)
+        continue
+      }
       if (!hasSource(kind, city, signal, supplyLines, { project, projects, supplyUnread, errand: e, keptList: waived[id] }))
         continue
       const light = lights(game, survey, new Map([[project, allProjects.get(project)]]), owner, now, portfolio).get(project)

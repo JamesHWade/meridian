@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -609,6 +610,80 @@ def test_removed_dependencies_replace_old_advisories_but_unreadable_ones_do_not(
     assert vulns() == old["vulns"]
     (city / "uv.lock").unlink()
     assert vulns() == []
+
+
+BILLING = (
+    "The job was not started because recent account payments have failed or your "
+    "spending limit needs to be increased."
+)
+
+
+def _check(name: str, conclusion: str | None = "FAILURE", *notes: str, hour: int = 1) -> dict:
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "conclusion": conclusion,
+        "completedAt": f"2030-01-01T{hour:02}:00:00Z",
+        "annotations": {"nodes": [{"message": note} for note in notes]},
+    }
+
+
+def _ci(contexts: object, *, state: str = "FAILURE", previous: dict | None = None) -> tuple[dict, int]:
+    asked = []
+
+    def run_gh(query, variables):
+        if "contexts(" not in query:
+            repo = {"defaultBranchRef": {"name": "main", "target": {"statusCheckRollup": {"state": state}}}}
+            data = {"viewer": {"login": "player"}, "r0": repo}
+        else:
+            asked.append(variables)
+            if contexts is None:
+                raise subprocess.TimeoutExpired("gh", 1)
+            rollup = {"contexts": {"nodes": contexts}}
+            data = {"repository": {"defaultBranchRef": {"target": {"statusCheckRollup": rollup}}}}
+        return subprocess.CompletedProcess([], 0, json.dumps({"data": data}), "")
+
+    found, _ = github_signals.fetch_github_signals(
+        [{"id": "alpha", "repo": "player/alpha"}],
+        run_gh=run_gh,
+        run_rest=lambda endpoint: (404, None),
+        previous={"alpha": {"github": {"ci": previous}}} if previous else None,
+        now=1_000_000,
+    )
+    return found["alpha"]["ci"], len(asked)
+
+
+def test_failing_checks_are_named_and_ones_that_never_started_are_not_failures() -> None:
+    status = {"__typename": "StatusContext", "context": "deploy/site", "state": "ERROR"}
+    passed, skipped = _check("lint", "SUCCESS"), _check("docs", "SKIPPED")
+    old_node = "Node.js 20 is deprecated."
+    found, _ = _ci([passed, _check("macos", "FAILURE", old_node), skipped, status, _check("slow", "TIMED_OUT")])
+    assert found == {"state": "FAILURE", "branch": "main", "failing": ["macos", "deploy/site", "slow"]}
+
+    # GitHub reports a job it refused to run as a failure of the code.
+    found, _ = _ci([passed, _check("unit", "FAILURE", BILLING, hour=3), _check("lint", "FAILURE", BILLING, hour=2)])
+    assert (found["state"], found["reason"]) == ("UNSTARTED", BILLING)
+    # An errand posted before the last refusal may have been about a real failure.
+    assert found["refusedAt"] == datetime(2030, 1, 1, 3, tzinfo=timezone.utc).timestamp()
+    # Jobs that were waiting for one of those are cancelled with it.
+    found, _ = _ci([_check("unit", "FAILURE", BILLING), _check("deploy", "CANCELLED")])
+    assert found["state"] == "UNSTARTED"
+    found, _ = _ci([_check("deploy", "CANCELLED")])
+    assert (found["state"], found["failing"]) == ("FAILURE", ["deploy"])
+    # One that did run still counts.
+    found, _ = _ci([_check("unit", "FAILURE", BILLING), _check("macos")])
+    assert (found["state"], found["failing"]) == ("FAILURE", ["macos"])
+
+
+def test_ci_details_are_read_only_for_a_failure_and_silence_changes_nothing() -> None:
+    assert _ci([], state="SUCCESS") == ({"state": "SUCCESS", "branch": "main"}, 0)
+    # Without an answer this is still a failure, just one without names.
+    assert _ci(None) == ({"state": "FAILURE", "branch": "main"}, 1)
+    assert _ci([]) == ({"state": "FAILURE", "branch": "main"}, 1)
+    unstarted = {"state": "UNSTARTED", "branch": "main", "reason": BILLING}
+    assert _ci(None, previous=unstarted)[0] == unstarted
+    named = {"state": "FAILURE", "branch": "main", "failing": ["macos"]}
+    assert _ci(None, previous=named)[0] == {"state": "FAILURE", "branch": "main"}
 
 
 def _git(path: Path, *args: str, at: int | None = None) -> None:
