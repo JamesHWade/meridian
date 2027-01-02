@@ -223,8 +223,8 @@ def _strays(
 ) -> dict[str, Any]:
     """Advisories that only an older version's answer has, and when ``ref`` left each.
 
-    That version read whatever was checked out. If the branch had already left a
-    version when an errand asked for a patch, nobody was ever going to patch it.
+    That version read whatever was checked out. If the branch had already moved on
+    when an errand asked for a patch, nobody was ever going to patch it.
     """
 
     if not previous or "ref" in previous or not ref:
@@ -250,19 +250,31 @@ def _strays(
             if commit not in reads:
                 reads[commit] = lockfiles.read_lockfiles(root, commit)
             looked |= set(reads[commit]["looked"])
-    rows = []
-    left = 0
+    # Nothing says whether the versions in between were safe. Only the move to what
+    # main has now proves that it had left them, and any doubt leaves the errand paid.
+    wanted = {v["package"].lower() for v in gone}
+    steps: list[tuple[int, bool, dict[str, set[str]]]] = []
     for commit, at in log:
-        had = {(d["name"].lower(), d["version"]) for d in reads[commit]["dependencies"]}
-        found = [v for v in gone if (v["package"].lower(), v.get("version")) in had]
-        gone = [v for v in gone if v not in found]
-        # One the newest commit still has went away for another reason.
-        rows += [(v, left) for v in found if left]
-        # A file that can't be read is no proof that a version was gone by then.
-        left = left if reads[commit]["unread"] else int(at)
-    if left or not log:
-        rows += [(v, left) for v in gone]  # Gone for at least as long as this looked back.
-    return {"strays": [{"id": v["id"], "package": v["package"], "left": at} for v, at in rows]}
+        had: dict[str, set[str]] = {name: set() for name in wanted}
+        for d in reads[commit]["dependencies"]:
+            if d["name"].lower() in wanted:
+                had[d["name"].lower()].add(d["version"])
+        steps.append((int(at), reads[commit]["unread"], had))
+    rows = []
+    for v in gone:
+        name = v["package"].lower()
+        now = steps[0][2][name] if steps else set()
+        if v.get("version") in now:
+            continue  # Main still has it, so it went away for another reason.
+        left = 0
+        for at, unread, had in steps:
+            if had[name] - now:
+                break
+            # A file that can't be read is no proof that a version was gone by then.
+            left = left if unread else at
+        if left or not steps:
+            rows.append({"id": v["id"], "package": v["package"], "left": left})
+    return {"strays": rows}
 
 
 def fetch_osv_for_checkout(

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shlex
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 if __package__:
     from .gitread import GitError, git
@@ -42,19 +43,25 @@ def _read_text(path: Path, limit: int) -> str | None:
         return None
 
 
-# Returns a file's text and whether it exists. An existing file without text
-# could not be read.
-Reader = Callable[[Path], tuple[str | None, bool]]
+class Reader(NamedTuple):
+    """Where files come from: the checkout, or a branch whatever is checked out."""
+
+    # A file's text and whether it exists. An existing file without text could
+    # not be read.
+    text: Callable[[Path], tuple[str | None, bool]]
+    # The file a path leads to. A link in the checkout says nothing about a branch.
+    place: Callable[[Path], Path]
 
 
-def _on_disk(path: Path) -> tuple[str | None, bool]:
+def _disk_text(path: Path) -> tuple[str | None, bool]:
     text = _read_text(path, MAX_LOCKFILE_BYTES)
     return text, text is not None or path.exists()
 
 
-def _on_branch(root: Path, ref: str) -> Reader:
-    """Read files as a branch has them, whatever is checked out."""
+_ON_DISK = Reader(_disk_text, Path.resolve)
 
+
+def _on_branch(root: Path, ref: str) -> Reader:
     folders: dict[str, dict[str, list[str]] | None] = {}
 
     def listed(folder: str) -> dict[str, list[str]] | None:
@@ -84,7 +91,7 @@ def _on_branch(root: Path, ref: str) -> Reader:
         except GitError:
             return None, True
 
-    return read
+    return Reader(read, lambda path: Path(os.path.normpath(path)))
 
 
 def _parse_description_text(text: str) -> dict[str, str]:
@@ -328,10 +335,10 @@ def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, s
                     return False
             elif option in ("-r", "--requirement", "-c", "--constraint"):
                 # Pip applies an included file's indexes to every package.
-                target = (folder / value).resolve()
+                target = read.place(folder / value)
                 if target in seen:
                     continue
-                included = read(target)[0] if target.is_relative_to(root) else None
+                included = read.text(target)[0] if target.is_relative_to(root) else None
                 if included is None:
                     return False
                 seen[target] = included
@@ -343,7 +350,7 @@ def _only_public_indexes(text: str, folder: Path, root: Path, seen: dict[Path, s
 
 
 def _parse_requirements(
-    text: str, manifest: str, root: Path, read: Reader = _on_disk
+    text: str, manifest: str, root: Path, read: Reader = _ON_DISK
 ) -> list[dict[str, str]]:
     root = root.resolve()
     texts = {root / manifest: text}
@@ -478,15 +485,17 @@ def read_lockfiles(root: Path, ref: str = "") -> dict[str, Any]:
     files: list[str] = []
     unread = not root.is_dir()
     root = root.resolve()
-    source = _on_branch(root, ref) if ref else _on_disk
+    source = _on_branch(root, ref) if ref else _ON_DISK
     looked: set[str] = set()
 
-    def read(path: Path) -> tuple[str | None, bool]:
+    def text_of(path: Path) -> tuple[str | None, bool]:
         looked.add(path.relative_to(root).as_posix())
-        return source(path)
+        return source.text(path)
+
+    read = Reader(text_of, source.place)
 
     for filename, parser in _LOCKFILE_PARSERS:
-        text, exists = read(root / filename)
+        text, exists = read.text(root / filename)
         if text is None:
             unread = unread or exists
             continue

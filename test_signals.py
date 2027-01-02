@@ -678,10 +678,10 @@ def test_an_answer_from_an_older_version_learns_when_main_dropped_each_advisory(
     _git(remote, "init", "--bare", "-b", "main")
     _git(city, "init", "-b", "main")
     _git(city, "remote", "add", "origin", str(remote))
-    for day, version in enumerate(("1.0", "2.0", "3.0", "4.0"), 1):
-        (city / "uv.lock").write_text(_lock(version), encoding="utf-8")
+    for day, lock in enumerate((_lock("1.0"), _lock("2.0"), _lock("3.0"), _lock("4.0"), _lock("4.0") + "# Tidy\n"), 1):
+        (city / "uv.lock").write_text(lock, encoding="utf-8")
         _git(city, "add", "-A")
-        _git(city, "commit", "-m", version, at=day * 86400)
+        _git(city, "commit", "-m", f"Day {day}", at=day * 86400)
     _git(city, "push", "-u", "origin", "main")
 
     def look(previous, now) -> dict:
@@ -692,12 +692,13 @@ def test_an_answer_from_an_older_version_learns_when_main_dropped_each_advisory(
     def row(name: str, version: str) -> dict:
         return {"id": name, "package": "FileLock", "version": version, "unfixed": False}
 
-    # Main left 1.0 on the second day. 0.9 was never there, and 4.0 still is.
+    # Nothing says whether 2.0 and 3.0 were safe, so only the move to 4.0 proves that
+    # main had left the others. It still has 4.0, so that one went for another reason.
     vulns = [row("CVE-1", "1.0"), row("CVE-3", "3.0"), row("CVE-0", "0.9"), row("CVE-4", "4.0")]
     older = {"fingerprint": "old", "vulns": vulns, "checkedAt": 50}
     found = look(older, 100)
     assert (found["vulns"], found["ref"]) == ([], "origin/main")
-    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 2, "CVE-3": 4, "CVE-0": 1}
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 4, "CVE-3": 4, "CVE-0": 4}
     # The game may not look until after another reading.
     assert look(found, 200)["strays"] == look(found, 100 + 7 * 3600)["strays"] == found["strays"]
     # An answer about the same branch has nothing to explain.
@@ -734,7 +735,7 @@ def test_the_history_of_an_included_requirements_file_counts(tmp_path: Path) -> 
         now=100,
     )
     # Main still has flask 3.0, so that advisory went away for another reason.
-    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 2, "CVE-2": 3, "CVE-3": 4}
+    assert {s["id"]: s["left"] // 86400 for s in found["strays"]} == {"CVE-1": 3, "CVE-2": 3, "CVE-3": 4}
 
 
 def test_a_lockfile_nobody_could_read_does_not_date_an_advisory(tmp_path: Path) -> None:
@@ -761,6 +762,21 @@ def test_a_lockfile_nobody_could_read_does_not_date_an_advisory(tmp_path: Path) 
     assert strays(private) == {}
     # Main could still have had it on the third day, so it left on the fourth.
     assert strays("flask==1.0\n", private + "flask==1.0\n", "flask==2.0\n") == {"CVE-1": 4}
+
+
+def test_a_branch_is_read_without_following_links_in_the_checkout(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "pins.txt").write_text("--index-url https://packages.example.com/simple\n", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("flask==1.0\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("-r ./pins.txt\nsecret-thing==1.0\n", encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "Start")
+    (tmp_path / "pins.txt").unlink()
+    (tmp_path / "pins.txt").symlink_to("other.txt")
+    # The branch names a private index, whatever the checkout links to now.
+    read = lockfiles.read_lockfiles(tmp_path, "HEAD")
+    assert (read["dependencies"], read["unread"]) == ([], True)
+    assert "pins.txt" in read["looked"]
 
 
 def test_line_endings_do_not_make_two_lockfiles_differ(tmp_path: Path) -> None:
