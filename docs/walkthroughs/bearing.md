@@ -51,6 +51,7 @@ Open the list to see exactly what will be sent, and leave out any project or tas
 
 - each task’s title, state, priority, due date and links to other tasks
 - finish lines and the first lines of a task’s description
+- [what’s left in each task](whats-left.md), and how many merged pull requests mention it
 - your leagues, what each project’s roadmap says comes next and when you last worked there
 - your last 14 days of play: what you planned, which of it you finished that day, what you carried over and what you did with each bearing
 - how many other pieces of work were finished each day, as a number

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, createVisit, dueNow, fateOf, follow, holdFor, LIST,
+  agreedList, askNewList, askPanel, asOfMorning, bearingCard, bearingSettings, buildList, course, createBearings, createVisit, dueNow, fateOf, follow, holdFor, LIST,
   nextMorning, notYet, pace, recentDays, standout, tidyBearing, toPlan, turnLine,
 } from './public/bearing.mjs'
 import * as G from './public/game.mjs'
@@ -70,7 +70,7 @@ test('the list holds what helps to choose, and keeps addresses, paths and privat
   const row = (title) => made.sent.tasks.find((x) => x.title.startsWith(title))
   const first = row('Read names')
   assert.equal(first.state, 'ready')
-  assert.deepEqual(first.finishLine, ['A quoted name stays whole'])
+  assert.deepEqual(first.left, ['A quoted name stays whole'], 'one of its two items is ticked')
   assert.deepEqual(first.frees, [row('Accept').ref], 'the other one waits for two')
   assert.deepEqual(row('Test a crew').waitsFor.toSorted(), [first.ref, row('Quote').ref].toSorted())
   assert.deepEqual(row('Accept').waitsFor, [first.ref])
@@ -81,6 +81,64 @@ test('the list holds what helps to choose, and keeps addresses, paths and privat
   assert.equal(made.sent.projects.find((p) => p.name === 'Kite').lastWorked, '64 days ago')
   assert.deepEqual(made.sent.unread, ['Kite: its issues haven’t been read'])
   assert.deepEqual([made.tasks, made.projects], [6, 5])
+})
+
+// Five ways a task can stand, and what the agent hears about each.
+const pulls = (count) => ({ merged: { count, pulls: [], at: '' } })
+const standing = () => [
+  issue('kite', 1, 'Ring the bell', { checklist: [{ text: 'Cast it', done: true }, { text: 'Hear it from the pier', done: false }], ...pulls(3) }),
+  issue('kite', 2, 'Name the lamp', { checklist: [{ text: 'The bell names the lamp', done: false }], ...pulls(0) }),
+  issue('kite', 3, 'Keep a year of readings', { checklist: [{ text: 'A year is kept', done: false }], ...pulls(5) }),
+  issue('kite', 4, 'Say when a boat is late', { checklist: [{ text: 'The page says so', done: true }], ...pulls(1) }),
+  issue('kite', 5, 'Mark the shallow water'),
+]
+const told = (made, title) => {
+  const row = made.sent.tasks.find((x) => x.title === title)
+  return Object.fromEntries(['left', 'leftUnknown', 'finishLine', 'merged'].filter((key) => key in row).map((key) => [key, row[key]]))
+}
+
+test('the list tells what is left from what done looks like', (t) => {
+  clock(t)
+  const made = buildList({ ...realm(standing()), day: DAY })
+  assert.deepEqual(told(made, 'Ring the bell'), { left: ['Hear it from the pier'], merged: 3 })
+  assert.deepEqual(told(made, 'Name the lamp'), { finishLine: ['The bell names the lamp'], merged: 0 })
+  assert.deepEqual(told(made, 'Keep a year of readings'), { finishLine: ['A year is kept'], leftUnknown: true, merged: 5 })
+  assert.deepEqual(told(made, 'Say when a boat is late'), { left: [], merged: 1 })
+  assert.deepEqual(told(made, 'Mark the shallow water'), {}, 'a reading that failed is never sent as nothing merged')
+})
+
+test('a long list of what is left says that there is more, and a scout’s list counts', (t) => {
+  clock(t)
+  const world = realm([issue('kite', 1, 'Sort the charts', { remaining: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => 'Chart ' + n) }), issue('kite', 2, 'Oil the hinge', pulls(4))])
+  world.tasks.get('gh:player/kite#2').scouted = { at: Date.now(), left: ['Oil the top one, see https://example.com/hinge'] }
+  const made = buildList({ ...world, day: DAY })
+  assert.deepEqual(told(made, 'Sort the charts').left, ['Chart 1', 'Chart 2', 'Chart 3', 'Chart 4', 'Chart 5', 'and 3 more'])
+  assert.deepEqual(told(made, 'Oil the hinge'), { left: ['Oil the top one, see (link)'], merged: 4 })
+})
+
+test('whoever agreed to the first list keeps sending exactly that', (t) => {
+  clock(t)
+  const world = realm(standing())
+  const before = buildList({ ...world, day: DAY, holds: 1 })
+  assert.doesNotMatch(JSON.stringify(before.sent), /"(left|leftUnknown|merged)"/)
+  assert.deepEqual(told(before, 'Ring the bell'), { finishLine: ['Hear it from the pier'] })
+  for (const row of world.tasks.values()) delete row.merged
+  assert.equal(buildList({ ...world, day: DAY, holds: 1 }).mark, before.mark, 'a merge is not news to a list that doesn’t hold it')
+  const agreedTo = (agreed) => agreedList({ bearing: { when: 'morning', agreed } })
+  assert.deepEqual([agreedTo(0), agreedTo(1), agreedTo(LIST), agreedTo(LIST + 5), agreedList({})], [0, 1, LIST, LIST, 0])
+})
+
+test('Meridian asks once about the new list, and only whoever sends one each morning', () => {
+  const ask = (bearing) => askNewList({ bearing })
+  const html = ask({ when: 'morning', agreed: 1 })
+  assert.match(html, /See the new list/)
+  assert.match(html, /Keep the old one/)
+  assert.equal(ask({ when: 'morning', agreed: 1, declined: LIST }), '', 'an answer is kept')
+  assert.equal(ask({ when: 'asked', agreed: 1 }), '', 'the page shows them the list every time')
+  assert.equal(ask({ when: 'morning', agreed: LIST }), '')
+  assert.equal(ask(undefined), '')
+  assert.deepEqual(tidyBearing({ when: 'morning', agreed: 1, declined: LIST }), { when: 'morning', aim: '', agreed: 1, out: [], declined: LIST })
+  assert.equal('declined' in tidyBearing({ when: 'morning', agreed: LIST, declined: LIST }), false, 'agreeing later settles it')
 })
 
 test('ordinary words that look a little like paths are left alone', () => {
@@ -271,7 +329,8 @@ test('Meridian asks by itself only after the player agreed to this list', (t) =>
   }
   assert.equal(due(), 'ask')
   assert.equal(due({ when: 'asked' }), '')
-  assert.equal(due({ agreed: LIST - 1 }), '')
+  assert.equal(due({ agreed: 0 }), '')
+  assert.equal(due({ agreed: 1 }), 'ask', 'an older list can still go out as it was')
   assert.equal(due({}, { ...status, automatic: false }), '')
   assert.equal(due({}, { ...status, state: 'weighing', day: DAY }), '')
   assert.equal(due({}, { ...status, state: 'failed', day: DAY }), '', 'it tries once a day')
@@ -319,7 +378,7 @@ test('nothing is left for the morning unless the player chose that', (t) => {
   game.bearing = { when: 'morning', agreed: LIST }
   assert.deepEqual(holdFor(game, made, job), job)
   assert.deepEqual(holdFor(game, { ...made, ready: 3 }, job), {}, 'three ready tasks are simply the plan')
-  game.bearing = { when: 'morning', agreed: LIST - 1 }
+  game.bearing = { when: 'morning', agreed: 0 }
   assert.deepEqual(holdFor(game, made, job), {})
   game.bearing = { when: 'asked', agreed: LIST }
   assert.deepEqual(holdFor(game, made, job), {})
@@ -511,6 +570,20 @@ test('the page shows the very list that is sent', (t) => {
   const astra = askPanel({ made, draft: { ...draft, agent: 'astra' }, agents: [{ id: 'astra', state: 'missing', setup: { installCommand: 'brew install --cask codex' } }], groups: [], days: [], projectName: names })
   assert.ok(astra.includes('can’t be kept from opening other files') && !astra.includes('Have this ready each morning'))
   assert.ok(astra.includes('brew install --cask codex') && astra.includes('disabled'))
+})
+
+test('the page names what is new, and sends it only if the box is ticked', () => {
+  const made = buildList({ ...realm(), day: DAY })
+  const page = (more) => askPanel({ made, draft: { agent: 'opus', aim: '', out: new Set(), daily: true, open: new Set(), left: true, offer: '', ...more }, agents: null, groups: [], days: [], projectName: names })
+  const box = /<input type="checkbox" data-weigh="left"( checked)?>/
+  assert.doesNotMatch(page(), box, 'a first visit has one list to agree to')
+  assert.match(page(), /what’s left or its finish line, and how many merged pull requests mention it/)
+  assert.equal(page({ offer: 'morning' }).match(box)[1], ' checked')
+  assert.match(page({ offer: 'morning' }), /Use it from tomorrow/)
+  assert.doesNotMatch(page({ offer: 'asked' }), /Use it from tomorrow/)
+  const old = page({ offer: 'morning', left: false })
+  assert.equal(old.match(box)[1], undefined)
+  assert.doesNotMatch(old, /how many merged pull requests mention it\. Your leagues|Use it from tomorrow/)
 })
 
 test('the page keeps up with the server while an agent works', async (t) => {

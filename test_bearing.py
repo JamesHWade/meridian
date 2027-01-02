@@ -211,6 +211,17 @@ def test_nothing_standing_out_is_an_answer(world):
     assert day["answer"]["decision"] == "abstain" and day["answer"]["tasks"] == [] and day["answer"]["outcome"] == ""
 
 
+def test_a_list_can_say_what_is_left(world):
+    tasks = sent()["tasks"]
+    tasks[0] |= {"left": ["Hear it from the pier", "and 3 more"], "merged": 3}
+    tasks[1] |= {"left": [], "merged": 0}
+    tasks[3] |= {"leftUnknown": True, "merged": 21}
+    world.ask(list=sent(tasks=tasks))
+    assert world.settled()["state"] == "idle"
+    assert json.loads(world.calls()[0]["stdin"])["tasks"] == tasks
+    assert '"left"' in bearing.PROMPT and '"leftUnknown"' in bearing.PROMPT
+
+
 def with_task(**more: Any) -> dict[str, Any]:
     tasks = sent()["tasks"]
     return sent(tasks=[{**tasks[0], **more}, *tasks[1:]])
@@ -222,6 +233,8 @@ def with_task(**more: Any) -> dict[str, Any]:
         None, {}, sent(tasks=[]), sent(extra="memo"), with_task(memo="Ask Ana first"), with_task(url="https://example.com"),
         with_task(note="See https://example.com/private"), with_task(state="finished"), with_task(frees=["T77"]),
         with_task(ref="T2"), with_task(title="Hidden\u202e text"), with_task(due="soon"), with_task(note="x" * 241),
+        with_task(left="Ring it"), with_task(left=["See https://example.com/private"]), with_task(left=["x"] * 7),
+        with_task(merged=-1), with_task(merged=True), with_task(merged="3"), with_task(leftUnknown=False),
         sent(aim="x" * 301), sent(slots=True), sent(recent=[{"day": "Tuesday", "planned": [], "otherWorkFinished": "41"}]),
         sent(projects=[{"name": "Crewlist", "path": "crewlist"}]),
     ],

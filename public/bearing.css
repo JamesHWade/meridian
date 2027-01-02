@@ -94,6 +94,9 @@
 
 .weigh { display: grid; gap: 14px; max-width: 760px; }
 .weigh > p { margin: 0; }
+.weigh .weighNew { align-items: start; padding: 10px 14px; border: 1px dashed #6d8c96; border-radius: 8px; color: #cfe0e4; font-size: 16px; font-weight: 400; }
+.weighNew b { color: #fff; font-weight: 600; }
+.weighNew input { flex: none; margin-top: 4px; }
 .weighAim { display: grid; gap: 6px; font-weight: 600; }
 .weighAim small { color: var(--muted); font-size: 15px; font-weight: 400; }
 .weighAim textarea { width: 100%; }
@@ -128,6 +131,6 @@
   .lastDays tbody th { padding-bottom: 0; font-weight: 600; }
   .lastDays td { border: 0; padding-top: 2px; }
   .lastDays td:last-child::before { content: 'Other work finished: '; color: #b9d2d8; }
-  .leaveOut label, .weighActs .inline { min-height: 44px; }
+  .leaveOut label, .weighActs .inline, .weigh .weighNew { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .bearing .weighing::before { animation: none !important; } }

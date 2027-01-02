@@ -21,7 +21,7 @@ import * as P from './panels.mjs'
 import { comparison, planThird, switchChoice } from './preview.mjs'
 import { brief, draftable, draftedBrief, draftKey, reach, reviewBrief, scoutBrief, taskRecord, turnBrief } from './brief.mjs'
 import {
-  agreed, askPanel, asOfMorning, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, createVisit, daysSince, dueNow,
+  agreedList, askNewList, askPanel, asOfMorning, bearingCard, bearingRequest, bearingSettings, buildList, course, createBearings, createVisit, daysSince, dueNow,
   holdFor, LIST, nextMorning, notYet,
   openWork as weighable, recentDays, standout, tidyBearing, today as bearingOf, toPlan, turnLine,
 } from './bearing.mjs'
@@ -1492,7 +1492,7 @@ const wake = () => visit.wake(G.slotFor(game).day)
 const canWeigh = () => isRevealed(game, 'sessions')
 const bearingNow = () => bearingOf(bearings.get()?.days || [], G.slotFor(game).day)
 const leagueList = () => allLeagues(game, inventory.portfolio)
-function weighList({ aim = '', out = [], day = G.slotFor(game).day, as = game } = {}) {
+function weighList({ aim = '', out = [], day = G.slotFor(game).day, as = game, holds = agreedList(game) } = {}) {
   const latest = arrived ?? inventory
   const world = latest === inventory ? { tasks, projects } : G.catalog(latest, game, Date.now(), correspondents)
   const open = new Set(weighable(game, world.tasks).map((t) => t.project))
@@ -1503,7 +1503,7 @@ function weighList({ aim = '', out = [], day = G.slotFor(game).day, as = game } 
   })
   return {
     ...buildList({
-      game: as, tasks: world.tasks, projects: world.projects, leagues: leagueList(), day, aim, out, unread,
+      game: as, tasks: world.tasks, projects: world.projects, leagues: leagueList(), day, aim, out, unread, holds,
       roads: (id) => survey?.cities?.[id]?.roadmap?.parts?.next || '',
       lastWorked: (id) => daysSince(survey?.cities?.[id]?.mine, day),
       past: bearings.get()?.days || [],
@@ -1523,7 +1523,7 @@ function bearingHtml(shown = []) {
     canAsk: canWeigh(),
     why: bearingWhy,
     sendable: bearingGroup(entry).length,
-  })
+  }) + askNewList(game)
 }
 function showBearing() {
   const box = $('#bearing')
@@ -1585,7 +1585,10 @@ function bearingGroup(entry) {
 }
 function weighPage() {
   const kept = tidyBearing(game.bearing)
+  const older = agreedList(game) > 0 && agreedList(game) < LIST
   weigh ||= {
+    // Whoever agreed to an older list sends that one, unless they tick the box.
+    offer: older ? kept.when : '', left: !older || state.id === 'left',
     agent: 'opus', aim: kept?.aim || '', out: new Set(kept?.out || []), daily: kept?.when === 'morning' || state.id === 'daily', open: new Set(), agents: null,
   }
   page('Weigh everything', weighBody(), 'wide', 'Today’s bearing')
@@ -1597,8 +1600,9 @@ function weighPage() {
     }, () => {})
   }
 }
+const weighDraft = () => weighList({ aim: weigh.aim, out: [...weigh.out], holds: weigh.left ? LIST : agreedList(game) })
 function weighBody() {
-  const made = weighList({ aim: weigh.aim, out: [...weigh.out] })
+  const made = weighDraft()
   const groups = new Map()
   for (const t of weighable(game, made.world.tasks)) groups.set(t.project, [...(groups.get(t.project) || []), t])
   return askPanel({
@@ -1619,6 +1623,8 @@ function weighChoice(el) {
   if (what === 'aim') return weighAim(el)
   if (what === 'agent') weigh.agent = el.value
   else if (what === 'daily') weigh.daily = el.checked
+  // Unticking this answers the question on Plan the day.
+  else if (what === 'left') Object.assign(weigh, { left: el.checked, declined: el.checked ? 0 : LIST })
   else if (what === 'out') weigh.out[el.checked ? 'delete' : 'add'](el.value)
   drawWeigh(`[data-weigh="${what}"]` + (what === 'out' ? `[value="${CSS.escape(el.value)}"]` : ''))
 }
@@ -1626,14 +1632,14 @@ function weighChoice(el) {
 function weighAim(el) {
   weigh.aim = el.value
   const shown = $('.weigh pre')
-  if (shown) shown.textContent = JSON.stringify(weighList({ aim: weigh.aim, out: [...weigh.out] }).sent, null, 1)
+  if (shown) shown.textContent = JSON.stringify(weighDraft().sent, null, 1)
 }
 function askOnceForBearing() {
-  const { agent, aim, daily, out } = weigh
-  const made = weighList({ aim, out: [...out] })
+  const { agent, aim, daily, out, left, declined } = weigh
+  const made = weighDraft()
   const before = tidyBearing(game.bearing)
   const when = agent === 'opus' ? (daily ? 'morning' : 'asked') : before?.when || 'asked'
-  game.bearing = tidyBearing({ when, aim, out: [...out], agreed: LIST })
+  game.bearing = tidyBearing({ ...before, when, aim, out: [...out], agreed: left ? LIST : agreedList(game), ...(declined ? { declined } : {}) })
   save()
   weigh = null
   bearingWhy = false
@@ -7592,6 +7598,23 @@ async function handle(a, id, control) {
     case 'weigh':
       weigh = null
       return go('weigh', id)
+    case 'bearing-new':
+      weigh = null
+      return go('weigh', 'left')
+    case 'bearing-old':
+      game.bearing = tidyBearing({ ...game.bearing, declined: LIST })
+      save()
+      showBearing()
+      $('#bearingTitle, #bearing button')?.focus({ preventScroll: true })
+      return notify('Claude keeps getting the list you agreed to. You can change that in Settings, under Agents.')
+    case 'bearing-agree':
+      if (!weigh) return
+      game.bearing = tidyBearing({ ...game.bearing, aim: weigh.aim, out: [...weigh.out], agreed: LIST })
+      save()
+      holdSoon()
+      weigh = null
+      back()
+      return notify('From tomorrow, your bearing goes by what’s left.')
     case 'bearing-send':
       return weigh && askOnceForBearing()
     case 'bearing-stop':
@@ -8167,7 +8190,7 @@ dialog.addEventListener('change', (e) => {
     const now = tidyBearing(game.bearing) || tidyBearing({})
     if ('bearingAim' in el.dataset) now.aim = el.value
     // Nothing runs by itself until the player has seen what it would send.
-    else if (el.value === 'morning' && !agreed(game)) {
+    else if (el.value === 'morning' && !agreedList(game)) {
       el.value = 'asked'
       weigh = null
       return go('weigh', 'daily')
