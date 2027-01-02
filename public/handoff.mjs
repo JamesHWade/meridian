@@ -73,6 +73,8 @@ export function findings(text = '') {
 // Keep that with the task, apart from the report. Says whether the save changed.
 export function keepFindings(game, e, text) {
   if (!e.left || e.phase !== 'back' || !text?.trim()) return false
+  // A slow answer can come after the session was detached or another one sent.
+  if (game.envoys?.[e.id]?.thread !== e.thread) return false
   const was = game.scouted?.[e.id]
   const found = findings(text)
   const next = found && { at: e.at, ...found }

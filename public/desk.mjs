@@ -1030,7 +1030,8 @@ export function openDesk({
       fill('report', async () => {
         const { thread, messages, error } = await request('show', { project: e.project, thread: e.thread })
         const text = messages.findLast((m) => m.role === 'assistant' && m.text.trim())?.text || ''
-        found?.(text)
+        // An older answer must not replace a newer one.
+        if (!closed && turn === serial) found?.(text)
         return { text, error, branch: thread?.branch, resumable: thread?.resumable }
       }),
       scout || knowledge || fill('facts', () => read(e, stop.signal)),

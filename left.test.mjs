@@ -281,6 +281,14 @@ test('only a scout sent to find the rest leaves a list behind, and only once it 
   game.scouted[t(1).id] = { at: TUESDAY - 9 * DAY, left: list }
   assert.equal(keepFindings(game, e(1, 'idle'), 'I ran out of time.'), false)
   assert.equal(game.scouted[t(1).id].left.length, 2)
+  // A reply can come after its session was detached, or after another scout left.
+  const late = e(1, 'idle')
+  game.scouted = {}
+  delete game.envoys[t(1).id]
+  assert.equal(keepFindings(game, late, SOME), false)
+  send(game, t(1), { thread: 'd', mode: 'scout', now: AT })
+  assert.equal(keepFindings(game, late, SOME), false)
+  assert.deepEqual(game.scouted, {})
 })
 
 const seen = (fields = {}) => task({ checklist: line3, role: 'needs-triage', merged: merged(5, 4, 3, 2, 1), scouted: { at: AT - 0.75 * DAY, left: list }, ...fields })
