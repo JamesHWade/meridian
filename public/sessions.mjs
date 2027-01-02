@@ -5,7 +5,7 @@ import { leaves, shortDate } from './say.mjs'
 import { brief } from './brief.mjs'
 import { agentPolicy, cleanupBrief, repoGuidance } from './cleanup.mjs'
 import { KNOWLEDGE_ERRAND_KINDS } from './errands.mjs'
-import { buildHold, findings, finishLine, lanes, phases } from './handoff.mjs'
+import { buildHold, checksFrom, findings, lanes, phases } from './handoff.mjs'
 import { chosenIn, mountSkills, suggestSkill, withoutSkills, withSkills } from './skills.mjs'
 import { button as gameButton, morphChildren } from './dom.mjs'
 import { keepPlace, refit } from './drafts.mjs'
@@ -376,7 +376,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
     const envoy = !handingOff() && handoff?.envoy(t.id)
     if (envoy) {
       const report = result.messages.findLast((m) => m.role === 'assistant')?.text || ''
-      const checks = envoy.mode === 'scout' ? finishLine(report) : []
+      const checks = envoy.mode === 'scout' ? checksFrom(envoy, report) : []
       const back = envoy.phase === 'back'
       handoff.found(envoy, report)
       $('.threadHead').insertAdjacentHTML(

@@ -4,7 +4,7 @@ import { leaves } from './say.mjs'
 import { icon as i } from './icons.mjs'
 import { kindLabel } from './batches.mjs'
 import { KNOWLEDGE_ERRAND_KINDS, count } from './errands.mjs'
-import { findings, finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
+import { checksFrom, findings, finishLine, phases, SIGNAL_KINDS } from './handoff.mjs'
 import { closing } from './left.mjs'
 import { draftError, request } from './sessions.mjs'
 import { aside } from './cast.mjs'
@@ -957,7 +957,7 @@ export function openDesk({
       return
     }
     const pull = facts()?.pull || e.pull
-    const checks = scout && report() ? finishLine(report().text).length : 0
+    const checks = scout && report() ? checksFrom(e, report().text).length : 0
     const nothing = !!e.left && !needsPrePrompt() && findings(report()?.text)?.left.length === 0
     const list = choices(e, facts(), c, {
       none: nothing && !!hostLink(t.url),
@@ -1101,7 +1101,7 @@ export function openDesk({
     } else if (act === 'back') compose(true)
     else if (act === 'cancel') compose(false)
     else if (act === 'send') post()
-    else if (act === 'build') build(finishLine(report().text), report().text)
+    else if (act === 'build') build(checksFrom(e, report().text), report().text)
     else if (act === 'charter') charter?.(report()?.text || '')
     else if (act === 'reviewed') {
       shelf.delete(e.thread)

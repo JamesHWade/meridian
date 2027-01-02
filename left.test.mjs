@@ -6,7 +6,7 @@ import { brief, draftedBrief, draftKey, scoutBrief } from './public/brief.mjs'
 import { cleanupSteps } from './public/cleanup.mjs'
 import { batchFinishView, choices, finishView } from './public/desk.mjs'
 import { rank } from './public/dispatch.mjs'
-import { envoys, findings, finishLine, handoff, keepFindings, send } from './public/handoff.mjs'
+import { checksFrom, envoys, findings, finishLine, handoff, keepFindings, send } from './public/handoff.mjs'
 import { facts, firstLine, leftLine, leftPanel, line, MENTIONS, progress, scoutOf, tidyScouted } from './public/left.mjs'
 import { dayPage } from './public/morning.mjs'
 import { ago } from './public/say.mjs'
@@ -246,13 +246,15 @@ test('a scout’s own words decide what it found, and silence is not nothing', (
   assert.deepEqual(findings(SOME), { left: list })
   assert.deepEqual(findings(NONE), { left: [] })
   assert.deepEqual(findings('**Nothing is left.** The issue was never closed.'), { left: [] })
+  // An item can say that something else isn't sure.
+  assert.deepEqual(findings('## Finish line\n- [ ] Not sure pages say so'), { left: ['Not sure pages say so'] })
   // Cut short, it would say that the rest was done.
   const long = Array.from({ length: 30 }, (_, n) => 'Part ' + n)
   const report = '## Finish line\n' + long.map((x) => '- [ ] ' + x).join('\n')
   assert.deepEqual(findings(report), { left: long })
   assert.deepEqual(finishLine(report), long)
   assert.deepEqual(tidyScouted({ a: { at: TUESDAY, left: long } }).a.left, long)
-  for (const text of ['', undefined, 'I ran out of time.', '## Finish line\n\nNot sure. Nothing is left in the code, but the docs may be.\nNothing is left.', '## Finish line\n- a plain bullet', 'Nothing is left.\n\n## Finish line\n\nNot sure.', 'It said "nothing is left" before.'])
+  for (const text of ['', undefined, 'I ran out of time.', '## Finish line\n\nNot sure. Nothing is left in the code, but the docs may be.\nNothing is left.', '## Finish line\n- a plain bullet', 'Nothing is left.\n\n## Finish line\n\nNot sure.', 'It said "nothing is left" before.', '## Finish line\n\nNot sure. These would settle it:\n\n- [ ] Open a file from a leap year\n- [ ] Time the page'])
     assert.equal(findings(text), null, String(text))
 })
 
@@ -289,6 +291,16 @@ test('only a scout sent to find the rest leaves a list behind, and only once it 
   send(game, t(1), { thread: 'd', mode: 'scout', now: AT })
   assert.equal(keepFindings(game, late, SOME), false)
   assert.deepEqual(game.scouted, {})
+})
+
+test('a build is offered with the checks it would be held to', () => {
+  const unsure = '## Finish line\nNot sure.\n- [ ] Time the page'
+  assert.deepEqual(checksFrom({ left: true }, SOME), list, 'what is already done is not a check')
+  assert.deepEqual(checksFrom({ left: true }, unsure), [])
+  assert.deepEqual(checksFrom({ left: true }, NONE), [])
+  // Any other scout proposes a whole finish line.
+  assert.equal(checksFrom({}, SOME).length, 3)
+  assert.deepEqual(checksFrom({}, unsure), ['Time the page'])
 })
 
 test('a tick counts until a later report says the item is still open', () => {

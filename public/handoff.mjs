@@ -63,12 +63,18 @@ export function finishLine(text = '') {
 export function findings(text = '') {
   const lines = text.split('\n')
   const end = lines.slice(lines.findLastIndex((line) => /^\W*finish line/i.test(line)) + 1)
-  const boxes = end.map((line) => line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/)).filter(Boolean)
+  const box = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/
+  const said = end.filter((line) => !box.test(line))
+  // Then any items are what would settle it, not what is left.
+  if (said.some((line) => /^\W*not sure\b/i.test(line))) return null
+  const boxes = end.map((line) => line.match(box)).filter(Boolean)
   const left = boxes.filter(([, tick]) => tick === ' ').map(([, , text]) => text.trim().slice(0, 400))
   if (left.length) return { left }
-  if (end.some((line) => /^\W*not sure\b/i.test(line))) return null
-  return end.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null
+  return said.some((line) => /^\W*(nothing is left|nothing remains)\b/i.test(line)) ? { left: [] } : null
 }
+
+// The checks a build from this report would be held to.
+export const checksFrom = (e, text) => (e.left ? findings(text)?.left || [] : finishLine(text))
 
 // Keep that with the task, apart from the report. Says whether the save changed.
 export function keepFindings(game, e, text) {
