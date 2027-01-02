@@ -2,7 +2,7 @@
 
 **Approved on January 2, 2027, and being built.** The review desk asks you one clear question at a time and puts what you need beside it. Three answers make the day. There’s no upper limit, and a day with fewer costs nothing. Later, the desk will learn from your answers how to ask better.
 
-**Built so far:** the pay, no daily limit, and one question at a time without agents. That covers merged batches, scouts’ reports and checks only you can do. [Where the build differs](#where-the-build-differs) lists what changed along the way. The rest of this page is still the plan.
+**Built so far:** the pay, no daily limit, and one question at a time without agents. That covers merged batches, scouts’ reports, checks only you can do and [work an agent brings back](#12-work-an-agent-brings-back). [Where the build differs](#where-the-build-differs) lists what changed along the way. The rest of this page is still the plan.
 
 This builds on [*What’s left*](whats-left.md). That one shows what’s left of a task before you send an agent. This one brings the decisions back to you, and [your answers change what’s left](#3-your-answers-change-whats-left).
 
@@ -246,6 +246,21 @@ The waiting agent comes first. In the trial, an agent asked twice whether to upd
 
 Each of these gets its own pictures and approval before it’s built.
 
+## 12. Work an agent brings back
+
+![Two pictures from the game. The card asks whether a pull request is ready to merge, with the finish line, the catch, a few changed lines and three answers. The second shows the box for what should change](review-desk/back.webp)
+
+This page was approved and built on January 2, 2027. The old one showed a generic finish line, a long report and a mostly empty column of checks. Its box for notes didn’t say where they went, and its buttons didn’t say what they did.
+
+- **The card shows what decides it.** Each point of the finish line says how the agent checked it. Then come what changed, the catch, where to look first, what the agent didn’t check, the checks and what a merge will do to the task. A line the agent left out says so.
+- **The question fits the work:** **Is this ready to merge?**, **Is this done?** without a pull request, or **Send this back?** when something would stop a merge. If the agent stopped early, it’s **Ask it to carry on?**
+- **Every answer has a line that says what it does.**
+- **The box opens from the answer that uses it,** and says who gets the message and what Meridian adds. You can read all of it first. It stays in the browser until it’s sent.
+- **An errand** also shows what Meridian still sees in Git.
+- **Points aren’t ticked here.** The agent’s word for how it checked something isn’t yours. The ticks are on the task’s page, one click away.
+
+None of this counts toward the three. An agent that stopped to ask keeps its older page until step 7.
+
 ## Costly to change later
 
 - **What the save holds.** An answer keeps its batch or task, kind, one-line question, choice, day and outcome. The evidence stays in `.private/`, so losing it never loses progress.
@@ -277,7 +292,6 @@ Each of these gets its own pictures and approval before it’s built.
 - **Not yet** replaces **Not today** on that card. It waits until more of the task merges. Coming back every morning would be nagging, and the task is still under **Yours**.
 - **The answers are** Not yet, Something’s off and It’s done. Wording that fits each check, such as **I heard it**, waits for agents to write it.
 - **A batch with no linked task** shows its report first, because it has no finish line to show.
-- **A build that came back** gets a question for a heading too. It doesn’t count toward the three.
 - **Batches still settle overnight.** Keeping a question for seven days waits for step 4, along with the first visit’s question about agents, the group that needs nothing, the spot check, **Something’s missing** and **Not a useful question**.
 
 ## How we’ll know it works

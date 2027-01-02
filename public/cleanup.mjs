@@ -31,7 +31,13 @@ export const agentPolicy = [
   'Other people and agents work in these repositories. Preserve their changes. List unrelated problems at the end instead of fixing them here.',
   'If something blocks you, finish what does not depend on it and name the decision or access you need. Leave work marked blocked on hold.',
   'When a check fails, fix the cause. Never weaken assertions, skip tests or accept snapshots just to pass.',
-  'Finish with evidence: what changed, the commands you ran and their results, anything you could not verify, and the one thing I should look at first.',
+  'Finish with evidence: what you did, and the commands you ran with their results.',
+  'Then end with these four lines, for someone who hasn’t read the rest. Use one or two plain sentences for each:',
+  'Changed: what is different now for the person who uses it.',
+  'The catch: what this costs, risks or leaves undone. Write "None that I found." if there is none.',
+  'Look at first: the one thing I should check myself, with its file path in backticks.',
+  'Not checked: what you couldn’t confirm, or what only a person could.',
+  'If the task lists what done looks like, add the heading "Finish line" after those lines and copy each item under it word for word. Write "- [x] item — how you checked it", or "- [ ] item — why you couldn’t".',
 ].join('\n')
 
 const profiles = new Map([

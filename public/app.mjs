@@ -1241,8 +1241,7 @@ async function checkReturns(out) {
   const task = tasks.get(state.id)
   const reviewing = dialog.open && ['task', 'desk'].includes(state.page) &&
     isErrand(task) && local.includes(task.project)
-  const writing = dialog.querySelector('.deskFoot textarea, .deskNotes textarea:focus') ||
-    dialog.querySelector('.deskNotes textarea')?.value
+  const writing = dialog.querySelector('.deskFoot textarea')
   if (!settled(reviewing && !writing)) return
   const cleared = reckon(true)
   if (reviewing && cleared.some((item) => item.task === task.receipt)) {
@@ -1816,7 +1815,7 @@ function handoffFor(task) {
 }
 
 const detached = (id) =>
-  `Session detached. The ${tasks.get(id)?.source === 'errand' ? 'errand' : 'task'} stays open.` +
+  `Stopped watching. The ${tasks.get(id)?.source === 'errand' ? 'errand' : 'task'} stays open.` +
   (game.scouted?.[id] ? ' It keeps the scout’s list.' : '')
 
 // Returned work is judged one task at a time, until the desk is clear.

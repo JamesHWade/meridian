@@ -68,7 +68,13 @@ test('a scout’s card says what it left out, and keeps its words as text', () =
 test('a build that came back is asked about only while there is something to decide', () => {
   assert.equal(returnAsks({ pull: { number: 4 } }), 'Is this ready to merge?')
   assert.equal(returnAsks({}), 'Is this done?')
-  assert.equal(returnAsks({ pull: { number: 4 }, merged: true }), '')
+  assert.equal(returnAsks({ pull: { number: 4 }, settled: true }), '')
+  assert.equal(returnAsks({ pull: { number: 4 }, trouble: true }), 'Send this back?')
+  assert.equal(returnAsks({ phase: 'failed' }), 'Ask it to carry on?')
+  // Nothing is offered that the agent couldn't hear.
+  assert.equal(returnAsks({ pull: { number: 4 }, trouble: true, reply: false }), 'Is this ready to merge?')
+  assert.equal(returnAsks({ phase: 'failed', reply: false }), '')
+  for (const phase of ['lost', 'working', 'sent']) assert.equal(returnAsks({ phase, pull: { number: 4 } }), '')
 })
 
 test('neither answer about a batch looks like the right one', () => {

@@ -51,8 +51,14 @@ export const checksToAsk = (game, tasks, now = Date.now()) =>
     .map(({ t }) => t)
 
 // What to ask about a build that came back, or nothing if there is nothing to
-// decide. `merged` covers a pull request that was closed as well.
-export const returnAsks = ({ pull, merged }) => (merged ? '' : pull ? 'Is this ready to merge?' : 'Is this done?')
+// decide. `settled` is a pull request that has merged or closed. `trouble` is
+// anything that would stop a merge, and `reply` whether the agent can hear back.
+export function returnAsks({ phase = 'back', pull, settled = false, trouble = false, reply = true }) {
+  if (phase === 'failed') return reply ? 'Ask it to carry on?' : ''
+  if (phase !== 'back' || settled) return ''
+  if (!pull) return 'Is this done?'
+  return trouble && reply ? 'Send this back?' : 'Is this ready to merge?'
+}
 
 // The header every card shares: where it is, the question, and what it's about.
 export const heading = ({ kicker, ask, about = '', tally = '' }) =>

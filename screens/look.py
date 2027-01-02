@@ -136,6 +136,14 @@ SCREENS = {
     "desk-left": {"act": "desk", "id": "gh:player/tidepool#24", "in": "scouted", "wait": 250},
     "desk-nothing": {"act": "desk", "id": "gh:player/saltmarsh#22", "in": "scouted", "wait": 250},
     # The last thing left to the player, and the follow-up when it isn't right.
+    "desk-back": {"act": "desk", "id": "gh:player/tidepool#24", "in": "returned", "wait": 250},
+    "desk-back-all": {"act": "desk", "id": "gh:player/tidepool#24", "press": ["[data-key='/report']", "[data-desk=file]"], "in": "returned", "wait": 250},
+    "desk-back-off": {"act": "desk", "id": "gh:player/tidepool#24", "press": ["[data-desk=back]", "[data-desk=start]", "[data-desk=message]"], "in": "returned", "wait": 250},
+    "desk-back-failed": {"act": "desk", "id": "gh:player/moth#19", "in": "returned", "wait": 250},
+    "desk-back-errand": {"act": "desk", "id": "errand:birdsong/unsent", "in": "returned", "wait": 250},
+    "desk-back-local": {"act": "desk", "id": "gh:player/saltmarsh#22", "in": "returned", "wait": 250},
+    "desk-back-stopped": {"act": "desk", "id": "gh:player/foxglove#20", "in": "returned", "wait": 250},
+    "desk-back-unread": {"act": "desk", "id": "gh:player/tidepool#24", "fail": ["review", "sessions"], "in": "returned", "wait": 250},
     "desk-check": {"act": "desk", "id": "check:gh:player/tidepool#14", "in": "week", "wait": 250},
     "desk-check-off": {"act": "desk", "id": "check:gh:player/tidepool#14", "press": ["[data-desk=off]"], "in": "week", "wait": 250},
     "desk-check-made": {"act": "desk", "id": "check:gh:player/tidepool#14", "press": ["[data-desk=done]", "[data-desk=verdict-accept]", "[data-desk=verdict-problem]", "[data-desk=save-followup]"], "in": "week", "wait": 250},
@@ -284,6 +292,8 @@ def answer(save: dict, path: str, body: dict | None, weigh: str = "", fill: str 
             {"name": p["name"], "key": p["repo"], "custom": False} for p in save["inventory"]["portfolio"]["watchports"]
         ]
         return 200, {"connected": connected, "choices": [{"key": "b", "name": "Kitchen notes"}] if vault else [], "local": True}
+    if path == "review" and (facts := save.get("facts", {}).get((body or {}).get("thread"))):
+        return 200, facts
     if path == "review":
         return 200, {
             "source": "batch", "host": {"kind": "github", "name": "GitHub"}, "linked": [],

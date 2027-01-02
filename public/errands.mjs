@@ -456,6 +456,17 @@ export function mergedVulns(signal) {
   return [...seen.values()].sort((a, b) => (rank[b.severity] || 0) - (rank[a.severity] || 0))
 }
 
+const itemWords = {
+  idle: ['old branch', 'old branches'],
+  loose: ['change', 'changes'],
+  unsent: ['commit', 'commits'],
+  behind: ['commit', 'commits'],
+  cooling_draft: ['cooling draft', 'cooling drafts'],
+  open_followups: ['note', 'notes'],
+  loose_inbox: ['inbox note', 'inbox notes'],
+}
+export const itemCount = (n, kind) => count(n, ...(itemWords[kind] || ['item', 'items']))
+
 // A saved key names one item for the game. This is the same item for a person.
 export function itemName(kind, key) {
   if (kind === 'detritus') return key.replace(/^(junk|blob|worktree|drift):/, '')

@@ -386,7 +386,7 @@ export function openSessions(root, { projects, projectLabel, project, thread, su
         ${phases[envoy.phase].yours ? gameButton('desk', 'Review', 'small', envoy.id) : ''}
         ${back && envoy.mode === 'scout' && !isVault() && !(envoy.left && findings(report)?.left.length === 0) ? button('build', checks.length ? `Build from this · ${checks.length} ${checks.length === 1 ? 'check' : 'checks'}` : 'Build from this', 'gold') : ''}
         ${back && envoy.mode === 'build' ? button('second', 'Second opinion') : ''}
-        ${button('aside', 'Detach session', 'text')}</div>`,
+        ${button('aside', 'Stop watching', 'text')}</div>`,
       )
       actions = { envoy, report, checks, thread: t }
     }
